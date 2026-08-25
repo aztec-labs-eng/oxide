@@ -19,7 +19,7 @@ export interface DeployRegistrationControllerArgs {
   feeRecipient: Address;
 }
 
-export async function deployRegistrationController(
+export function deployRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
   args: DeployRegistrationControllerArgs,

@@ -153,6 +153,7 @@ jobs:
           - e2e_tipped_withdrawal/unprocessed_deposit_refund
           - e2e_atlatl_oxide_processor
           - e2e_prover_early_submit
+          - e2e_registration_by_deposit
           - e2e_proof_validation/frozen_notes_refund
           - e2e_proof_validation/frozen_deposit_refund
           - e2e_proof_validation/unprocessed_deposit_refund
