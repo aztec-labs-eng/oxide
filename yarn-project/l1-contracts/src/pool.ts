@@ -2,11 +2,85 @@ import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, getContract } from 'viem';
+import { type GetContractReturnType, type Hex, encodeFunctionData, getContract } from 'viem';
 
-import { PoolAbi } from './artifacts.js';
+import { OxidePortalAbi, PoolAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
+/** Mirrors `IOxidePortal.WithdrawContent`. */
+export interface WithdrawContent {
+  recipient: Hex;
+  amount: bigint;
+  processorTip: bigint;
+  proverTip: bigint;
+  randomness: bigint;
+}
+
+/** Mirrors `IOxidePortal.WithdrawArgs`. */
+export interface WithdrawArgs {
+  content: WithdrawContent;
+  epochNumber: bigint;
+  numCheckpointsInEpoch: bigint;
+  leafIndex: bigint;
+  path: Hex[];
+  checkpointNumber: bigint;
+  withdrawalId: Hex;
+  teeSignature: Hex;
+}
+
+/** Mirrors `IOxidePortal.RefundFrozenNotesArgs`. */
+export interface RefundFrozenNotesArgs {
+  recipient: Hex;
+  amount: bigint;
+  processorTip: bigint;
+  nullifiers: Hex[];
+  proof: Hex;
+  teeSignature: Hex;
+}
+
+/** Mirrors `IOxidePortal.RefundFrozenDepositArgs`. */
+export interface RefundFrozenDepositArgs {
+  recipient: Hex;
+  amount: bigint;
+  processorTip: bigint;
+  siloedNullifier: Hex;
+  proof: Hex;
+  teeSignature: Hex;
+}
+
+/** Mirrors `IOxidePortal.RefundUnprocessedDepositArgs`. */
+export interface RefundUnprocessedDepositArgs {
+  recipient: Hex;
+  amount: bigint;
+  processorTip: bigint;
+  siloedNullifier: Hex;
+  messageHash: Hex;
+  messageLeafIndex: bigint;
+  inboxSiblingPath: Hex[];
+  proof: Hex;
+  teeSignature: Hex;
+}
+
+/** Mirrors `IOxidePortal.ProverClaimArgs`. */
+export interface ProverClaimArgs {
+  content: WithdrawContent;
+  checkpointNumber: bigint;
+  withdrawalId: Hex;
+  teeSignature: Hex;
+}
+
+export interface ProcessWithdrawalRequest {
+  args: WithdrawArgs;
+}
+export interface RefundFrozenNotesRequest {
+  args: RefundFrozenNotesArgs;
+}
+export interface RefundFrozenDepositRequest {
+  args: RefundFrozenDepositArgs;
+}
+export interface RefundUnprocessedDepositRequest {
+  args: RefundUnprocessedDepositArgs;
+}
 /** TS wrapper around Pool.sol */
 export class PoolContract {
   public readonly address: EthAddress;
@@ -58,4 +132,23 @@ export class PoolContract {
     const txHash = await func(writeContract.write, { gas: options.gas });
     return maybeWaitForReceipt(client, txHash, options);
   }
+}
+export function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'processWithdrawal', args: [w.args] });
+}
+
+export function toRefundFrozenNotesRequestArgs(request: RefundFrozenNotesRequest) {
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'processRefundFrozenNotes', args: [request.args] });
+}
+
+export function toRefundFrozenDepositRequestArgs(request: RefundFrozenDepositRequest) {
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'processRefundFrozenDeposit', args: [request.args] });
+}
+
+export function toRefundUnprocessedDepositRequestArgs(request: RefundUnprocessedDepositRequest) {
+  return encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: 'processRefundUnprocessedDeposit',
+    args: [request.args],
+  });
 }

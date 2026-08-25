@@ -9,6 +9,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 /**
@@ -23,14 +24,14 @@ library ProverClaimLib {
   uint256 internal constant EPOCH_OUT_HASH_TREE_HEIGHT = 5;
 
   /// @notice Per-claim prover Portal input.
-  /// @param `claimData` Encoded data for the Portal's prover-claim processing.
   /// @param `path` Outbox membership proof for `witness.messageLeafIndex` under `witness.epochNumber`.
+  /// @param `claimArgs` Arguments for the Portal's withdraw prover-claim path.
   /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
   ///         which must cover the message's checkpoint.
   /// @param `checkpointNumber` The message's checkpoint.
   /// @param `witness` Outbox coordinates needed to verify and replay-protect the claim.
   struct ProverClaim {
-    bytes claimData;
+    IOxidePortal.ProverClaimArgs claimArgs;
     bytes32[] path;
     uint256 proofLength;
     uint256 checkpointNumber;

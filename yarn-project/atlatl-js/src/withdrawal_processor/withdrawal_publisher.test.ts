@@ -5,7 +5,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi, PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts';
+import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
@@ -17,6 +18,24 @@ import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 import { WithdrawalPublisher, WithdrawalPublisherOptions } from './withdrawal_publisher.js';
 
 const MAX_RETRIES = 3;
+
+const FAKE_PROCESS_ARGS: WithdrawArgs = {
+  content: {
+    recipient: '0x0000000000000000000000000000000000000001',
+    amount: 0n,
+    processorTip: 0n,
+    proverTip: 0n,
+    randomness: 0n,
+  },
+  epochNumber: 0n,
+  numCheckpointsInEpoch: 0n,
+  leafIndex: 0n,
+  path: [],
+  checkpointNumber: 0n,
+  withdrawalId: '0x0000000000000000000000000000000000000000000000000000000000000000',
+  teeSignature: '0x',
+};
+
 const GAS_LIMIT_BUFFER_PERCENTAGE = 25;
 /** What `eth_estimateGas` returns for the `minPayout = 0` execute the publisher quotes with. */
 const MIN_PAYOUT_0_GAS_ESTIMATE = 100_000n;
@@ -66,7 +85,7 @@ describe('WithdrawalPublisher', () => {
       leafId,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
-    processData: '0xabcd',
+    processArgs: FAKE_PROCESS_ARGS,
     updatedAt: 0,
     retries: 0,
   });
@@ -92,7 +111,7 @@ describe('WithdrawalPublisher', () => {
     const job = {
       ...discovered,
       status: 'candidate',
-      processData: '0xabcd',
+      processArgs: FAKE_PROCESS_ARGS,
       message: {
         ...discovered.message,
         leafId,
@@ -183,7 +202,9 @@ describe('WithdrawalPublisher', () => {
     const decoded = decodeExecute(request.data);
     expect(decoded.portal.toLowerCase()).toBe(context.l1Portal.toString());
     expect(decoded.minPayout).toBe(123n);
-    expect(decoded.processData).toBe(job.processData);
+    const inner = decodeFunctionData({ abi: OxidePortalAbi, data: decoded.processData });
+    expect(inner.functionName).toBe('processWithdrawal');
+    expect(inner.args![0]).toEqual(job.processArgs);
   });
 
   it('quotes the payout through the executor with minPayout 0 before sending', async () => {

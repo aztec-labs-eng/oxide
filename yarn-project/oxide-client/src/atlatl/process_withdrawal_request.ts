@@ -2,17 +2,13 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import type { ProcessWithdrawalRequest, WithdrawArgs } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
+import type { Hex } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
-import { WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
-
-const WITHDRAW_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' });
 
 /** Build a `Pool.processWithdrawal` request for a single withdrawal published in `txHash`'s burn
  *  tx. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
@@ -47,7 +43,7 @@ export async function buildProcessWithdrawalRequest(
     randomness: inputs.randomness,
   });
 
-  const processData = encodeWithdrawProcessData({
+  const withdrawArgs = buildWithdrawArgs({
     l1Recipient: inputs.l1Recipient,
     amount: inputs.amount,
     processorTip: inputs.processorTip,
@@ -62,10 +58,10 @@ export async function buildProcessWithdrawalRequest(
     teeSignature: finalization.signature.toString() as Hex,
   });
 
-  return { processData };
+  return { args: withdrawArgs };
 }
 
-function encodeWithdrawProcessData(args: {
+function buildWithdrawArgs(args: {
   l1Recipient: EthAddress;
   amount: bigint;
   processorTip: bigint;
@@ -78,8 +74,8 @@ function encodeWithdrawProcessData(args: {
   checkpointNumber: number;
   withdrawalId: Hex;
   teeSignature: Hex;
-}): Hex {
-  const callArgs = {
+}): WithdrawArgs {
+  return {
     content: {
       recipient: args.l1Recipient.toString() as Hex,
       amount: args.amount,
@@ -95,5 +91,4 @@ function encodeWithdrawProcessData(args: {
     withdrawalId: args.withdrawalId,
     teeSignature: args.teeSignature,
   };
-  return (WITHDRAW_SELECTOR + encodeAbiParameters(WITHDRAW_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 }

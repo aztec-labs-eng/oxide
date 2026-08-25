@@ -84,17 +84,12 @@ contract OxidePortalFirstProverTest is OxidePortalBase {
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
     bytes memory sig = _signTee(teePk, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash));
 
-    bytes memory claimData = abi.encodePacked(
-      IOxidePortal.withdraw.selector,
-      abi.encode(
-        IOxidePortal.ProverClaimArgs({
-          content: content, checkpointNumber: CHECKPOINT_NUMBER, withdrawalId: WITHDRAWAL_ID, teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.ProverClaimArgs memory claimArgs = IOxidePortal.ProverClaimArgs({
+      content: content, checkpointNumber: CHECKPOINT_NUMBER, withdrawalId: WITHDRAWAL_ID, teeSignature: sig
+    });
 
     claim = ProverClaimLib.ProverClaim({
-      claimData: claimData,
+      claimArgs: claimArgs,
       path: path,
       proofLength: PROOF_LENGTH,
       checkpointNumber: CHECKPOINT_NUMBER,

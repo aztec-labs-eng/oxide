@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
@@ -74,10 +75,11 @@ contract PlainWithdrawalExecutorTest is OxidePortalBase {
   }
 
   function test_GivenTipMismatch_WhenExecute_ThenReverts() external {
-    vm.mockCall(address(portal), abi.encodeWithSelector(ITippedPortal.processWithdrawal.selector), abi.encode(5 ether));
+    bytes memory processData = abi.encodeWithSelector(IOxidePortal.processWithdrawal.selector);
+    vm.mockCall(address(portal), processData, abi.encode(5 ether));
 
     vm.expectRevert(PeripheryErrors.PlainWithdrawalExecutor__TipMismatch.selector);
-    executor.execute(ITippedPortal(address(portal)), hex"", 0);
+    executor.execute(ITippedPortal(address(portal)), processData, 0);
   }
 
   function test_GivenPayoutBelowMinimum_WhenExecute_ThenRevertsAtomically()

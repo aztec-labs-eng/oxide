@@ -14,12 +14,18 @@ import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
 import {
   OxidePortalAbi,
-  PlainWithdrawalExecutorAbi,
   type OxidePortalContract,
+  PlainWithdrawalExecutorAbi,
   type PoolContract,
   TestERC20Abi,
 } from '@oxide/l1-contracts';
-import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import {
+  type ProcessWithdrawalRequest,
+  toProcessWithdrawalRequestArgs,
+  toRefundFrozenDepositRequestArgs,
+  toRefundFrozenNotesRequestArgs,
+  toRefundUnprocessedDepositRequestArgs,
+} from '@oxide/l1-contracts/pool.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -362,7 +368,7 @@ export class Portal {
   }
 
   /**
-   * Frozen-notes refund dispatched through the Atlatl `Pool`.
+   * Frozen-notes refund dispatched through the plain executor.
    */
   async processRefundFrozenNotes(args: {
     owner: AztecAddress;
@@ -374,10 +380,10 @@ export class Portal {
       ...args,
       resolveSpendMetadata: this.resolveSpendMetadata,
     });
-    await this.processWithdrawal(request);
+    await this.processExecutorRequest(toRefundFrozenNotesRequestArgs(request));
   }
 
-  /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
+  /** Frozen-deposit refund dispatched through the plain executor. */
   async processRefundFrozenDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
@@ -394,10 +400,10 @@ export class Portal {
       l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
-    await this.processWithdrawal(request);
+    await this.processExecutorRequest(toRefundFrozenDepositRequestArgs(request));
   }
 
-  /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
+  /** Unprocessed-deposit refund dispatched through the plain executor. */
   async processRefundUnprocessedDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
@@ -415,21 +421,25 @@ export class Portal {
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
-    await this.processWithdrawal(request);
+    await this.processExecutorRequest(toRefundUnprocessedDepositRequestArgs(request));
   }
 
   /**
-   * Send a single withdrawal through the Pool and assert it actually landed. The gas limit is pinned rather than
-   * estimated: the proof-verifying refunds cost a few million gas per op.
+   * Send a single tipped operation through the executor and assert it actually landed. The gas limit is pinned rather
+   * than estimated: the proof-verifying refunds cost a few million gas per op.
    */
   async processWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
+    await this.processExecutorRequest(toProcessWithdrawalRequestArgs(request));
+  }
+
+  private async processExecutorRequest(request: ReturnType<typeof toProcessWithdrawalRequestArgs>): Promise<void> {
     const executor = getContract({
       address: this.plainWithdrawalExecutorAddress.toString(),
       abi: PlainWithdrawalExecutorAbi,
       client: this.portal.client as ExtendedViemWalletClient,
     });
     const hash = await executor.write.execute(
-      [this.portal.address.toString(), request.processData, 0n],
+      [this.portal.address.toString(), request, 0n],
       { gas: REFUND_DISPATCH_GAS_LIMIT },
     );
     const receipt = await (this.portal.client as ExtendedViemWalletClient).waitForTransactionReceipt({ hash });

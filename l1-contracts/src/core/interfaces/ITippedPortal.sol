@@ -4,20 +4,11 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-/**
- * @title ITippedPortal
- * @notice Generic interface every Portal exposes to the Atlatl Pool. The Pool drives processor
- *         reward accounting and prover-claim distribution; the Portal owns custody, message
- *         verification, and the per-operation payload format.
- */
+/** Generic reward context and state exposed by tipped Portals. */
 interface ITippedPortal {
   /// @notice Underlying ERC20 the Portal escrows.
   function UNDERLYING() external view returns (IERC20);
 
-  /// @notice Immutable L2 portal address paired with this Portal.
   function L2_PORTAL() external view returns (bytes32);
-
-  /// @notice Finalize a withdrawal-shaped operation and return its processor tip.
-  function processWithdrawal(bytes calldata _processData) external returns (uint256 processorTip);
 
 }

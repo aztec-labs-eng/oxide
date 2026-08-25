@@ -21,7 +21,6 @@ import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {Decoder} from "./lib/Decoder.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -584,43 +583,48 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _assertTeeActive(signer);
   }
 
-  /// @notice Finalizes an encoded withdrawal-shaped operation and returns its processor reward context.
-  function processWithdrawal(bytes calldata _processData)
+  /// @notice Permissionless entrypoint for finalizing a tipped withdrawal.
+  function processWithdrawal(IOxidePortal.WithdrawArgs calldata _args)
     external
-    override(ITippedPortal)
+    override(IOxidePortal)
     returns (uint256 processorTip)
   {
-    bytes4 selector = Decoder.selectorOf(_processData);
+    _runWithdraw(_args);
+    processorTip = _args.content.processorTip;
+    _releaseProcessorTip(processorTip);
+  }
 
-    if (selector == IOxidePortal.withdraw.selector) {
-      IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      _runWithdraw(args);
-      _releaseProcessorTip(args.content.processorTip);
-      return args.content.processorTip;
-    }
+  /// @notice Permissionless entrypoint for finalizing a tipped frozen-notes refund.
+  function processRefundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
+    external
+    override(IOxidePortal)
+    returns (uint256 processorTip)
+  {
+    _runRefundFrozenNotes(_args);
+    processorTip = _args.processorTip;
+    _releaseProcessorTip(processorTip);
+  }
 
-    if (selector == IOxidePortal.refundFrozenNotes.selector) {
-      IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      _runRefundFrozenNotes(args);
-      _releaseProcessorTip(args.processorTip);
-      return args.processorTip;
-    }
+  /// @notice Permissionless entrypoint for finalizing a tipped frozen-deposit refund.
+  function processRefundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
+    external
+    override(IOxidePortal)
+    returns (uint256 processorTip)
+  {
+    _runRefundFrozenDeposit(_args);
+    processorTip = _args.processorTip;
+    _releaseProcessorTip(processorTip);
+  }
 
-    if (selector == IOxidePortal.refundFrozenDeposit.selector) {
-      IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      _runRefundFrozenDeposit(args);
-      _releaseProcessorTip(args.processorTip);
-      return args.processorTip;
-    }
-
-    if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
-      IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      _runRefundUnprocessedDeposit(args);
-      _releaseProcessorTip(args.processorTip);
-      return args.processorTip;
-    }
-
-    revert Errors.OxidePortal__UnsupportedOperation(selector);
+  /// @notice Permissionless entrypoint for finalizing a tipped unprocessed-deposit refund.
+  function processRefundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
+    external
+    override(IOxidePortal)
+    returns (uint256 processorTip)
+  {
+    _runRefundUnprocessedDeposit(_args);
+    processorTip = _args.processorTip;
+    _releaseProcessorTip(processorTip);
   }
 
   function processProverClaims(ProverClaimLib.ProverClaim[] calldata _claims) external override(IOxidePortal) {
@@ -630,7 +634,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata claim = _claims[i];
       (bytes32 messageContent, uint256 tip) =
-        _consumeProverClaimContext(claim.claimData, claim.witness.epochNumber, claim.proofLength);
+        _consumeWithdrawProverClaim(claim.claimArgs, claim.witness.epochNumber, claim.proofLength);
       ProverClaimLib.verify(
         address(this), $l2Portal, msg.sender, claim, chainEnv, $claimed, $firstProver, messageContent
       );
@@ -643,27 +647,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     }
   }
 
-  function _consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
-    internal
-    returns (bytes32 messageContent, uint256 tip)
-  {
-    bytes4 operationSelector = Decoder.selectorOf(_claimData);
-
-    if (operationSelector == IOxidePortal.withdraw.selector) {
-      IOxidePortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      (messageContent, tip) = _consumeWithdrawProverClaim(args, _epochNumber, _proofLength);
-    } else {
-      revert Errors.OxidePortal__UnsupportedOperation(operationSelector);
-    }
-  }
-
   function _consumeWithdrawProverClaim(
     IOxidePortal.ProverClaimArgs calldata _args,
     uint256 _epochNumber,
     uint256 _proofLength
   ) internal returns (bytes32 messageContent, uint256 tip) {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
-    // Claims don't consume, so the freeze depth cap is on the claimed proof length: the Pool verifies membership
+    // Claims don't consume, so the freeze depth cap is on the claimed proof length: the Portal verifies membership
     // under the outbox root at `_proofLength`.
     _enforceFreezeGate(_args.checkpointNumber, _epochNumber, _proofLength);
 

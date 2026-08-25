@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {Decoder} from "@core/lib/Decoder.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -328,7 +327,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-direct-processor-tip")
   {
-    // it should reject the direct call so tipped withdrawals must go through the Pool
+    // it should reject the direct call so tipped withdrawals must go through the executor
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 1 ether;
     bytes32[] memory path = _dummyPath();
@@ -345,7 +344,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenTeeIsRegistered("tee-direct-prover-tip")
   {
     // it should accept the direct call and leave the prover tip in escrow for eligible provers
-    // to claim through the Pool
+    // to claim through the Portal
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 2 ether;
     uint256 expectedRecipientAmount = p.amount - p.proverTip;
@@ -364,25 +363,10 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 
-  function test_GivenEmptyProcessData_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
-    // it should reject the call since there is no selector to dispatch on
-    vm.expectRevert(Errors.Decoder__ProcessDataTooShort.selector);
-    vm.prank(address(pool));
-    portal.processWithdrawal(hex"");
-  }
-
-  function test_GivenUnknownSelector_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
-    // it should revert with the unrecognised selector echoed back
-    bytes4 fake = bytes4(0xDEADBEEF);
-    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__UnsupportedOperation.selector, fake));
-    vm.prank(address(pool));
-    portal.processWithdrawal(abi.encodePacked(fake));
-  }
-
   function test_GivenProcessorExecutesWithdraw_WhenProcessWithdrawalIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-dispatch-withdraw")
+    givenTeeIsRegistered("tee-processor-withdraw")
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 1 ether;
@@ -394,27 +378,22 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.withdraw.selector,
-      abi.encode(
-        IOxidePortal.WithdrawArgs({
-          content: _content(p),
-          epochNumber: p.epochNumber,
-          numCheckpointsInEpoch: 1,
-          leafIndex: p.leafIndex,
-          path: path,
-          checkpointNumber: p.checkpointNumber,
-          withdrawalId: p.withdrawalId,
-          teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.WithdrawArgs memory processArgs = IOxidePortal.WithdrawArgs({
+      content: _content(p),
+      epochNumber: p.epochNumber,
+      numCheckpointsInEpoch: 1,
+      leafIndex: p.leafIndex,
+      path: path,
+      checkpointNumber: p.checkpointNumber,
+      withdrawalId: p.withdrawalId,
+      teeSignature: sig
+    });
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
     vm.prank(processor);
-    uint256 processorTip = portal.processWithdrawal(processData);
+    uint256 processorTip = portal.processWithdrawal(processArgs);
 
     assertEq(processorTip, p.processorTip);
 

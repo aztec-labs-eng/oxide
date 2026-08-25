@@ -2,26 +2,20 @@ import type { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import type {
+  RefundFrozenDepositRequest,
+  RefundFrozenNotesRequest,
+  RefundUnprocessedDepositRequest,
+} from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
+import type { Hex } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import { buildFrozenDepositRefundProof } from '../frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '../frozen_notes.js';
-import {
-  REFUND_FROZEN_DEPOSIT_SELECTOR,
-  REFUND_FROZEN_NOTES_SELECTOR,
-  REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
-} from '../selectors.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '../token_operations_collector.js';
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
-
-const FROZEN_NOTES_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenNotes' });
-const FROZEN_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenDeposit' });
-const UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundUnprocessedDeposit' });
 
 export async function buildProcessRefundFrozenNotesRequest(
   ctx: L1SubmitContext,
@@ -32,7 +26,7 @@ export async function buildProcessRefundFrozenNotesRequest(
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
-): Promise<ProcessWithdrawalRequest> {
+): Promise<RefundFrozenNotesRequest> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
@@ -55,15 +49,11 @@ export async function buildProcessRefundFrozenNotesRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (REFUND_FROZEN_NOTES_SELECTOR +
-    encodeAbiParameters(FROZEN_NOTES_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
-
-  return { processData };
+  return { args: callArgs };
 }
 
 /**
- * Build a `Pool.processWithdrawal` request for a single `refundFrozenDeposit` operation against
- * the already-frozen portal.
+ * Build a `Pool.processRefundFrozenDeposit` request against the already-frozen portal.
  */
 export async function buildProcessRefundFrozenDepositRequest(
   ctx: L1SubmitContext,
@@ -79,7 +69,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     messageKey: Fr;
     messageLeafIndex: bigint;
   },
-): Promise<ProcessWithdrawalRequest> {
+): Promise<RefundFrozenDepositRequest> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
@@ -107,15 +97,11 @@ export async function buildProcessRefundFrozenDepositRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (REFUND_FROZEN_DEPOSIT_SELECTOR +
-    encodeAbiParameters(FROZEN_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
-
-  return { processData };
+  return { args: callArgs };
 }
 
 /**
- * Build a `Pool.processWithdrawal` request for a single `refundUnprocessedDeposit` operation
- * against the already-frozen portal.
+ * Build a `Pool.processRefundUnprocessedDeposit` request against the already-frozen portal.
  */
 export async function buildProcessRefundUnprocessedDepositRequest(
   ctx: L1SubmitContext,
@@ -131,7 +117,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
   },
-): Promise<ProcessWithdrawalRequest> {
+): Promise<RefundUnprocessedDepositRequest> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const frozenArchive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
@@ -161,8 +147,5 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (REFUND_UNPROCESSED_DEPOSIT_SELECTOR +
-    encodeAbiParameters(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
-
-  return { processData };
+  return { args: callArgs };
 }

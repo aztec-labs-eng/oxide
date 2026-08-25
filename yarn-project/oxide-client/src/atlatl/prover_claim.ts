@@ -3,38 +3,13 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
+import type { ProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters } from 'viem';
+import type { Hex } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
-import { WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeProverClaimWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
-
-const WITHDRAW_CONTENT_TUPLE = {
-  name: 'content',
-  type: 'tuple',
-  components: [
-    { name: 'recipient', type: 'address' },
-    { name: 'amount', type: 'uint256' },
-    { name: 'processorTip', type: 'uint256' },
-    { name: 'proverTip', type: 'uint256' },
-    { name: 'randomness', type: 'uint256' },
-  ],
-} as const;
-
-const PROVER_CLAIM_ARGS_ABI = [
-  {
-    name: 'args',
-    type: 'tuple',
-    components: [
-      WITHDRAW_CONTENT_TUPLE,
-      { name: 'checkpointNumber', type: 'uint256' },
-      { name: 'withdrawalId', type: 'bytes32' },
-      { name: 'teeSignature', type: 'bytes' },
-    ],
-  },
-] as const;
 
 /** Build a `OxidePortal.processProverClaims` request for a single withdrawal published in `txHash`'s burn tx.
  *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
@@ -75,7 +50,7 @@ export async function buildProverClaim(
     claimProofLength: args.proofLength,
   });
 
-  const claimData = encodeProverClaimData({
+  const claimArgs = buildProverClaimArgs({
     l1Recipient: inputs.l1Recipient,
     amount: inputs.amount,
     processorTip: inputs.processorTip,
@@ -91,7 +66,7 @@ export async function buildProverClaim(
     messageLeafIndex: witness.leafIndex,
   };
   return {
-    claimData,
+    claimArgs,
     path,
     proofLength: args.proofLength,
     checkpointNumber: witness.checkpointNumber,
@@ -99,7 +74,7 @@ export async function buildProverClaim(
   };
 }
 
-export function encodeProverClaimData(args: {
+export function buildProverClaimArgs(args: {
   l1Recipient: EthAddress;
   amount: bigint;
   processorTip: bigint;
@@ -108,8 +83,8 @@ export function encodeProverClaimData(args: {
   checkpointNumber: bigint;
   withdrawalId: Hex;
   teeSignature: Hex;
-}): Hex {
-  const argsTuple = {
+}): ProverClaimArgs {
+  return {
     content: {
       recipient: args.l1Recipient.toString() as Hex,
       amount: args.amount,
@@ -121,5 +96,4 @@ export function encodeProverClaimData(args: {
     withdrawalId: args.withdrawalId,
     teeSignature: args.teeSignature,
   };
-  return (WITHDRAW_SELECTOR + encodeAbiParameters(PROVER_CLAIM_ARGS_ABI, [argsTuple]).slice(2)) as Hex;
 }

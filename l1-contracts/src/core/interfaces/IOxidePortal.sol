@@ -59,7 +59,7 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit, IFirstProverCaptur
 
   /// @notice Arguments for a withdraw-shape prover claim. `checkpointNumber` is the archive anchor
   ///         of the TEE finalization signature — can be different from the message's own
-  ///         checkpoint, which the Pool carries as `ProverClaim.checkpointNumber`.
+  ///         checkpoint, which the Portal carries as `ProverClaim.checkpointNumber`.
   struct ProverClaimArgs {
     WithdrawContent content;
     uint256 checkpointNumber;
@@ -115,6 +115,20 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit, IFirstProverCaptur
   function freeze() external;
 
   function withdraw(WithdrawArgs calldata _args) external;
+
+  /// @notice Permissionless entrypoint for finalising a tipped withdrawal.
+  function processWithdrawal(WithdrawArgs calldata _args) external returns (uint256 processorTip);
+
+  /// @notice Permissionless entrypoint for finalising a tipped frozen-notes refund.
+  function processRefundFrozenNotes(RefundFrozenNotesArgs calldata _args) external returns (uint256 processorTip);
+
+  /// @notice Permissionless entrypoint for finalising a tipped frozen-deposit refund.
+  function processRefundFrozenDeposit(RefundFrozenDepositArgs calldata _args) external returns (uint256 processorTip);
+
+  /// @notice Permissionless entrypoint for finalising a tipped unprocessed-deposit refund.
+  function processRefundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args)
+    external
+    returns (uint256 processorTip);
 
   /**
    * @notice Refund directly from notes proven against a frozen archive.

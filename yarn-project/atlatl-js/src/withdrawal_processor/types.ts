@@ -3,6 +3,8 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
+import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+
 import type { Hex } from 'viem';
 
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
@@ -20,10 +22,10 @@ export interface DecodedMessage {
   withdrawalIndex: number;
 }
 
-export type BuildProcessDataResult =
+export type BuildProcessArgsResult =
   | {
       status: 'success';
-      processData: Hex;
+      processArgs: WithdrawArgs;
     }
   | {
       status: 'error';
@@ -36,11 +38,11 @@ export type BuildProcessDataResult =
 
 export interface PortalAdaptor {
   decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
-  buildProcessData(
+  buildProcessArgs(
     tx: TxRef,
     message: DiscoveredMessage,
     portal: PortalContext,
-  ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
+  ): BuildProcessArgsResult | Promise<BuildProcessArgsResult>;
 }
 
 export interface WithdrawalPolicy {
@@ -95,11 +97,11 @@ interface WithdrawalJobBase {
 // optional fields? This is type system torture.
 export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'discovered'; message: DiscoveredMessage })
-  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processArgs: WithdrawArgs })
+  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processArgs: WithdrawArgs })
+  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processArgs: WithdrawArgs })
   // Parked by operator policy (tip below the configured minimum). Terminal for this process. A restart re-screens them.
-  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; processArgs: WithdrawArgs })
   | (WithdrawalJobBase & {
       status: 'failed';
       message: DiscoveredMessage;

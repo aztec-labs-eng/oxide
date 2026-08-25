@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  BuildProcessDataResult,
+  BuildProcessArgsResult,
   DecodedMessage,
   DiscoveredMessage,
   ObservedTx,
@@ -20,11 +20,11 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     return this.adaptor.decodeMessages(tx, portal);
   }
 
-  async buildProcessData(
+  async buildProcessArgs(
     tx: TxRef,
     message: DiscoveredMessage,
     portalContext: PortalContext,
-  ): Promise<BuildProcessDataResult> {
+  ): Promise<BuildProcessArgsResult> {
     let compliant: boolean;
     try {
       compliant = await this.isCompliant(message.l1Recipient);
@@ -36,6 +36,6 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     if (!compliant) {
       return { status: 'error', reason: `Recipient ${message.l1Recipient} failed sanctions screening` };
     }
-    return await this.adaptor.buildProcessData(tx, message, portalContext);
+    return await this.adaptor.buildProcessArgs(tx, message, portalContext);
   }
 }

@@ -88,20 +88,12 @@ abstract contract ProverClaimBase is OxidePortalBase {
     (bytes32 root, bytes32[] memory path) = _buildPath(messageHash, LEAF_INDEX, PATH_LENGTH);
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
 
-    bytes memory claimData = abi.encodePacked(
-      IOxidePortal.withdraw.selector,
-      abi.encode(
-        IOxidePortal.ProverClaimArgs({
-          content: _content,
-          checkpointNumber: CHECKPOINT_NUMBER,
-          withdrawalId: WITHDRAWAL_ID,
-          teeSignature: _teeSignature
-        })
-      )
-    );
+    IOxidePortal.ProverClaimArgs memory claimArgs = IOxidePortal.ProverClaimArgs({
+      content: _content, checkpointNumber: CHECKPOINT_NUMBER, withdrawalId: WITHDRAWAL_ID, teeSignature: _teeSignature
+    });
 
     claim = ProverClaimLib.ProverClaim({
-      claimData: claimData,
+      claimArgs: claimArgs,
       path: path,
       proofLength: PROOF_LENGTH,
       checkpointNumber: CHECKPOINT_NUMBER,

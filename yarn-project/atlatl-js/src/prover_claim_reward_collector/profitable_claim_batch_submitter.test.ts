@@ -23,7 +23,18 @@ const SENDER = EthAddress.random();
 
 // Structurally valid claim: it goes through toProverClaimArgs on the way to the quote.
 const proverClaim = () => ({
-  claimData: '0x' as const,
+  claimArgs: {
+    content: {
+      recipient: SENDER.toString(),
+      amount: 1n,
+      processorTip: 0n,
+      proverTip: 1n,
+      randomness: 0n,
+    },
+    checkpointNumber: 10n,
+    withdrawalId: `0x${'00'.repeat(32)}` as const,
+    teeSignature: '0x' as const,
+  },
   path: [],
   proofLength: 3n,
   checkpointNumber: CheckpointNumber(10),

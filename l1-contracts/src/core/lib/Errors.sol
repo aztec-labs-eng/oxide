@@ -37,7 +37,6 @@ library Errors {
   error OxidePortal__InvalidFrozenDepositRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__DirectCallTipped();
-  error OxidePortal__UnsupportedOperation(bytes4 selector);
   error OxidePortal__ContextMismatch();
   error OxidePortal__InvalidProver();
   error OxidePortal__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
@@ -69,7 +68,4 @@ library Errors {
   error TEERegistration__UnapprovedTEEPcr0(bytes32 pcr0Hash);
   error TEERegistration__StaleTEEAttestation();
   error TEERegistration__InvalidTEERegistrationUserData();
-
-  // ── Decoder ──
-  error Decoder__ProcessDataTooShort();
 }

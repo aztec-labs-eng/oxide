@@ -10,7 +10,7 @@ import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
-  BuildProcessDataResult,
+  BuildProcessArgsResult,
   DecodedMessage,
   DiscoveredMessage,
   ObservedTx,
@@ -95,11 +95,11 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     });
   }
 
-  async buildProcessData(
+  async buildProcessArgs(
     tx: TxRef,
     message: DiscoveredMessage,
     portalContext: PortalContext,
-  ): Promise<BuildProcessDataResult> {
+  ): Promise<BuildProcessArgsResult> {
     try {
       // Re-check the freeze boundary against the current snapshot rather than the one seen at discovery:
       // a freeze can land between a withdrawal's discovery and its finalization.
@@ -125,7 +125,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       );
       return {
         status: 'success',
-        processData: request.processData,
+        processArgs: request.args,
       };
     } catch (error: any) {
       // Deterministic refusals (enclave application-level rejects, inconsistent witness inputs) are permanent;

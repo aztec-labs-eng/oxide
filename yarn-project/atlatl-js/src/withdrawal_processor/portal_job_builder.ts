@@ -8,7 +8,7 @@ import { L2ToL1MembershipWitness, getL2ToL1MessageLeafId } from '@aztec/stdlib/m
 
 import {
   Binding,
-  BuildProcessDataResult,
+  BuildProcessArgsResult,
   DecodedMessage,
   DiscoveryCursor,
   FailedWithdrawalJob,
@@ -188,7 +188,7 @@ export class PortalJobBuilder {
     const adaptor = this.adaptors.get(portalId(job.portal.l1Portal))!;
 
     let membershipWitness: L2ToL1MembershipWitness | undefined;
-    let buildResult: BuildProcessDataResult;
+    let buildResult: BuildProcessArgsResult;
     try {
       membershipWitness = await this.options.node.getL2ToL1MembershipWitness(
         job.tx.txHash,
@@ -205,7 +205,7 @@ export class PortalJobBuilder {
         );
       }
 
-      buildResult = await adaptor.buildProcessData(job.tx, job.message, job.portal);
+      buildResult = await adaptor.buildProcessArgs(job.tx, job.message, job.portal);
     } catch (error) {
       // A witness throw means the node's epoch data disagrees with the discovery-validated message index
       // (node inconsistency or a mid-reorg read); an adaptor throw is network/unexpected. Both are transient,
@@ -230,7 +230,7 @@ export class PortalJobBuilder {
 
     return {
       ...job,
-      processData: buildResult.processData,
+      processArgs: buildResult.processArgs,
       message,
       status: 'proven',
     };

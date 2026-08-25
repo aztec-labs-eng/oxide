@@ -13,7 +13,18 @@ const POLL_MS = 5;
 
 // Structurally valid claim: goes through toProverClaimArgs + encodeFunctionData with the real PoolAbi.
 const claim: ProverClaim = {
-  claimData: '0x',
+  claimArgs: {
+    content: {
+      recipient: '0x0000000000000000000000000000000000000001',
+      amount: 0n,
+      processorTip: 0n,
+      proverTip: 0n,
+      randomness: 0n,
+    },
+    checkpointNumber: 1n,
+    withdrawalId: '0x0000000000000000000000000000000000000000000000000000000000000000',
+    teeSignature: '0x',
+  },
   path: [],
   proofLength: 1n,
   checkpointNumber: CheckpointNumber(1),

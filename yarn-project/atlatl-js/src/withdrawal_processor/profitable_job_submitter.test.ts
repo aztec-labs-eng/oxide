@@ -4,8 +4,11 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { type Hex, maxUint256 } from 'viem';
+import { decodeFunctionData, maxUint256 } from 'viem';
 
 import { MAX_ITEMS_PER_BATCH } from '../batch_selection.js';
 import { ProfitableJobSubmitter } from './profitable_job_submitter.js';
@@ -13,7 +16,23 @@ import { CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJo
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 const DEFERRAL_BACKOFF_MS = 30_000;
-const processDataForTip = (tip: bigint): Hex => `0x${tip.toString(16)}`;
+
+const fakeProcessArgs = (processorTip: bigint): WithdrawArgs => ({
+  content: {
+    recipient: '0x0000000000000000000000000000000000000001',
+    amount: 0n,
+    processorTip,
+    proverTip: 0n,
+    randomness: 0n,
+  },
+  epochNumber: 0n,
+  numCheckpointsInEpoch: 0n,
+  leafIndex: 0n,
+  path: [],
+  checkpointNumber: 0n,
+  withdrawalId: '0x0000000000000000000000000000000000000000000000000000000000000000',
+  teeSignature: '0x',
+});
 
 /** Pin the clock past a Portal's backoff window so the next poll re-evaluates an unchanged set. */
 const advanceClockPastBackoff = () => {
@@ -42,7 +61,8 @@ describe('ProfitableJobSubmitter', () => {
   const poolSimulation =
     (succeeds: (tip: bigint) => boolean) =>
     (args: any): Promise<{ result: any }> => {
-      const tip = BigInt(args[1]);
+      const decoded = decodeFunctionData({ abi: OxidePortalAbi, data: args[1] });
+      const tip = BigInt((decoded.args![0] as WithdrawArgs).content.processorTip);
       if (!succeeds(tip)) {
         return Promise.reject(new Error('Portal call reverted'));
       }
@@ -70,14 +90,14 @@ describe('ProfitableJobSubmitter', () => {
       leafId: opts.leafId ?? 1n,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
-    processData: processDataForTip(opts.tip ?? 300_000n),
+    processArgs: fakeProcessArgs(opts.tip ?? 300_000n),
     updatedAt: 0,
     retries: 0,
   });
 
   const portalConfig = (policy: Partial<WithdrawalPolicy> = {}): PortalConfig => ({
     context,
-    adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
+    adaptor: { decodeMessages: () => [], buildProcessArgs: () => ({ status: 'error' }) },
     policy,
   });
 
@@ -129,7 +149,7 @@ describe('ProfitableJobSubmitter', () => {
     const job = {
       ...discovered,
       status,
-      processData: processDataForTip(opts.tip ?? 300_000n),
+      processArgs: fakeProcessArgs(opts.tip ?? 300_000n),
       message: {
         ...discovered.message,
         leafId: opts.leafId ?? 1n,

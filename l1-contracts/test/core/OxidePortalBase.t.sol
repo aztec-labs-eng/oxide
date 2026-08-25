@@ -12,7 +12,6 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -628,7 +627,7 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(_teePk, _finalDigest(p))
     });
 
-    processData = abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args));
+    processData = abi.encodeCall(IOxidePortal.processWithdrawal, (args));
   }
 
   function _buildRefundFrozenNotes(
@@ -652,6 +651,6 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, _nullifiers))
     });
 
-    processData = abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args));
+    processData = abi.encodeCall(IOxidePortal.processRefundFrozenNotes, (args));
   }
 }

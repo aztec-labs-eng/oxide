@@ -21,6 +21,7 @@ import { CertManagerAbi } from './abis/CertManager.js';
 import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
+import { type ProverClaimArgs } from './pool.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export interface ProverClaimWitness {
@@ -29,7 +30,7 @@ export interface ProverClaimWitness {
 }
 
 export interface ProverClaim {
-  claimData: Hex;
+  claimArgs: ProverClaimArgs;
   path: Hex[];
   proofLength: bigint;
   checkpointNumber: CheckpointNumber;
@@ -44,7 +45,7 @@ export interface FirstProverRecordedEvent {
 
 export function toProverClaimArgs(claim: ProverClaim) {
   return {
-    claimData: claim.claimData,
+    claimArgs: claim.claimArgs,
     path: claim.path,
     proofLength: claim.proofLength,
     checkpointNumber: BigInt(claim.checkpointNumber),
