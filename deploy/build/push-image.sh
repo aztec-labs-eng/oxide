@@ -35,7 +35,7 @@ if oxide::ecr_tag_exists "$repo" "$TAG"; then
 fi
 
 docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1 \
-  || oxide::die "image ${LOCAL_IMAGE} is not built — run 'oxide build' (or 'oxide build --images-only')."
+  || oxide::die "image ${LOCAL_IMAGE} is neither in ECR nor built locally — run 'oxide build --remote --env <e>' (or build here: 'oxide build --images-only')."
 
 docker tag "$LOCAL_IMAGE" "${REMOTE_URI}:${TAG}"
 oxide::log "== Push ${REMOTE_URI}:${TAG} =="
