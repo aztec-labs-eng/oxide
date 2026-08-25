@@ -55,7 +55,7 @@ export class BatchPublisher {
   }
 
   private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
-    const args = [portal.context.l1Portal.toString(), claims.map(toProverClaimArgs)] as const;
+    const args = [claims.map(toProverClaimArgs)] as const;
 
     const contract = this.options.pool.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();

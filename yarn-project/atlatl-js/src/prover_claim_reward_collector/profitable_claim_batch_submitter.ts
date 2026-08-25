@@ -131,11 +131,10 @@ export class ProfitableClaimBatchSubmitter {
    * `processProverClaims` reverts the whole tx on a repeated claim, so it must never reach a batch.
    */
   async #dropAlreadyClaimed(id: string, claims: PendingProverClaim[]): Promise<PendingProverClaim[]> {
-    const portal = this.portals.get(id)!;
     const checked = await Promise.all(
       claims.map(async claim => ({
         claim,
-        claimed: await this.options.pool.claimed(portal.context.l1Portal, claim.claim.epochNumber, claim.claim.leafId),
+        claimed: await this.options.pool.claimed(claim.claim.epochNumber, claim.claim.leafId),
       })),
     );
     const claimed = checked.filter(entry => entry.claimed).map(entry => entry.claim);
@@ -229,10 +228,7 @@ export class ProfitableClaimBatchSubmitter {
       if (subset.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
-      const args = [
-        portal.context.l1Portal.toString(),
-        subset.map(claim => toProverClaimArgs(claim.assembled!)),
-      ] as const;
+      const args = [subset.map(claim => toProverClaimArgs(claim.assembled!))] as const;
       // A non-zero gas price makes the node check the sender's balance, so override it.
       const totalGas = await poolContract.estimateGas.processProverClaims(args, {
         account,

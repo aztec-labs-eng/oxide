@@ -57,7 +57,7 @@ library ProverClaimLib {
     address _prover,
     ProverClaim calldata _claim,
     ChainEnv memory _env,
-    mapping(address => mapping(uint256 => mapping(uint256 => bool))) storage _claimed,
+    mapping(uint256 => mapping(uint256 => bool)) storage _claimed,
     mapping(uint256 => address) storage _firstProver
   ) internal returns (uint256 tip) {
     bytes32 messageContent;
@@ -78,12 +78,11 @@ library ProverClaimLib {
     // The unique id for the message. This won't change even when the epoch is extended.
     // Match the implementation in `Outbox.sol`.
     uint256 leafId = (1 << _claim.path.length) + _claim.witness.messageLeafIndex;
-    address portalAddress = address(_portal);
     require(
-      !_claimed[portalAddress][_claim.witness.epochNumber][leafId],
-      Errors.ProverClaim__ClaimAlreadyTracked(portalAddress, _claim.witness.epochNumber, leafId)
+      !_claimed[_claim.witness.epochNumber][leafId],
+      Errors.ProverClaim__ClaimAlreadyTracked(address(_portal), _claim.witness.epochNumber, leafId)
     );
-    _claimed[portalAddress][_claim.witness.epochNumber][leafId] = true;
+    _claimed[_claim.witness.epochNumber][leafId] = true;
   }
 
   /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify that

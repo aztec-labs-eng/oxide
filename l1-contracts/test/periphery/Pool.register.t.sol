@@ -16,10 +16,10 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice `Pool.registerPortal` covers the three invariants enforced at registration: caller is
-///         the Pool owner, the Portal points at this Pool, and the underlying token is not yet
-///         claimed by another registered Portal. Each test starts from a fresh, *unregistered*
-///         Pool so the happy path lands cleanly — the base contract registers the default Pool
-///         in `setUp`, so we deploy a sibling Pool here and exercise its register flow.
+///         the Pool owner, the Portal points at this Pool, and no Portal is registered yet. Each
+///         test starts from a fresh, *unregistered* Pool so the happy path lands cleanly — the
+///         base contract registers the default Pool in `setUp`, so we deploy a sibling Pool here
+///         and exercise its register flow.
 contract PoolRegisterTest is OxidePortalBase {
   Pool internal unregisteredPool;
 
@@ -36,10 +36,8 @@ contract PoolRegisterTest is OxidePortalBase {
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(targetPortal)));
 
-    assertEq(address(unregisteredPool.$portalFor(targetPortal.UNDERLYING())), address(targetPortal));
-    assertEq(
-      address(unregisteredPool.$tokenOf(ITippedPortal(address(targetPortal)))), address(targetPortal.UNDERLYING())
-    );
+    assertEq(address(unregisteredPool.$portal()), address(targetPortal));
+    assertEq(address(unregisteredPool.$token()), address(targetPortal.UNDERLYING()));
   }
 
   function test_GivenNonOwnerCallsRegister_WhenRegisterPortalIsCalled_ThenReverts() external {
@@ -56,17 +54,16 @@ contract PoolRegisterTest is OxidePortalBase {
     unregisteredPool.registerPortal(ITippedPortal(address(portal)));
   }
 
-  function test_GivenTokenAlreadyClaimed_WhenRegisterPortalIsCalled_ThenAlreadyRegisteredReverts() external {
-    // Two Portals over the *same* underlying token, both pointing at `unregisteredPool`. Register
-    // the first; the second must be rejected with `PortalAlreadyRegisteredForToken`.
-    TestERC20 sharedToken = new TestERC20("Shared", "SH", OWNER);
-    OxidePortal first = _buildPortal(address(unregisteredPool), address(sharedToken));
-    OxidePortal second = _buildPortal(address(unregisteredPool), address(sharedToken));
+  function test_GivenPortalAlreadyRegistered_WhenRegisterPortalIsCalled_ThenAlreadyRegisteredReverts() external {
+    // Two Portals, both pointing at `unregisteredPool`. Register the first; the second must be
+    // rejected with `PortalAlreadyRegistered` — the Pool serves exactly one Portal.
+    OxidePortal first = _buildPortal(address(unregisteredPool), address(new TestERC20("One", "T1", OWNER)));
+    OxidePortal second = _buildPortal(address(unregisteredPool), address(new TestERC20("Two", "T2", OWNER)));
 
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(first)));
 
-    vm.expectRevert(Errors.Pool__PortalAlreadyRegisteredForToken.selector);
+    vm.expectRevert(Errors.Pool__PortalAlreadyRegistered.selector);
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(second)));
   }

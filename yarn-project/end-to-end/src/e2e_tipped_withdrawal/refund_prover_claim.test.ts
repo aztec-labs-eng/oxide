@@ -88,7 +88,7 @@ describe('Refund prover claim', () => {
       expect(Number(proverClaim.checkpointNumber)).toBe(Number(burnCheckpoint));
 
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(portal.portal.address, [proverClaim], { waitForReceipt: true });
+      await proverPool.processProverClaims([proverClaim], { waitForReceipt: true });
 
       expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
     },

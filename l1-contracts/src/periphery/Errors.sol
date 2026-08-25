@@ -27,7 +27,7 @@ library Errors {
   // ── Pool ──
   error Pool__InvalidToken();
   error Pool__InvalidProver();
-  error Pool__PortalAlreadyRegisteredForToken();
+  error Pool__PortalAlreadyRegistered();
   error Pool__WrongRewardPool();
   error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);

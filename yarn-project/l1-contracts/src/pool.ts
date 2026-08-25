@@ -63,8 +63,8 @@ export class PoolContract {
     return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)], options));
   }
 
-  async claimed(portal: EthAddress, epoch: EpochNumber, leafId: bigint): Promise<boolean> {
-    return await this.pool.read.$claimed([portal.toString(), BigInt(epoch), leafId]);
+  async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
+    return await this.pool.read.$claimed([BigInt(epoch), leafId]);
   }
 
   async getFirstProverRecordedEvents({
@@ -98,15 +98,8 @@ export class PoolContract {
     return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
   }
 
-  async processProverClaims(
-    portal: EthAddress,
-    claims: ProverClaim[],
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
-      cw => cw.processProverClaims([portal.toString(), claims.map(toProverClaimArgs)]),
-      options,
-    );
+  async processProverClaims(claims: ProverClaim[], options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this._writeToPool(cw => cw.processProverClaims([claims.map(toProverClaimArgs)]), options);
   }
 
   // ─── write plumbing ────────────────────────────────────────────────────────────────────────

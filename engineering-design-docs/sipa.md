@@ -328,7 +328,7 @@ contract SIPA {
             swept = true;
         }
 
-        // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
+        // Deposit the full balance of the output token; the pool rejects tokens its portal cannot take.
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
 

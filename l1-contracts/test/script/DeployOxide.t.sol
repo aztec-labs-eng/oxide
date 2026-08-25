@@ -8,7 +8,6 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -88,8 +87,8 @@ contract DeployOxideTest is OxidePortalBase {
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
     Pool pool = Pool(d.pool);
-    assertEq(address(pool.$portalFor(IERC20(address(underlying)))), d.portal);
-    assertEq(address(pool.$tokenOf(ITippedPortal(d.portal))), address(underlying));
+    assertEq(address(pool.$portal()), d.portal);
+    assertEq(address(pool.$token()), address(underlying));
     assertEq(pool.owner(), address(0));
   }
 
