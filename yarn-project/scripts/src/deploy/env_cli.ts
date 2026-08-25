@@ -23,6 +23,11 @@ import {
 } from './environment_destroy.js';
 import { fundEnvironment } from './funding.js';
 import { preflight } from './preflight.js';
+import {
+  DEPLOY_SOURCE_COMMIT_ENV,
+  requireCleanDeploymentStart,
+  requirePinnedDeploymentSource,
+} from './source_policy.js';
 import { fundFpc } from './steps/fund_fpc.js';
 import { publishDeployment } from './steps/publish_manifest.js';
 import { ensureUniswapPool } from './steps/uniswap_pool.js';
@@ -31,7 +36,8 @@ import { prefixedLineWriter, walkWaves } from './wave_runner.js';
 
 const DEFAULT_WAIT_MINUTES = 10;
 
-const OXIDE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'deploy', 'oxide');
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+const OXIDE = path.join(REPO_ROOT, 'deploy', 'oxide');
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
@@ -270,14 +276,27 @@ async function apply(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const envFile = parseStringFlag(argv, 'env-file');
   const loaded = envFile ? loadDeploymentEnvFile(envFile) : new Set<string>();
+  const priorPinnedCommit = process.env[DEPLOY_SOURCE_COMMIT_ENV];
   try {
-    await applyLoaded(argv, env, envFile !== undefined);
+    const pinnedCommit = requireCleanDeploymentStart(REPO_ROOT).commit;
+    process.env[DEPLOY_SOURCE_COMMIT_ENV] = pinnedCommit;
+    await applyLoaded(argv, env, envFile !== undefined, pinnedCommit);
   } finally {
+    if (priorPinnedCommit === undefined) {
+      delete process.env[DEPLOY_SOURCE_COMMIT_ENV];
+    } else {
+      process.env[DEPLOY_SOURCE_COMMIT_ENV] = priorPinnedCommit;
+    }
     clearLoadedEnvironment(loaded);
   }
 }
 
-async function applyLoaded(argv: readonly string[], env: Env, suppliedManualInputs: boolean): Promise<void> {
+async function applyLoaded(
+  argv: readonly string[],
+  env: Env,
+  suppliedManualInputs: boolean,
+  pinnedCommit: string,
+): Promise<void> {
   const versionFlag = parseStringFlag(argv, 'version');
   if (versionFlag && process.env.DEPLOY_VERSION && versionFlag !== process.env.DEPLOY_VERSION) {
     throw new Error('--version and DEPLOY_VERSION disagree');
@@ -319,7 +338,9 @@ async function applyLoaded(argv: readonly string[], env: Env, suppliedManualInpu
   await walkWaves(
     serial ? nodes.map(n => [n]) : wavesOf(nodes).flatMap(splitOutInteractive),
     async wave => {
+      requirePinnedDeploymentSource(REPO_ROOT, pinnedCommit);
       await preflight(preconditionsOf(wave, env, version), [], { log });
+      requirePinnedDeploymentSource(REPO_ROOT, pinnedCommit);
     },
     async (wave, done) => {
       const failures = await runWave(wave, env, version, suppliedManualInputs, nodes.length, done);
@@ -328,6 +349,7 @@ async function applyLoaded(argv: readonly string[], env: Env, suppliedManualInpu
           `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,
         );
       }
+      requirePinnedDeploymentSource(REPO_ROOT, pinnedCommit);
     },
   );
   log(`\nApplied ${nodes.length} nodes to '${env}'.`);

@@ -60,6 +60,82 @@ module "github_oidc" {
   }
 }
 
+# The throwaway image-builder instance (`oxide build --remote`). World-owned because the builder
+# pushes to every tree's ECR repos, which all follow the oxide-*-<env> name pattern; the pattern
+# grant keeps this root free of any dependency on the trees that apply after it.
+data "aws_iam_policy_document" "builder_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "builder" {
+  statement {
+    sid       = "EcrAuth"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "EcrPushPull"
+    actions = [
+      "ecr:DescribeImages",
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchGetImage",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+    ]
+    resources = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/oxide-*-${var.env_name}"]
+  }
+  statement {
+    sid       = "TokenHandoff"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/oxide/${var.env_name}/builder/*"]
+  }
+  statement {
+    sid = "SsmCommandOutput"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "logs:DescribeLogGroups",
+      "logs:DescribeLogStreams",
+    ]
+    resources = [
+      "arn:aws:logs:${local.region}:${local.account_id}:log-group:/aws/ssm/*",
+      "arn:aws:logs:${local.region}:${local.account_id}:log-group:/aws/ssm/*:*",
+    ]
+  }
+}
+
+resource "aws_iam_role" "builder" {
+  name               = "oxide-builder-${var.env_name}"
+  description        = "Instance role for throwaway oxide image builders (oxide build --remote)."
+  assume_role_policy = data.aws_iam_policy_document.builder_trust.json
+}
+
+resource "aws_iam_role_policy" "builder" {
+  name   = "builder"
+  role   = aws_iam_role.builder.id
+  policy = data.aws_iam_policy_document.builder.json
+}
+
+resource "aws_iam_role_policy_attachment" "builder_ssm_core" {
+  role       = aws_iam_role.builder.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "builder" {
+  name = "oxide-builder-${var.env_name}"
+  role = aws_iam_role.builder.name
+}
+
 # The env CMK. World-owned because every tree encrypts under it: protocol buckets and slots read it
 # by alias, and the env-wide secret slots below are its first world-side tenants.
 data "aws_iam_policy_document" "kms" {
@@ -122,6 +198,14 @@ module "shared_config" {
     "shared/kms-alias" = {
       description = "App CMK alias."
       value       = module.kms.alias_name
+    }
+    "shared/builder/instance-profile-name" = {
+      description = "Instance profile for throwaway oxide image builders (oxide build --remote)."
+      value       = aws_iam_instance_profile.builder.name
+    }
+    "shared/builder/role-arn" = {
+      description = "Role ARN for throwaway oxide image builders; the deploy role may pass only this builder identity."
+      value       = aws_iam_role.builder.arn
     }
   }
 }

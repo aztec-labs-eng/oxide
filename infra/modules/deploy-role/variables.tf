@@ -47,6 +47,12 @@ variable "ecr_repository_arns" {
   type        = list(string)
 }
 
+variable "readonly_ecr_repository_arns" {
+  description = "Additional ECR repository ARNs the role may inspect but never push to."
+  type        = list(string)
+  default     = []
+}
+
 variable "manifest_bucket_arn" {
   description = "ARN of the env manifest S3 bucket."
   type        = string
@@ -60,6 +66,12 @@ variable "cloudfront_distribution_arns" {
 variable "host_role_arn" {
   description = "ARN of the EC2 host role the deploy role may PassRole to ec2.amazonaws.com."
   type        = string
+}
+
+variable "builder_role_arn" {
+  description = "ARN of the throwaway remote-builder role the deploy role may PassRole to EC2."
+  type        = string
+  default     = ""
 }
 
 variable "fleet_bucket_arn" {

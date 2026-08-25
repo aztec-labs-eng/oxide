@@ -381,6 +381,9 @@ export class ProtocolVersionState {
   ecrRegistrarUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-registrar-uri'));
   }
+  builderInstanceProfile(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('builder/instance-profile-name'));
+  }
   teeHostInstanceProfileArn(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('tee-host/instance-profile-arn'));
   }

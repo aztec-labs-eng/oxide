@@ -43,6 +43,7 @@ locals {
   lambda_arn     = "arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-tee-*"
   events_arn     = "arn:aws:events:${var.region}:${var.account_id}:rule/oxide-tee-*"
   alarm_arn      = "arn:aws:cloudwatch:${var.region}:${var.account_id}:alarm:oxide-tee-*"
+  ssm_log_arn    = "arn:aws:logs:${var.region}:${var.account_id}:log-group:/aws/ssm/AWS-RunShellScript"
   slr_arn        = "arn:aws:iam::${var.account_id}:role/aws-service-role/*"
 }
 
@@ -72,6 +73,23 @@ data "aws_iam_policy_document" "artifacts" {
       "ecr:PutImage",
     ]
     resources = var.ecr_repository_arns
+  }
+
+  dynamic "statement" {
+    for_each = length(var.readonly_ecr_repository_arns) > 0 ? [1] : []
+    content {
+      sid    = "EcrReadOnly"
+      effect = "Allow"
+      actions = [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:DescribeImages",
+        "ecr:DescribeRepositories",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:ListImages",
+      ]
+      resources = var.readonly_ecr_repository_arns
+    }
   }
 
   statement {
@@ -196,6 +214,21 @@ data "aws_iam_policy_document" "compute" {
     }
   }
 
+  dynamic "statement" {
+    for_each = var.builder_role_arn == "" ? [] : [1]
+    content {
+      sid       = "SsmSendCommandToBuilders"
+      effect    = "Allow"
+      actions   = ["ssm:SendCommand"]
+      resources = [local.instance_arn]
+      condition {
+        test     = "StringEquals"
+        variable = "ssm:resourceTag/oxide:role"
+        values   = ["builder"]
+      }
+    }
+  }
+
   statement {
     sid    = "SsmCommandStatus"
     effect = "Allow"
@@ -206,6 +239,30 @@ data "aws_iam_policy_document" "compute" {
       "ssm:DescribeInstanceInformation",
     ]
     resources = ["*"] # SSM command-status APIs do not support resource-level scoping.
+  }
+
+  dynamic "statement" {
+    for_each = var.builder_role_arn == "" ? [] : [1]
+    content {
+      sid       = "SsmBuilderLogDiscovery"
+      effect    = "Allow"
+      actions   = ["logs:DescribeLogGroups"]
+      resources = ["*"] # DescribeLogGroups does not support resource-level scoping.
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.builder_role_arn == "" ? [] : [1]
+    content {
+      sid    = "SsmBuilderLogRead"
+      effect = "Allow"
+      actions = [
+        "logs:DescribeLogStreams",
+        "logs:FilterLogEvents",
+        "logs:GetLogEvents",
+      ]
+      resources = [local.ssm_log_arn, "${local.ssm_log_arn}:*"]
+    }
   }
 
   statement {
@@ -270,6 +327,21 @@ data "aws_iam_policy_document" "compute" {
     }
   }
 
+  dynamic "statement" {
+    for_each = var.builder_role_arn == "" ? [] : [1]
+    content {
+      sid       = "Ec2ManageBuilders"
+      effect    = "Allow"
+      actions   = ["ec2:TerminateInstances", "ec2:StopInstances", "ec2:StartInstances"]
+      resources = [local.instance_arn]
+      condition {
+        test     = "StringEquals"
+        variable = "ec2:ResourceTag/oxide:role"
+        values   = ["builder"]
+      }
+    }
+  }
+
   statement {
     sid       = "PassHostRole"
     effect    = "Allow"
@@ -279,6 +351,21 @@ data "aws_iam_policy_document" "compute" {
       test     = "StringEquals"
       variable = "iam:PassedToService"
       values   = ["ec2.amazonaws.com"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.builder_role_arn == "" ? [] : [1]
+    content {
+      sid       = "PassBuilderRole"
+      effect    = "Allow"
+      actions   = ["iam:PassRole"]
+      resources = [var.builder_role_arn]
+      condition {
+        test     = "StringEquals"
+        variable = "iam:PassedToService"
+        values   = ["ec2.amazonaws.com"]
+      }
     }
   }
 }

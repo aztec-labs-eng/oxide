@@ -3,6 +3,7 @@ import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import type { Env } from '@oxide/deploy-lib/state.js';
 
 import type { ChildApproval } from './child_command.js';
+import { preconditions as remoteBuildPreconditions } from './remote_build.js';
 import { preconditions as fleetPreconditions } from './steps/enclave_fleet.js';
 import { preconditions as ensPreconditions } from './steps/ens.js';
 import { preconditions as registerPreconditions } from './steps/fleet_launch.js';
@@ -59,6 +60,17 @@ const ROWS: Row[] = [
     'world bootstrap --only post',
     'world bootstrap destroy --only post',
     'yes',
+  ],
+  [
+    'build:images',
+    // pre publishes the builder instance profile; the three trees create the ECR repos it pushes to.
+    // Off the critical path: it runs beside the secrets/seed/funding middle and must only finish
+    // before the first image consumer (resolver:apply, protocol:enclave-fleet, relayer:apply).
+    ['pre:bootstrap', 'protocol:bootstrap', 'resolver:bootstrap', 'relayer:bootstrap'],
+    'build --remote',
+    { none: 'images are content-addressed artifacts; the tree destroys that remove their ECR repos remove them' },
+    'none',
+    remoteBuildPreconditions,
   ],
   [
     'world:secrets',
@@ -141,7 +153,7 @@ const ROWS: Row[] = [
     'resolver:apply',
     // post:bootstrap is a data dependency: the gateway Terraform and the watcher stage read the
     // collector endpoint it publishes.
-    ['resolver:contracts', 'post:bootstrap'],
+    ['resolver:contracts', 'post:bootstrap', 'build:images'],
     'resolver apply',
     'resolver destroy',
     'none',
@@ -167,7 +179,7 @@ const ROWS: Row[] = [
     'protocol:enclave-fleet',
     // post:bootstrap is a data dependency: the version Terraform reads the collector endpoint
     // and alarms-topic handles it publishes.
-    ['protocol:l2-contracts', 'post:bootstrap'],
+    ['protocol:l2-contracts', 'post:bootstrap', 'build:images'],
     'protocol deploy --only enclave-fleet',
     TEARDOWN,
     'yes',
@@ -220,7 +232,7 @@ const ROWS: Row[] = [
   ],
   [
     'relayer:apply',
-    ['relayer:seed', 'relayer:secrets', 'env:publish-deployment', 'resolver:apply'],
+    ['relayer:seed', 'relayer:secrets', 'env:publish-deployment', 'resolver:apply', 'build:images'],
     'relayer apply',
     TEARDOWN,
     'none',
@@ -304,7 +316,11 @@ const DESTROY_ORDER: readonly (readonly [id: string, command: string, what: stri
   ['relayer-tree', 'relayer bootstrap destroy', 'the relayer tree'],
   ['resolver-tree', 'resolver bootstrap destroy', 'the resolver tree'],
   ['protocol-tree', 'protocol bootstrap destroy', 'the protocol tree'],
-  ['world-pre', 'world bootstrap destroy --only pre', 'the world pre root: deploy ledger and CI plan identity'],
+  [
+    'world-pre',
+    'world bootstrap destroy --only pre',
+    'the world pre root: deploy ledger, CI plan identity, builder identity',
+  ],
 ];
 
 export interface DestroyStep {
