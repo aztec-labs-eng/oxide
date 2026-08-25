@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {R} from "@periphery/lib/bn254/Fp.sol";
 import {NonCanonicalInput, Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
 
