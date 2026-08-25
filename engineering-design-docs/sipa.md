@@ -36,7 +36,7 @@ let recoveryAddress = to_address(recipientPublicKey + sharedSecretSalt * G);
 ```
 
 The SIPA contract can be constructed with knowledge of this `recipientCommitment` and `recoveryAddress`.
-A relayer looking to deposit funds for the recipient needs to construct the SIPA contract and call `sweep(token, relayer, subsidyManager)`, picking the subsidy manager that funds the tip subsidy for this sweep.
+A relayer looking to deposit funds for the recipient needs to construct the SIPA contract and call `sweep(token, relayer)`.
 
 ## Entities
 
@@ -250,18 +250,14 @@ The pool is pinned to a single rollup version.
 
 The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver service's trust model).
 
-Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
-The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
-A self-relayer's fee is a wash (paid out of their own deposit, received back as relayer), so the manager quotes no subsidy for fees below its configured fee floor (deployed at the sender-funded deposit fee) — a depositor-pinned fee store serving a cheap fee cannot be used to farm the subsidy budget.
-
-For more details on how the subsidy is computed see `depositSubsidy` function of [`DepositSubsidyManager`](../l1-contracts/src/periphery/DepositSubsidyManager.sol).
+Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee).
 
 A SIPA contract hands its entire balance to the pool's `relayedDeposit`:
 
 ```solidity
 interface IDepositPool {
     // Reject if amount <= deposit fee for the token, so the forwarded amount is nonzero.
-    // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
+    // Pay the relayer the deposit fee.
     // Forward the remaining amount to the token's portal; return the inbox key, index, and the
     // L2-credited amount the portal reports (net of its FPC funding cut).
     function relayedDeposit(
@@ -269,7 +265,6 @@ interface IDepositPool {
         address relayer,
         uint256 amount,
         bytes32 recipientCommitment,
-        address subsidyManager,
         address depositFeeStore
     )
         external returns (bytes32 key, uint256 index, uint256 creditedAmount);
@@ -321,8 +316,7 @@ contract SIPA {
     // alone — see "Deposit spending" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    // The relayer picks the subsidy manager the pool draws the tip subsidy from.
-    function sweep(address token, address relayer, address subsidyManager) {
+    function sweep(address token, address relayer) {
         Args memory args = fetch_clone_args();
 
         // The pool must still target the rollup version the recipient registered for.
@@ -344,7 +338,6 @@ contract SIPA {
             relayer,
             balance,
             args.recipientCommitment,
-            subsidyManager,
             args.depositFeeStore
         );
 
@@ -369,7 +362,7 @@ contract SIPA {
 
 A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the payment routing. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` splits into an identity part and a payment part: `abi.encode(recordData, beneficiaryId, recipientCommitment)` with `recordData = abi.encode(owner, User{ nameHash, l2Address, rollupVersion, publicKey, resolverOperator, resolver })` (the `resolver` field is ignored: the registry stamps the record with its latest resolution module). The identity record is the only part `AccountRegistry` ever sees — the registry stays a pure name/key directory. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to; both are payer-side routing only `RegistrationController` reads. Because the SIPA address commits to the full hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
 
-A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's registry, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
+A registration SIPA is swept through the generic `sweep(token, relayer, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's registry, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
 
 `RegistrationController.register(token, balance, registrationData, proofs)` owns everything except the name write itself: SIPA authentication, owner consent, the payment policy, and the owner-account deploy. It authenticates the caller as a genuine `RegistrationSIPA` clone whose `intentHash` commits to `registrationData` (re-derived against the registry's `registrationSIPAImplementation`), so a name is never claimed, and the funder's `NameClaim` never consumed, without a real funded deposit; requires `token == FEE_TOKEN` (the funder's input token, DAI on mainnet, so the fee cannot strand); checks `consentSig` over `keccak256(recordData, chainId, registryAddress)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner` — the consent covers only the identity record, not the payment routing, which the payer already controls unilaterally through the funded address, and binds to the registry rather than the controller so consents survive a controller roll; consumes the optional `signedTerms` and sets the schedule: valid signed terms DEFINE the fee and the minimum deposit (present-but-invalid terms revert, never fall back), absent terms use the immutable `REGISTRATION_FEE`/`REGISTRATION_MIN`; enforces `balance >= minDeposit + fee` off that schedule; resolves the allowlisted beneficiary the intent's `beneficiaryId` selects; and returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }`. Before returning it calls `AccountRegistry.registerUser(recordData, domainAuth)`, which the registry gates on `msg.sender == registrationController`, and deploys the owner's 4337 account through the factory if it has no code yet (idempotent), reusing the bootstrap key recovered for the consent check. `registerUser` is the only path that creates a user record — there is no self-service signup — and consumes the `domainAuth` claim (the `NameClaimed` event, binding `(nameHash, owner)` under the domain owner's signature — so even a compromised controller cannot register a name without an operator-issued claim) and writes the identity record, so the name resolves immediately. The registry holds no fee logic and no factory: the base performs the fee transfer and bridge from the returned `Routing`. An operator-signed `SignedTerms` over `(nameHash, owner, fee, minDeposit)`, a separate EIP-712 signature from `domainAuth` verified against the `RegistrationController` domain, single-use per nonce with a deadline, replaces both the fee and the floor with the signed values; a fully-waived grant (0/0) admits any funded deposit, and the bridge minimum still applies physically.
 
@@ -381,7 +374,7 @@ The fee beneficiary is an operator-curated allowlist on `RegistrationController`
 
 The relayer entity watches the L2 network for `SIPABroadcast` public logs of the SIPABroadcaster contract. The log is only a signal: the intent lives in the broadcast tx's public call arguments (short-lived DA the node holds until the tx finalizes). The relayer reads the metadata and the opaque payload from those arguments, decodes `(intentData, proofs)`, recomputes `intentHash = keccak256(intentData)`, predicts the SIPA address, and checks on L1 that it holds funds in one of the input tokens the Pool accepts (DAI, USDC or USDT). It is intent-agnostic: it never decodes the intent — the SIPA implementation does that on-chain.
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep(token, relayer, subsidyManager, intentData, proofs)` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep(token, relayer, intentData, proofs)` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit), receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
