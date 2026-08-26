@@ -8,6 +8,7 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {DepositRouter} from "@periphery/DepositRouter.sol";
+import {FeeLib} from "@periphery/FeeLib.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 
@@ -21,23 +22,27 @@ contract DepositRouterConstructorTest is OxidePortalBase {
     TestERC20 token = new TestERC20("Test2", "T2", OWNER);
     OxidePortal targetPortal = _buildPortal(address(token));
 
-    DepositRouter freshDepositRouter =
-      new DepositRouter(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(targetPortal)));
+    DepositRouter freshDepositRouter = new DepositRouter(
+      IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(targetPortal)), FeeLib.DEPOSIT_FEE
+    );
 
     assertEq(address(freshDepositRouter.PORTAL()), address(targetPortal));
     assertEq(address(freshDepositRouter.TOKEN()), address(targetPortal.UNDERLYING()));
+    assertEq(freshDepositRouter.DEPOSIT_FEE(), FeeLib.DEPOSIT_FEE);
   }
 
   function test_GivenZeroTokenPortal_WhenConstructed_ThenInvalidTokenReverts() external {
     FakeTippedPortal zeroTokenPortal = new FakeTippedPortal(IERC20(address(0)));
 
     vm.expectRevert(Errors.DepositRouter__InvalidToken.selector);
-    new DepositRouter(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(zeroTokenPortal)));
+    new DepositRouter(
+      IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(zeroTokenPortal)), FeeLib.DEPOSIT_FEE
+    );
   }
 
   function test_GivenZeroAccountRegistry_WhenConstructed_ThenMissingAccountRegistryReverts() external {
     vm.expectRevert(Errors.DepositRouter__MissingAccountRegistry.selector);
-    new DepositRouter(IRollup(address(rollup)), address(0), IOxidePortal(address(portal)));
+    new DepositRouter(IRollup(address(rollup)), address(0), IOxidePortal(address(portal)), FeeLib.DEPOSIT_FEE);
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

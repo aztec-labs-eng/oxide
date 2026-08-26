@@ -62,6 +62,8 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 interface DeployManifest {
   portal: string;
   depositRouter: string;
+  depositFee: string;
+  depositSwapHelper: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -268,6 +270,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     await state.setPortal(manifest.portal);
     await state.setDepositRouter(manifest.depositRouter);
+    await state.setDepositFee(manifest.depositFee);
+    await state.setDepositSwapHelper(manifest.depositSwapHelper);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
@@ -303,6 +307,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
+        `depositFee=${manifest.depositFee} depositSwapHelper=${manifest.depositSwapHelper} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor} ` +
@@ -340,6 +345,7 @@ function readManifest(): DeployManifest {
   for (const field of [
     'portal',
     'depositRouter',
+    'depositSwapHelper',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
@@ -351,6 +357,9 @@ function readManifest(): DeployManifest {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
     }
+  }
+  if (!parsed.depositFee || !/^[0-9]+$/.test(parsed.depositFee)) {
+    throw new Error(`deploy manifest ${manifestPath} missing/invalid 'depositFee': ${parsed.depositFee}`);
   }
   return parsed as DeployManifest;
 }
@@ -381,6 +390,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     etherscanKey,
     portal,
     depositRouter,
+    depositSwapHelper,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -394,6 +404,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.etherscanApiKey(),
     state.getPortal(),
     state.getDepositRouter(),
+    state.getDepositSwapHelper(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
@@ -416,6 +427,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   verifyContracts(forgeEnv, chainId, {
     portal,
     depositRouter,
+    depositSwapHelper,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -432,6 +444,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['depositRouter', 'src/periphery/DepositRouter.sol:DepositRouter'],
+    ['depositSwapHelper', 'src/periphery/Curve3PoolDepositSwapHelper.sol:Curve3PoolDepositSwapHelper'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
@@ -450,7 +463,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   ];
   for (const [field, contract] of targets) {
     const address = manifest[field];
-    if (!address) {
+    if (!address || /^0x0{40}$/.test(address)) {
       console.error(`  NOTE: no ${field} recorded — skipping.`);
       continue;
     }

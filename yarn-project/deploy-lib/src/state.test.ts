@@ -367,6 +367,8 @@ describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('deposit-router'), '0xdeposit-router');
+    ssm.seed(st.versionParam('depositFee'), '250000000000000000');
+    ssm.seed(st.versionParam('depositSwapHelper'), '0xswaphelper');
     ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
     ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
@@ -396,6 +398,8 @@ describe('VersionState.readDeployment', () => {
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
       depositRouter: '0xdeposit-router',
+      depositFee: '250000000000000000',
+      depositSwapHelper: '0xswaphelper',
       depositSubsidyManager: '0xsubsidy',
       withdrawalSubsidyManager: '0xexitsubsidy',
       l2Token: '0xl2',

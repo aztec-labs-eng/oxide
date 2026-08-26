@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, encodeFunctionData, getContract } from 'viem';
 
-import { OxidePortalAbi, DepositRouterAbi } from './artifacts.js';
+import { DepositRouterAbi, OxidePortalAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 /** Mirrors `IOxidePortal.WithdrawContent`. */
@@ -109,6 +109,11 @@ export class DepositRouterContract {
   @memoize
   async outbox(): Promise<EthAddress> {
     return EthAddress.fromString(await this.depositRouter.read.OUTBOX());
+  }
+
+  @memoize
+  async depositFee(): Promise<bigint> {
+    return await this.depositRouter.read.DEPOSIT_FEE();
   }
 
   // ─── write plumbing ────────────────────────────────────────────────────────────────────────

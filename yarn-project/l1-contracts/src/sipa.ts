@@ -11,10 +11,19 @@ export interface SweepArgs {
   intentData: Hex;
   /** Extra non-committed data the intent's `_execute` consumes; empty (`0x`) for a plain deposit. */
   proofs: Hex;
+  /** Approved helper used to swap the SIPA-held token before executing the intent. */
+  helper?: Address;
 }
 
 /** `SIPA.sweep(...)` calldata: reveals the intent, runs its executor, and routes the swept balance into the depositRouter. */
 export function encodeSweep(args: SweepArgs): Hex {
+  if (args.helper) {
+    return encodeFunctionData({
+      abi: SIPAAbi,
+      functionName: 'sweepWithHelper',
+      args: [args.token, args.relayer, args.helper, args.intentData, args.proofs],
+    });
+  }
   return encodeFunctionData({
     abi: SIPAAbi,
     functionName: 'sweep',

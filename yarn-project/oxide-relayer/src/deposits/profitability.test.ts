@@ -9,16 +9,20 @@ import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit }
 const PORTAL_TOKEN = EthAddress.random();
 const SENT_TOKEN = EthAddress.random();
 const PORTAL = EthAddress.random();
+const DEPOSIT_ROUTER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
 const TOKENS = { sentToken: SENT_TOKEN, portalToken: PORTAL_TOKEN };
 
 function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
-  const reads: { functionName: string; args: unknown[] }[] = [];
+  const reads: { address: string; functionName: string; args?: unknown[] }[] = [];
   const client = {
     reads,
-    readContract: jest.fn((call: { functionName: string; args: unknown[] }) => {
+    readContract: jest.fn((call: { address: string; functionName: string; args?: unknown[] }) => {
       reads.push(call);
+      if (call.functionName === 'DEPOSIT_FEE') {
+        return Promise.resolve(opts.fee ?? DEPOSIT_FEE);
+      }
       if (call.functionName === 'depositSubsidy') {
         return Promise.resolve(opts.subsidy ?? 0n);
       }
@@ -37,18 +41,32 @@ function callArgs(client: any, functionName: string): unknown[] {
 
 describe('estimateDepositReward', () => {
   it('adds the granted subsidy to the protocol fee', async () => {
-    const client = fakeClient({ subsidy: 400_000n });
+    const fee = 123_456n;
+    const client = fakeClient({ fee, subsidy: 400_000n });
     const reward = await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
+      {
+        publicClient: client,
+        portal: PORTAL,
+        depositRouter: DEPOSIT_ROUTER,
+        depositSubsidyManager: SUBSIDY_MANAGER,
+      },
       TOKENS,
     );
-    expect(reward).toBe(DEPOSIT_FEE + 400_000n);
+    expect(reward).toBe(fee + 400_000n);
+    expect(client.reads.find((call: { functionName: string }) => call.functionName === 'DEPOSIT_FEE')?.address).toBe(
+      DEPOSIT_ROUTER.toString(),
+    );
   });
 
   it('quotes the subsidy on the sent token with the protocol fee', async () => {
     const client = fakeClient({ subsidy: 400_000n });
     await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
+      {
+        publicClient: client,
+        portal: PORTAL,
+        depositRouter: DEPOSIT_ROUTER,
+        depositSubsidyManager: SUBSIDY_MANAGER,
+      },
       TOKENS,
     );
 

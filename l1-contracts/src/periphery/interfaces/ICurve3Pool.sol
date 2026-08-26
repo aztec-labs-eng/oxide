@@ -2,7 +2,7 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-/// @notice Call surface of the legacy Curve 3pool (DAI/USDC/USDT), as used by the DepositRouter's deposit swap.
+/// @notice Call surface used by the SIPA deposit swap helper for Curve 3pool.
 interface ICurve3Pool {
   function coins(uint256 _i) external view returns (address);
 

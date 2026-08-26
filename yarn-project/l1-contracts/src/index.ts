@@ -17,6 +17,8 @@ export {
   NitroValidatorBytecode,
   DepositRouterAbi,
   DepositRouterBytecode,
+  Curve3PoolDepositSwapHelperAbi,
+  Curve3PoolDepositSwapHelperBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   DepositSubsidyManagerAbi,

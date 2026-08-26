@@ -5,17 +5,18 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
-  OxidePortalContract,
+  DEPOSIT_FEE,
   DepositRouterContract,
+  OxidePortalContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
+  deployDepositRouter,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
   deployPlainWithdrawalExecutor,
-  deployDepositRouter,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -282,6 +283,7 @@ export class PortalFactory {
       EthAddress.fromString(context.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
       this.rollupSetup.accountRegistry,
       portal.address,
+      DEPOSIT_FEE,
     );
     const depositRouter = new DepositRouterContract(l1Client, depositRouterAddress);
     logger.info(`Deployed DepositRouter ${depositRouter.address} serving portal ${portal.address}`);

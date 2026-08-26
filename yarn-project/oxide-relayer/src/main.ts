@@ -283,6 +283,7 @@ async function startDepositRelayer(
     sipaFactory: publicConfig.sipaFactory,
     sipaBroadcaster,
     portal: publicConfig.portal,
+    depositSwapHelper: publicConfig.depositSwapHelper,
     rollupVersion: publicConfig.rollupVersion,
     priceOracle,
     chainId,

@@ -31,6 +31,7 @@ export interface DepositRelayerConfig {
   sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
+  depositSwapHelper: EthAddress;
   rollupVersion: bigint;
   chainId: bigint;
   resolverScope: ResolverScope;
@@ -134,6 +135,7 @@ export class DepositRelayer {
         sipaFactory: config.sipaFactory,
         portal: config.portal,
         portalToken,
+        depositSwapHelper: config.depositSwapHelper,
         depositSubsidyManager,
         priceOracle: config.priceOracle,
         chainId: config.chainId,

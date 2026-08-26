@@ -481,6 +481,7 @@ async function deployDepositL1(
     EthAddress.fromString(args.aztec.rollup),
     EthAddress.fromString(registry),
     portal.address,
+    DEPOSIT_FEE,
   );
   const depositRouterAddress = depositRouter.toString() as Address;
 

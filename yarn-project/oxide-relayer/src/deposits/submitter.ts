@@ -49,6 +49,8 @@ export interface DepositSweepSubmitterDeps {
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
+  /** Approved helper used when the SIPA holds a non-Portal token. */
+  depositSwapHelper: EthAddress;
   /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
   depositSubsidyManager: EthAddress;
   priceOracle: ChainlinkPriceOracle;
@@ -257,6 +259,7 @@ export class DepositSweepSubmitter {
           {
             publicClient: this.deps.publicClient,
             portal: this.deps.portal,
+            depositRouter: known.depositRouter,
             depositSubsidyManager: this.deps.depositSubsidyManager,
           },
           { sentToken: target.token, portalToken: this.deps.portalToken },
@@ -439,6 +442,7 @@ export class DepositSweepSubmitter {
         relayer: this.relayerAddress().toString(),
         intentData,
         proofs,
+        helper: target.token.equals(this.deps.portalToken) ? undefined : this.deps.depositSwapHelper.toString(),
       },
     });
   }

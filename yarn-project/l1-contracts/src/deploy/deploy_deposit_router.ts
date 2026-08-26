@@ -9,11 +9,13 @@ export async function deployDepositRouter(
   rollup: EthAddress,
   accountRegistry: EthAddress,
   portal: EthAddress,
+  depositFee: bigint,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositRouterAbi, DepositRouterBytecode, [
     rollup.toString(),
     accountRegistry.toString(),
     portal.toString(),
+    depositFee,
   ]);
   return address;
 }

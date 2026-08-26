@@ -245,7 +245,8 @@ A depositRouter is a contract that coordinates tipped withdrawals and prover cla
 
 The depositRouter is pinned to a single rollup version.
 
-The deposit fee is the immutable `FeeLib.DEPOSIT_FEE` protocol constant.
+The DepositRouter charges its immutable `DEPOSIT_FEE`, which deployment defaults through `FeeLib`.
+Changing it requires a new DepositRouter deployment, so SIPA addresses move through a `depositRouter` migration.
 
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee).
 
@@ -269,10 +270,10 @@ interface IDepositRouter {
 }
 ```
 
-The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
+The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - DepositRouter.DEPOSIT_FEE - FPC_FUNDING_CUT` on L2.
 
-The portal escrows a single token (mainnet: DAI) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
-This functionality lives in the DepositRouter rather than the SIPA contract: the DepositRouter is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
+The Portal escrows one token, and DepositRouter accepts only that token.
+SIPA can first call an approved helper when it holds a supported input token instead.
 
 ### SIPA contract
 
@@ -362,9 +363,10 @@ The fee beneficiary is an operator-curated allowlist on `RegistrationController`
 
 ### Relayer
 
-The relayer entity watches the L2 network for `SIPABroadcast` public logs of the SIPABroadcaster contract. The log is only a signal: the intent lives in the broadcast tx's public call arguments (short-lived DA the node holds until the tx finalizes). The relayer reads the metadata and the opaque payload from those arguments, decodes `(intentData, proofs)`, recomputes `intentHash = keccak256(intentData)`, predicts the SIPA address, and checks on L1 that it holds funds in one of the input tokens the DepositRouter accepts (DAI, USDC or USDT). It is intent-agnostic: it never decodes the intent — the SIPA implementation does that on-chain.
+The relayer watches for new SIPABroadcaster logs and checks whether the SIPA holds the Portal token or a token supported by the deployed helper.
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep(token, relayer, intentData, proofs)` with the token the SIPA holds (the DepositRouter swaps USDC/USDT into the portal token during the deposit), receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+If the tip covers L1 submission cost, the relayer deploys and sweeps atomically.
+It calls `sweep` for the Portal token or `sweepWithHelper` for a supported input token.
 
 ### Recipient
 

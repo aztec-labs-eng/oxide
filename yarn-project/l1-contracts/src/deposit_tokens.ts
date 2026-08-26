@@ -1,6 +1,6 @@
-// Mirror of `DepositRouter.sol`'s mainnet token constants. Keep in lockstep.
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+/** Mirrors the mainnet token constants in `Curve3PoolDepositSwapHelper.sol`. */
 export const MAINNET_CHAIN_ID = 1n;
 
 export const MAINNET_DAI = EthAddress.fromString('0x6B175474E89094C44Da98b954EedeAC495271d0F');
@@ -9,7 +9,7 @@ export const MAINNET_USDT = EthAddress.fromString('0xdAC17F958D2ee523a2206206994
 
 export const MAINNET_DEPOSIT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT];
 
-/** Tokens a SIPA may be funded with: mainnet accepts the DepositRouter's swap inputs, other chains only the Portal underlying. */
+/** Returns supported SIPA funding tokens for a chain and Portal token. */
 export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthAddress[] {
   return chainId === MAINNET_CHAIN_ID ? MAINNET_DEPOSIT_TOKENS : [portalToken];
 }

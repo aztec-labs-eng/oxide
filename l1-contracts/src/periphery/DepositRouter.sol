@@ -7,19 +7,11 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IDepositRouter} from "./interfaces/IDepositRouter.sol";
-import {FeeLib} from "./FeeLib.sol";
-import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {IResolver} from "./interfaces/IResolver.sol";
-
-// Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
-// single hop through the Curve 3pool, which holds all three tokens.
-IERC20 constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
-IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
-IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
 /// @notice Relays registry-deployed SIPA deposits into one pinned Portal.
 contract DepositRouter is IDepositRouter {
@@ -35,22 +27,14 @@ contract DepositRouter is IDepositRouter {
   ///         module whether a `relayedDeposit` caller is one.
   address public immutable ACCOUNT_REGISTRY;
 
-  // ##### SWAP RELATED CONSTANTS #####
-  ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
-
-  int128 internal constant POOL3_DAI_IDX = 0;
-  int128 internal constant POOL3_USDC_IDX = 1;
-  int128 internal constant POOL3_USDT_IDX = 2;
-
-  uint256 internal constant MAINNET_CHAIN_ID = 1;
-  // ##################################
-
   /// @notice The single Portal this DepositRouter serves.
   IOxidePortal public immutable PORTAL;
   /// @notice Underlying ERC20 of `PORTAL`.
   IERC20 public immutable TOKEN;
+  /// @notice Sender-funded fee paid to the relayer in `TOKEN` base units.
+  uint256 public immutable DEPOSIT_FEE;
 
-  constructor(IRollup _rollup, address _accountRegistry, IOxidePortal _portal) {
+  constructor(IRollup _rollup, address _accountRegistry, IOxidePortal _portal, uint256 _depositFee) {
     require(_accountRegistry != address(0), Errors.DepositRouter__MissingAccountRegistry());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
@@ -61,14 +45,10 @@ contract DepositRouter is IDepositRouter {
     require(address(token) != address(0), Errors.DepositRouter__InvalidToken());
     PORTAL = _portal;
     TOKEN = token;
+    DEPOSIT_FEE = _depositFee;
 
     // Portal pulls deposits from the DepositRouter via transferFrom; approve once here instead of per deposit.
     token.forceApprove(address(_portal), type(uint256).max);
-
-    if (block.chainid == MAINNET_CHAIN_ID) {
-      USDC.forceApprove(address(THREE_POOL), type(uint256).max);
-      USDT.forceApprove(address(THREE_POOL), type(uint256).max);
-    }
   }
 
   // ─── deposit flow ───
@@ -86,16 +66,17 @@ contract DepositRouter is IDepositRouter {
   {
     _requireSIPACaller();
 
-    (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount) =
-      _pullDepositAndResolvePortal(IERC20(sentToken), amount);
+    require(sentToken == address(TOKEN), Errors.DepositRouter__NoPortalForToken(sentToken));
+    TOKEN.safeTransferFrom(msg.sender, address(this), amount);
 
-    uint256 depositFee = FeeLib.DEPOSIT_FEE;
-    require(depositAmount > depositFee, Errors.DepositRouter__DepositBelowFee(depositAmount, depositFee));
+    uint256 depositFee = DEPOSIT_FEE;
+    require(amount > depositFee, Errors.DepositRouter__DepositBelowFee(amount, depositFee));
 
-    (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - depositFee);
+    (key, index, creditedAmount) =
+      IOxidePortalDeposit(address(PORTAL)).deposit(recipientCommitment, amount - depositFee);
 
     if (depositFee > 0) {
-      depositToken.safeTransfer(relayer, depositFee);
+      TOKEN.safeTransfer(relayer, depositFee);
     }
   }
 
@@ -107,49 +88,5 @@ contract DepositRouter is IDepositRouter {
   function _requireSIPACaller() private view {
     IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
     require(resolver.isSIPA(msg.sender), Errors.DepositRouter__CallerNotSIPA(msg.sender));
-  }
-
-  /**
-   * @notice Pull `_amount` of `_tokenIn` from the caller and resolve the deposit into the DepositRouter's Portal. The
-   *         Portal's own token is held here for the Portal to pull; on mainnet, USDC/USDT is swapped into DAI
-   *         when the Portal's token is DAI.
-   */
-  function _pullDepositAndResolvePortal(IERC20 _tokenIn, uint256 _amount)
-    internal
-    returns (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount)
-  {
-    portal = IOxidePortalDeposit(address(PORTAL));
-    if (_tokenIn == TOKEN) {
-      _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
-      return (portal, _tokenIn, _amount);
-    }
-
-    // The Portal does not take _tokenIn directly, so we check if we are dealing with USDC or USDT on mainnet with
-    // a DAI Portal and if yes we swap to DAI.
-    require(
-      block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT))
-        && TOKEN == DAI,
-      Errors.DepositRouter__NoPortalForToken(address(_tokenIn))
-    );
-    depositToken = DAI;
-    _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
-    depositAmount = _swapToDai(_tokenIn, _amount);
-  }
-
-  /**
-   * @notice Swap this contract's `_amountIn` of USDC/USDT into DAI through the pinned Curve 3pool.
-   *
-   * @dev    The swap carries no min-out: sandwiching is not much of a concern here as we have low deposit caps and
-   *         when the deposit caps are to be removed it is expected that the swap here will be dropped as we will
-   *         support more than 1 underlying asset.
-   *         The 3pool returns nothing so the output is read as a balance delta. Reading the whole balance instead
-   *         would let anyone brick the route by donating DAI: the donation would ride along into every swap and push
-   *         the deposit over the cap.
-   */
-  function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
-    int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
-    uint256 daiBefore = DAI.balanceOf(address(this));
-    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
-    return DAI.balanceOf(address(this)) - daiBefore;
   }
 }

@@ -12,6 +12,8 @@ import { readFile } from 'node:fs/promises';
 export interface DeploymentEnvManifestPublicConfig {
   portal: EthAddress;
   depositRouter: EthAddress;
+  depositFee: bigint;
+  depositSwapHelper: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
@@ -49,6 +51,8 @@ interface DeploymentEnvManifestDocument {
 interface VersionEntry {
   portal: string;
   depositRouter: string;
+  depositFee?: string;
+  depositSwapHelper?: string;
   l2Token: string;
   rollupVersion: string;
   enclaveUrl: string;
@@ -82,6 +86,8 @@ export async function resolveDeploymentEnvManifest(
     publicConfig: {
       portal: EthAddress.fromString(current.portal),
       depositRouter: EthAddress.fromString(current.depositRouter),
+      depositFee: BigInt(current.depositFee ?? '0'),
+      depositSwapHelper: parseAddressOrZero(current.depositSwapHelper),
       l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,

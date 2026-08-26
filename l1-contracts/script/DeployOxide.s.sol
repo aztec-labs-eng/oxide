@@ -10,6 +10,7 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {DepositRouter} from "@periphery/DepositRouter.sol";
+import {Curve3PoolDepositSwapHelper, DAI} from "@periphery/Curve3PoolDepositSwapHelper.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {FeeLib} from "@periphery/FeeLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -70,6 +71,7 @@ contract DeployOxide is Script {
     address accountRegistry;
     uint256 rate;
     uint256 globalLimit;
+    uint256 depositFee;
     AggregatorV3Interface priceFeed;
     bytes32 fpcBeneficiary;
     uint256 fpcFundingCut;
@@ -92,6 +94,7 @@ contract DeployOxide is Script {
     // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
     i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
+    i.depositFee = vm.envOr("OXIDE_DEPOSIT_FEE", FeeLib.DEPOSIT_FEE);
     // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
     // No placeholder: the FPCFunder rejects a zero beneficiary.
@@ -106,6 +109,8 @@ contract DeployOxide is Script {
   struct Deployment {
     address portal;
     address depositRouter;
+    address depositSwapHelper;
+    uint256 depositFee;
     address depositSubsidyManager;
     address frozenNotes;
     address frozenDeposit;
@@ -148,7 +153,10 @@ contract DeployOxide is Script {
         i.globalLimit
       )
     );
-    DepositRouter depositRouterContract = new DepositRouter(rollup, i.accountRegistry, IOxidePortal(d.portal));
+    d.depositSwapHelper = _deployDepositSwapHelper(i.token);
+    d.depositFee = i.depositFee;
+    DepositRouter depositRouterContract =
+      new DepositRouter(rollup, i.accountRegistry, IOxidePortal(d.portal), d.depositFee);
     d.depositRouter = address(depositRouterContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IFirstProverCapture(d.portal)));
     {
@@ -160,7 +168,7 @@ contract DeployOxide is Script {
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.25e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", FeeLib.DEPOSIT_FEE))
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", d.depositFee))
       );
       // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {
@@ -174,6 +182,8 @@ contract DeployOxide is Script {
     console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
     console.log("  owner                          ", i.postDeployOwner);
     console.log("DepositRouter                             ", d.depositRouter);
+    console.log("DepositSwapHelper                         ", d.depositSwapHelper);
+    console.log("DepositFee                                ", d.depositFee);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
@@ -196,11 +206,23 @@ contract DeployOxide is Script {
     return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
   }
 
+  function _deployDepositSwapHelper(IERC20 token) internal returns (address) {
+    address configured = vm.envOr("OXIDE_DEPOSIT_SWAP_HELPER", address(0));
+    if (configured != address(0)) {
+      return configured;
+    }
+    if (block.chainid == 1 && token == DAI) {
+      return address(new Curve3PoolDepositSwapHelper());
+    }
+    return address(0);
+  }
+
   function _writeManifest(Deployment memory d) internal {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "depositRouter", d.depositRouter);
+    vm.serializeAddress(obj, "depositSwapHelper", d.depositSwapHelper);
     vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);
@@ -208,7 +230,8 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
     vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
     vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
-    string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
+    vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
+    string memory json = vm.serializeString(obj, "depositFee", vm.toString(d.depositFee));
     vm.writeJson(json, manifestPath);
   }
 }

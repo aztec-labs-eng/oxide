@@ -5,7 +5,10 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {FeeLib} from "@periphery/FeeLib.sol";
+import {DepositRouter} from "@periphery/DepositRouter.sol";
 import {IDepositRouter} from "@periphery/interfaces/IDepositRouter.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -16,9 +19,13 @@ import {Errors} from "@periphery/Errors.sol";
 /// @dev Stand-in for a hypothetical second create2 target embedded in the SIPAFactory: right deployer, but not
 ///      a clone of the SIPA implementation.
 contract FactoryDeployedNonSIPA {
-  function deposit(IDepositRouter _depositRouter, IERC20 _token, address _relayer, uint256 _amount, bytes32 _recipientCommitment)
-    external
-  {
+  function deposit(
+    IDepositRouter _depositRouter,
+    IERC20 _token,
+    address _relayer,
+    uint256 _amount,
+    bytes32 _recipientCommitment
+  ) external {
     _token.approve(address(_depositRouter), _amount);
     _depositRouter.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment);
   }
@@ -27,7 +34,7 @@ contract FactoryDeployedNonSIPA {
 /// @notice DepositRouter's deposit entrypoint: admits only SIPAs the AccountRegistry deployed, deducts the flat fee,
 ///         forwards the remainder into the registered Portal, and pays the relayer the sender-funded fee — the
 ///         DepositRouter keeps nothing. Exercises the real `OxidePortal.deposit` rail end to end.
-contract PoolDepositTest is OxidePortalBase {
+contract DepositRouterDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
@@ -54,6 +61,34 @@ contract PoolDepositTest is OxidePortalBase {
     // The whole fee ships to the relayer; the DepositRouter skims nothing.
     assertEq(underlying.balanceOf(relayer), fee);
     assertEq(underlying.balanceOf(address(depositRouter)), 0);
+  }
+
+  function test_GivenNonDefaultFee_WhenSwept_ThenConfiguredFeeIsPaid() external {
+    uint256 customFee = 7 ether;
+    DepositRouter customRouter =
+      new DepositRouter(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(portal)), customFee);
+    DepositSIPA sipa = _sipa(customRouter);
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+
+    assertEq(customRouter.DEPOSIT_FEE(), customFee);
+    assertEq(underlying.balanceOf(relayer), customFee);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - customFee);
+  }
+
+  function test_GivenZeroFee_WhenSwept_ThenEntireAmountIsDeposited() external {
+    DepositRouter customRouter =
+      new DepositRouter(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(portal)), 0);
+    DepositSIPA sipa = _sipa(customRouter);
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(relayer), 0);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
   }
 
   function test_revertsWhenAmountBelowFee() external {
@@ -135,7 +170,9 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__CallerNotSIPA.selector, caller));
     FactoryDeployedNonSIPA(caller)
-      .deposit(IDepositRouter(address(depositRouter)), IERC20(address(underlying)), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+      .deposit(
+        IDepositRouter(address(depositRouter)), IERC20(address(underlying)), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH
+      );
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {
@@ -149,13 +186,17 @@ contract PoolDepositTest is OxidePortalBase {
 
   /// @dev A factory-deployed deposit SIPA for this DepositRouter.
   function _sipa() internal returns (DepositSIPA) {
+    return _sipa(depositRouter);
+  }
+
+  function _sipa(DepositRouter router) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
         sipaFactory.depositSIPAImplementation(),
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(depositRouter),
+        address(router),
         true
       )
     );

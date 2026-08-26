@@ -8,7 +8,7 @@ import {SIPABase} from "./SIPABase.sol";
 ///         behaviorally the plain SIPA sweep.
 contract DepositSIPA is SIPABase {
   /// @dev No token action; the routing sends zero fee and the whole remainder to the decoded recipient.
-  function _execute(address, bytes calldata intentData, bytes calldata)
+  function _execute(address, uint256, bytes calldata intentData, bytes calldata)
     internal
     pure
     override

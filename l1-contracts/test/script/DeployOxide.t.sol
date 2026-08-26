@@ -29,6 +29,8 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     vm.setEnv("OXIDE_ACCOUNT_REGISTRY", vm.toString(address(accountRegistry)));
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
+    vm.setEnv("OXIDE_DEPOSIT_FEE", vm.toString(FeeLib.DEPOSIT_FEE));
+    vm.setEnv("OXIDE_DEPOSIT_SWAP_HELPER", vm.toString(address(0)));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
     // A real token: the funder's constructor approves the fee juice portal on it.
@@ -53,10 +55,21 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.25e18);
     assertEq(minFee, FeeLib.DEPOSIT_FEE);
+    assertEq(d.depositFee, FeeLib.DEPOSIT_FEE);
+    assertEq(d.depositSwapHelper, address(0));
     assertTrue(d.operationExecutor.code.length > 0);
     assertTrue(d.plainWithdrawalExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
+
+    uint256 customFee = 9 ether;
+    vm.setEnv("OXIDE_DEPOSIT_FEE", vm.toString(customFee));
+    DeployOxide.Deployment memory overridden = new DeployOxide().run();
+
+    assertEq(overridden.depositFee, customFee);
+    assertEq(DepositRouter(overridden.depositRouter).DEPOSIT_FEE(), customFee);
+    (,, minFee) = DepositSubsidyManager(overridden.depositSubsidyManager).$depositConfig();
+    assertEq(minFee, customFee);
   }
 
   /// `OXIDE_POST_DEPLOY_OWNER` hands the configured DepositSubsidyManager to another account; without it the manager
@@ -88,6 +101,7 @@ contract DeployOxideTest is OxidePortalBase {
     DepositRouter depositRouter = DepositRouter(d.depositRouter);
     assertEq(address(depositRouter.PORTAL()), d.portal);
     assertEq(address(depositRouter.TOKEN()), address(underlying));
+    assertEq(depositRouter.DEPOSIT_FEE(), FeeLib.DEPOSIT_FEE);
     assertEq(DepositSubsidyManager(d.depositSubsidyManager).DEPOSIT_ROUTER(), d.depositRouter);
   }
 

@@ -113,6 +113,8 @@ export const L2_ACCOUNT_KEYS = [
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'depositRouter',
+  'depositFee',
+  'depositSwapHelper',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'operation-executor',
@@ -198,6 +200,8 @@ export interface CachedL2Account {
 export interface VersionDeployment {
   portal: string;
   depositRouter: string;
+  depositFee: string;
+  depositSwapHelper: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   l2Token: string;
@@ -815,6 +819,18 @@ export class VersionState {
   setDepositRouter(address: string): Promise<void> {
     return this.put(this.versionParam('depositRouter'), address);
   }
+  getDepositFee(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('depositFee'));
+  }
+  setDepositFee(fee: string): Promise<void> {
+    return this.put(this.versionParam('depositFee'), fee);
+  }
+  getDepositSwapHelper(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('depositSwapHelper'));
+  }
+  setDepositSwapHelper(address: string): Promise<void> {
+    return this.put(this.versionParam('depositSwapHelper'), address);
+  }
   /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getDepositSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-subsidy-manager'));
@@ -948,6 +964,8 @@ export class VersionState {
     const [
       portal,
       depositRouter,
+      depositFee,
+      depositSwapHelper,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,
@@ -959,6 +977,8 @@ export class VersionState {
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
       this.getRequired(this.versionParam('depositRouter')),
+      this.getRequired(this.versionParam('depositFee')),
+      this.getRequired(this.versionParam('depositSwapHelper')),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getRequired(this.versionParam('l2-token')),
@@ -986,6 +1006,8 @@ export class VersionState {
     return {
       portal,
       depositRouter,
+      depositFee,
+      depositSwapHelper,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,

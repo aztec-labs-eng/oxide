@@ -7,6 +7,8 @@ import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
 const PORTAL = '0x0000000000000000000000000000000000000001';
 const DEPOSIT_ROUTER = '0x0000000000000000000000000000000000000002';
+const DEPOSIT_FEE = '250000000000000000';
+const DEPOSIT_SWAP_HELPER = '0x0000000000000000000000000000000000000009';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const REGISTRY = '0x0000000000000000000000000000000000000003';
 const SIPA_FACTORY = '0x0000000000000000000000000000000000000008';
@@ -23,6 +25,8 @@ const CURRENT = {
   version: 'v4',
   portal: PORTAL,
   depositRouter: DEPOSIT_ROUTER,
+  depositFee: DEPOSIT_FEE,
+  depositSwapHelper: DEPOSIT_SWAP_HELPER,
   l2Token: L2_TOKEN,
   rollupVersion: '4',
   enclaveUrl: ENCLAVE_URL,
@@ -62,6 +66,8 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.depositRouter.toString()).toBe(DEPOSIT_ROUTER);
+    expect(publicConfig.depositFee).toBe(BigInt(DEPOSIT_FEE));
+    expect(publicConfig.depositSwapHelper.toString()).toBe(DEPOSIT_SWAP_HELPER);
     expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
     expect(publicConfig.sipaFactory.toString()).toBe(SIPA_FACTORY); // sourced from the shared block
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
@@ -102,6 +108,20 @@ describe('resolveDeploymentEnvManifest', () => {
     const { publicConfig } = await resolve(body);
     expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
     expect(publicConfig.withdrawalSubsidyManager.isZero()).toBe(true);
+  });
+
+  it('defaults missing router metadata for manifests published before the fields existed', async () => {
+    const { depositFee: _fee, depositSwapHelper: _helper, ...currentWithoutRouterMetadata } = CURRENT;
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY },
+      versions: { v4: { current: currentWithoutRouterMetadata, history: [] } },
+    });
+
+    const { publicConfig } = await resolve(body);
+
+    expect(publicConfig.depositFee).toBe(0n);
+    expect(publicConfig.depositSwapHelper.isZero()).toBe(true);
   });
 
   it('throws when the requested version is absent', async () => {

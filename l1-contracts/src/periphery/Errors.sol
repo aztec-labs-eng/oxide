@@ -30,6 +30,7 @@ library Errors {
   error DepositRouter__DepositBelowFee(uint256 amount, uint256 fee);
   error DepositRouter__CallerNotSIPA(address caller);
   error DepositRouter__MissingAccountRegistry();
+  error Curve3PoolDepositSwapHelper__InvalidInput(address token);
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
 
@@ -87,6 +88,7 @@ library Errors {
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
   error SIPA__IntentDataMismatch();
+  error SIPA__InvalidSwapHelper(address helper);
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedDepositRouter();

@@ -26,6 +26,7 @@ const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const PORTAL = EthAddress.random();
 const DEPOSIT_ROUTER = EthAddress.random();
+const DEPOSIT_SWAP_HELPER = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
@@ -210,6 +211,7 @@ function makeSubmitter(
     sipaFactory: SIPA_FACTORY,
     portal: PORTAL,
     portalToken: TOKEN,
+    depositSwapHelper: DEPOSIT_SWAP_HELPER,
     depositSubsidyManager: SUBSIDY_MANAGER,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,

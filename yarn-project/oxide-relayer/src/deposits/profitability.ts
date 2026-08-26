@@ -1,13 +1,14 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DEPOSIT_FEE, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
+import { DepositRouterContract, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
   portal: EthAddress;
+  depositRouter: EthAddress;
   depositSubsidyManager: EthAddress;
 }
 
@@ -22,7 +23,7 @@ export interface DepositRewardTokens {
  * Estimate the relayer reward in the Portal underlying from the protocol fee and configured subsidy manager.
  */
 export async function estimateDepositReward(deps: DepositRewardDeps, tokens: DepositRewardTokens): Promise<bigint> {
-  const fee = DEPOSIT_FEE;
+  const fee = await new DepositRouterContract(deps.publicClient, deps.depositRouter).depositFee();
   const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
   const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
 
