@@ -30,6 +30,8 @@ export function ccipGatewayUrl(base: string): string {
 
 export interface ResolverContracts {
   accountRegistry: string;
+  /** Registration payment-policy contract blessed by the registry. Optional for pre-policy deployments. */
+  registrationController?: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -405,6 +407,7 @@ export class ResolverState {
   async getContracts(): Promise<ResolverContracts | undefined> {
     const [
       accountRegistry,
+      registrationController,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -414,6 +417,7 @@ export class ResolverState {
       zkTranscriptLib,
     ] = await Promise.all([
       this.getOptional(this.resolverParam('account-registry')),
+      this.getOptional(this.resolverParam('registration-terms')),
       this.getOptional(this.resolverParam('paymaster')),
       this.getOptional(this.resolverParam('account-factory')),
       this.getOptional(this.resolverParam('proof-verifier')),
@@ -434,6 +438,7 @@ export class ResolverState {
     }
     return {
       accountRegistry,
+      registrationController,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -446,6 +451,9 @@ export class ResolverState {
 
   async writeContracts(c: ResolverContracts): Promise<void> {
     await this.put(this.resolverParam('account-registry'), c.accountRegistry);
+    if (c.registrationController) {
+      await this.put(this.resolverParam('registration-terms'), c.registrationController);
+    }
     await this.put(this.resolverParam('paymaster'), c.paymaster);
     await this.put(this.resolverParam('account-factory'), c.accountFactory);
     await this.put(this.resolverParam('proof-verifier'), c.resolverProofVerifier);

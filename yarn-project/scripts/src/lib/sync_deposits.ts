@@ -5,13 +5,21 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as config from '@oxide/deploy-lib/config.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
-import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
+import {
+  encodeDepositIntentData,
+  getSipaSweeps,
+  getUser,
+  predictAccountAddressLocally,
+  predictSIPA,
+  readDepositSIPAImplementation,
+  readResolver,
+} from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import { type Address, type Hex, createPublicClient, http } from 'viem';
+import { type Address, type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { deriveBootstrapKey, deriveUserKey } from './account_keys.js';
 
@@ -70,14 +78,18 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = config.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
+  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak.
+  const implementation = await readDepositSIPAImplementation(publicClient, registry);
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
     const recoveryAddress = deriveRecoveryAddress(publicKey, note.sharedSecretSalt);
+    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,
       registry,
-      recipientCommitment.toString() as Hex,
+      implementation,
+      intentHash,
       recoveryAddress.toString() as Address,
       rollupVersion,
       resolver.depositPool,

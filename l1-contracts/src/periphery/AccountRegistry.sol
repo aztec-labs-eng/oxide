@@ -5,16 +5,19 @@ import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {SIPA} from "./SIPA.sol";
+import {DepositSIPA} from "./DepositSIPA.sol";
+import {RegistrationSIPA} from "./RegistrationSIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
+import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
+import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
-import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
+contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -110,13 +113,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     uint32 day;
   }
 
-  /// @dev A domain-owner authorization to claim a name hash. `signature` is a secp256k1 EIP-712
-  ///      signature by `domainOwner` over a `NameClaim`; valid until `deadline`, single-use per `nonce`.
-  struct DomainAuth {
-    uint256 nonce;
-    uint256 deadline;
-    bytes signature;
-  }
+  // `DomainAuth` is declared in `IAccountRegistry.sol` so the registration path can reference it without importing
+  // this contract (which would form a library-linking cycle). `SignedTerms` lives in `IRegistrationController.sol`.
 
   // ---------------------------------------------------------------------------
   // State
@@ -130,15 +128,45 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
   IVerifier public immutable verifier;
-  /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change).
-  address public domainOwner;
-  /// @notice Logic contract every SIPA clone delegates to.
-  address public immutable sipaImplementation;
+  /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change); the controller
+  ///         reads it as the signer of registration terms and the curator of the beneficiary allowlist.
+  address public override domainOwner;
+  /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
+  address public immutable depositSIPAImplementation;
+  /// @notice The registration-intent logic contract; a registration SIPA clones this and settles against
+  ///         `RegistrationController`, which re-derives the clone address against this implementation to
+  ///         authenticate it.
+  address public immutable override registrationSIPAImplementation;
+  /// @notice Intent implementations this registry blesses. Only a clone of a blessed implementation may be deployed
+  ///         here or pass `isRegistrySIPA` — the gate the deposit-subsidy farm protection relies on, since an
+  ///         unaudited implementation could sweep more cheaply than the modeled gas floor. Add-only via governance.
+  mapping(address implementation => bool) public isSIPAImplementation;
+  address[] private sipaImplementations;
 
-  constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide AccountRegistry", "1") {
+  /// @notice The 4337 account factory whose `predictAccountAddress` maps a bootstrap key to its owner account. This
+  ///         is the existing, ClaimFPC-pinned factory injected at deploy — never a fresh one, which would move every
+  ///         account address. Typed as the leaf `IOxideAccountFactory` so the registry does not pull the factory's
+  ///         WebAuthn dependency into the coverage compile (see the interface).
+  IOxideAccountFactory public immutable FACTORY;
+  /// @notice The blessed payment-policy contract: the only caller `writeRegistration` accepts. Set post-deploy (the
+  ///         terms contract binds this registry in its own constructor) and swappable by the domain owner to roll the
+  ///         fee schedule without redeploying the registry or re-pinning names.
+  address public override registrationController;
+
+  event RegistrationControllerSet(address indexed oldTerms, address indexed newTerms);
+  event SIPAImplementationAdded(address indexed implementation);
+
+  constructor(IVerifier _verifier, address _domainOwner, IOxideAccountFactory _factory)
+    EIP712("Oxide AccountRegistry", "1")
+  {
+    require(address(_factory) != address(0), Errors.AccountRegistry__ZeroFactory());
     verifier = _verifier;
     domainOwner = _domainOwner;
-    sipaImplementation = address(new SIPA());
+    depositSIPAImplementation = address(new DepositSIPA());
+    registrationSIPAImplementation = address(new RegistrationSIPA());
+    _addSIPAImplementation(depositSIPAImplementation);
+    _addSIPAImplementation(registrationSIPAImplementation);
+    FACTORY = _factory;
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -148,6 +176,58 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   function transferDomainOwnership(address newDomainOwner) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     domainOwner = newDomainOwner;
+  }
+
+  /// @notice Bless the `RegistrationController` whose `writeRegistration` calls this registry accepts. Domain-owner
+  ///         gated and settable: rolling the fee schedule is a new controller deploy plus a re-point here, and it is
+  ///         trusted operator config (a settable slot mirrors the SIPA-implementation bless).
+  function setRegistrationController(address terms) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    require(terms != address(0), Errors.AccountRegistry__ZeroRegistrationController());
+    emit RegistrationControllerSet(registrationController, terms);
+    registrationController = terms;
+  }
+
+  // ---------------------------------------------------------------------------
+  // SIPA implementation allowlist
+  // ---------------------------------------------------------------------------
+
+  /// @notice Bless an intent implementation so its clones may be deployed and authenticated here. Domain-owner gated
+  ///         and add-only: a SIPA address commits to its implementation and the farm protection trusts the blessed
+  ///         set, so an entry is never removed. A new intent ships its `XxxSIPA` and is added here.
+  function addSIPAImplementation(address implementation) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    _addSIPAImplementation(implementation);
+  }
+
+  function _addSIPAImplementation(address implementation) internal {
+    require(implementation != address(0), Errors.AccountRegistry__ZeroSIPAImplementation());
+    if (isSIPAImplementation[implementation]) return;
+    isSIPAImplementation[implementation] = true;
+    sipaImplementations.push(implementation);
+    emit SIPAImplementationAdded(implementation);
+  }
+
+  /// @notice True when `caller` is a SIPA clone this registry deployed of a blessed implementation. The Pool gates
+  ///         `relayedDeposit` on this so only a genuine registry SIPA can trigger a deposit subsidy. The check
+  ///         re-derives the caller's address from its own code and args: a byte-identical clone from another deployer
+  ///         lands elsewhere, so the caller cannot fake it.
+  function isRegistrySIPA(address caller) public view returns (bool) {
+    uint256 codeLength = caller.code.length;
+    if (codeLength < 45 || codeLength > 24_576) return false;
+    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
+    uint256 count = sipaImplementations.length;
+    for (uint256 i = 0; i < count; i++) {
+      if (
+        caller
+          == Clones.predictDeterministicAddressWithImmutableArgs(
+            sipaImplementations[i], cloneArgs, bytes32(0), address(this)
+          )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -229,8 +309,9 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     address sipa = SIPAFactory.computeSIPA(
-      sipaImplementation,
-      resolution.recipientCommitment,
+      depositSIPAImplementation,
+      // A deposit intent commits to its recipient: intentHash = keccak256(abi.encode(recipientCommitment)).
+      keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       address(resolver.depositPool),
@@ -268,7 +349,7 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     return a.x == b.x && a.y == b.y;
   }
 
-  function _isValidPublicKey(K1Point calldata pk) internal pure {
+  function _isValidPublicKey(K1Point memory pk) internal pure {
     if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
       revert Errors.AccountRegistry__InvalidPublicKey();
     }
@@ -311,7 +392,8 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
   // ---------------------------------------------------------------------------
 
   function predictSIPA(
-    bytes32 recipientCommitment,
+    address implementation,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
@@ -319,20 +401,24 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     bool resweepable
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
+      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
+  /// @notice Deploy a SIPA clone of a blessed `implementation`. Gated to the blessed set so an unaudited
+  ///         implementation cannot be cloned here and used to farm the deposit subsidy.
   function deploySIPAContract(
-    bytes32 recipientCommitment,
+    address implementation,
+    bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore,
     bool resweepable
   ) external returns (address) {
+    require(isSIPAImplementation[implementation], Errors.AccountRegistry__NotSIPAImplementation(implementation));
     return SIPAFactory.deploy(
-      sipaImplementation, recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
+      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
     );
   }
 
@@ -355,6 +441,94 @@ contract AccountRegistry is IExtendedResolver, SupportsInterface, EIP712 {
     usedDomainOwnerNonces[domainAuth.nonce] = true;
 
     emit NameClaimed(userAddress, nameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Registration by deposit
+  // ---------------------------------------------------------------------------
+
+  /// @dev The full record a registration SIPA commits to as its `intentHash`, ABI-encoded as `registrationData` in
+  ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolver`) lets the name
+  ///      resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
+  ///      `recipientCommitment` are payment-routing fields `RegistrationController` reads (the fee beneficiary and the
+  /// L2 remainder recipient); the registry decodes the whole record for one shared layout but writes only the
+  ///      routing keys.
+  struct RegistrationRecord {
+    bytes32 nameHash;
+    address owner;
+    K1Point publicKey;
+    bytes32 l2Address;
+    address resolver;
+    uint256 rollupVersion;
+    uint256 beneficiaryId;
+    bytes32 recipientCommitment;
+  }
+
+  /// @notice Persist a registration from the blessed `RegistrationController`. Verifies consent, consumes the
+  ///         NameClaim, writes the whole record so the name resolves immediately, and deploys the owner's 4337
+  ///         account. Payment policy (fee token, floor, beneficiary, signed terms) is enforced by the controller
+  ///         before this call, and it authenticates the funded SIPA, so the only caller check here is
+  ///         `msg.sender == registrationController`. Moves no tokens: the SIPA base transfers the fee and bridges
+  ///         the remainder from the routing the controller returns.
+  function writeRegistration(
+    bytes calldata registrationData,
+    bytes calldata consentSig,
+    DomainAuth calldata domainAuth
+  ) external override {
+    // 1. Only the blessed terms contract may write a registration; it has already authenticated the funded SIPA and
+    //    enforced the payment policy.
+    require(msg.sender == registrationController, Errors.AccountRegistry__CallerNotRegistrationController(msg.sender));
+
+    RegistrationRecord memory r = abi.decode(registrationData, (RegistrationRecord));
+    require(r.nameHash != bytes32(0), Errors.AccountRegistry__EmptyNameHash());
+
+    // 2. consentSig binds the full record, the chain, and this registry, and recovers to a bootstrap key whose
+    //    predicted account is the record's owner. The recovered key is reused to deploy that account in step 6.
+    address bootstrapKey = ECDSA.recover(_consentDigest(registrationData), consentSig);
+    address ownerAccount = FACTORY.predictAccountAddress(bootstrapKey);
+    require(ownerAccount == r.owner, Errors.AccountRegistry__InvalidConsent(ownerAccount, r.owner));
+
+    // 3. The claim consumed in step 4 binds (nameHash, owner), so a claim for another name cannot register this one.
+    //    The name must be free here and the owner must not already hold a record.
+    require(userByNameHash[r.nameHash] == address(0), Errors.AccountRegistry__NameHashAlreadyRegistered());
+    require(users[r.owner].nameHash == bytes32(0), Errors.AccountRegistry__UserAlreadyExists());
+    _isValidPublicKey(r.publicKey);
+
+    // 4. Consume the claim: deadline, nonce burn, domain-owner signature, and the NameClaimed event, on-chain forever.
+    _consumeDomainAuth(r.nameHash, r.owner, domainAuth);
+
+    // 5. Write the whole record from the signed payload.
+    _writeRegistration(r);
+
+    // 6. Deploy the owner's 4337 account if it has none yet, so it is live for its XMTP binding and later ops. The
+    //    factory is idempotent, but the code check skips the external call for an already-deployed account.
+    if (r.owner.code.length == 0) {
+      FACTORY.deploy(bootstrapKey);
+    }
+  }
+
+  /// @dev The consent digest: `keccak256(registrationData, chainId, registryAddress)`. Binding the chain and this
+  ///      registry stops a consent signature from being replayed against another chain or registry.
+  function _consentDigest(bytes calldata registrationData) internal view returns (bytes32) {
+    return keccak256(abi.encode(registrationData, block.chainid, address(this)));
+  }
+
+  /// @dev Writes the record and mirror index, and emits the same field-level creation events as `userSignup`.
+  function _writeRegistration(RegistrationRecord memory r) internal {
+    users[r.owner] = User({
+      nameHash: r.nameHash,
+      l2Address: r.l2Address,
+      rollupVersion: r.rollupVersion,
+      publicKey: r.publicKey,
+      resolver: r.resolver
+    });
+    userByNameHash[r.nameHash] = r.owner;
+
+    emit UserSignup(r.owner);
+    emit UserNameHashChange(r.owner, 0, r.nameHash);
+    emit UserL2AddressChange(r.owner, 0, r.l2Address, 0, r.rollupVersion);
+    emit UserPublicKeyChange(r.owner, K1Point(0, 0), r.publicKey);
+    emit UserResolverChange(r.owner, address(0), r.resolver);
   }
 
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the

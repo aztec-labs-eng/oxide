@@ -200,6 +200,8 @@ The second job of the resolver is to broadcast SIPAs. Broadcasting happens on an
 
 Whenever the resolver creates a recipient_commitment and recovery_address, he predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver watches token transfers to the SIPA contract, and whenever he sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
 
+The broadcast is intent-generic. A deposit is the **deposit intent** (`intentData = abi.encode(recipientCommitment)`, empty `proofs`); registration and future intents ride the same broadcast with a larger payload. Every SIPA commits to `intentHash = keccak256(intentData)` and a clone of a per-intent `implementation`; only the `intentHash` and the opaque payload travel on the broadcast.
+
 ```rust
 
 contract SIPABroadcaster {
@@ -208,14 +210,24 @@ contract SIPABroadcaster {
     fn broadcast_sipa(
         recipient: AztecAddress,
         shared_secret_salt: Field,
+        intent_hash_hi: u128,       // keccak256(intentData), big-endian: high 16 bytes
+        intent_hash_lo: u128,       // ...low 16 bytes
+        implementation: EthAddress, // the intent type (deposit, registration, ...)
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
         resweepable: bool,
+        intent_payload_bytes_len: u32,
+        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS], // abi.encode(intentData, proofs), 31 bytes/field
     ) {
-        create_sipa_note(recipient, shared_secret_salt, resweepable);
-        let recipient_commitment = compute_recipient_commitment(recipient, shared_secret_salt);
-        emit_private_unencrypted_log(self.context, [recipient_commitment, recovery_address, deposit_pool, deposit_fee_store, resweepable]);
+        // The recipient's discovery note: carries the intentHash it re-derives the SIPA address from.
+        create_sipa_note(recipient, shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo);
+        // The relayer's intent: metadata plus the opaque payload, enqueued as a public call's arguments (short-lived DA
+        // held until the tx finalizes), signalled by the SIPABroadcast public log.
+        enqueue_sipa_broadcast_event(
+            [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, intent_payload_bytes_len],
+            intent_payload,
+        );
     }
 
 }
@@ -295,6 +307,8 @@ contract SIPA {
         IDepositPool depositPool;
         address depositFeeStore;
         bool resweepable;
+        // 0 for a plain deposit; else keccak256(registrationData) — see "Registration by deposit".
+        bytes32 registration;
     }
 
     mapping(bytes32 => bool) usedNonces;
@@ -349,11 +363,23 @@ contract SIPA {
 
 ```
 
+### Registration by deposit
+
+A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the owner's consent. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` is the full record: `abi.encode(RegistrationRecord{ nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId, recipientCommitment })`. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to. Because the SIPA address commits to that hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
+
+A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's registry, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
+
+`RegistrationController.register(token, balance, registrationData, proofs)` owns the payment policy. It authenticates the caller as a genuine `RegistrationSIPA` clone whose `intentHash` commits to `registrationData` (re-derived against the registry's `registrationSIPAImplementation`), so a name is never claimed, and the funder's `NameClaim` never consumed, without a real funded deposit; requires `token == FEE_TOKEN` (the funder's input token, DAI on mainnet, so the fee cannot strand); consumes the optional `signedTerms` and sets the schedule: valid signed terms DEFINE the fee and the minimum deposit (present-but-invalid terms revert, never fall back), absent terms use the immutable `REGISTRATION_FEE`/`REGISTRATION_MIN`; enforces `balance >= minDeposit + fee` off that schedule; resolves the allowlisted beneficiary the record's `beneficiaryId` selects; and returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }`. Before returning it calls `AccountRegistry.writeRegistration(registrationData, consentSig, domainAuth)`, which the registry gates on `msg.sender == registrationController`. `writeRegistration` checks `consentSig` over `keccak256(registrationData, chainId, registryAddress)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner`; consumes the `domainAuth` claim (the `NameClaimed` event); writes the whole record, so the name resolves immediately; and deploys the owner's 4337 account through the factory if it has no code yet (idempotent), reusing the bootstrap key recovered for the consent check. The registry holds no fee logic: the base performs the fee transfer and bridge from the returned `Routing`. An operator-signed `SignedTerms` over `(nameHash, owner, fee, minDeposit)`, a separate EIP-712 signature from `domainAuth` verified against the `RegistrationController` domain, single-use per nonce with a deadline, replaces both the fee and the floor with the signed values; a fully-waived grant (0/0) admits any funded deposit, and the bridge minimum still applies physically.
+
+The fee beneficiary is an operator-curated allowlist on `RegistrationController`, not a rate-limited sink. It holds `beneficiaries[id] → funder`, add-only via `addBeneficiary(funder)` (gated by the registry's domain owner, the single operator across both contracts); the constructor seeds the initial funder as id 0. Each registration selects one by the `beneficiaryId` committed in its record, and `register` reverts on an id that is not allowlisted, then routes the fee straight to that funder, fee → funder → L2, exactly as `OxidePortal` sends its skim to `FPC_FUNDER`. There is no drip and no per-day rate: the funder already meters its own conversion to Fee Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling the token transfer in front of it buys nothing. The allowlist is add-only because a registration commits to its id in the SIPA address, so a de-listed id would brick every registration bound to it. On an FPC roll the operator adds the new funder; a full fee-schedule change is a fresh `RegistrationController` deploy plus `setRegistrationController(terms)`, with no registry redeploy and no name re-pin.
+
+`RegistrationRouter` is a permissionless one-transaction helper for self-custody deposits: it pulls the caller's tokens, deploys the SIPA clone through the registry, and sweeps with the caller as relayer. It holds no authority; `RegistrationController` and the registry re-verify everything.
+
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (DAI, USDC or USDT).
+The relayer entity watches the L2 network for `SIPABroadcast` public logs of the SIPABroadcaster contract. The log is only a signal: the intent lives in the broadcast tx's public call arguments (short-lived DA the node holds until the tx finalizes). The relayer reads the metadata and the opaque payload from those arguments, decodes `(intentData, proofs)`, recomputes `intentHash = keccak256(intentData)`, predicts the SIPA address, and checks on L1 that it holds funds in one of the input tokens the Pool accepts (DAI, USDC or USDT). It is intent-agnostic: it never decodes the intent — the SIPA implementation does that on-chain.
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep(token, relayer, subsidyManager, intentData, proofs)` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
@@ -364,19 +390,21 @@ The note carries the shared secret salt and the SIPA's `resweepable` flag. The o
 struct SIPANote {
     shared_secret_salt: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
     resweepable: bool,
+    intent_hash_hi: u128,      // keccak256(intentData) as two big-endian u128 limbs
+    intent_hash_lo: u128,
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its six creation args:
+The recipient recomputes the SIPA contract's create2 address from `(implementation, intentHash, plumbing)`:
 
-- `recipient_commitment = poseidon2(DOM_SEP, shared_secret_salt, recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
+- `intentHash` — carried on the note as `(intent_hash_hi, intent_hash_lo)`. It is the single word the clone commits to, so the recipient re-derives the address without ever holding the `intentData`.
+- `implementation` — the intent type. A payment discovered through this note is the deposit intent, so the recipient uses the deployment-constant `DepositSIPA` implementation; the note therefore carries no implementation word. Self-initiated intents (registration, migration) are tracked locally by the initiating wallet, which already knows the implementation it built the intent with.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
-- `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
-- `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `deposit_pool`, `deposit_fee_store` — deployment-constant, known to the recipient's wallet from config (the resolver's L1 registry entry for the deployment).
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
-These six values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These values, embedded as immutable args in the clone init code together with the fixed deployer and the intent `implementation`, determine the create2 address (the same computation the registry's `predictSIPA` performs during resolution).
 
 #### Deposit spending
 

@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { predictSIPA } from '@oxide/l1-contracts';
+import { encodeDepositIntentData, predictSIPA, readDepositSIPAImplementation } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -11,6 +11,7 @@ import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import {
+  type Address,
   type Hex,
   type PublicClient,
   bytesToHex,
@@ -18,6 +19,7 @@ import {
   encodeAbiParameters,
   getAbiItem,
   isAddressEqual,
+  keccak256,
   parseAbi,
   parseAbiParameters,
 } from 'viem';
@@ -52,7 +54,17 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
+  /** The deposit SIPA implementation the AccountRegistry clones. Deployment-constant and memoized after first read. */
+  depositSIPAImplementation?: Address;
 };
+
+/** Reads and memoizes the deployment-constant deposit SIPA implementation the resolution SIPA commits to. */
+async function depositImplementation(deps: GatewayDeps): Promise<Address> {
+  return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
+    deps.publicClient,
+    deps.config.accountRegistryAddress.toString(),
+  ));
+}
 
 export class GatewayError extends Error {
   constructor(
@@ -157,6 +169,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
 
+  // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
+  const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
   const proofStart = performance.now();
   const proofPromise = generateResolutionProof(
     {
@@ -179,15 +193,18 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    predictSIPA(
-      publicClient,
-      config.accountRegistryAddress.toString(),
-      recipientCommitment,
-      recoveryAddress.toString(),
-      user.rollupVersion,
-      resolver.depositPool,
-      resolver.depositFeeStore,
-      true, // CCIP resolutions always produce resweepable SIPAs.
+    depositImplementation(deps).then(implementation =>
+      predictSIPA(
+        publicClient,
+        config.accountRegistryAddress.toString(),
+        implementation,
+        intentHash,
+        recoveryAddress.toString(),
+        user.rollupVersion,
+        resolver.depositPool,
+        resolver.depositFeeStore,
+        true, // CCIP resolutions always produce resweepable SIPAs.
+      ),
     ),
   ]);
 

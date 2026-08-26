@@ -286,7 +286,8 @@ resource "aws_lambda_function" "registrar" {
   package_type = "Image"
   image_uri    = var.registrar_image
 
-  memory_size = 4096
+  # 3008 MB is the Lambda memory quota on a new AWS account; stay within it while leaving enough for bb.js WASM.
+  memory_size = 3008
   timeout     = 900
 
   ephemeral_storage {

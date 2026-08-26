@@ -231,6 +231,10 @@ async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: E
   }
 }
 
+/**
+ * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env did not set from the env manifest's published
+ * defaults. Only require the withdrawal manager when withdrawals or epoch-proofs submission is active.
+ */
 function withResolvedSubsidyManagers(config: RunConfig, publicConfig: EnvManifestPublicConfig): RunConfig {
   const depositSubmission = config.depositSubmission && {
     ...config.depositSubmission,

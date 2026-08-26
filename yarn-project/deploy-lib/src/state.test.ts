@@ -396,6 +396,7 @@ describe('ResolverState default paths', () => {
     await st.writeDomainOwner('0xowner');
     await st.writeContracts({
       accountRegistry: '0xreg',
+      registrationController: '0xterms',
       paymaster: '0xpay',
       accountFactory: '0xfac',
       resolverProofVerifier: '0xver',
@@ -406,6 +407,7 @@ describe('ResolverState default paths', () => {
       '/oxide/dev/resolver/ens-node',
       '/oxide/dev/resolver/domain-owner',
       '/oxide/dev/resolver/account-registry',
+      '/oxide/dev/resolver/registration-terms',
       '/oxide/dev/resolver/paymaster',
       '/oxide/dev/resolver/account-factory',
       '/oxide/dev/resolver/proof-verifier',
