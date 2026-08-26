@@ -25,10 +25,6 @@ This should be a deliberate migration operation rather than an unrestricted full
 some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
 not be rerun merely to prepare teardown.
 
-### Promote the TEE host AMI to shared regional substrate
-
-The Nitro host recipe contains no environment secret, application artifact, portal address, chain identifier, or version identifier. Move its Image Builder recipe, roles, and versioned AMI publication into out-of-band regional account substrate, publish the approved AMI ID through shared SSM, and keep environment teardown unable to deregister it. Record provenance and validation, retain prior approved versions for rollback, and use private AMI sharing or regional copies across accounts and regions.
-
 ## Manual requirements observed during the 2026-08-25 teardown
 
 These were recovery actions required for this particular first staging deployment. They are not meant
@@ -125,6 +121,11 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- `oxide builder publish-tee-host-ami` owns the credential-free Nitro host recipe and retained private
+  AMIs in regional account substrate. It records Image Builder provenance beside the approved AMI
+  pointer. Protocol bootstrap only validates and copies that pointer, so ephemeral teardown cannot
+  deregister the AMI and subsequent bring-ups never wait for an identical host bake. Migration
+  forgets, rather than deregisters, any legacy environment-owned AMI already recorded in state.
 - `oxide builder publish-ami` manages a manual, account-level Image Builder pipeline and publishes
   only a validated AMI to `/oxide/substrate/remote-builder/ami-id`. The toolchain installer is shared
   with the explicit stock-Ubuntu recovery path, and the image contains no checkout, credentials, or

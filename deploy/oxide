@@ -61,6 +61,7 @@ Commands:
   oxide prerequisites provision --env <e> [--only state|oidc|dns|certificate]
   oxide state provision  --env <e>
   oxide builder publish-ami --env <e> [--yes]
+  oxide builder publish-tee-host-ami --env <e> [--yes]
   oxide world bootstrap  [apply|destroy] --env <e> --only pre|post [--yes]
   oxide world secrets    --env <e>
 
@@ -224,10 +225,14 @@ usage_builder() {
 oxide builder — account-level build substrate selected through an environment's account mapping.
 
   oxide builder publish-ami --env <e> [--yes]
+  oxide builder publish-tee-host-ami --env <e> [--yes]
 
 `publish-ami` converges the regional Image Builder pipeline, bakes and validates a credential-free
 toolchain image, then advances `/oxide/substrate/remote-builder/ami-id`. Prior AMIs are retained.
 The pipeline, images, and parameter are outside every environment destroy sequence.
+
+`publish-tee-host-ami` does the same for the credential-free Nitro fleet-host substrate. Environment
+bootstrap only reads its approved `/oxide/substrate/tee-host/ami-id` pointer.
 EOF
 }
 
@@ -394,12 +399,15 @@ case "$GROUP" in
 
   builder)
     VERB="${1:-}"
-    case "$VERB" in '' | -h | --help) usage_builder; exit 0 ;; publish-ami) ;; *) die "unknown builder verb '${VERB}'. Use 'oxide builder --help'." ;; esac
+    case "$VERB" in '' | -h | --help) usage_builder; exit 0 ;; publish-ami | publish-tee-host-ami) ;; *) die "unknown builder verb '${VERB}'. Use 'oxide builder --help'." ;; esac
     shift
     take_env "$@"
     [ "$HELP" = false ] || { usage_builder; exit 0; }
     export ENV_NAME
-    exec "$SCRIPT_DIR/build/remote/publish-ami.sh" ${ARGS[@]+"${ARGS[@]}"}
+    if [ "$VERB" = publish-tee-host-ami ]; then
+      exec "$SCRIPT_DIR/build/remote/publish-ami.sh" --kind tee-host ${ARGS[@]+"${ARGS[@]}"}
+    fi
+    exec "$SCRIPT_DIR/build/remote/publish-ami.sh" --kind remote-builder ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
   prerequisites)

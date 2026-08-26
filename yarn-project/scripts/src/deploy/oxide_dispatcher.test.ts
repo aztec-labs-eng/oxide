@@ -51,7 +51,14 @@ describe('the Bash oxide dispatcher', () => {
   it('routes account-level builder publication without the compiled CLI', () => {
     const result = run('builder', 'publish-ami', '--env', 'staging', '--yes');
     expect(result.status).toBe(0);
-    expect(result.stdout.trim()).toBe('publish-ami|staging|--yes');
+    expect(result.stdout.trim()).toBe('publish-ami|staging|--kind remote-builder --yes');
+    expect(result.stderr).not.toContain('BUILD');
+  });
+
+  it('routes shared TEE-host AMI publication outside the environment graph', () => {
+    const result = run('builder', 'publish-tee-host-ami', '--env', 'staging', '--yes');
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('publish-ami|staging|--kind tee-host --yes');
     expect(result.stderr).not.toContain('BUILD');
   });
 

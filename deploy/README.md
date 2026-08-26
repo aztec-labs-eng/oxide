@@ -99,6 +99,11 @@ environment selects only the account and region; Terraform state lives at the ac
 destroy. Remote builds prefer that parameter, accept `OXIDE_BUILDER_AMI` as an explicit override,
 and retain stock Ubuntu plus the same pinned installer as a logged recovery path.
 
+`oxide builder publish-tee-host-ami --env <e>` similarly publishes the private regional Nitro-host
+AMI at `/oxide/substrate/tee-host/ami-id`. Protocol bootstrap validates and records that approved
+AMI but never bakes or owns it. Ephemeral teardown removes only the environment pointer; it cannot
+deregister shared AMIs or destroy their pipeline.
+
 ## Terraform runners
 
 `util/terraform.sh` plans and applies a deploy-time root in one non-interactive call. It accepts a
