@@ -25,30 +25,6 @@ This should be a deliberate migration operation rather than an unrestricted full
 some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
 not be rerun merely to prepare teardown.
 
-### Consider immediate secret deletion for ephemeral teardown
-
-Consider `--force-delete-without-recovery` for Secrets Manager inputs owned by an ephemeral environment after teardown confirms that replacement values exist or are intentionally discarded. The 2026-08-25 teardown scheduled `oxide/staging/l1-rpc-url` and `oxide/staging/etherscan-api-key` for 30-day deletion. The next bring-up could not create replacements because AWS retained both names. Restoring and importing the old secrets also did not complete recovery because their previous KMS key was pending deletion and could not decrypt them during the required key migration.
-
-Any implementation must target exact secret ARNs, refuse production environments, require `lifecycle.ephemeral: true`, and wait until `DescribeSecret` returns `ResourceNotFoundException`. The teardown must report that every retained secret version becomes unrecoverable. This path prevents a later bring-up from inheriting reserved names and an unusable KMS dependency.
-
-The isolated teardown fix adds `env purge-secret-residue` as the final `secret-residue` destroy step after every Terraform root. It lists only the exact `oxide/<env>/` prefix, requires matching `oxide:env` and `oxide:managed-by=terraform` tags, restores entries already pending deletion, force-deletes them without recovery, and waits until every exact ARN returns `ResourceNotFoundException`. Retained registry key material uses different names and is outside this prefix.
-
-### Revoke retained-key workload grants before deleting roles
-
-Protocol and resolver signing keys intentionally outlive an ephemeral environment, but their workload grants name deploy roles that environment teardown deletes. Deleting a role does not remove its KMS grants, and recreating the same role name does not make those stale grants safe or useful. Teardown must enumerate grants on the exact retained key ARNs, revoke only grants for the environment-owned workload role ARNs while those roles still exist, and verify no matching grants remain before deleting the roles.
-
-Keep human, operator, and GitHub grants outside this cleanup. Prefer separating retained key ownership from ephemeral workload-access state so Terraform can destroy and recreate access without touching key material. The cleanup must use the configured grant-retiring principal, report every key and grant ID, and refuse ambiguous principals or keys outside the environment registries.
-
-The isolated teardown fix adds `env revoke-key-grants` as an idempotent `key-grants` destroy step before any bootstrap tree. It resolves only aliases declared by the tracked protocol and resolver registries, accepts only their exact environment deploy-role ARNs, revokes matching grant IDs, and verifies their disappearance before role destruction continues.
-
-### Batch Parameter Store cleanup and tolerate throttling
-
-The 2026-08-26 destroy completed the version Terraform and relayer-host removal, then Parameter Store throttled the sequence of individual version-parameter deletions after the SDK exhausted three retries. A retry cleared more parameters but throttled again on the final publication markers. Delete version parameters through the ten-name `DeleteParameters` API, preserve idempotent missing-name behavior, and configure the state client for adaptive retries with a larger attempt budget. This is Parameter Store cleanup and is unrelated to remote-builder SSM Run Command.
-
-### Clear resolver service staging markers during teardown
-
-The completed 2026-08-26 environment destroy left three resolver staging parameters that referenced a deleted host and deleted ECR repositories. Resolver service teardown must batch-delete `staged/svc-host-instance-id`, `staged/resolver-image`, and `staged/account-image` after Terraform and Lambda ENI cleanup succeed. Retained signer registries, seed inputs, and on-chain contract records remain outside this operational cleanup.
-
 ### Prebuild and publish the remote-builder AMI out of band
 
 The throwaway remote builder currently starts from stock Ubuntu 24.04 and installs Docker, Buildx, AWS CLI, Node, Go `yq`, Foundry, Aztec, and native build packages on every invocation. Build an immutable versioned builder AMI out of band, pin every tool version, validate the normal cold-checkout preflight, and publish its regional AMI ID through an account-level SSM parameter. The image must contain no credentials, repository checkout, secrets, or build output; retain stock-Ubuntu bootstrap only as an explicit recovery path.
@@ -157,6 +133,13 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- `4c3e50d0` adds `env purge-secret-residue` as the final destroy step. It force-deletes only exact,
+  Terraform-tagged secrets for an ephemeral environment and waits until AWS releases every name.
+- `7ba241e6` revokes only tracked environment workload grants from retained protocol and resolver keys
+  before deleting their IAM roles. The same change batches version-parameter deletion through
+  `DeleteParameters` and configures adaptive SSM retries with ten attempts.
+- `00a7fda4` batch-deletes all three resolver service staging markers after Terraform and Lambda ENI
+  cleanup succeeds, preventing deleted hosts and repositories from contaminating the next bring-up.
 - The protocol Cloud Map service no longer configures the deprecated
   `health_check_custom_config.failure_threshold`; AWS fixes custom health thresholds at one.
 - Every local, remote, and deploy-time image path now preflights GitHub Packages credentials before
