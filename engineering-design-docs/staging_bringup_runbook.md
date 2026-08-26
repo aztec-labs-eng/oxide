@@ -53,7 +53,7 @@ Populate the required staging values without placing secrets on command lines.
 - Set the resolver node URL.
 - Set every required group-owned secret.
 - Set the external funder key and matching address.
-- Leave ENS values empty for staging.
+- Set the ENS domain, registry, and registry version.
 
 ## Build and read-only gate
 
@@ -69,6 +69,7 @@ Proceed only when:
 - Plan reports zero blocking preconditions.
 - Resolver liveness is either complete or advisory-only.
 - `resolver-cutover-settled` reports `ok`.
+- ENS configuration passes validation.
 
 The remote image build remains a coordinator node during apply.
 
@@ -98,6 +99,12 @@ Expected liveness recovery during `resolver:apply`:
 - No active host permits removal of orphaned liveness markers.
 - Resolver services then apply as a cold environment.
 - Final cutover writes complete liveness for the published deployment.
+
+Expected ENS work during `resolver:apply`:
+
+- Resolver seed records the configured ENS domain, registry, and version.
+- The ENS step assigns the environment AccountRegistry as the domain resolver.
+- An existing correct resolver assignment remains unchanged.
 
 ## Failure recovery
 
@@ -138,6 +145,7 @@ Accept the bringup when:
 - Environment plan exits zero.
 - Plan reports zero blocking preconditions.
 - Resolver liveness warning is gone.
+- The ENS domain resolves through the environment AccountRegistry.
 - The built-in protocol smoke node completed successfully.
 - Resolver cutover completed for `v1` and its published deployment.
 - Resolver services host reports `running`.

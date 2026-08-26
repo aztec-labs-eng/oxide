@@ -1,5 +1,5 @@
+import { type EnvironmentTier, environmentFor } from './environment_config.js';
 import type { Env } from './state.js';
-import { environmentFor, type EnvironmentTier } from './environment_config.js';
 
 export interface EnvProfile {
   env: Env;
@@ -44,7 +44,7 @@ const TIER_PROFILES: Record<EnvironmentTier, TierProfile> = {
     l1Token: 'deploy-test',
     domainOwner: 'supplied',
     deploysAccountAbstraction: true,
-    doesEns: false,
+    doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
     teeFleet: {

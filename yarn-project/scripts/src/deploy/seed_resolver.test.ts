@@ -5,12 +5,15 @@ import { parseResolverSeedArgs, resolverSeedPlan, seedResolver } from './seed_re
 const REGISTRY = '0x1111111111111111111111111111111111111111';
 
 describe('resolverSeedPlan', () => {
-  it('seeds staging without ENS configuration', () => {
+  it('seeds staging with ENS configuration', () => {
     expect(
       resolverSeedPlan(
         {
           env: 'staging',
           aztecNodeUrl: 'https://aztec.example',
+          ensDomain: 'oxide.eth',
+          ensRegistry: REGISTRY,
+          ensVersion: 'v1',
           force: false,
           plan: false,
         },
@@ -19,9 +22,14 @@ describe('resolverSeedPlan', () => {
     ).toEqual({
       values: {
         aztecNodeUrl: 'https://aztec.example',
+        ens: {
+          domain: 'oxide.eth',
+          registry: REGISTRY,
+          version: 'v1',
+        },
       },
       writeAztecNode: true,
-      writeEns: false,
+      writeEns: true,
     });
   });
 
@@ -46,6 +54,9 @@ describe('resolverSeedPlan', () => {
         { env: 'staging', force: false, plan: false },
         {
           aztecNodeUrl: 'https://aztec.example',
+          ensDomain: 'oxide.eth',
+          ensRegistry: REGISTRY,
+          ensVersion: 'v1',
         },
       ),
     ).toMatchObject({ writeAztecNode: false, writeEns: false });
@@ -89,7 +100,7 @@ describe('resolverSeedPlan', () => {
     expect(() =>
       resolverSeedPlan(
         {
-          env: 'staging',
+          env: 'prod',
           aztecNodeUrl: 'https://aztec.example',
           ensDomain: 'oxide.eth',
           ensRegistry: REGISTRY,
@@ -103,7 +114,7 @@ describe('resolverSeedPlan', () => {
 });
 
 describe('parseResolverSeedArgs', () => {
-  it('ignores blank optional env-file values for staging', () => {
+  it('normalizes blank ENS env-file values before validation', () => {
     const previous = {
       AZTEC_NODE_URL: process.env.AZTEC_NODE_URL,
       ENS_DOMAIN: process.env.ENS_DOMAIN,
@@ -136,20 +147,33 @@ describe('parseResolverSeedArgs', () => {
 describe('seedResolver', () => {
   it('plans without writing SSM', async () => {
     const writes: string[] = [];
-    await seedResolver(['--env', 'staging', '--aztec-node-url', 'https://aztec.example', '--plan'], {
-      getAztecNodeUrl: () => Promise.resolve(undefined),
-      getEnsDomain: () => Promise.resolve(undefined),
-      getEnsRegistry: () => Promise.resolve(undefined),
-      getEnsVersion: () => Promise.resolve(undefined),
-      writeAztecNodeUrl: url => {
-        writes.push(url);
-        return Promise.resolve();
+    await seedResolver(
+      [
+        '--env',
+        'staging',
+        '--aztec-node-url',
+        'https://aztec.example',
+        '--ens-domain',
+        'oxide.eth',
+        '--ens-registry',
+        REGISTRY,
+        '--plan',
+      ],
+      {
+        getAztecNodeUrl: () => Promise.resolve(undefined),
+        getEnsDomain: () => Promise.resolve(undefined),
+        getEnsRegistry: () => Promise.resolve(undefined),
+        getEnsVersion: () => Promise.resolve(undefined),
+        writeAztecNodeUrl: url => {
+          writes.push(url);
+          return Promise.resolve();
+        },
+        writeEnsConfig: (...values) => {
+          writes.push(...values);
+          return Promise.resolve();
+        },
       },
-      writeEnsConfig: (...values) => {
-        writes.push(...values);
-        return Promise.resolve();
-      },
-    });
+    );
     expect(writes).toEqual([]);
   });
 });

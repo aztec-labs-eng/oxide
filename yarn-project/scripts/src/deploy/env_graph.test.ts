@@ -157,18 +157,18 @@ describe('the environment graph', () => {
     );
     expect(byId.get('resolver:apply')!.commandFor('dev', 'v1')).toBe('oxide resolver apply --env dev');
     expect(byId.get('resolver:seed')!.commandFor('staging', 'v1')).toBe(
-      'oxide resolver seed --env staging --aztec-node-url …',
+      'oxide resolver seed --env staging --aztec-node-url … --ens-domain … --ens-registry …',
     );
     expect(byId.get('relayer:bootstrap')!.commandFor('dev')).toBe('oxide relayer bootstrap --env dev');
     expect(byId.get('protocol:root-contracts')!.commandFor('dev', 'v1')).toBe('oxide protocol contracts --env dev');
   });
 
-  it('checks ENS for dev resolver apply, but not for staging', () => {
+  it('checks ENS before resolver apply outside production', () => {
     const resolverApply = ENV_GRAPH.find(n => n.id === 'resolver:apply')!;
     const names = (env: 'dev' | 'staging') => resolverApply.preconditions!({ env }).map(check => check.name);
     expect(names('staging')).toContain('resolver-liveness-consistent');
     expect(names('dev')).toContain('ens-domain-seeded');
-    expect(names('staging')).not.toContain('ens-domain-seeded');
+    expect(names('staging')).toContain('ens-domain-seeded');
   });
 
   it('marks exactly the per-release nodes as needing a version', () => {
