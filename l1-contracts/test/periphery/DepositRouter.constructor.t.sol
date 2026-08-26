@@ -7,7 +7,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
-import {Pool} from "@periphery/Pool.sol";
+import {DepositRouter} from "@periphery/DepositRouter.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 
@@ -15,28 +15,29 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {FakeTippedPortal} from "@test/fixtures/FakeTippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Covers the Portal, token, and AccountRegistry values pinned by the Pool constructor.
-contract PoolConstructorTest is OxidePortalBase {
+/// @notice Covers the Portal, token, and AccountRegistry values pinned by the DepositRouter constructor.
+contract DepositRouterConstructorTest is OxidePortalBase {
   function test_GivenPortal_WhenConstructed_ThenBindsPortalAndToken() external {
     TestERC20 token = new TestERC20("Test2", "T2", OWNER);
     OxidePortal targetPortal = _buildPortal(address(token));
 
-    Pool freshPool = new Pool(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(targetPortal)));
+    DepositRouter freshDepositRouter =
+      new DepositRouter(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(targetPortal)));
 
-    assertEq(address(freshPool.PORTAL()), address(targetPortal));
-    assertEq(address(freshPool.TOKEN()), address(targetPortal.UNDERLYING()));
+    assertEq(address(freshDepositRouter.PORTAL()), address(targetPortal));
+    assertEq(address(freshDepositRouter.TOKEN()), address(targetPortal.UNDERLYING()));
   }
 
   function test_GivenZeroTokenPortal_WhenConstructed_ThenInvalidTokenReverts() external {
     FakeTippedPortal zeroTokenPortal = new FakeTippedPortal(IERC20(address(0)));
 
-    vm.expectRevert(Errors.Pool__InvalidToken.selector);
-    new Pool(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(zeroTokenPortal)));
+    vm.expectRevert(Errors.DepositRouter__InvalidToken.selector);
+    new DepositRouter(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(zeroTokenPortal)));
   }
 
   function test_GivenZeroAccountRegistry_WhenConstructed_ThenMissingAccountRegistryReverts() external {
-    vm.expectRevert(Errors.Pool__MissingAccountRegistry.selector);
-    new Pool(IRollup(address(rollup)), address(0), IOxidePortal(address(portal)));
+    vm.expectRevert(Errors.DepositRouter__MissingAccountRegistry.selector);
+    new DepositRouter(IRollup(address(rollup)), address(0), IOxidePortal(address(portal)));
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

@@ -33,7 +33,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
   {
     p.recoveryAddress = makeAddr("recovery");
     p.rollupVersion = ROLLUP_VERSION;
-    p.depositPool = address(pool);
+    p.depositRouter = address(depositRouter);
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;

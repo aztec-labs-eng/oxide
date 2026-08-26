@@ -6,7 +6,7 @@ import { describe, expect, it } from '@jest/globals';
 import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
 const PORTAL = '0x0000000000000000000000000000000000000001';
-const POOL = '0x0000000000000000000000000000000000000002';
+const DEPOSIT_ROUTER = '0x0000000000000000000000000000000000000002';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const REGISTRY = '0x0000000000000000000000000000000000000003';
 const SIPA_FACTORY = '0x0000000000000000000000000000000000000008';
@@ -22,7 +22,7 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const CURRENT = {
   version: 'v4',
   portal: PORTAL,
-  pool: POOL,
+  depositRouter: DEPOSIT_ROUTER,
   l2Token: L2_TOKEN,
   rollupVersion: '4',
   enclaveUrl: ENCLAVE_URL,
@@ -61,7 +61,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
-    expect(publicConfig.pool.toString()).toBe(POOL);
+    expect(publicConfig.depositRouter.toString()).toBe(DEPOSIT_ROUTER);
     expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
     expect(publicConfig.sipaFactory.toString()).toBe(SIPA_FACTORY); // sourced from the shared block
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`

@@ -15,8 +15,8 @@ export {
   TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
-  PoolAbi,
-  PoolBytecode,
+  DepositRouterAbi,
+  DepositRouterBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   DepositSubsidyManagerAbi,
@@ -40,7 +40,7 @@ export {
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
   deployNitroValidator,
-  deployPool,
+  deployDepositRouter,
   deployFirstProverProofSubmitter,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
@@ -58,7 +58,7 @@ export {
   type ProverClaimWitness,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { PoolContract } from './pool.js';
+export { DepositRouterContract } from './deposit_router.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 export { DEPOSIT_FEE } from './fee.js';
 
@@ -68,8 +68,8 @@ export {
   EntryPointBytecode,
   OxidePaymasterAbi,
   OxidePaymasterBytecode,
-  MockDepositPoolAbi,
-  MockDepositPoolBytecode,
+  MockDepositRouterAbi,
+  MockDepositRouterBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   MockV3AggregatorAbi,
@@ -105,7 +105,7 @@ export {
   deployContract,
   deployEntryPoint,
   deployOxidePaymaster,
-  deployMockDepositPool,
+  deployMockDepositRouter,
   deployOxideAccountFactory,
   deployAccountRegistryStack,
   deployRegistrationController,

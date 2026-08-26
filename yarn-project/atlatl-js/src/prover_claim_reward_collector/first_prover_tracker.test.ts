@@ -37,7 +37,7 @@ describe('FirstProverTracker', () => {
     l1BlockNumber: block,
   });
 
-  // Serves FirstProverRecorded events from a pre-sorted list, filtered like the real Pool query. Every event
+  // Serves FirstProverRecorded events from a pre-sorted list, filtered like the real Portal query. Every event
   // query's args are pushed to `recordedQueries` so a test can inspect the scan. getBlock maps block -> timestamp
   // 1:1, so a timestamp floor translates to the same block number.
   const makePortal = (events: Recorded[], head: bigint) => {

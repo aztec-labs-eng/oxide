@@ -2,7 +2,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { ProcessWithdrawalRequest, WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+import type { ProcessWithdrawalRequest, WithdrawArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import type { Hex } from 'viem';
 
@@ -10,7 +10,7 @@ import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
 
-/** Build a `Pool.processWithdrawal` request for a single withdrawal published in `txHash`'s burn
+/** Build a `Portal.processWithdrawal` request for a single withdrawal published in `txHash`'s burn
  *  tx. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
  *  the burn, or the freeze archive for a freeze-epoch withdrawal on a frozen portal.
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */

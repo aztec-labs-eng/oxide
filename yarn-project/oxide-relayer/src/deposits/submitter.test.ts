@@ -25,7 +25,7 @@ const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const PORTAL = EthAddress.random();
-const POOL = EthAddress.random();
+const DEPOSIT_ROUTER = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
@@ -44,7 +44,7 @@ const KNOWN_SIPA: KnownSIPA = {
   intentPayload: INTENT_PAYLOAD,
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
-  depositPool: POOL,
+  depositRouter: DEPOSIT_ROUTER,
   resweepable: true,
   sipa: SIPA,
 };
@@ -178,7 +178,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
 }
 
 function fakeResolver(inScope = true) {
-  return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
+  return { inScopeDepositRouters: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
 function fakePriceOracle(opts: { usdPerWei?: bigint } = {}): ChainlinkPriceOracle {
@@ -324,7 +324,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('defers a target whose pool is no longer in scope', async () => {
+  it('defers a target whose deposit router is no longer in scope', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
@@ -369,11 +369,11 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('drops a below-fee SIPA sweep after the Pool reports its terminal custom error', async () => {
+  it('drops a below-fee SIPA sweep after the DepositRouter reports its terminal custom error', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
-      simulationError.cause = { data: { errorName: 'Pool__DepositBelowFee' } };
+      simulationError.cause = { data: { errorName: 'DepositRouter__DepositBelowFee' } };
       const l1 = fakeL1TxUtils({ estimateGas: simulationError });
 
       const summary = await makeSubmitter(store, { l1 }).runOnce();
@@ -402,7 +402,7 @@ describe('DepositSweepSubmitter', () => {
   it('defers when an undecoded simulation message names a deposit-floor error', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: Pool__DepositBelowFee') });
+      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: DepositRouter__DepositBelowFee') });
 
       const summary = await makeSubmitter(store, { l1 }).runOnce();
 
@@ -412,7 +412,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('defers a target whose pool no longer pins the expected rollup version', async () => {
+  it('defers a target whose deposit router no longer pins the expected rollup version', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ rollupVersion: 5 });

@@ -3,7 +3,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
-import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+import type { WithdrawArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import type { Hex } from 'viem';
 

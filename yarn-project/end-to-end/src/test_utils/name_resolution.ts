@@ -7,7 +7,7 @@ import {
   buildNameClaimTypedData,
   deployAccountRegistryStack,
   deployContract,
-  deployMockDepositPool,
+  deployMockDepositRouter,
   deployResolverVerifierAndZkTranscriptLib,
   registerUser,
   updateRegistrationController,
@@ -61,13 +61,13 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 
 export type ResolverStack = {
   verifierAddress: Address;
-  depositPoolAddress: Address;
+  depositRouterAddress: Address;
   registryAddress: Address;
   sipaFactoryAddress: Address;
   sipaResolverAddress: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, and the SIPA registry stack
+/** Deploys the resolver verifier, a mock deposit router, and the SIPA registry stack
  * (SIPAFactory + AccountRegistry + wired SIPAResolver). */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
@@ -77,7 +77,7 @@ export async function deployResolverStack(params: {
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, domainOwner } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
-  const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+  const depositRouterAddress = await deployMockDepositRouter(deployerWallet, publicClient, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
@@ -88,7 +88,7 @@ export async function deployResolverStack(params: {
   );
   return {
     verifierAddress,
-    depositPoolAddress,
+    depositRouterAddress,
     registryAddress: accountRegistry,
     sipaFactoryAddress: sipaFactory,
     sipaResolverAddress: sipaResolver,
@@ -106,7 +106,7 @@ export async function registerResolverOperatorAndUser(params: {
   domainOwner: PrivateKeyAccount;
   user: PrivateKeyAccount;
   registryAddress: Address;
-  depositPoolAddress: Address;
+  depositRouterAddress: Address;
   resolverUrl: string;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, registryAddress } = params;
@@ -115,7 +115,7 @@ export async function registerResolverOperatorAndUser(params: {
     publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
-    oxidePortal: params.depositPoolAddress,
+    depositRouter: params.depositRouterAddress,
   });
 
   const userRecord: UserArg = {

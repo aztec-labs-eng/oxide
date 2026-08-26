@@ -50,7 +50,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so the
   ///         fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
-  /// @notice The minimum balance that must remain after the fee to fund the bridge; sized above the pool's deposit fee
+  /// @notice The minimum balance that must remain after the fee to fund the bridge; sized above the depositRouter's deposit fee
   ///         so the registration fee never eats what `relayedDeposit` must bridge. Applies when no signed terms are
   ///         presented; signed terms carry their own `minDeposit`.
   uint256 public immutable REGISTRATION_MIN;

@@ -13,7 +13,7 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 /**
  * One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares.
- * Owns the deployment env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder pool),
+ * Owns the L1 contracts, ENS resolver wiring, resolver signup with a placeholder deposit router,
  * the off-chain service hosting, and the `shared` block publish. The per-release stack is `cli.ts`'s job.
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]

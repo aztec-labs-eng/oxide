@@ -66,7 +66,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   ): Promise<OxideTippedWithdrawalProcessor> =>
     OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
-      poolAddress: portalUnderTest.pool.address,
+      depositRouterAddress: portalUnderTest.depositRouter.address,
       portalAddress: portalUnderTest.portal.address,
       subsidyManagerAddress: portalUnderTest.withdrawalSubsidyManagerAddress,
       plainWithdrawalExecutor: portalUnderTest.plainWithdrawalExecutorAddress,

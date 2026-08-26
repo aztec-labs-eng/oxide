@@ -30,7 +30,7 @@ export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNi
 export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
-export { PoolAbi, PoolBytecode } from './abis/Pool.js';
+export { DepositRouterAbi, DepositRouterBytecode } from './abis/DepositRouter.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
 export { IDepositSubsidyManagerAbi } from './abis/IDepositSubsidyManager.js';
@@ -41,7 +41,7 @@ export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
-export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
+export { MockDepositRouterAbi, MockDepositRouterBytecode } from './abis/MockDepositRouter.js';
 export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
 export { AccountRegistryAbi, AccountRegistryBytecode } from './abis/AccountRegistry.js';

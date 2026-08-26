@@ -5,7 +5,7 @@ import { SIPAAbi } from './artifacts.js';
 /** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
 export interface SweepArgs {
   token: Address;
-  /** Address credited the pool's tip. */
+  /** Address credited the depositRouter's tip. */
   relayer: Address;
   /** The abi-encoded intent record; MUST hash to the SIPA's committed `intentHash`. */
   intentData: Hex;
@@ -13,7 +13,7 @@ export interface SweepArgs {
   proofs: Hex;
 }
 
-/** `SIPA.sweep(...)` calldata: reveals the intent, runs its executor, and routes the swept balance into the pool. */
+/** `SIPA.sweep(...)` calldata: reveals the intent, runs its executor, and routes the swept balance into the depositRouter. */
 export function encodeSweep(args: SweepArgs): Hex {
   return encodeFunctionData({
     abi: SIPAAbi,

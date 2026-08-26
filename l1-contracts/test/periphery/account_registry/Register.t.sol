@@ -11,7 +11,7 @@ import {FeeLib} from "@periphery/FeeLib.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice End-to-end registration-intent tests over the real Pool + Portal rail. They prove the happy path and, above
+/// @notice End-to-end registration-intent tests over the real DepositRouter + Portal rail. They prove the happy path and, above
 ///         all, the security properties: the SIPA address commits to the full record (no routing-key swap), consent
 ///         must recover to the owner's bootstrap key, a front-runner cannot brick the name, a deposit intent cannot
 ///         register, and the fee/floor/claim gates all hold — including under operator-signed terms.
@@ -114,7 +114,7 @@ contract RegisterTest is RegistrationTestBase {
         keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(depositRouter),
         true
       )
     );
@@ -304,7 +304,7 @@ contract RegisterTest is RegistrationTestBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
-    // No fee reached the beneficiary; the whole deposit (less the pool deposit fee) bridged, and the name is
+    // No fee reached the beneficiary; the whole deposit (less the depositRouter deposit fee) bridged, and the name is
     // registered.
     assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
@@ -315,7 +315,7 @@ contract RegisterTest is RegistrationTestBase {
   ///      below `REGISTRATION_MIN + REGISTRATION_FEE`.
   function test_signedReducedTermsRegisterBelowImmutableFloor() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    uint256 amount = 1 ether; // below REGISTRATION_MIN, still above the pool's deposit fee
+    uint256 amount = 1 ether; // below REGISTRATION_MIN, still above the depositRouter's deposit fee
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());

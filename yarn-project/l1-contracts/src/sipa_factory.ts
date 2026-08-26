@@ -3,14 +3,14 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'v
 import { SIPAFactoryAbi } from './artifacts.js';
 
 /** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
- *  plus the pool/version plumbing; `implementation` is the intent type (deposit, registration, ...). */
+ *  plus the depositRouter/version plumbing; `implementation` is the intent type (deposit, registration, ...). */
 export interface SipaDeployArgs {
   implementation: Address;
   /** `keccak256(intentData)` — the single word the clone commits to. */
   intentHash: Hex;
   recoveryAddress: Address;
   rollupVersion: bigint;
-  depositPool: Address;
+  depositRouter: Address;
   resweepable: boolean;
 }
 
@@ -23,7 +23,7 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
       args.intentHash,
       args.recoveryAddress,
       args.rollupVersion,
-      args.depositPool,
+      args.depositRouter,
       args.resweepable,
     ],
   });
@@ -48,13 +48,13 @@ export async function predictSIPA(
   intentHash: Hex,
   recoveryAddress: Address,
   rollupVersion: bigint,
-  depositPool: Address,
+  depositRouter: Address,
   resweepable: boolean,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, resweepable],
+    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositRouter, resweepable],
   } as any)) as Address;
 }

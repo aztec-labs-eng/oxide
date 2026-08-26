@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises';
 /** The deployment-env-manifest fields the relayer uses for a selected version. */
 export interface DeploymentEnvManifestPublicConfig {
   portal: EthAddress;
-  pool: EthAddress;
+  depositRouter: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
@@ -48,7 +48,7 @@ interface DeploymentEnvManifestDocument {
 }
 interface VersionEntry {
   portal: string;
-  pool: string;
+  depositRouter: string;
   l2Token: string;
   rollupVersion: string;
   enclaveUrl: string;
@@ -81,7 +81,7 @@ export async function resolveDeploymentEnvManifest(
     selectedVersion: opts.version,
     publicConfig: {
       portal: EthAddress.fromString(current.portal),
-      pool: EthAddress.fromString(current.pool),
+      depositRouter: EthAddress.fromString(current.depositRouter),
       l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,

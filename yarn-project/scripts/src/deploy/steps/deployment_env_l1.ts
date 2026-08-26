@@ -32,7 +32,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * ZKTranscriptLib, SIPAFactory + AccountRegistry + SIPAResolver wired as the registry's resolution module)
  * on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
- * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
+ * zero-address sentinels otherwise. The DepositRouter/subsidy-manager/refund-verifier/OxidePortal tuple is
  * version-scoped and deployed by the per-version `01-l1` step, not here.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8

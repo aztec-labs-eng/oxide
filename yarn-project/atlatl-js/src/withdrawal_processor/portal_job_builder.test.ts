@@ -7,7 +7,7 @@ import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+import type { WithdrawArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 

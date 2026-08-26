@@ -24,12 +24,12 @@ library Errors {
   // ── OxideAccountFactory ──
   error OxideAccountFactory__InvalidBootstrapOwner();
 
-  // ── Pool ──
-  error Pool__InvalidToken();
-  error Pool__NoPortalForToken(address token);
-  error Pool__DepositBelowFee(uint256 amount, uint256 fee);
-  error Pool__CallerNotSIPA(address caller);
-  error Pool__MissingAccountRegistry();
+  // ── DepositRouter ──
+  error DepositRouter__InvalidToken();
+  error DepositRouter__NoPortalForToken(address token);
+  error DepositRouter__DepositBelowFee(uint256 amount, uint256 fee);
+  error DepositRouter__CallerNotSIPA(address caller);
+  error DepositRouter__MissingAccountRegistry();
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
 
@@ -51,7 +51,7 @@ library Errors {
   error AccountRegistry__UserAlreadyExists();
   error AccountRegistry__NameHashAlreadyRegistered();
   error AccountRegistry__EmptyResolverOperatorURL();
-  error AccountRegistry__EmptyOxidePortal();
+  error AccountRegistry__EmptyDepositRouter();
   error AccountRegistry__EmptyResolverOperatorL2Address();
   error AccountRegistry__UserNotFound();
   error AccountRegistry__DomainAuthExpired();
@@ -89,13 +89,13 @@ library Errors {
   error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
-  error DepositSubsidyManager__UnauthorizedPool();
+  error DepositSubsidyManager__UnauthorizedDepositRouter();
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
 
   // ── WithdrawalSubsidyManager ──
-  error WithdrawalSubsidyManager__UnauthorizedPool();
+  error WithdrawalSubsidyManager__UnauthorizedDepositRouter();
   error WithdrawalSubsidyManager__WrongToken();
 
   // ── FPCFunder ──

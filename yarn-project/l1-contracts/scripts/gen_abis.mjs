@@ -22,7 +22,7 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
-  Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
+  DepositRouter: { root: FOUNDRY_OUT, rel: 'DepositRouter.sol/DepositRouter.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
@@ -75,7 +75,7 @@ const TARGETS = {
   CertManager: { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
   NitroValidator: { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
-  // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
+  // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositRouter comes from
   // the registry test fixtures.
   AccountRegistry: { root: FOUNDRY_OUT, rel: 'AccountRegistry.sol/AccountRegistry.json' },
   // The registration payment policy (fee token, floor, fee, beneficiary allowlist, waiver). Plain deploy — not
@@ -105,7 +105,7 @@ const TARGETS = {
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
   ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
-  MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
+  MockDepositRouter: { root: FOUNDRY_OUT, rel: 'MockDepositRouter.sol/MockDepositRouter.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
   // Chainlink feed stub — the subsidy managers require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },

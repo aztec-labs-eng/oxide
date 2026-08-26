@@ -16,7 +16,7 @@ import {
   OxidePortalAbi,
   type OxidePortalContract,
   PlainWithdrawalExecutorAbi,
-  type PoolContract,
+  type DepositRouterContract,
   TestERC20Abi,
 } from '@oxide/l1-contracts';
 import {
@@ -25,7 +25,7 @@ import {
   toRefundFrozenDepositRequestArgs,
   toRefundFrozenNotesRequestArgs,
   toRefundUnprocessedDepositRequestArgs,
-} from '@oxide/l1-contracts/pool.js';
+} from '@oxide/l1-contracts/deposit_router.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -74,7 +74,7 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
 
 /**
  * Gas limit pinned on single-entry refund batches. Comfortably above the heaviest op — the ZK-proof refunds run a few
- * million gas each — so the Portal call can never run out of gas inside the Pool's best-effort loop.
+ * million gas each — so the Portal call has enough gas inside the executor.
  */
 const REFUND_DISPATCH_GAS_LIMIT = 8_000_000n;
 
@@ -95,7 +95,7 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
-  readonly pool: PoolContract;
+  readonly depositRouter: DepositRouterContract;
   readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -126,7 +126,7 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
-    this.pool = l1Contracts.pool;
+    this.depositRouter = l1Contracts.depositRouter;
     this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
     this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.token = l1Contracts.token;

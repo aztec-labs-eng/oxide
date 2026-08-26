@@ -112,7 +112,7 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
-  'pool',
+  'depositRouter',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'operation-executor',
@@ -197,7 +197,7 @@ export interface CachedL2Account {
  *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
 export interface VersionDeployment {
   portal: string;
-  pool: string;
+  depositRouter: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   l2Token: string;
@@ -403,11 +403,11 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory the DepositRouter binds to as the sole issuer of depositing SIPAs. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
+  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the DepositRouter's SIPA callers. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
   }
@@ -808,12 +808,12 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
-  /** The version's Atlatl Pool — the resolver record is re-pointed at this once the version exists. */
-  getPool(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('pool'));
+  /** The version's Atlatl DepositRouter — the resolver record is re-pointed at this once the version exists. */
+  getDepositRouter(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('depositRouter'));
   }
-  setPool(address: string): Promise<void> {
-    return this.put(this.versionParam('pool'), address);
+  setDepositRouter(address: string): Promise<void> {
+    return this.put(this.versionParam('depositRouter'), address);
   }
   /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getDepositSubsidyManager(): Promise<string | undefined> {
@@ -947,7 +947,7 @@ export class VersionState {
     const requireRelayer = opts.requireRelayer ?? true;
     const [
       portal,
-      pool,
+      depositRouter,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,
@@ -958,7 +958,7 @@ export class VersionState {
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
-      this.getRequired(this.versionParam('pool')),
+      this.getRequired(this.versionParam('depositRouter')),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getRequired(this.versionParam('l2-token')),
@@ -985,7 +985,7 @@ export class VersionState {
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
-      pool,
+      depositRouter,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,

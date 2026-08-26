@@ -10,7 +10,7 @@ struct DomainAuth {
 }
 
 /// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract. A
-///         registration SIPA reads `registrationController` from the registry its deposit pool trusts;
+///         registration SIPA reads `registrationController` from the registry its deposit router trusts;
 /// `RegistrationController` reads `domainOwner` and drives the gated `registerUser`.
 interface IAccountRegistry {
   /// @notice The blessed `RegistrationController` — the only caller `registerUser` accepts.

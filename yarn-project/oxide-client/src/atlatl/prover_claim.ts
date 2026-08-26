@@ -3,7 +3,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
-import type { ProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import type { ProverClaimArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import type { Hex } from 'viem';
 

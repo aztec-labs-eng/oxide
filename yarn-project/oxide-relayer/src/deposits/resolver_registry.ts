@@ -31,16 +31,16 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
-/** The deposit pools currently served, and which resolver each came from. */
-export class ResolverPoolSet {
-  constructor(private readonly byPool: Map<string, Set<string>>) {}
+/** The deposit routers currently served, and which resolver each came from. */
+export class ResolverDepositRouterSet {
+  constructor(private readonly byDepositRouter: Map<string, Set<string>>) {}
 
   /**
-   * Whether the pool is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a pool leave
+   * Whether the router is served, plus its resolver when that mapping is unique.
    * `resolver` undefined so the watcher records no single source.
    */
-  match(depositPool: EthAddress): { inScope: boolean; resolver?: string } {
-    const resolvers = this.byPool.get(resolverPoolKey(depositPool));
+  match(depositRouter: EthAddress): { inScope: boolean; resolver?: string } {
+    const resolvers = this.byDepositRouter.get(resolverDepositRouterKey(depositRouter));
     if (!resolvers || resolvers.size === 0) {
       return { inScope: false };
     }
@@ -49,7 +49,7 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pools from the SIPA resolver registry, sourcing resolvers per
+ * Builds the set of in-scope deposit routers from the SIPA resolver registry, sourcing resolvers per
  * the configured scope, then reading each resolver's current entry.
  */
 // TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
@@ -58,23 +58,23 @@ export class ResolverRegistryReader {
 
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
-  async inScopePools(): Promise<ResolverPoolSet> {
+  async inScopeDepositRouters(): Promise<ResolverDepositRouterSet> {
     const deps = this.deps;
     const resolvers =
       deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.readResolvers(deps);
 
-    const byPool = new Map<string, Set<string>>();
+    const byDepositRouter = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
       const entry = await this.readResolver(resolver as ViemAddress);
       if (!entry) {
         continue;
       }
-      const key = resolverPoolKey(entry.depositPool);
-      const set = byPool.get(key) ?? new Set<string>();
+      const key = resolverDepositRouterKey(entry.depositRouter);
+      const set = byDepositRouter.get(key) ?? new Set<string>();
       set.add(resolver);
-      byPool.set(key, set);
+      byDepositRouter.set(key, set);
     }
-    return new ResolverPoolSet(byPool);
+    return new ResolverDepositRouterSet(byDepositRouter);
   }
 
   private async readResolvers(deps: ResolverRegistryAllDeps): Promise<string[]> {
@@ -100,7 +100,7 @@ export class ResolverRegistryReader {
     return normalized;
   }
 
-  private async readResolver(resolver: ViemAddress): Promise<{ depositPool: EthAddress } | undefined> {
+  private async readResolver(resolver: ViemAddress): Promise<{ depositRouter: EthAddress } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: AccountRegistryAbi,
@@ -111,13 +111,12 @@ export class ResolverRegistryReader {
     if (entry.url.length === 0) {
       return undefined;
     }
-    // TODO(benesjan): the record field is now `oxidePortal`; the relayer-side "depositPool" naming is stale.
     return {
-      depositPool: EthAddress.fromString(entry.oxidePortal),
+      depositRouter: EthAddress.fromString(entry.depositRouter),
     };
   }
 }
 
-function resolverPoolKey(depositPool: EthAddress): string {
-  return depositPool.toString().toLowerCase();
+function resolverDepositRouterKey(depositRouter: EthAddress): string {
+  return depositRouter.toString().toLowerCase();
 }

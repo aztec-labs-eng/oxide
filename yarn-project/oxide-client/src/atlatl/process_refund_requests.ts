@@ -6,7 +6,7 @@ import type {
   RefundFrozenDepositRequest,
   RefundFrozenNotesRequest,
   RefundUnprocessedDepositRequest,
-} from '@oxide/l1-contracts/pool.js';
+} from '@oxide/l1-contracts/deposit_router.js';
 
 import type { Hex } from 'viem';
 
@@ -53,7 +53,7 @@ export async function buildProcessRefundFrozenNotesRequest(
 }
 
 /**
- * Build a `Pool.processRefundFrozenDeposit` request against the already-frozen portal.
+ * Build a `Portal.processRefundFrozenDeposit` request against the already-frozen portal.
  */
 export async function buildProcessRefundFrozenDepositRequest(
   ctx: L1SubmitContext,
@@ -101,7 +101,7 @@ export async function buildProcessRefundFrozenDepositRequest(
 }
 
 /**
- * Build a `Pool.processRefundUnprocessedDeposit` request against the already-frozen portal.
+ * Build a `Portal.processRefundUnprocessedDeposit` request against the already-frozen portal.
  */
 export async function buildProcessRefundUnprocessedDepositRequest(
   ctx: L1SubmitContext,

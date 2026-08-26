@@ -45,7 +45,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.                 |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext (and message sizes) on requests and a single plaintext "fetch attestation" RPC.                                                     |
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
-| **Deposit Pool**     | Smart contract on Ethereum that relays registry-deployed SIPA deposits into one pinned Portal, including the mainnet USDC and USDT swap routes.                                                        |
+| **Deposit Router**     | Smart contract on Ethereum that relays registry-deployed SIPA deposits into one pinned Portal, including the mainnet USDC and USDT swap routes.                                                        |
 | **FPC Funder**       | Smart contract on Ethereum (`FPCFunder`) that receives the cut the portal skims from deposits and withdrawals, and converts it into fee juice for the L2 FPC ([fpc_funding.md](./fpc_funding.md)).   |
 | **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                      |
@@ -385,7 +385,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
-Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's typed `processRefund*` entrypoints; direct refund calls must carry `processorTip == 0`.
+Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip for the typed process entrypoint to release to its caller. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Portal.s typed `processRefund*` entrypoints; direct refund calls must carry `processorTip == 0`.
 
 The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
@@ -478,7 +478,7 @@ A Noir circuit and the TEE perform these 3 checks:
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
 
-Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's typed `processRefund*` entrypoints; direct refund calls must carry `processorTip == 0`.
+Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip for the typed process entrypoint to release to its caller. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Portal.s typed `processRefund*` entrypoints; direct refund calls must carry `processorTip == 0`.
 
 The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier an L2 spend would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
@@ -568,7 +568,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
-Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's typed `processRefund*` entrypoints; direct refund calls must carry `processorTip == 0`.
+Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip for the typed process entrypoint to release to its caller. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Portal.s typed `processRefund*` entrypoints; direct refund calls must carry `processorTip == 0`.
 The portal records each consumed per-note nullifier so the same note cannot be refunded twice.
 
 ##### Visualization of derivation up to the "root of trust"

@@ -19,14 +19,14 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   }
 
   address public immutable PORTAL;
-  address public immutable POOL;
+  address public immutable DEPOSIT_ROUTER;
   IERC20 public immutable TOKEN;
   uint256 public $subsidyPerProverClaim;
 
-  constructor(address _owner, address _portal, address _pool) Ownable(_owner) {
+  constructor(address _owner, address _portal, address _depositRouter) Ownable(_owner) {
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
-    POOL = _pool;
+    DEPOSIT_ROUTER = _depositRouter;
     TOKEN = portal.UNDERLYING();
   }
 
@@ -41,7 +41,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.WithdrawalSubsidyManager__UnauthorizedPool());
+    require(msg.sender == DEPOSIT_ROUTER, Errors.WithdrawalSubsidyManager__UnauthorizedDepositRouter());
     require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }

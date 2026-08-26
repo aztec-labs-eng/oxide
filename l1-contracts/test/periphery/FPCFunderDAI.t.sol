@@ -171,7 +171,7 @@ contract FPCFunderDAITest is FPCFunderBase {
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
 
-  // The pinned ETH/AZTEC pool key.
+  // The pinned ETH/AZTEC depositRouter key.
   uint24 internal constant AZTEC_ETH_POOL_FEE = 500;
   int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
   address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;

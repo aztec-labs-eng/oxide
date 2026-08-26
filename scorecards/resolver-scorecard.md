@@ -130,7 +130,7 @@ Every component or component group this one depends on. Both external and intern
 
 1. Ethereum L1 RPC - external - when it fails: the gateway can't read the registry and the watcher can't see deposits; resolutions and broadcasts stall
 2. Aztec L2 RPC - external - when it fails: SIPA broadcasts can't land; recipients can't discover funded deposits without recovery
-3. Oxide Periphery (`AccountRegistry` + resolver record) - internal - when the record is wrong or repointed: resolutions fail on-chain proof verification or route deposits to the wrong pool
+3. Oxide Periphery (`AccountRegistry` + resolver record) - internal - a wrong record can route deposits to the wrong router
 4. AWS (Lambda + API Gateway + RDS + ElastiCache + EC2) - external - when it fails: full service outage; only runs on AWS. Lambda + API Gateway serve the gateway fleet, RDS holds the shared resolution store, ElastiCache the fleet-wide rate-limit buckets (unreachable ⇒ resolves refused, by design), EC2 the singleton watcher.
 
 [← All scorecards](README.md#component-groupings)

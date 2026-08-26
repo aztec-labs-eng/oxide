@@ -70,7 +70,7 @@ describe('tipped unprocessed-deposit refund', () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       const processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
-      logger.info(`Bob refunds his unprocessed deposit via the Pool with processorTip=${PROCESSOR_TIP}`);
+      logger.info(`Bob refunds his unprocessed deposit via the Portal with processorTip=${PROCESSOR_TIP}`);
       await portal.processRefundUnprocessedDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,

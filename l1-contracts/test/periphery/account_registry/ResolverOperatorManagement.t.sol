@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {MockDepositPool} from "./mocks/MockDepositPool.sol";
+import {MockDepositRouter} from "./mocks/MockDepositRouter.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -15,7 +15,7 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
 
     AccountRegistry.ResolverOperator memory stored = registry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
-    assertEq(stored.oxidePortal, address(depositPool));
+    assertEq(stored.depositRouter, address(depositRouter));
     assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
@@ -53,7 +53,7 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     AccountRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
     updated.url = "https://new.example.com";
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
-    updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION + 1));
+    updated.depositRouter = address(new MockDepositRouter(ROLLUP_VERSION + 1));
     updated.publicKey = AccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
@@ -65,7 +65,7 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     AccountRegistry.ResolverOperator memory stored = registry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, updated.url);
     assertEq(stored.l2Address, updated.l2Address);
-    assertEq(stored.oxidePortal, updated.oxidePortal);
+    assertEq(stored.depositRouter, updated.depositRouter);
     assertEq(stored.publicKey.x, updated.publicKey.x);
     assertEq(stored.publicKey.y, updated.publicKey.y);
   }
@@ -90,12 +90,12 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     registry.updateResolverOperator(resolverOperator);
   }
 
-  function test_updateResolverOperator_revertsOnEmptyOxidePortal() public {
+  function test_updateResolverOperator_revertsOnEmptyDepositRouter() public {
     AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
-    resolverOperator.oxidePortal = address(0);
+    resolverOperator.depositRouter = address(0);
 
     vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountRegistry__EmptyOxidePortal.selector);
+    vm.expectRevert(Errors.AccountRegistry__EmptyDepositRouter.selector);
     registry.updateResolverOperator(resolverOperator);
   }
 

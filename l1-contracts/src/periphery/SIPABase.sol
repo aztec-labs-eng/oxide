@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositRouter} from "./interfaces/IDepositRouter.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -25,19 +25,19 @@ abstract contract SIPABase {
   using SafeERC20 for IERC20;
 
   /// @notice The per-SIPA values baked into each clone's bytecode. `intentHash` is the single committed word; the rest
-  ///         is recovery and pool/version plumbing. No recipient word and no per-intent field: the recipient and
+  ///         is recovery and router/version plumbing. No recipient word and no per-intent field: the recipient and
   ///         everything else the intent needs live inside `intentData`, revealed at sweep.
   struct Args {
     bytes32 intentHash;
     address recoveryAddress;
     uint256 rollupVersion;
-    IDepositPool depositPool;
+    IDepositRouter depositRouter;
     bool resweepable;
   }
 
   /// @notice The fund-movement plan `_execute` returns. The base transfers `fee` of the swept token to `feeRecipient`
   ///         (skipped when `fee` is zero) and bridges the remainder to the L2 `remainderRecipient` commitment through
-  ///         the pool's `relayedDeposit`.
+  ///         the deposit router's `relayedDeposit`.
   struct Routing {
     address feeRecipient;
     uint256 fee;
@@ -69,8 +69,8 @@ abstract contract SIPABase {
     return _args().rollupVersion;
   }
 
-  function depositPool() external view returns (IDepositPool) {
-    return _args().depositPool;
+  function depositRouter() external view returns (IDepositRouter) {
+    return _args().depositRouter;
   }
 
   function resweepable() external view returns (bool) {
@@ -79,7 +79,7 @@ abstract contract SIPABase {
 
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
-  ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
+  ///         returns: the fee to its recipient, the remainder into the portal via the deposit router. The relayer is
   ///         paid the protocol deposit fee.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
@@ -87,7 +87,7 @@ abstract contract SIPABase {
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
     Args memory args = _args();
 
-    require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
+    require(args.depositRouter.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
     if (!args.resweepable) {
       require(!swept, Errors.SIPA__AlreadySwept());
       swept = true;
@@ -100,7 +100,7 @@ abstract contract SIPABase {
   }
 
   /// @dev Move the funds per `routing`: transfer the fee (when nonzero), then bridge the remainder to its L2 recipient
-  ///      through the deposit pool. A private frame keeps `sweep` off the stack-too-deep edge.
+  ///      through the deposit router. A private frame keeps `sweep` off the stack-too-deep edge.
   function _route(Args memory args, address token, address relayer, Routing memory routing) private {
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
@@ -110,9 +110,9 @@ abstract contract SIPABase {
     }
 
     balance -= routing.fee;
-    IERC20(token).forceApprove(address(args.depositPool), balance);
+    IERC20(token).forceApprove(address(args.depositRouter), balance);
     (, uint256 index, uint256 creditedAmount) =
-      args.depositPool.relayedDeposit(token, relayer, balance, routing.remainderRecipient);
+      args.depositRouter.relayedDeposit(token, relayer, balance, routing.remainderRecipient);
 
     emit Sweep(index, creditedAmount);
   }
@@ -124,7 +124,7 @@ abstract contract SIPABase {
     virtual
     returns (Routing memory);
 
-  /// @notice Escape hatch for ERC20 funds that cannot be swept (e.g. deposit pool might not accept that fund type).
+  /// @notice Escape hatch for ERC20 funds that the deposit router cannot accept.
   ///
   ///         The holder of the recovery key signs (`target`, `token`, `nonce`) and the contract's entire
   ///         `token` balance is sent to `target`. `nonce` is stored in storage and prevents signature replay.
@@ -159,7 +159,7 @@ abstract contract SIPABase {
 
   /// @dev Decode the clone's immutable args from its own bytecode. The bare implementation has none (and never
   ///      holds funds), so it reverts. Exposed to intent impls so they can read the plumbing they need (e.g. the
-  ///      deposit pool to reach the registry).
+  ///      deposit router to reach the registry).
   function _args() internal view returns (Args memory) {
     require(address(this) != IMPLEMENTATION, Errors.SIPA__NotClone());
     return abi.decode(Clones.fetchCloneArgs(address(this)), (Args));

@@ -12,14 +12,14 @@
 
 ## Component Description
 
-The convenience layer around the portal. Stealth deposits to names (SIPA addresses + deposit `Pool`), tipped deposits and withdrawals with their subsidy managers and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
+The convenience layer around the portal. Stealth deposits to names (SIPA addresses + `DepositRouter`), tipped deposits and withdrawals with their subsidy managers and fee store, the `AccountRegistry` CCIP-read resolver with the resolver circuit and its pinned verifier, and the ERC-4337 stack (`OxideAccount`, and factory) that sponsors name registration. We omit the account service (and its dependencies, like the domain owner key) and `OxidePaymaster`: they are samples for the app team to base the real service on. We also omit the resolver (and its keys and entries) and relayer services which have their own scorecards.
 
 ## Interfaces
 
 Anything a user or developer can interact with, directly or indirectly.
 
 1. **Direct:**
-   - SIPA stealth deposit addresses + deposit `Pool` (permissionless sweeps, tipped deposits)
+   - SIPA stealth deposit addresses + `DepositRouter` (permissionless sweeps, tipped deposits)
    - `AccountRegistry`, `sipa_broadcaster` L2 contract
    - Resolver circuit (`resolver_circuit`) proved by the resolver service, verified on L1 by the pinned verifier
    - ERC-4337 stack: `OxideAccount` + factory (account used for name registration)
@@ -44,7 +44,7 @@ Anything a user or developer can interact with, directly or indirectly.
 ## Tier
 
 1. **Tier:** 0
-2. **Justification:** Pools hold user deposits before they reach the portal and subsidy reserves hold protocol funds, so a bug in sweep or tip accounting results in loss of funds. A soundness bug in the resolver circuit or its pinned verifier would let an attacker bind a name to their own keys and misdirect deposits.
+2. **Justification:** DepositRouters hold user deposits before they reach the portal and subsidy reserves hold protocol funds, so a bug in sweep or tip accounting results in loss of funds. A soundness bug in the resolver circuit or its pinned verifier would let an attacker bind a name to their own keys and misdirect deposits.
 
 ## CI/CD
 
@@ -66,7 +66,7 @@ Anything a user or developer can interact with, directly or indirectly.
 1. Secrets securely and consistently handled?
    1. **Value:** partially
    2. **Status:** YELLOW
-   3. **Justification:** Keys (subsidy manager owner, pool owner) live in AWS Secrets Manager with no rotation.
+   3. **Justification:** Subsidy-manager owner keys live in AWS Secrets Manager with no rotation.
 2. Who can touch prod? Least-privilege behind SSO+MFA?
    1. **Value:** unknown
    2. **Status:** RED
@@ -130,7 +130,7 @@ Anything a user or developer can interact with, directly or indirectly.
 3. SPOF count
    1. **Value:** 1
    2. **Status:** YELLOW
-   3. **Justification:** The pool owner key. The subsidy managers can be redeployed and should work autonomously even if the key is lost.
+   3. **Justification:** Subsidy managers can be redeployed and should work autonomously if the owner key is lost.
 
 ## Dependencies
 

@@ -1,5 +1,5 @@
 import {
-  deployMockDepositPool,
+  deployMockDepositRouter,
   encodeDepositIntentData,
   encodeResolve,
   predictSIPA,
@@ -70,7 +70,7 @@ describe('name resolution', () => {
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
-    const { depositPoolAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
+    const { depositRouterAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
       await deployResolverStack({
         deployerWallet,
         publicClient,
@@ -84,7 +84,7 @@ describe('name resolution', () => {
       domainOwner,
       user,
       registryAddress,
-      depositPoolAddress,
+      depositRouterAddress,
       resolverUrl: RESOLVER_URL,
     });
 
@@ -129,7 +129,7 @@ describe('name resolution', () => {
       intentHash,
       recoveryAddress,
       ROLLUP_VERSION,
-      depositPoolAddress,
+      depositRouterAddress,
       true,
     );
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
@@ -144,11 +144,11 @@ describe('name resolution', () => {
 
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
-    const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+    const rotatedDepositRouter = await deployMockDepositRouter(deployerWallet, publicClient, ROLLUP_VERSION);
     const operatorRecord = await readResolverOperator(publicClient, registryAddress, deployer.address);
     await updateResolverOperator(deployerWallet, publicClient, registryAddress, {
       ...operatorRecord,
-      oxidePortal: rotatedPool,
+      depositRouter: rotatedDepositRouter,
     });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),

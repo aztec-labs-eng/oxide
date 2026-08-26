@@ -39,8 +39,8 @@ library UniversalRouterLib {
   }
 
   /**
-   * @notice `V4_SWAP` input swapping the router's whole `_currencyIn` balance into `_currencyOut` through the pool
-   *         named by `_fee`/`_tickSpacing`/`_hooks`: settle the balance into the pool manager, swap the resulting
+   * @notice `V4_SWAP` input swapping the router's whole `_currencyIn` balance into `_currencyOut` through the depositRouter
+   *         named by `_fee`/`_tickSpacing`/`_hooks`: settle the balance into the depositRouter manager, swap the resulting
    *         credit (the open-delta `amountIn`), and take the output to the `execute` caller.
    */
   function v4SwapAllInput(address _currencyIn, address _currencyOut, uint24 _fee, int24 _tickSpacing, address _hooks)

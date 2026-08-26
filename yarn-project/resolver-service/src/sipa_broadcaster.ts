@@ -93,7 +93,7 @@ export class SipaBroadcaster {
         intentHash & ((1n << 128n) - 1n),
         this.depositSIPAImplementation,
         record.recoveryAddress,
-        record.depositPool,
+        record.depositRouter,
         true, // CCIP resolutions always produce resweepable SIPAs.
         bytesLen,
         fields,

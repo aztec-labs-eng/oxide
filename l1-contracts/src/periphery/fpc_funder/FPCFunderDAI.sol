@@ -38,13 +38,13 @@ contract FPCFunderDAI is IFPCFunder {
   IERC20 internal constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
 
-  // DAI/USDC pool
+  // DAI/USDC depositRouter
   uint24 internal constant DAI_USDC_POOL_FEE = 100;
 
-  // USDC/WETH pool
+  // USDC/WETH depositRouter
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
 
-  // ETH/AZTEC pool
+  // ETH/AZTEC depositRouter
   uint24 internal constant AZTEC_ETH_POOL_FEE = 500;
   int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
   address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
@@ -116,7 +116,7 @@ contract FPCFunderDAI is IFPCFunder {
   }
 
   /// @dev Swaps `_amountIn` DAI along the pinned route into `FEE_ASSET`.
-  ///      We do not care about pool manipulation as the amounts swapped are not sandwich-worthy.
+  ///      We do not care about depositRouter manipulation as the amounts swapped are not sandwich-worthy.
   function _swapToFeeAsset(uint256 _amountIn) private {
     // The v3 leg spends from the router's balance (the lib sets payerIsUser to false), so a plain transfer funds it.
     DAI.safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), _amountIn);

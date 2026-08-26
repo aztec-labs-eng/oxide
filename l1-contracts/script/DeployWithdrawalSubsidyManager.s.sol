@@ -26,7 +26,7 @@ contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
     address postDeployOwner;
     address portal;
-    address pool;
+    address depositRouter;
     WithdrawalSubsidyManager.Pricing pricing;
   }
 
@@ -36,7 +36,7 @@ contract DeployWithdrawalSubsidyManager is Script {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    manager = new WithdrawalSubsidyManager(deployer, p.portal, p.pool);
+    manager = new WithdrawalSubsidyManager(deployer, p.portal, p.depositRouter);
     manager.setPricing(p.pricing);
 
     // Pricing first: `setPricing` is owner-only, so the manager can only move after it is configured.
@@ -69,7 +69,7 @@ contract DeployWithdrawalSubsidyManager is Script {
     // var set the manager stays where the deploy left it.
     p.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", vm.envOr("OXIDE_OWNER", _deployer));
     p.portal = vm.envAddress("OXIDE_PORTAL");
-    p.pool = vm.envAddress("OXIDE_POOL");
+    p.depositRouter = vm.envAddress("OXIDE_DEPOSIT_ROUTER");
 
     p.pricing =
       WithdrawalSubsidyManager.Pricing({subsidyPerProverClaim: vm.envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0))});

@@ -4,7 +4,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
+import { DepositRouterAbi, OxidePortalAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
@@ -22,12 +22,15 @@ import {
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
-/** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
-const DepositPoolAbi = [
+/** Minimal DepositRouter read surface used before a sweep. */
+const DepositRouterReadAbi = [
   { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
 ] as const;
 
-const PoolDepositBelowFeeError = getAbiItem({ abi: PoolAbi, name: 'Pool__DepositBelowFee' });
+const DepositRouterDepositBelowFeeError = getAbiItem({
+  abi: DepositRouterAbi,
+  name: 'DepositRouter__DepositBelowFee',
+});
 const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
   abi: OxidePortalAbi,
   name: 'OxidePortal__AmountNotAboveFpcFundingCut',
@@ -93,16 +96,16 @@ export class DepositSweepSubmitter {
       dueCount: due.length,
     });
 
-    const pools = await this.deps.resolverReader.inScopePools();
+    const depositRouters = await this.deps.resolverReader.inScopeDepositRouters();
     for (const target of due) {
-      await this.processTarget(target, pools, summary);
+      await this.processTarget(target, depositRouters, summary);
     }
     return summary;
   }
 
   private async processTarget(
     target: PendingSIPASweep,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    depositRouters: Awaited<ReturnType<ResolverRegistryReader['inScopeDepositRouters']>>,
     summary: SweepRunSummary,
   ): Promise<void> {
     const known = await this.deps.store.getKnownSIPA(target.sipa);
@@ -178,11 +181,11 @@ export class DepositSweepSubmitter {
       }
     }
 
-    if (!pools.match(known.depositPool).inScope) {
-      this.log.info('Deposit pool out of resolver scope; deferring sweep', {
+    if (!depositRouters.match(known.depositRouter).inScope) {
+      this.log.info('Deposit router out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
-        cause: 'pool_out_of_scope',
-        depositPool: known.depositPool.toString().toLowerCase(),
+        cause: 'deposit_router_out_of_scope',
+        depositRouter: known.depositRouter.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
@@ -428,7 +431,7 @@ export class DepositSweepSubmitter {
         intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool.toString(),
+        depositRouter: known.depositRouter.toString(),
         resweepable: known.resweepable,
       },
       sweepArgs: {
@@ -453,8 +456,8 @@ export class DepositSweepSubmitter {
 
   private async rollupVersionMatches(known: KnownSIPA): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
-      address: known.depositPool.toString(),
-      abi: DepositPoolAbi,
+      address: known.depositRouter.toString(),
+      abi: DepositRouterReadAbi,
       functionName: 'rollupVersion',
     });
     return BigInt(onchain) === known.rollupVersion;
@@ -527,7 +530,7 @@ export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, rec
 /** Viem exposes decoded custom errors in the cause chain when the RPC returns revert data. */
 function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' | undefined {
   for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
-    if (current.data?.errorName === PoolDepositBelowFeeError.name) {
+    if (current.data?.errorName === DepositRouterDepositBelowFeeError.name) {
       return 'below_fee';
     }
     if (current.data?.errorName === OxidePortalAmountNotAboveFpcFundingCutError.name) {

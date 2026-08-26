@@ -6,7 +6,7 @@ import type { Logger } from '@aztec/foundation/log';
 
 import {
   OxidePortalContract,
-  PoolContract,
+  DepositRouterContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
@@ -15,7 +15,7 @@ import {
   deployNitroValidator,
   deployOxidePortal,
   deployPlainWithdrawalExecutor,
-  deployPool,
+  deployDepositRouter,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -116,8 +116,8 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
-  /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
-  pool: PoolContract;
+  /** High-level wrapper around the deployed `DepositRouter`. Already has the Portal registered. */
+  depositRouter: DepositRouterContract;
   withdrawalSubsidyManagerAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -128,8 +128,8 @@ export interface DeployedPortalL1Contracts {
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
- * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
- * `RollupSetup`, unless `deployPortal` is given its own `pool`.
+ * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and DepositRouter owned by the
+ * `RollupSetup`, unless `deployPortal` is given its own `depositRouter`.
  *
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
@@ -277,21 +277,21 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const poolAddress = await deployPool(
+    const depositRouterAddress = await deployDepositRouter(
       l1Client,
       EthAddress.fromString(context.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
       this.rollupSetup.accountRegistry,
       portal.address,
     );
-    const pool = new PoolContract(l1Client, poolAddress);
-    logger.info(`Deployed pool ${pool.address} serving portal ${portal.address}`);
+    const depositRouter = new DepositRouterContract(l1Client, depositRouterAddress);
+    logger.info(`Deployed DepositRouter ${depositRouter.address} serving portal ${portal.address}`);
     await this.rollupSetup.ensureProverStarted(portal);
     const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client);
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,
       owner,
       portal.address,
-      pool.address,
+      depositRouter.address,
     );
 
     if (subsidyPricing) {
@@ -347,7 +347,7 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
-      pool,
+      depositRouter,
       withdrawalSubsidyManagerAddress,
       plainWithdrawalExecutorAddress,
       token,

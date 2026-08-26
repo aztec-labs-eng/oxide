@@ -19,7 +19,7 @@ import {
   deployAccountRegistryStack,
   deployDepositSubsidyManager,
   deployOxidePortal,
-  deployPool,
+  deployDepositRouter,
   encodeDepositIntentData,
   encodeIntentPayload,
 } from '@oxide/l1-contracts';
@@ -78,7 +78,7 @@ interface DeployedDepositL1 {
   verifier: Address;
   registry: Address;
   sipaFactory: Address;
-  depositPool: Address;
+  depositRouter: Address;
   portal: Address;
   resolverOperator: Address;
   depositSubsidyManager: Address;
@@ -205,7 +205,7 @@ describe('e2e_deposit_relayer_submission', () => {
             intentHashBig & ((1n << 128n) - 1n),
             implementation,
             recoveryAddress,
-            EthAddress.fromString(l1.depositPool),
+            EthAddress.fromString(l1.depositRouter),
             true, // Resweepable: the warm re-sweep below is the cheapest-path regime the gas constant prices.
             bytesLen,
             fields,
@@ -226,7 +226,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(known.implementation.equals(implementation)).toBe(true);
         expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
-        expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
+        expect(known.depositRouter.equals(EthAddress.fromString(l1.depositRouter))).toBe(true);
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
         await expectNoContractCode(l1Client, known.sipa.toString());
 
@@ -425,7 +425,7 @@ async function deployDepositL1(
     /** The suite's ETH/USD feed, so the manager's subsidy math and the relayer's profit check agree. */
     priceFeed: EthAddress;
     aztec: {
-      /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
+      /** Used for the DepositRouter constructor; the portal resolves its own rollup from the registry. */
       rollup: Address;
       registry: Address;
       rollupVersion: bigint;
@@ -476,18 +476,18 @@ async function deployDepositL1(
     globalLimit: MAX_UINT256,
   });
 
-  const depositPool = await deployPool(
+  const depositRouter = await deployDepositRouter(
     l1Client,
     EthAddress.fromString(args.aztec.rollup),
     EthAddress.fromString(registry),
     portal.address,
   );
-  const depositPoolAddress = depositPool.toString() as Address;
+  const depositRouterAddress = depositRouter.toString() as Address;
 
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(l1Client, owner, depositPool, EthAddress.fromString(portalAddress), args.priceFeed)
+    await deployDepositSubsidyManager(l1Client, owner, depositRouter, EthAddress.fromString(portalAddress), args.priceFeed)
   ).toString() as Address;
   await waitForL1(
     l1Client,
@@ -510,9 +510,9 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
+          // The record's `depositRouter` names the router SIPAs sweep into; the broadcast below and the
           // relayer's scope check must agree on it.
-          oxidePortal: depositPoolAddress,
+          depositRouter: depositRouterAddress,
         },
       ],
     }),
@@ -523,7 +523,7 @@ async function deployDepositL1(
     verifier,
     registry,
     sipaFactory,
-    depositPool: depositPoolAddress,
+    depositRouter: depositRouterAddress,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,
     depositSubsidyManager,

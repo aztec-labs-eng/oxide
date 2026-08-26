@@ -49,20 +49,20 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     feed = new MockV3Aggregator(8, ETH_USD);
-    sm = new DepositSubsidyManager(OWNER, address(pool), address(portal), AggregatorV3Interface(address(feed)));
+    sm = new DepositSubsidyManager(OWNER, address(depositRouter), address(portal), AggregatorV3Interface(address(feed)));
   }
 
   // ─── constructor ───
 
   function test_GivenConstructed_ThenImmutablesStored() external view {
     assertEq(sm.PORTAL(), address(portal));
-    assertEq(sm.POOL(), address(pool));
+    assertEq(sm.DEPOSIT_ROUTER(), address(depositRouter));
     assertEq(address(sm.TOKEN()), address(underlying));
   }
 
   function test_GivenConstructed_ThenPriceFeedStored() external {
     DepositSubsidyManager fresh =
-      new DepositSubsidyManager(OWNER, address(pool), address(portal), AggregatorV3Interface(address(feed)));
+      new DepositSubsidyManager(OWNER, address(depositRouter), address(portal), AggregatorV3Interface(address(feed)));
     assertEq(address(fresh.PRICE_FEED()), address(feed));
   }
 
@@ -73,40 +73,42 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new DepositSubsidyManager(address(0), address(pool), address(portal), AggregatorV3Interface(address(feed)));
+    new DepositSubsidyManager(address(0), address(depositRouter), address(portal), AggregatorV3Interface(address(feed)));
   }
 
   function test_GivenCodelessFeed_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.DepositSubsidyManager__FeedWithoutCode.selector);
-    new DepositSubsidyManager(OWNER, address(pool), address(portal), AggregatorV3Interface(makeAddr("eoa-feed")));
+    new DepositSubsidyManager(
+      OWNER, address(depositRouter), address(portal), AggregatorV3Interface(makeAddr("eoa-feed"))
+    );
 
     vm.expectRevert(Errors.DepositSubsidyManager__FeedWithoutCode.selector);
-    new DepositSubsidyManager(OWNER, address(pool), address(portal), AggregatorV3Interface(address(0)));
+    new DepositSubsidyManager(OWNER, address(depositRouter), address(portal), AggregatorV3Interface(address(0)));
   }
 
   // ─── release ───
 
-  function test_GivenPoolCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
+  function test_GivenDepositRouterCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
     _fund(1000);
 
-    vm.prank(address(pool));
+    vm.prank(address(depositRouter));
     sm.release(IERC20(address(underlying)), 250, RECIPIENT);
 
     assertEq(underlying.balanceOf(RECIPIENT), 250);
     assertEq(underlying.balanceOf(address(sm)), 750);
   }
 
-  function test_GivenNonPoolCaller_WhenReleaseCalled_ThenUnauthorizedPoolReverts() external {
+  function test_GivenNonDepositRouterCaller_WhenReleaseCalled_ThenUnauthorizedDepositRouterReverts() external {
     _fund(1000);
 
-    vm.expectRevert(Errors.DepositSubsidyManager__UnauthorizedPool.selector);
+    vm.expectRevert(Errors.DepositSubsidyManager__UnauthorizedDepositRouter.selector);
     sm.release(IERC20(address(underlying)), 100, RECIPIENT);
   }
 
   function test_GivenWrongToken_WhenReleaseCalled_ThenWrongTokenReverts() external {
     TestERC20 other = new TestERC20("Other", "OT", address(this));
 
-    vm.prank(address(pool));
+    vm.prank(address(depositRouter));
     vm.expectRevert(Errors.DepositSubsidyManager__WrongToken.selector);
     sm.release(IERC20(address(other)), 100, RECIPIENT);
   }
@@ -187,7 +189,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     SixDecERC20 token6 = new SixDecERC20("Six", "S6", address(this));
     FakeTippedPortal portal6 = new FakeTippedPortal(IERC20(address(token6)));
     vm.fee(GAS_LEG_UNIT_FEE);
-    sm = new DepositSubsidyManager(OWNER, address(pool), address(portal6), AggregatorV3Interface(address(feed)));
+    sm =
+      new DepositSubsidyManager(OWNER, address(depositRouter), address(portal6), AggregatorV3Interface(address(feed)));
     vm.prank(OWNER);
     sm.setDepositConfig(1e5, type(uint128).max, 1e5); // 0.1 of the 6-dec token
     token6.mint(address(sm), SWEEP_GAS + 10e6);
@@ -352,7 +355,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   /// @dev The price feed is an immutable, so varying it takes a fresh manager.
   function _newSm(address _feed) internal {
-    sm = new DepositSubsidyManager(OWNER, address(pool), address(portal), AggregatorV3Interface(_feed));
+    sm = new DepositSubsidyManager(OWNER, address(depositRouter), address(portal), AggregatorV3Interface(_feed));
   }
 
   /// @dev Min fee mirrors the deploy default: the profit target.

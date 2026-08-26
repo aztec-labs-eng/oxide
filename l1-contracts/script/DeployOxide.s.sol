@@ -9,7 +9,7 @@ import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {Pool} from "@periphery/Pool.sol";
+import {DepositRouter} from "@periphery/DepositRouter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {FeeLib} from "@periphery/FeeLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -105,7 +105,7 @@ contract DeployOxide is Script {
    */
   struct Deployment {
     address portal;
-    address pool;
+    address depositRouter;
     address depositSubsidyManager;
     address frozenNotes;
     address frozenDeposit;
@@ -148,12 +148,12 @@ contract DeployOxide is Script {
         i.globalLimit
       )
     );
-    Pool poolContract = new Pool(rollup, i.accountRegistry, IOxidePortal(d.portal));
-    d.pool = address(poolContract);
+    DepositRouter depositRouterContract = new DepositRouter(rollup, i.accountRegistry, IOxidePortal(d.portal));
+    d.depositRouter = address(depositRouterContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IFirstProverCapture(d.portal)));
     {
       DepositSubsidyManager depositSubsidyManagerContract =
-        new DepositSubsidyManager(i.owner, d.pool, d.portal, i.priceFeed);
+        new DepositSubsidyManager(i.owner, d.depositRouter, d.portal, i.priceFeed);
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
@@ -173,7 +173,7 @@ contract DeployOxide is Script {
 
     console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
     console.log("  owner                          ", i.postDeployOwner);
-    console.log("Pool                             ", d.pool);
+    console.log("DepositRouter                             ", d.depositRouter);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
@@ -200,7 +200,7 @@ contract DeployOxide is Script {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
-    vm.serializeAddress(obj, "pool", d.pool);
+    vm.serializeAddress(obj, "depositRouter", d.depositRouter);
     vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);

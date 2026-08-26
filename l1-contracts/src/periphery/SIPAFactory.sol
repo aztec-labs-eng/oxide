@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositRouter} from "./interfaces/IDepositRouter.sol";
 import {DepositSIPA} from "./DepositSIPA.sol";
 import {RegistrationSIPA} from "./RegistrationSIPA.sol";
 import {SIPABase} from "./SIPABase.sol";
@@ -18,7 +18,7 @@ import {SIPABase} from "./SIPABase.sol";
 /// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy.
 ///
 /// The immutable-args blob is `abi.encode(SIPABase.Args)` — five 32-byte words in this order:
-/// `intentHash, recoveryAddress, rollupVersion, depositPool, resweepable`. A client mirrors the
+/// `intentHash, recoveryAddress, rollupVersion, depositRouter, resweepable`. A client mirrors the
 /// address as `predictDeterministicAddressWithImmutableArgs(implementation, blob, bytes32(0), sipaFactory)`.
 contract SIPAFactory {
   /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
@@ -38,11 +38,11 @@ contract SIPAFactory {
     bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address depositPool,
+    address depositRouter,
     bool resweepable
   ) external view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
-      implementation, _args(intentHash, recoveryAddress, rollupVersion, depositPool, resweepable), bytes32(0)
+      implementation, _args(intentHash, recoveryAddress, rollupVersion, depositRouter, resweepable), bytes32(0)
     );
   }
 
@@ -51,11 +51,11 @@ contract SIPAFactory {
     bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address depositPool,
+    address depositRouter,
     bool resweepable
   ) external returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
-      implementation, _args(intentHash, recoveryAddress, rollupVersion, depositPool, resweepable), bytes32(0)
+      implementation, _args(intentHash, recoveryAddress, rollupVersion, depositRouter, resweepable), bytes32(0)
     );
   }
 
@@ -64,7 +64,7 @@ contract SIPAFactory {
     bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address depositPool,
+    address depositRouter,
     bool resweepable
   ) private pure returns (bytes memory) {
     return abi.encode(
@@ -72,7 +72,7 @@ contract SIPAFactory {
         intentHash: intentHash,
         recoveryAddress: recoveryAddress,
         rollupVersion: rollupVersion,
-        depositPool: IDepositPool(depositPool),
+        depositRouter: IDepositRouter(depositRouter),
         resweepable: resweepable
       })
     );

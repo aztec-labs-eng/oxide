@@ -16,7 +16,7 @@ const SIPA = EthAddress.random();
 const OTHER = EthAddress.random();
 const BLOCKED_SIPA = EthAddress.random();
 const TOKEN = EthAddress.random();
-/** A second watched token, standing in for a swap input the Pool accepts alongside the portal underlying. */
+/** A second watched token, standing in for a swap input the DepositRouter accepts alongside the portal underlying. */
 const TOKEN_B = EthAddress.random();
 
 const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
@@ -28,7 +28,7 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   intentPayload: Buffer.from('abcdef', 'hex'),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
-  depositPool: EthAddress.random(),
+  depositRouter: EthAddress.random(),
   resweepable: true,
   sipa,
 });

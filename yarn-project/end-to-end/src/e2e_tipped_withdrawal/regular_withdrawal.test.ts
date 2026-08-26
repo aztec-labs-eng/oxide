@@ -84,7 +84,7 @@ describe('Regular withdrawal', () => {
   );
 
   it(
-    'releases the escrowed prover tip through Pool',
+    'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);

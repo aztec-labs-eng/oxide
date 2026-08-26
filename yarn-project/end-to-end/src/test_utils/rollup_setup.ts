@@ -57,7 +57,7 @@ export type SequencerMode =
   | 'pipelined'
   /**
    * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
-   * Pool so every proof records first-prover status.
+   * DepositRouter so every proof records first-prover status.
    */
   | 'prover';
 
@@ -85,7 +85,7 @@ export class RollupSetup {
     public readonly fundedAccounts: InitialAccountData[],
     /** The AccountRegistry backing the suite's SIPA records. */
     public readonly accountRegistry: EthAddress,
-    /** The SIPAFactory every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
+    /** The SIPAFactory every DepositRouter deployed here binds to as the sole issuer of depositing SIPAs. */
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,

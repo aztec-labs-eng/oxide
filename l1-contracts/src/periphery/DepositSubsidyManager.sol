@@ -9,7 +9,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {USDC, USDT} from "./Pool.sol";
+import {USDC, USDT} from "./DepositRouter.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -49,10 +49,10 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     uint128 minFee;
   }
 
-  // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
-  // to clutter this contract with PORTAL address check. Drop this immutable var.
+  // TODO(benesjan): We trust the deposit router to behave (it has full power over subsidy balance) so there is not much
+  // reason to clutter this contract with PORTAL address check. Drop this immutable var.
   address public immutable PORTAL;
-  address public immutable POOL;
+  address public immutable DEPOSIT_ROUTER;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
@@ -69,12 +69,14 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
   Config public $depositConfig;
 
-  constructor(address _owner, address _pool, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+  constructor(address _owner, address _depositRouter, address _portal, AggregatorV3Interface _priceFeed)
+    Ownable(_owner)
+  {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
-    POOL = _pool;
+    DEPOSIT_ROUTER = _depositRouter;
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
@@ -134,7 +136,7 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.DepositSubsidyManager__UnauthorizedPool());
+    require(msg.sender == DEPOSIT_ROUTER, Errors.DepositSubsidyManager__UnauthorizedDepositRouter());
     require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }

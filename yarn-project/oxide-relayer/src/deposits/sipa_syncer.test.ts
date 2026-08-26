@@ -70,7 +70,7 @@ const fakePublicClient = () => ({ readContract: jest.fn(() => Promise.resolve(SI
 
 function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   return {
-    inScopePools: () =>
+    inScopeDepositRouters: () =>
       Promise.resolve({
         match: () => (inScope ? { inScope: true, resolver: RESOLVER.toString() } : { inScope: false }),
       }),
@@ -107,7 +107,7 @@ describe('SIPASyncer', () => {
       expect(known).toMatchObject({
         sipa: SIPA,
         implementation: IMPLEMENTATION,
-        depositPool: POOL,
+        depositRouter: POOL,
         rollupVersion: 4n,
         resolver: RESOLVER,
         resweepable: true,
@@ -136,7 +136,7 @@ describe('SIPASyncer', () => {
         networkName: 'rollup-4',
       });
       await syncer.runOnce();
-      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositPool,
+      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositRouter,
       // resweepable].
       const call = (publicClient.readContract as jest.Mock).mock.calls[0][0] as { args: unknown[] };
       expect((call.args[0] as string).toLowerCase()).toBe(IMPLEMENTATION.toString().toLowerCase());
@@ -152,7 +152,7 @@ describe('SIPASyncer', () => {
     });
   });
 
-  it('skips a pool that is not in scope', async () => {
+  it('skips a depositRouter that is not in scope', async () => {
     await withStore(async store => {
       const discovered = await buildSyncer(store, fakeNode(10, 4), false).runOnce();
       expect(discovered).toBe(0);

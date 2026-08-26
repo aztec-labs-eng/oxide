@@ -447,7 +447,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       Errors.OxidePortal__InvalidFrozenNotesRefundProof()
     );
 
-    // Tip stays in escrow for the Pool to drain via `release`; recipient gets the net.
+    // Tip stays in escrow for the caller to release; recipient gets the net.
     recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
 

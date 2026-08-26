@@ -7,7 +7,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountRegistry} from "./AccountRegistry.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositRouter} from "./interfaces/IDepositRouter.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -88,7 +88,8 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @dev Re-derives the caller's address from its own code and args against the implementations this module
   ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
   ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, added to the
-  ///      registry's module list and made the default, so the Pool's gate follows without a Pool change. Coupled to
+  ///      registry's module list and made the default, so the DepositRouter's gate follows without a router change.
+  ///      Coupled to
   ///      concrete implementations, which is exactly why it lives here and not in the registry.
   function isSIPA(address caller) external view override returns (bool) {
     uint256 codeLength = caller.code.length;
@@ -109,7 +110,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
 
   /// @dev Loads the user and resolver-operator records backing `nameHash` off the registry, reverting if the name is
-  ///      not registered, the user's resolver operator has no record, or the operator's deposit pool serves a different
+  ///      not registered, the user's resolver operator has no record, or the operator's deposit router serves a different
   ///      rollup version than the user. These reverts are resolution policy, so they live here, not in the
   ///      registry's deliberately dumb getters.
   function _loadResolutionRecords(bytes32 nameHash)
@@ -125,7 +126,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
       revert Errors.Resolver__ResolverOperatorNotFound(user.resolverOperator);
     }
 
-    uint256 resolverOperatorVersion = IDepositPool(resolverOperator.oxidePortal).rollupVersion();
+    uint256 resolverOperatorVersion = IDepositRouter(resolverOperator.depositRouter).rollupVersion();
     if (resolverOperatorVersion != user.rollupVersion) {
       revert Errors.Resolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
     }
@@ -195,14 +196,14 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
       keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
-      resolverOperator.oxidePortal,
+      resolverOperator.depositRouter,
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
       true
     );
 
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the oxide portal were updated in the
+    // resolver isn't watching. This could happen if the deposit router were updated in the
     // AccountRegistry between the resolver's response and this resolution.
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 

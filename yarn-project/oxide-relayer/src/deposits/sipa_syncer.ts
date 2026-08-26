@@ -61,7 +61,7 @@ export class SIPASyncer {
       return 0;
     }
 
-    const pools = await this.deps.resolverReader.inScopePools();
+    const depositRouters = await this.deps.resolverReader.inScopeDepositRouters();
     let discovered = 0;
     const processedTxs = new Set<string>();
     let afterEvent: EventCursor | undefined;
@@ -82,7 +82,7 @@ export class SIPASyncer {
           continue;
         }
         processedTxs.add(txHash.toString());
-        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber), pools);
+        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber), depositRouters);
       }
       afterEvent = nextCursor;
     } while (afterEvent);
@@ -98,7 +98,7 @@ export class SIPASyncer {
   private async processTx(
     txHash: TxHash,
     l2BlockNumber: bigint,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    depositRouters: Awaited<ReturnType<ResolverRegistryReader['inScopeDepositRouters']>>,
   ): Promise<number> {
     const l2TxHash = txHash.toString();
     const tx = await this.deps.node.getTxByHash(txHash);
@@ -123,7 +123,7 @@ export class SIPASyncer {
 
     let discovered = 0;
     for (let index = 0; index < broadcasts.length; index++) {
-      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index)) {
+      if (await this.persist(broadcasts[index], depositRouters, l2BlockNumber, l2TxHash, index)) {
         discovered++;
       }
     }
@@ -132,18 +132,18 @@ export class SIPASyncer {
 
   private async persist(
     broadcast: BroadcastSIPA,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    depositRouters: Awaited<ReturnType<ResolverRegistryReader['inScopeDepositRouters']>>,
     l2BlockNumber: bigint,
     l2TxHash: string,
     index: number,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, resweepable, intentData, proofs } = broadcast;
+    const { implementation, recoveryAddress, depositRouter, resweepable, intentData, proofs } = broadcast;
 
-    const match = pools.match(depositPool);
+    const match = depositRouters.match(depositRouter);
     if (!match.inScope) {
       this.log.debug('SIPA broadcast out of resolver scope', {
         event: 'sipa_broadcast_out_of_scope',
-        depositPool: depositPool.toString().toLowerCase(),
+        depositRouter: depositRouter.toString().toLowerCase(),
         l2Block: Number(l2BlockNumber),
         l2TxHash,
       });
@@ -158,7 +158,7 @@ export class SIPASyncer {
       intentHash: Buffer32.fromString(intentHash),
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
-      depositPool,
+      depositRouter,
       resweepable,
     });
 
@@ -172,7 +172,7 @@ export class SIPASyncer {
       intentPayload: Buffer.from(encodeIntentPayload(intentData, proofs).slice(2), 'hex'),
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
-      depositPool,
+      depositRouter,
       resweepable,
       sipa,
     };
@@ -181,7 +181,7 @@ export class SIPASyncer {
       event: 'sipa_discovered',
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
-      depositPool: depositPool.toString().toLowerCase(),
+      depositRouter: depositRouter.toString().toLowerCase(),
       recoveryAddress: recoveryAddress.toString().toLowerCase(),
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,

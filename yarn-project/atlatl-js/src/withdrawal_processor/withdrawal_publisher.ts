@@ -5,7 +5,7 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
 import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts';
-import { toProcessWithdrawalRequestArgs } from '@oxide/l1-contracts/pool.js';
+import { toProcessWithdrawalRequestArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import { type Hex, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 

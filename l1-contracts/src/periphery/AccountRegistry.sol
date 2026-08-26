@@ -43,7 +43,7 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
     K1Point publicKey;
     bytes32 l2Address; // L2 account the resolver operator broadcasts SIPA notes from
     string url; // CCIP gateway URL of the operator's resolver service
-    address oxidePortal;
+    address depositRouter;
   }
 
   mapping(address => User) public users; // account address => User
@@ -201,8 +201,8 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
       revert Errors.AccountRegistry__EmptyResolverOperatorURL();
     }
 
-    if (resolverOperator.oxidePortal == address(0)) {
-      revert Errors.AccountRegistry__EmptyOxidePortal();
+    if (resolverOperator.depositRouter == address(0)) {
+      revert Errors.AccountRegistry__EmptyDepositRouter();
     }
 
     if (resolverOperator.l2Address == bytes32(0)) {

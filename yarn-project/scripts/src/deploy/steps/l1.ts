@@ -61,7 +61,7 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
-  pool: string;
+  depositRouter: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -261,13 +261,13 @@ export async function run(opts?: StepOpts): Promise<void> {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
-      OXIDE_POOL: manifest.pool,
+      OXIDE_DEPOSIT_ROUTER: manifest.depositRouter,
       OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
     });
     const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
 
     await state.setPortal(manifest.portal);
-    await state.setPool(manifest.pool);
+    await state.setDepositRouter(manifest.depositRouter);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
@@ -339,7 +339,7 @@ function readManifest(): DeployManifest {
   }
   for (const field of [
     'portal',
-    'pool',
+    'depositRouter',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
@@ -380,7 +380,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
-    pool,
+    depositRouter,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -393,7 +393,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
-    state.getPool(),
+    state.getDepositRouter(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
@@ -415,7 +415,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   verifyContracts(forgeEnv, chainId, {
     portal,
-    pool,
+    depositRouter,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -431,7 +431,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['pool', 'src/periphery/Pool.sol:Pool'],
+    ['depositRouter', 'src/periphery/DepositRouter.sol:DepositRouter'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],

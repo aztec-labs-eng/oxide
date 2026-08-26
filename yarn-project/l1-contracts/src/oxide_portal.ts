@@ -21,7 +21,7 @@ import { CertManagerAbi } from './abis/CertManager.js';
 import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
-import { type ProverClaimArgs } from './pool.js';
+import { type ProverClaimArgs } from './deposit_router.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export interface ProverClaimWitness {

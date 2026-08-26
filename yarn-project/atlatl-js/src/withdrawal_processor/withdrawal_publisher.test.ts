@@ -6,7 +6,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { OxidePortalAbi, PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts';
-import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+import type { WithdrawArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
@@ -347,7 +347,7 @@ describe('WithdrawalPublisher', () => {
 
   it('still burns retry budget on a simulation revert that is not a payout miss', async () => {
     const job = await seedCandidate(1n);
-    simulateContract.mockRejectedValueOnce(new Error('Pool__PortalContextMismatch()'));
+    simulateContract.mockRejectedValueOnce(new Error('DepositRouter__PortalContextMismatch()'));
 
     await publish(job);
 

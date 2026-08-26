@@ -6,7 +6,7 @@ import { ResolverRegistryReader } from './resolver_registry.js';
 
 interface ResolverEntry {
   url: string;
-  oxidePortal: string;
+  depositRouter: string;
 }
 
 type FakeClientOpts = {
@@ -14,16 +14,16 @@ type FakeClientOpts = {
   resolverList?: EthAddress[];
 };
 
-function entry(oxidePortal: EthAddress): ResolverEntry {
+function entry(depositRouter: EthAddress): ResolverEntry {
   return {
     url: 'https://resolver.example',
-    oxidePortal: oxidePortal.toString(),
+    depositRouter: depositRouter.toString(),
   };
 }
 
 const EMPTY: ResolverEntry = {
   url: '',
-  oxidePortal: EthAddress.ZERO.toString(),
+  depositRouter: EthAddress.ZERO.toString(),
 };
 
 function fakeClient(opts: FakeClientOpts) {
@@ -55,9 +55,9 @@ describe('ResolverRegistryReader', () => {
       allowlist: [r1],
     });
 
-    const pools = await reader.inScopePools();
-    expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-    expect(pools.match(EthAddress.random())).toEqual({ inScope: false });
+    const depositRouters = await reader.inScopeDepositRouters();
+    expect(depositRouters.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+    expect(depositRouters.match(EthAddress.random())).toEqual({ inScope: false });
   });
 
   it('omits the resolver when several map to the same pair', async () => {
@@ -76,7 +76,7 @@ describe('ResolverRegistryReader', () => {
       allowlist: [r1, r2],
     });
 
-    expect(await reader.inScopePools().then(t => t.match(poolA))).toEqual({
+    expect(await reader.inScopeDepositRouters().then(t => t.match(poolA))).toEqual({
       inScope: true,
       resolver: undefined,
     });
@@ -94,8 +94,8 @@ describe('ResolverRegistryReader', () => {
       scope: 'all',
     });
 
-    const pools = await reader.inScopePools();
-    expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+    const depositRouters = await reader.inScopeDepositRouters();
+    expect(depositRouters.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
     expect(client.getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
     );
@@ -123,7 +123,7 @@ describe('ResolverRegistryReader', () => {
     const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
 
     try {
-      expect(await reader.inScopePools().then(t => t.match(poolA))).toEqual({
+      expect(await reader.inScopeDepositRouters().then(t => t.match(poolA))).toEqual({
         inScope: true,
         resolver: r1.toString().toLowerCase(),
       });
@@ -131,12 +131,12 @@ describe('ResolverRegistryReader', () => {
       resolvers[r2.toString().toLowerCase()] = entry(poolB);
       resolverList.push(r2);
 
-      expect(await reader.inScopePools().then(t => t.match(poolB))).toEqual({ inScope: false });
+      expect(await reader.inScopeDepositRouters().then(t => t.match(poolB))).toEqual({ inScope: false });
 
       now = 1_000;
-      const pools = await reader.inScopePools();
-      expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-      expect(pools.match(poolB)).toEqual({ inScope: true, resolver: r2.toString().toLowerCase() });
+      const depositRouters = await reader.inScopeDepositRouters();
+      expect(depositRouters.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+      expect(depositRouters.match(poolB)).toEqual({ inScope: true, resolver: r2.toString().toLowerCase() });
       expect(client.getContractEvents).toHaveBeenCalledTimes(2);
     } finally {
       nowSpy.mockRestore();

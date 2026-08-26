@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts';
-import type { WithdrawArgs } from '@oxide/l1-contracts/pool.js';
+import type { WithdrawArgs } from '@oxide/l1-contracts/deposit_router.js';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { decodeFunctionData, maxUint256 } from 'viem';
@@ -170,7 +170,7 @@ describe('ProfitableJobSubmitter', () => {
     };
     networkGasPriceWei = 1n;
     estimateGas = jest.fn(() => Promise.resolve(200_000n));
-    // Mini-Pool: every job's Portal call succeeds unless a test overrides this.
+    // Mini-Portal: every job's call succeeds unless a test overrides this.
     simulateProcessWithdrawal = jest.fn(poolSimulation(() => true));
     getEffectiveGasPriceWei = jest.fn(() => Promise.resolve(networkGasPriceWei));
     weiToUSD = jest.fn((wei: bigint) => Promise.resolve(wei));
@@ -296,7 +296,7 @@ describe('ProfitableJobSubmitter', () => {
       expect(untouched.retries).toBe(0);
     });
 
-    it('parks a withdrawal below the operator minimum tip as unqualified, without any Pool simulation', async () => {
+    it('parks a withdrawal below the operator minimum tip as unqualified, without any Portal simulation', async () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
       const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
       const underTipped = await seed('proven', { leafId: 2n, tip: 5n });
@@ -320,7 +320,7 @@ describe('ProfitableJobSubmitter', () => {
       const submitter = makeSubmitter(undefined, { allowUnprofitable: true });
       const healthy = await seed('proven', { leafId: 1n, tip: 300_000n });
       const reverting = await seed('proven', { leafId: 2n, tip: 200_000n });
-      // Mini-Pool where the 200k-tip entry's Portal call reverts.
+      // Mini-Portal where the 200k-tip entry's call reverts.
       simulateProcessWithdrawal.mockImplementation(poolSimulation(tip => tip !== 200_000n));
 
       await (submitter as any).evaluatePortal(portalConfig(), [healthy, reverting]);

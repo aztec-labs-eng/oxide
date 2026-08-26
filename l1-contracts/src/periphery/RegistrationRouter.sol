@@ -6,7 +6,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IDepositRouterRegistry} from "./interfaces/IDepositRouterRegistry.sol";
 import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -18,14 +18,14 @@ import {Errors} from "@periphery/Errors.sol";
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
-  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/resweepable), the funding token and amount,
+  /// @dev The SIPA plumbing (`recoveryAddress` + version/depositRouter/resweepable), the funding token and amount,
   ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
   ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
   ///      revealed proofs.
   struct RegisterParams {
     address recoveryAddress;
     uint256 rollupVersion;
-    address depositPool;
+    address depositRouter;
     bool resweepable;
     address token;
     uint256 amount;
@@ -42,7 +42,7 @@ contract RegistrationRouter {
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
-    AccountRegistry registry = AccountRegistry(IPoolRegistry(p.depositPool).ACCOUNT_REGISTRY());
+    AccountRegistry registry = AccountRegistry(IDepositRouterRegistry(p.depositRouter).ACCOUNT_REGISTRY());
     IRegistrationController controller = IRegistrationController(registry.registrationController());
     sipa = SIPAFactory(controller.SIPA_FACTORY())
       .deploySIPA(
@@ -50,7 +50,7 @@ contract RegistrationRouter {
         keccak256(p.registrationData),
         p.recoveryAddress,
         p.rollupVersion,
-        p.depositPool,
+        p.depositRouter,
         p.resweepable
       );
 

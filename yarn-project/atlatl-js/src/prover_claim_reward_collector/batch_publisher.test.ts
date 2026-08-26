@@ -11,7 +11,7 @@ import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 
 const POLL_MS = 5;
 
-// Structurally valid claim: goes through toProverClaimArgs + encodeFunctionData with the real PoolAbi.
+// Structurally valid claim: goes through toProverClaimArgs + encodeFunctionData with the real DepositRouterAbi.
 const claim: ProverClaim = {
   claimArgs: {
     content: {

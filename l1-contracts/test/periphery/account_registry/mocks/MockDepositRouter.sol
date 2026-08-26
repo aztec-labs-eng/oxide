@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IDepositRouter} from "@periphery/interfaces/IDepositRouter.sol";
 
-/// @dev Deposit pool stand-in: the AccountRegistry only ever calls `rollupVersion()`, which is settable
-///      so tests can create a version mismatch between a resolver operator's pool and a user record.
-contract MockDepositPool is IDepositPool {
+/// @dev Deposit depositRouter stand-in: the AccountRegistry only ever calls `rollupVersion()`, which is settable
+///      so tests can create a version mismatch between a resolver operator's depositRouter and a user record.
+contract MockDepositRouter is IDepositRouter {
   uint256 internal version;
 
   constructor(uint256 _version) {
@@ -26,6 +26,6 @@ contract MockDepositPool is IDepositPool {
     override
     returns (bytes32, uint256, uint256)
   {
-    revert("MockDepositPool: relayedDeposit unused");
+    revert("MockDepositRouter: relayedDeposit unused");
   }
 }

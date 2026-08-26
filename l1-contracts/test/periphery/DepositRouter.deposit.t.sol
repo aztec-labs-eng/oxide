@@ -5,7 +5,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {FeeLib} from "@periphery/FeeLib.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IDepositRouter} from "@periphery/interfaces/IDepositRouter.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -16,17 +16,17 @@ import {Errors} from "@periphery/Errors.sol";
 /// @dev Stand-in for a hypothetical second create2 target embedded in the SIPAFactory: right deployer, but not
 ///      a clone of the SIPA implementation.
 contract FactoryDeployedNonSIPA {
-  function deposit(IDepositPool _pool, IERC20 _token, address _relayer, uint256 _amount, bytes32 _recipientCommitment)
+  function deposit(IDepositRouter _depositRouter, IERC20 _token, address _relayer, uint256 _amount, bytes32 _recipientCommitment)
     external
   {
-    _token.approve(address(_pool), _amount);
-    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment);
+    _token.approve(address(_depositRouter), _amount);
+    _depositRouter.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment);
   }
 }
 
-/// @notice Pool's deposit entrypoint: admits only SIPAs the AccountRegistry deployed, deducts the flat fee,
+/// @notice DepositRouter's deposit entrypoint: admits only SIPAs the AccountRegistry deployed, deducts the flat fee,
 ///         forwards the remainder into the registered Portal, and pays the relayer the sender-funded fee — the
-///         Pool keeps nothing. Exercises the real `OxidePortal.deposit` rail end to end.
+///         DepositRouter keeps nothing. Exercises the real `OxidePortal.deposit` rail end to end.
 contract PoolDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
@@ -51,16 +51,16 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    // The whole fee ships to the relayer; the Pool skims nothing.
+    // The whole fee ships to the relayer; the DepositRouter skims nothing.
     assertEq(underlying.balanceOf(relayer), fee);
-    assertEq(underlying.balanceOf(address(pool)), 0);
+    assertEq(underlying.balanceOf(address(depositRouter)), 0);
   }
 
   function test_revertsWhenAmountBelowFee() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee - 1, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__DepositBelowFee.selector, fee - 1, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
@@ -68,7 +68,7 @@ contract PoolDepositTest is OxidePortalBase {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__DepositBelowFee.selector, fee, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
@@ -77,7 +77,7 @@ contract PoolDepositTest is OxidePortalBase {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(address(sipa), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__NoPortalForToken.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
   }
 
@@ -85,10 +85,10 @@ contract PoolDepositTest is OxidePortalBase {
 
   function test_revertsForCallerThatIsNotASIPA() external {
     underlying.mint(address(this), DEPOSIT_AMOUNT);
-    underlying.approve(address(pool), type(uint256).max);
+    underlying.approve(address(depositRouter), type(uint256).max);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
-    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__CallerNotSIPA.selector, address(this)));
+    depositRouter.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
   }
 
   /// @dev An impostor picks its own code but not its own address: a byte-identical clone from another deployer
@@ -99,7 +99,7 @@ contract PoolDepositTest is OxidePortalBase {
         intentHash: keccak256(_depositIntent()),
         recoveryAddress: makeAddr("recovery"),
         rollupVersion: ROLLUP_VERSION,
-        depositPool: IDepositPool(address(pool)),
+        depositRouter: IDepositRouter(address(depositRouter)),
         resweepable: true
       })
     );
@@ -109,7 +109,7 @@ contract PoolDepositTest is OxidePortalBase {
     underlying.mint(address(impostor), DEPOSIT_AMOUNT);
 
     assertEq(address(impostor).code, address(_sipa()).code, "clone code must be identical");
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(impostor)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__CallerNotSIPA.selector, address(impostor)));
     impostor.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
@@ -117,10 +117,10 @@ contract PoolDepositTest is OxidePortalBase {
     address eoa = makeAddr("eoa");
     underlying.mint(eoa, DEPOSIT_AMOUNT);
     vm.startPrank(eoa);
-    underlying.approve(address(pool), type(uint256).max);
+    underlying.approve(address(depositRouter), type(uint256).max);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
-    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__CallerNotSIPA.selector, eoa));
+    depositRouter.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
     vm.stopPrank();
   }
 
@@ -133,13 +133,13 @@ contract PoolDepositTest is OxidePortalBase {
     vm.etch(caller, code);
     underlying.mint(caller, DEPOSIT_AMOUNT);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, caller));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__CallerNotSIPA.selector, caller));
     FactoryDeployedNonSIPA(caller)
-      .deposit(IDepositPool(address(pool)), IERC20(address(underlying)), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+      .deposit(IDepositRouter(address(depositRouter)), IERC20(address(underlying)), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {
-    assertEq(pool.rollupVersion(), ROLLUP_VERSION);
+    assertEq(depositRouter.rollupVersion(), ROLLUP_VERSION);
   }
 
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
@@ -147,7 +147,7 @@ contract PoolDepositTest is OxidePortalBase {
     return abi.encode(RECIPIENT_HASH);
   }
 
-  /// @dev A factory-deployed deposit SIPA for this Pool.
+  /// @dev A factory-deployed deposit SIPA for this DepositRouter.
   function _sipa() internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
@@ -155,7 +155,7 @@ contract PoolDepositTest is OxidePortalBase {
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(depositRouter),
         true
       )
     );

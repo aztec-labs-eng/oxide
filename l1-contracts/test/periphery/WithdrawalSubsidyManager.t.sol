@@ -15,20 +15,20 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    manager = new WithdrawalSubsidyManager(OWNER, address(portal), address(pool));
+    manager = new WithdrawalSubsidyManager(OWNER, address(portal), address(depositRouter));
     underlying.mint(address(manager), 1_000_000 ether);
   }
 
   function test_GivenConstructed_ThenImmutablesMatchInputs() external view {
     assertEq(manager.PORTAL(), address(portal));
-    assertEq(manager.POOL(), address(pool));
+    assertEq(manager.DEPOSIT_ROUTER(), address(depositRouter));
     assertEq(address(manager.TOKEN()), address(underlying));
     assertEq(manager.owner(), OWNER);
   }
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new WithdrawalSubsidyManager(address(0), address(portal), address(pool));
+    new WithdrawalSubsidyManager(address(0), address(portal), address(depositRouter));
   }
 
   function test_GivenNonOwner_WhenSetPricing_ThenReverts() external {
@@ -58,20 +58,20 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(manager.batchProverSubsidy(3), 2 * SUBSIDY_PER_PROVER_CLAIM);
   }
 
-  function test_GivenNonPoolCaller_WhenReleaseCalled_ThenReverts() external {
-    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedPool.selector);
+  function test_GivenNonDepositRouterCaller_WhenReleaseCalled_ThenReverts() external {
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedDepositRouter.selector);
     manager.release(IERC20(address(underlying)), 1, address(this));
   }
 
   function test_GivenWrongToken_WhenReleaseCalled_ThenReverts() external {
     IERC20 wrongToken = IERC20(address(new OxideMock()));
-    vm.prank(address(pool));
+    vm.prank(address(depositRouter));
     vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongToken.selector);
     manager.release(wrongToken, 1, address(this));
   }
 
-  function test_GivenPoolCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
-    vm.prank(address(pool));
+  function test_GivenDepositRouterCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
+    vm.prank(address(depositRouter));
     manager.release(IERC20(address(underlying)), 1 ether, address(this));
     assertEq(underlying.balanceOf(address(this)), 1 ether);
   }

@@ -42,7 +42,7 @@ export async function startWithdrawalProcessor(
 
   const processor = await OxideTippedWithdrawalProcessor.create({
     node,
-    poolAddress: publicConfig.pool,
+    depositRouterAddress: publicConfig.depositRouter,
     portalAddress: publicConfig.portal,
     subsidyManagerAddress: subsidyManager,
     plainWithdrawalExecutor: publicConfig.plainWithdrawalExecutor,

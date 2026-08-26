@@ -1,4 +1,4 @@
-// Worst-case gas the OperationExecutor wrapper adds on top of the bare `Pool.processWithdrawal` call.
+// Worst-case gas the executor adds on top of a bare `Portal.processWithdrawal` call.
 // TODO(benesjan): One ERC20 transfer can be optimized away from the executor.
 export const EXECUTOR_MAX_OVERHEAD_GAS = 65_000n;
 

@@ -6,7 +6,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositRouter} from "./interfaces/IDepositRouter.sol";
 import {FeeLib} from "./FeeLib.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -22,7 +22,7 @@ IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
 IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
 /// @notice Relays registry-deployed SIPA deposits into one pinned Portal.
-contract Pool is IDepositPool {
+contract DepositRouter is IDepositRouter {
   using SafeERC20 for IERC20;
 
   IRollup public immutable ROLLUP;
@@ -31,7 +31,7 @@ contract Pool is IDepositPool {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
+  /// @notice The registry whose latest resolution module authenticates SIPA clones; the DepositRouter asks that
   ///         module whether a `relayedDeposit` caller is one.
   address public immutable ACCOUNT_REGISTRY;
 
@@ -45,24 +45,24 @@ contract Pool is IDepositPool {
   uint256 internal constant MAINNET_CHAIN_ID = 1;
   // ##################################
 
-  /// @notice The single Portal this Pool serves.
+  /// @notice The single Portal this DepositRouter serves.
   IOxidePortal public immutable PORTAL;
   /// @notice Underlying ERC20 of `PORTAL`.
   IERC20 public immutable TOKEN;
 
   constructor(IRollup _rollup, address _accountRegistry, IOxidePortal _portal) {
-    require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
+    require(_accountRegistry != address(0), Errors.DepositRouter__MissingAccountRegistry());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
     ACCOUNT_REGISTRY = _accountRegistry;
 
     IERC20 token = _portal.UNDERLYING();
-    require(address(token) != address(0), Errors.Pool__InvalidToken());
+    require(address(token) != address(0), Errors.DepositRouter__InvalidToken());
     PORTAL = _portal;
     TOKEN = token;
 
-    // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
+    // Portal pulls deposits from the DepositRouter via transferFrom; approve once here instead of per deposit.
     token.forceApprove(address(_portal), type(uint256).max);
 
     if (block.chainid == MAINNET_CHAIN_ID) {
@@ -73,12 +73,12 @@ contract Pool is IDepositPool {
 
   // ─── deposit flow ───
 
-  /// @inheritdoc IDepositPool
+  /// @inheritdoc IDepositRouter
   function rollupVersion() external view override returns (uint256) {
     return ROLLUP_VERSION;
   }
 
-  /// @inheritdoc IDepositPool
+  /// @inheritdoc IDepositRouter
   function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment)
     external
     override
@@ -90,7 +90,7 @@ contract Pool is IDepositPool {
       _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
     uint256 depositFee = FeeLib.DEPOSIT_FEE;
-    require(depositAmount > depositFee, Errors.Pool__DepositBelowFee(depositAmount, depositFee));
+    require(depositAmount > depositFee, Errors.DepositRouter__DepositBelowFee(depositAmount, depositFee));
 
     (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - depositFee);
 
@@ -102,15 +102,15 @@ contract Pool is IDepositPool {
   /**
    * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
    * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
+   * plus a registry re-point — no DepositRouter change.
    */
   function _requireSIPACaller() private view {
     IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
-    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    require(resolver.isSIPA(msg.sender), Errors.DepositRouter__CallerNotSIPA(msg.sender));
   }
 
   /**
-   * @notice Pull `_amount` of `_tokenIn` from the caller and resolve the deposit into the Pool's Portal. The
+   * @notice Pull `_amount` of `_tokenIn` from the caller and resolve the deposit into the DepositRouter's Portal. The
    *         Portal's own token is held here for the Portal to pull; on mainnet, USDC/USDT is swapped into DAI
    *         when the Portal's token is DAI.
    */
@@ -129,7 +129,7 @@ contract Pool is IDepositPool {
     require(
       block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT))
         && TOKEN == DAI,
-      Errors.Pool__NoPortalForToken(address(_tokenIn))
+      Errors.DepositRouter__NoPortalForToken(address(_tokenIn))
     );
     depositToken = DAI;
     _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);

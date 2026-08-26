@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, encodeFunctionData, getContract } from 'viem';
 
-import { OxidePortalAbi, PoolAbi } from './artifacts.js';
+import { OxidePortalAbi, DepositRouterAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 /** Mirrors `IOxidePortal.WithdrawContent`. */
@@ -81,10 +81,10 @@ export interface RefundFrozenDepositRequest {
 export interface RefundUnprocessedDepositRequest {
   args: RefundUnprocessedDepositArgs;
 }
-/** TS wrapper around Pool.sol */
-export class PoolContract {
+/** TS wrapper around DepositRouter.sol */
+export class DepositRouterContract {
   public readonly address: EthAddress;
-  private readonly pool: GetContractReturnType<typeof PoolAbi, ViemClient>;
+  private readonly depositRouter: GetContractReturnType<typeof DepositRouterAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
@@ -94,41 +94,41 @@ export class PoolContract {
       address = address.toString();
     }
     this.address = EthAddress.fromString(address);
-    this.pool = getContract({ address, abi: PoolAbi, client });
+    this.depositRouter = getContract({ address, abi: DepositRouterAbi, client });
   }
 
-  getContract(): GetContractReturnType<typeof PoolAbi, ViemClient> {
-    return this.pool;
+  getContract(): GetContractReturnType<typeof DepositRouterAbi, ViemClient> {
+    return this.depositRouter;
   }
 
   @memoize
   async rollup(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.pool.read.ROLLUP());
+    return EthAddress.fromString(await this.depositRouter.read.ROLLUP());
   }
 
   @memoize
   async outbox(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.pool.read.OUTBOX());
+    return EthAddress.fromString(await this.depositRouter.read.OUTBOX());
   }
 
   // ─── write plumbing ────────────────────────────────────────────────────────────────────────
 
   private writeClient(): ExtendedViemWalletClient {
     if (!isExtendedClient(this.client)) {
-      throw new Error('PoolContract: this method requires an ExtendedViemWalletClient');
+      throw new Error('DepositRouterContract: this method requires an ExtendedViemWalletClient');
     }
     return this.client;
   }
 
-  private async _writeToPool(
+  private async _writeToDepositRouter(
     func: (
-      contractWrite: GetContractReturnType<typeof PoolAbi, ExtendedViemWalletClient>['write'],
+      contractWrite: GetContractReturnType<typeof DepositRouterAbi, ExtendedViemWalletClient>['write'],
       txOptions: { gas?: bigint },
     ) => Promise<Hex>,
     options: WriteOptions,
   ): Promise<ContractWriteResult> {
     const client = this.writeClient();
-    const writeContract = getContract({ address: this.address.toString(), abi: PoolAbi, client });
+    const writeContract = getContract({ address: this.address.toString(), abi: DepositRouterAbi, client });
     const txHash = await func(writeContract.write, { gas: options.gas });
     return maybeWaitForReceipt(client, txHash, options);
   }

@@ -16,7 +16,7 @@ import type { Hex } from 'viem';
 export interface BroadcastSIPA {
   implementation: EthAddress;
   recoveryAddress: EthAddress;
-  depositPool: EthAddress;
+  depositRouter: EthAddress;
   resweepable: boolean;
   intentData: Hex;
   proofs: Hex;
@@ -38,7 +38,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
       calldataSelector,
       implementation,
       recoveryAddress,
-      depositPool,
+      depositRouter,
       resweepable,
       bytesLen,
       ...payloadFields
@@ -52,7 +52,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
       broadcasts.push({
         implementation: EthAddress.fromField(implementation),
         recoveryAddress: EthAddress.fromField(recoveryAddress),
-        depositPool: EthAddress.fromField(depositPool),
+        depositRouter: EthAddress.fromField(depositRouter),
         resweepable: resweepable.toBigInt() === 1n,
         intentData,
         proofs,

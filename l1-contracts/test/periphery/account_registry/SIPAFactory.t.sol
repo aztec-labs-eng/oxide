@@ -10,13 +10,13 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address pool,
+    address depositRouter,
     bool resweepable
   ) public {
     address impl = sipaFactory.depositSIPAImplementation();
 
-    address predicted = sipaFactory.predictSIPA(impl, intentHash, recoveryAddress, rollupVersion, pool, resweepable);
-    address deployed = sipaFactory.deploySIPA(impl, intentHash, recoveryAddress, rollupVersion, pool, resweepable);
+    address predicted = sipaFactory.predictSIPA(impl, intentHash, recoveryAddress, rollupVersion, depositRouter, resweepable);
+    address deployed = sipaFactory.deploySIPA(impl, intentHash, recoveryAddress, rollupVersion, depositRouter, resweepable);
 
     assertEq(deployed, predicted);
     assertGt(deployed.code.length, 0);
@@ -25,7 +25,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     assertEq(sipa.intentHash(), intentHash);
     assertEq(sipa.recoveryAddress(), recoveryAddress);
     assertEq(sipa.rollupVersion(), rollupVersion);
-    assertEq(address(sipa.depositPool()), pool);
+    assertEq(address(sipa.depositRouter()), depositRouter);
     assertEq(sipa.resweepable(), resweepable);
   }
 
@@ -36,10 +36,10 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     bytes32 intentHash = keccak256("intent");
     address recovery = makeAddr("recovery");
 
-    sipaFactory.deploySIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositPool), true);
+    sipaFactory.deploySIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositRouter), true);
 
     vm.expectRevert();
-    sipaFactory.deploySIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositPool), true);
+    sipaFactory.deploySIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositRouter), true);
   }
 
   // Deployment is ungated, but a clone of a non-blessed implementation never authenticates as a SIPA against the
@@ -48,7 +48,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     // Byte-identical to the blessed deposit impl but at a different, unblessed address — the strongest impostor.
     address rogue = address(new DepositSIPA());
     address clone = sipaFactory.deploySIPA(
-      rogue, keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, address(depositPool), true
+      rogue, keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, address(depositRouter), true
     );
     assertFalse(resolver.isSIPA(clone));
 
@@ -57,7 +57,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
       keccak256("intent"),
       makeAddr("recovery"),
       ROLLUP_VERSION,
-      address(depositPool),
+      address(depositRouter),
       true
     );
     assertTrue(resolver.isSIPA(blessed));
@@ -69,24 +69,24 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     address impl = sipaFactory.depositSIPAImplementation();
     bytes32 intentHash = keccak256("intent");
     address recovery = makeAddr("recovery");
-    address base = sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositPool), true);
+    address base = sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositRouter), true);
 
     // The implementation is the intent type, so a registration SIPA and a deposit SIPA for otherwise identical params
     // resolve to different addresses.
     assertNotEq(
       sipaFactory.predictSIPA(
-        sipaFactory.registrationSIPAImplementation(), intentHash, recovery, ROLLUP_VERSION, address(depositPool), true
+        sipaFactory.registrationSIPAImplementation(), intentHash, recovery, ROLLUP_VERSION, address(depositRouter), true
       ),
       base
     );
     assertNotEq(
-      sipaFactory.predictSIPA(impl, keccak256("other"), recovery, ROLLUP_VERSION, address(depositPool), true), base
+      sipaFactory.predictSIPA(impl, keccak256("other"), recovery, ROLLUP_VERSION, address(depositRouter), true), base
     );
-    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, address(1), ROLLUP_VERSION, address(depositPool), true), base);
+    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, address(1), ROLLUP_VERSION, address(depositRouter), true), base);
     assertNotEq(
-      sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION + 1, address(depositPool), true), base
+      sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION + 1, address(depositRouter), true), base
     );
     assertNotEq(sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(1), true), base);
-    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositPool), false), base);
+    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, address(depositRouter), false), base);
   }
 }

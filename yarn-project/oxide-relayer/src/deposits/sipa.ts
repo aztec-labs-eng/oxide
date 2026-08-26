@@ -12,7 +12,7 @@ export interface SIPAConstructorArgs {
   intentHash: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
-  depositPool: EthAddress;
+  depositRouter: EthAddress;
   resweepable: boolean;
 }
 
@@ -28,7 +28,7 @@ export async function predictSIPA(
     args.intentHash.toString(),
     args.recoveryAddress.toString(),
     args.rollupVersion,
-    args.depositPool.toString(),
+    args.depositRouter.toString(),
     args.resweepable,
   );
   return EthAddress.fromString(address);

@@ -9,7 +9,7 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
-import {MockDepositPool} from "./mocks/MockDepositPool.sol";
+import {MockDepositRouter} from "./mocks/MockDepositRouter.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 
 /// Shared fixture for AccountRegistry tests.
@@ -20,7 +20,7 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 /// domain-owner authorization, a real secp256k1 EIP-712 signature produced with `vm.sign` against a
 /// locally recomputed "Oxide AccountRegistry"/"1" domain separator binding the name to the claiming address.
 ///
-/// Only the ZK verifier (no resolver-circuit proof fixtures exist) and the deposit pool (only
+/// Only the ZK verifier (no resolver-circuit proof fixtures exist) and the deposit router (only
 /// `rollupVersion()` is consulted) are mocked.
 abstract contract AccountRegistryTestBase is Test {
   // Mirrors of the AccountRegistry's private EIP-712 constants.
@@ -63,7 +63,7 @@ abstract contract AccountRegistryTestBase is Test {
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
   MockVerifier internal verifier;
-  MockDepositPool internal depositPool;
+  MockDepositRouter internal depositRouter;
   OxideAccountFactory internal accountFactory;
 
   address internal registryOwner;
@@ -94,7 +94,7 @@ abstract contract AccountRegistryTestBase is Test {
     userAddr2 = makeAddr("bob");
 
     verifier = new MockVerifier();
-    depositPool = new MockDepositPool(ROLLUP_VERSION);
+    depositRouter = new MockDepositRouter(ROLLUP_VERSION);
     accountFactory = new OxideAccountFactory();
     sipaFactory = new SIPAFactory();
     // The registry ctor takes the initial resolver and the resolver ctor takes the registry, so the resolver is
@@ -182,7 +182,7 @@ abstract contract AccountRegistryTestBase is Test {
     resolverOperator.publicKey = AccountRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
-    resolverOperator.oxidePortal = address(depositPool);
+    resolverOperator.depositRouter = address(depositRouter);
   }
 
   function _registerDefaultResolverOperator() internal {

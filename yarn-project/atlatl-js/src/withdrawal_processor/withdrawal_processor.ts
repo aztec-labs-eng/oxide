@@ -5,7 +5,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { DepositRouterContract } from '@oxide/l1-contracts/deposit_router.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
@@ -25,7 +25,7 @@ export type JobSubmitterOptions = Partial<Pick<ProfitableJobSubmitterOptions, 'i
 
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
-  poolAddress: EthAddress;
+  depositRouterAddress: EthAddress;
   plainWithdrawalExecutor: EthAddress;
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
@@ -47,7 +47,7 @@ export interface WithdrawalProcessorCreateOptions {
 }
 
 export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOptions {
-  pool: PoolContract;
+  depositRouter: DepositRouterContract;
   outbox: OutboxContract;
   binding: Binding;
 }
@@ -129,9 +129,9 @@ export class WithdrawalProcessor {
 
   static async create(options: WithdrawalProcessorCreateOptions): Promise<WithdrawalProcessor> {
     const l1Client = options.l1TxUtils.client;
-    const pool = new PoolContract(l1Client, options.poolAddress);
-    const outbox = new OutboxContract(l1Client, await pool.outbox());
-    const rollup = new RollupContract(l1Client, await pool.rollup());
+    const depositRouter = new DepositRouterContract(l1Client, options.depositRouterAddress);
+    const outbox = new OutboxContract(l1Client, await depositRouter.outbox());
+    const rollup = new RollupContract(l1Client, await depositRouter.rollup());
     const [rollupVersion, chainId, epochDuration] = await Promise.all([
       rollup.getVersion(),
       l1Client.getChainId(),
@@ -166,7 +166,7 @@ export class WithdrawalProcessor {
     return new WithdrawalProcessor({
       ...options,
       store,
-      pool,
+      depositRouter,
       outbox,
       binding,
       txSourceOptions,

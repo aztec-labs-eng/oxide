@@ -2,15 +2,15 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { PoolAbi, PoolBytecode } from '../abis/Pool.js';
+import { DepositRouterAbi, DepositRouterBytecode } from '../abis/DepositRouter.js';
 
-export async function deployPool(
+export async function deployDepositRouter(
   client: ExtendedViemWalletClient,
   rollup: EthAddress,
   accountRegistry: EthAddress,
   portal: EthAddress,
 ): Promise<EthAddress> {
-  const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [
+  const { address } = await deployL1Contract(client, DepositRouterAbi, DepositRouterBytecode, [
     rollup.toString(),
     accountRegistry.toString(),
     portal.toString(),

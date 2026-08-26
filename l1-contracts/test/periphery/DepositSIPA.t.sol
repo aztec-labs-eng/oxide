@@ -10,11 +10,11 @@ import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IDepositRouter} from "@periphery/interfaces/IDepositRouter.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @dev Stand-in for the Oxide portal: escrows the forwarded amount (pulled from the pool, mirroring
+/// @dev Stand-in for the Oxide portal: escrows the forwarded amount (pulled from the depositRouter, mirroring
 ///      `OxidePortal.deposit`'s `safeTransferFrom(msg.sender, ...)`) and records the last claim so the
 ///      test can assert the recipient commitment and amount that reached the portal.
 contract MockDepositPortal is IOxidePortalDeposit {
@@ -44,11 +44,11 @@ contract MockDepositPortal is IOxidePortalDeposit {
   }
 }
 
-/// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and forwards it to the
-///      portal, mirroring `Pool.relayedDeposit`. It records every `relayedDeposit` argument so the equivalence gate can
+/// @dev Thin stand-in for the unified DepositRouter's deposit side: pulls the swept balance from the SIPA and forwards it to the
+///      portal, mirroring `DepositRouter.relayedDeposit`. It records every `relayedDeposit` argument so the equivalence gate can
 ///      assert the deposit intent routes exactly as a plain sweep would. `rollupVersion` is fixed at construction so
 ///      the SIPA's version check can be exercised without standing up a real rollup.
-contract MockDepositPool is IDepositPool {
+contract MockDepositRouter is IDepositRouter {
   IOxidePortalDeposit internal immutable PORTAL;
   uint256 internal immutable VERSION;
 
@@ -86,7 +86,7 @@ contract DepositSIPATest is Test {
   uint256 internal constant DEPOSIT_AMOUNT = 1000;
 
   TestERC20 internal token;
-  MockDepositPool internal pool;
+  MockDepositRouter internal depositRouter;
   MockDepositPortal internal portal;
   DepositSIPA internal implementation;
   address internal relayer = makeAddr("relayer");
@@ -94,7 +94,7 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
-    pool = new MockDepositPool(portal, ROLLUP_VERSION);
+    depositRouter = new MockDepositRouter(portal, ROLLUP_VERSION);
     implementation = new DepositSIPA();
   }
 
@@ -104,14 +104,14 @@ contract DepositSIPATest is Test {
   }
 
   function _deploy(address recoveryAddress) internal returns (DepositSIPA) {
-    return _deployWithPool(recoveryAddress, pool);
+    return _deployWithPool(recoveryAddress, depositRouter);
   }
 
-  function _deployWithPool(address recoveryAddress, MockDepositPool pool_) internal returns (DepositSIPA) {
-    return _deployWithArgs(recoveryAddress, pool_, true);
+  function _deployWithPool(address recoveryAddress, MockDepositRouter depositRouter_) internal returns (DepositSIPA) {
+    return _deployWithArgs(recoveryAddress, depositRouter_, true);
   }
 
-  function _deployWithArgs(address recoveryAddress, MockDepositPool pool_, bool resweepable)
+  function _deployWithArgs(address recoveryAddress, MockDepositRouter depositRouter_, bool resweepable)
     internal
     returns (DepositSIPA)
   {
@@ -120,7 +120,7 @@ contract DepositSIPATest is Test {
         intentHash: keccak256(_intentData(RECIPIENT_HASH)),
         recoveryAddress: recoveryAddress,
         rollupVersion: ROLLUP_VERSION,
-        depositPool: IDepositPool(address(pool_)),
+        depositRouter: IDepositRouter(address(depositRouter_)),
         resweepable: resweepable
       })
     );
@@ -147,11 +147,11 @@ contract DepositSIPATest is Test {
     assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
     // Same passthrough of relayer and token as a plain sweep.
-    assertEq(pool.lastRelayer(), relayer);
-    assertEq(pool.lastToken(), address(token));
-    // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
+    assertEq(depositRouter.lastRelayer(), relayer);
+    assertEq(depositRouter.lastToken(), address(token));
+    // Same balances: nothing lingers in the SIPA or the depositRouter (bare forwarder keeps no fee).
     assertEq(token.balanceOf(address(deposit)), 0);
-    assertEq(token.balanceOf(address(pool)), 0);
+    assertEq(token.balanceOf(address(depositRouter)), 0);
   }
 
   function test_sweepRevertsOnIntentDataMismatch() public {
@@ -182,7 +182,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_nonResweepableSecondSweepReverts() public {
-    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), pool, false);
+    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), depositRouter, false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
     assertTrue(deposit.swept());
@@ -195,7 +195,7 @@ contract DepositSIPATest is Test {
   // The sweep gate does not block recovery: funds stranded after a non-resweepable sweep stay recoverable.
   function test_nonResweepableRecoverAfterSweep() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deployWithArgs(recovery, pool, false);
+    DepositSIPA deposit = _deployWithArgs(recovery, depositRouter, false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
 
@@ -209,7 +209,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {
-    MockDepositPool otherPool = new MockDepositPool(portal, ROLLUP_VERSION + 1);
+    MockDepositRouter otherPool = new MockDepositRouter(portal, ROLLUP_VERSION + 1);
 
     DepositSIPA deposit = _deployWithPool(makeAddr("recovery"), otherPool);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
