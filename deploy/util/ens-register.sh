@@ -3,158 +3,209 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=./environment.sh
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=environment.sh
 source "$SCRIPT_DIR/environment.sh"
 
-readonly SEPOLIA_CHAIN_ID=11155111
-readonly ENS_REGISTRY=0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e
-readonly ENS_CONTROLLER=0xFED6a969AaA60E4961FCD3EBF1A2e8913ac65B72
-readonly ENS_NAME_WRAPPER=0x0635513f179D50A207757E05759CbD106d7dFcE8
-readonly ZERO=0x0000000000000000000000000000000000000000
+readonly CHAIN_ID_SEPOLIA=11155111
+readonly ETH_REGISTRAR=0xa88553f454b77203b0d036a05c894d555eaaa2cc
+readonly ETH_REGISTRY=0xbdc85dd5b15d7ecb354cd7cb6f2c50b4f2c4f0e2
+readonly MOCK_USDC=0x768f42455a2d082e23ceef7d51e5787c82d67a39
+readonly ZERO_ADDRESS=0x0000000000000000000000000000000000000000
+readonly ZERO_BYTES32=0x0000000000000000000000000000000000000000000000000000000000000000
 
 ENV_NAME=""
+ENV_FILE=""
 LABEL=""
 OWNER=""
 YEARS=1
 PLAN=false
+YES=false
 export AWS_PAGER=""
 
 die() { echo "ERROR: $*" >&2; exit 1; }
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+usage() {
+  cat <<'EOF'
+Register a fresh ENSv2 .eth name on Sepolia directly to an Oxide resolver deployer.
+
+Usage:
+  deploy/util/ens-register.sh --env <env> --env-file <path> --label <label> [options]
+
+Options:
+  --owner <address>  Owner; defaults to the retained resolver-deployer KMS address.
+  --years <number>   Registration duration in years (default: 1).
+  --plan             Check availability, price, and balances without broadcasting.
+  --yes              Broadcast without prompting.
+EOF
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --env)     ENV_NAME="${2:-}"; shift ;;
-    --label)   LABEL="${2:-}"; shift ;;
-    --owner)   OWNER="${2:-}"; shift ;;
-    --years)   YEARS="${2:-}"; shift ;;
-    --plan)    PLAN=true ;;
+    --env) ENV_NAME="${2:-}"; shift ;;
+    --env-file) ENV_FILE="${2:-}"; shift ;;
+    --label) LABEL="${2:-}"; shift ;;
+    --owner) OWNER="${2:-}"; shift ;;
+    --years) YEARS="${2:-}"; shift ;;
+    --plan) PLAN=true ;;
+    --yes) YES=true ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
 done
 
-[ -n "$ENV_NAME" ] || die "--env is required; infra/environments.yaml is the allow-list."
-[ -n "$LABEL" ] || die "--label is required (the label alone, with no '.eth')."
-[ -n "$OWNER" ] || die "--owner is required."
-[[ "$LABEL" =~ ^[a-z0-9-]{3,}$ ]] || die "--label must be 3+ lowercase letters, digits or hyphens (got '${LABEL}')."
-[[ "$LABEL" != *.* ]] || die "--label takes the label alone; '${LABEL}' looks like a full name."
-[[ "$OWNER" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--owner must be a 20-byte 0x address."
-[[ "$YEARS" =~ ^[0-9]+$ ]] && [ "$YEARS" -ge 1 ] || die "--years must be a positive integer."
-[ -n "${FUNDER_KEY:-}" ] || die "FUNDER_KEY is unset. Export the funder's private key."
-[[ "$FUNDER_KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "FUNDER_KEY must be a 32-byte 0x-prefixed hex key."
+[ -n "$ENV_NAME" ] || die "--env is required."
+[ -n "$ENV_FILE" ] || die "--env-file is required."
+[ -n "$LABEL" ] || die "--label is required without '.eth'."
+[[ "$LABEL" =~ ^[a-z0-9-]{5,}$ ]] || die "--label must be 5+ lowercase letters, digits, or hyphens."
+[[ "$YEARS" =~ ^[0-9]+$ ]] && [ "$YEARS" -ge 1 ] || die "--years must be positive."
+[ -f "$ENV_FILE" ] && [ ! -L "$ENV_FILE" ] || die "--env-file must be a regular, non-symlink file."
 
 for tool in aws cast jq bc openssl; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool not found on PATH."
 done
 
-ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "invalid environment '${ENV_NAME}' in infra/environments.yaml."
+env_value() {
+  local key="$1" value
+  value="$(awk -v wanted="$key" '
+    index($0, wanted "=") == 1 { print substr($0, length(wanted) + 2); found = 1; exit }
+    END { if (!found) exit 1 }
+  ' "$ENV_FILE")" || return 1
+  if [[ "$value" =~ ^\'(.*)\'$ ]] || [[ "$value" =~ ^\"(.*)\"$ ]]; then
+    value="${BASH_REMATCH[1]}"
+  fi
+  if printf '%s' "$value" | grep -q '[\\$`]'; then
+    die "$key contains forbidden shell expansion syntax."
+  fi
+  printf '%s' "$value"
+}
+
+case "$(uname -s)" in
+  Darwin)
+    [ "$(stat -f '%u' "$ENV_FILE")" = "$(id -u)" ] || die "--env-file must be user-owned."
+    [ "$((8#$(stat -f '%Lp' "$ENV_FILE") & 8#077))" -eq 0 ] || die "--env-file must be mode 600."
+    ;;
+  *)
+    [ "$(stat -c '%u' "$ENV_FILE")" = "$(id -u)" ] || die "--env-file must be user-owned."
+    [ "$((8#$(stat -c '%a' "$ENV_FILE") & 8#077))" -eq 0 ] || die "--env-file must be mode 600."
+    ;;
+esac
+
+export AWS_PROFILE="${AWS_PROFILE:-$(env_value AWS_PROFILE)}"
+ENV_JSON="$(oxide::environment_json "$ENV_NAME")" || die "unknown environment '${ENV_NAME}'."
 ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
 AWS_REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
-export AWS_REGION
-ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
-  || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
-[ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
-  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but infra/environments.yaml puts ${ENV_NAME} in ${ACCOUNT_ID}."
+export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
+[ "$(aws sts get-caller-identity --query Account --output text)" = "$ACCOUNT_ID" ] \
+  || die "AWS account does not match '${ENV_NAME}'."
 
-sm_get() { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
+if [ -z "$OWNER" ]; then
+  OWNER="$(aws ssm get-parameter --name "/oxide/${ENV_NAME}/resolver/keys/deployer/address" \
+    --query Parameter.Value --output text)"
+fi
+[[ "$OWNER" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--owner must be a 20-byte address."
+OWNER="$(cast to-check-sum-address "$OWNER")"
 
-L1_RPC_URL="${L1_RPC:-$(sm_get "oxide/${ENV_NAME}/l1-rpc-url")}"
-[ -n "$L1_RPC_URL" ] || die "no L1 RPC URL — seed oxide/${ENV_NAME}/l1-rpc-url or set L1_RPC."
+L1_RPC_URL="$(env_value OXIDE_SECRET_L1_RPC_URL)"
+[ -n "$L1_RPC_URL" ] || die "OXIDE_SECRET_L1_RPC_URL is empty."
 export ETH_RPC_URL="$L1_RPC_URL"
-
-CHAIN_ID="$(cast chain-id)"
-[ "$CHAIN_ID" = "$SEPOLIA_CHAIN_ID" ] \
-  || die "the controller addresses below are Sepolia's; this RPC is chain ${CHAIN_ID}."
+[ "$(cast chain-id)" = "$CHAIN_ID_SEPOLIA" ] || die "the configured RPC is not Sepolia."
+[ "$(lower "$(cast call "$ETH_REGISTRAR" 'ETH_REGISTRY()(address)')")" = "$(lower "$ETH_REGISTRY")" ] \
+  || die "ENSv2 registrar points at an unexpected registry."
 
 NAME="${LABEL}.eth"
-NODE="$(cast namehash "$NAME")"
-LABELHASH="$(cast keccak "$LABEL")"
-DURATION=$((YEARS * 31536000))
-
-CURRENT_OWNER="$(cast call "$ENS_REGISTRY" 'owner(bytes32) returns (address)' "$NODE")"
-if [ "$(lower "$CURRENT_OWNER")" = "$(lower "$OWNER")" ]; then
-  echo "${NAME} is already owned by ${OWNER} in the registry. Nothing to do."
-  echo
-  echo "Record it with: oxide resolver seed --env ${ENV_NAME} --ens-domain ${NAME} --ens-registry ${ENS_REGISTRY}"
-  exit 0
+if [ "$(cast call "$ETH_REGISTRAR" 'isAvailable(string)(bool)' "$LABEL")" != true ]; then
+  CURRENT_OWNER="$(cast call "$ETH_REGISTRY" 'findOwner(string)(address)' "$LABEL")"
+  [ "$(lower "$CURRENT_OWNER")" = "$(lower "$OWNER")" ] \
+    && { echo "${NAME} is already owned by ${OWNER}."; exit 0; }
+  die "${NAME} is unavailable; current owner is ${CURRENT_OWNER}."
 fi
-[ "$CURRENT_OWNER" = "$ZERO" ] || [ "$(lower "$CURRENT_OWNER")" = "$(lower "$ENS_NAME_WRAPPER")" ] \
-  || die "${NAME} is owned by ${CURRENT_OWNER}, which is neither the wrapper nor ${OWNER}. Pick another label."
 
-AVAILABLE="$(cast call "$ENS_CONTROLLER" 'available(string) returns (bool)' "$LABEL")"
-[ "$AVAILABLE" = "true" ] || die "${NAME} is not available on Sepolia. Pick another label."
+DURATION=$((YEARS * 31536000))
+read -r BASE PREMIUM < <(
+  cast call "$ETH_REGISTRAR" 'getRegisterPrice(string,uint64,address)(uint256,uint256)' \
+    "$LABEL" "$DURATION" "$MOCK_USDC" | awk '{print $1}' | xargs
+)
+PRICE="$(echo "$BASE + $PREMIUM" | bc)"
+TARGET_USDC="$(echo "$PRICE + $PRICE / 10 + 1" | bc)"
 
-PRICE_BASE="$(cast call "$ENS_CONTROLLER" 'rentPrice(string,uint256) returns (uint256,uint256)' "$LABEL" "$DURATION" \
-  | sed -n 1p | awk '{print $1}')"
-PRICE_PREMIUM="$(cast call "$ENS_CONTROLLER" 'rentPrice(string,uint256) returns (uint256,uint256)' "$LABEL" "$DURATION" \
-  | sed -n 2p | awk '{print $1}')"
-PRICE="$(echo "$PRICE_BASE + $PRICE_PREMIUM" | bc)"
-VALUE="$(echo "$PRICE + $PRICE / 10" | bc)"
+FUNDER_KEY="$(env_value FUNDER_KEY)"
+EXPECTED_FUNDER="$(env_value FUNDER_ADDRESS)"
+[[ "$FUNDER_KEY" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "FUNDER_KEY is invalid."
 
-WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
+WORKDIR="$(mktemp -d)"
+chmod 700 "$WORKDIR"
 trap 'rm -rf "$WORKDIR"' EXIT
-KS_PW="$(openssl rand -hex 24)"
-printf '%s' "$KS_PW" > "$WORKDIR/pw"; chmod 600 "$WORKDIR/pw"
-CAST_UNSAFE_PASSWORD="$KS_PW" cast wallet import --private-key "$FUNDER_KEY" --keystore-dir "$WORKDIR/ks" funder >/dev/null
+PASSWORD="$(openssl rand -hex 24)"
+printf '%s' "$PASSWORD" > "$WORKDIR/password"
+chmod 600 "$WORKDIR/password"
+CAST_UNSAFE_PASSWORD="$PASSWORD" cast wallet import --private-key "$FUNDER_KEY" \
+  --keystore-dir "$WORKDIR/keystore" funder >/dev/null
 unset FUNDER_KEY
-SIGNER=(--keystore "$WORKDIR/ks/funder" --password-file "$WORKDIR/pw")
+SIGNER=(--keystore "$WORKDIR/keystore/funder" --password-file "$WORKDIR/password")
 FUNDER="$(cast wallet address "${SIGNER[@]}")"
-FUNDER_BALANCE="$(cast balance "$FUNDER")"
+[ "$(lower "$FUNDER")" = "$(lower "$EXPECTED_FUNDER")" ] \
+  || die "FUNDER_KEY derives ${FUNDER}, not configured ${EXPECTED_FUNDER}."
+
+ETH_BALANCE="$(cast balance "$FUNDER")"
+USDC_BALANCE="$(cast call "$MOCK_USDC" 'balanceOf(address)(uint256)' "$FUNDER" | awk '{print $1}')"
+MINT="$(echo "if ($TARGET_USDC > $USDC_BALANCE) $TARGET_USDC - $USDC_BALANCE else 0" | bc)"
 
 cat <<EOF
 
-ens-register
-  chain     : ${CHAIN_ID} (Sepolia)
-  name      : ${NAME}  (node ${NODE})
-  years     : ${YEARS}
-  price     : ${PRICE} wei, sending ${VALUE}
-  funder    : ${FUNDER}  (holds ${FUNDER_BALANCE} wei)
-  ends up   : registered to the funder, then unwrapped to ${OWNER}
+ENSv2 Sepolia registration
+  name:       ${NAME}
+  owner:      ${OWNER}
+  funder:     ${FUNDER}
+  duration:   ${YEARS} year(s)
+  price:      ${PRICE} MockUSDC base units
+  mint:       ${MINT} free MockUSDC base units
+  funder ETH: ${ETH_BALANCE} wei
 
 EOF
 
-[ "$(echo "$FUNDER_BALANCE > $VALUE" | bc)" = "1" ] \
-  || die "funder ${FUNDER} holds ${FUNDER_BALANCE} wei, which does not cover ${VALUE} plus gas."
-if [ "$PLAN" = true ]; then
-  echo "--plan: no broadcast."
-  exit 0
+[ "$ETH_BALANCE" != 0 ] || die "funder has no Sepolia ETH for gas."
+[ "$PLAN" != true ] || { echo "--plan: no broadcasts."; exit 0; }
+if [ "$YES" != true ]; then
+  read -r -p "Type 'register ${NAME}' to broadcast: " CONFIRM
+  [ "$CONFIRM" = "register ${NAME}" ] || die "confirmation failed; nothing broadcast."
 fi
 
+if [ "$MINT" != 0 ]; then
+  echo "1/4 mint free MockUSDC"
+  cast send "$MOCK_USDC" 'mint(address,uint256)' "$FUNDER" "$MINT" "${SIGNER[@]}" >/dev/null
+else
+  echo "1/4 MockUSDC balance is sufficient"
+fi
+
+echo "2/4 approve registrar"
+cast send "$MOCK_USDC" 'approve(address,uint256)' "$ETH_REGISTRAR" "$TARGET_USDC" "${SIGNER[@]}" >/dev/null
+
 SECRET="0x$(openssl rand -hex 32)"
-COMMITMENT="$(cast call "$ENS_CONTROLLER" \
-  'makeCommitment(string,address,uint256,bytes32,address,bytes[],bool,uint16) returns (bytes32)' \
-  "$LABEL" "$FUNDER" "$DURATION" "$SECRET" "$ZERO" '[]' false 0)"
+COMMITMENT="$(cast call "$ETH_REGISTRAR" \
+  'makeCommitment(string,address,bytes32,address,address,uint64,bytes32)(bytes32)' \
+  "$LABEL" "$OWNER" "$SECRET" "$ZERO_ADDRESS" "$ZERO_ADDRESS" "$DURATION" "$ZERO_BYTES32")"
+echo "3/4 commit ${COMMITMENT}"
+cast send "$ETH_REGISTRAR" 'commit(bytes32)' "$COMMITMENT" "${SIGNER[@]}" >/dev/null
+MIN_AGE="$(cast call "$ETH_REGISTRAR" 'MIN_COMMITMENT_AGE()(uint256)' | awk '{print $1}')"
+echo "    waiting $((MIN_AGE + 5))s"
+sleep "$((MIN_AGE + 5))"
 
-echo "1/3 commit ${COMMITMENT}"
-cast send "$ENS_CONTROLLER" 'commit(bytes32)' "$COMMITMENT" "${SIGNER[@]}" >/dev/null
-
-MIN_AGE="$(cast call "$ENS_CONTROLLER" 'minCommitmentAge() returns (uint256)' | awk '{print $1}')"
-WAIT=$((MIN_AGE + 5))
-echo "    waiting ${WAIT}s for the commitment to age"
-sleep "$WAIT"
-
-echo "2/3 register ${NAME} for ${YEARS}y"
-cast send "$ENS_CONTROLLER" \
-  'register(string,address,uint256,bytes32,address,bytes[],bool,uint16)' \
-  "$LABEL" "$FUNDER" "$DURATION" "$SECRET" "$ZERO" '[]' false 0 \
-  --value "$VALUE" "${SIGNER[@]}" >/dev/null
-
-echo "3/3 unwrap to ${OWNER}"
-cast send "$ENS_NAME_WRAPPER" 'unwrapETH2LD(bytes32,address,address)' "$LABELHASH" "$OWNER" "$OWNER" \
+echo "4/4 register ${NAME} directly to ${OWNER}"
+cast send "$ETH_REGISTRAR" 'register(string,address,bytes32,address,address,uint64,address,bytes32)' \
+  "$LABEL" "$OWNER" "$SECRET" "$ZERO_ADDRESS" "$ZERO_ADDRESS" "$DURATION" "$MOCK_USDC" "$ZERO_BYTES32" \
   "${SIGNER[@]}" >/dev/null
 
-FINAL_OWNER="$(cast call "$ENS_REGISTRY" 'owner(bytes32) returns (address)' "$NODE")"
-[ "$(lower "$FINAL_OWNER")" = "$(lower "$OWNER")" ] \
-  || die "registry owner of ${NAME} is ${FINAL_OWNER}, not ${OWNER}. The unwrap did not take."
+FINAL_OWNER="$(cast call "$ETH_REGISTRY" 'findOwner(string)(address)' "$LABEL")"
+[ "$(lower "$FINAL_OWNER")" = "$(lower "$OWNER")" ] || die "registration owner is ${FINAL_OWNER}."
 
 cat <<EOF
 
-${NAME} is registered and owned by ${OWNER} in the ENS registry.
+${NAME} is owned by ${OWNER}.
 
-Record it, then set the resolver with:
-  oxide resolver seed --env ${ENV_NAME} --ens-domain ${NAME} --ens-registry ${ENS_REGISTRY}
-  oxide resolver apply --env ${ENV_NAME}
+Use:
+  ENS_DOMAIN=${NAME}
+  ENS_REGISTRY=${ETH_REGISTRY}
+  ENS_VERSION=v2
 EOF
