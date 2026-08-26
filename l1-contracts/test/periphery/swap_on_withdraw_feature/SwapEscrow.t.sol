@@ -77,6 +77,17 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     assertEq(usdc.balanceOf(alice), 0);
   }
 
+  function test_BalanceOneWeiAboveTipSwapsAndPaysTip() external {
+    address escrow = _fundAndDeploy(_args(0), TIP + 1);
+
+    assertGt(escrow.code.length, 0);
+    assertEq(router.callCount(), 1);
+    (, uint256 amountIn,,,) = abi.decode(router.inputAt(0), (address, uint256, uint256, bytes, bool));
+    assertEq(amountIn, 1);
+    assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(dai.balanceOf(escrow), 0);
+  }
+
   function test_EthRouteToNonPayableRecipientReverts() external {
     SwapEscrow.Args memory args = _args(2);
     args.recipient = address(new NonPayableRecipient());
