@@ -43,6 +43,9 @@ contract SwapEscrowFactory {
       return escrow;
     }
 
+    // An observer can trigger deployment but cannot choose the deployed code: CREATE2 commits this factory, the
+    // fixed salt, and clone init code containing IMPLEMENTATION plus _args. Existing code at this predicted address
+    // is therefore the canonical escrow for these exact route/recipient/tip/nonce values and is safe to reuse.
     if (escrow.code.length == 0) {
       Clones.cloneDeterministicWithImmutableArgs(IMPLEMENTATION, abi.encode(_args), bytes32(0));
     }
