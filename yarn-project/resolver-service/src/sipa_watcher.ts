@@ -149,10 +149,12 @@ export class SIPAWatcher {
     }
   }
 
-  start(): void {
+  async start(): Promise<void> {
     if (this.runner) {
       return;
     }
+    // Land the first poll before the loop starts, so the caller can open its listener on a fully caught-up service.
+    await this.pollOnce();
     this.deps.telemetry?.watcherStarted();
     this.runner = new RunningPromise(() => this.pollOnce(), this.deps.log, this.deps.config.pollIntervalMs);
     this.runner.start();

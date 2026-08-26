@@ -247,6 +247,20 @@ describe('SIPAWatcher', () => {
     expect(await store.getLastScannedBlock()).toBeUndefined();
   });
 
+  it('lands the first poll before start returns', async () => {
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester, ingestCalls } = fakeTransferIngester();
+    const w = watcher({ publicClient: fakeClient({ tip: () => 42n }), transferStore, transferIngester: ingester });
+
+    await w.start();
+    try {
+      // The background loop can add more polls; the awaited first one must already be there.
+      expect(ingestCalls[0]).toBe(42n);
+    } finally {
+      await w.stop();
+    }
+  });
+
   it('refuses to poll before the cursor is initialized', async () => {
     await seed(store, record(SIPA_A));
     const client = fakeClient({ tip: () => 1000n });

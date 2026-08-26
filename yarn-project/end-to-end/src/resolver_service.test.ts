@@ -152,6 +152,9 @@ describe('resolver service e2e', () => {
     // The gateway's rate limiter is fleet-wide, so it always needs its store — see the workflow's valkey service.
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
+    // The gateway port is assigned in `start` (OXIDE_RESOLVER_HTTP_PORT=0), so start before the on-chain
+    // registration that embeds it. Nothing resolves before the registration, so the order is safe.
+    await service.start();
 
     await registerResolverAndUser({
       deployerWallet,
@@ -165,8 +168,6 @@ describe('resolver service e2e', () => {
       depositFeeStoreAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
-
-    service.start();
   }, TIMEOUT);
 
   afterAll(async () => {
