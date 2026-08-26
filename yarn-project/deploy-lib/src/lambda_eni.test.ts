@@ -54,6 +54,30 @@ describe('reclaimLambdaEnis', () => {
     expect(deleted).toEqual(['eni-a']);
   });
 
+  it('keeps ownership when AWS reclassifies a releasing Lambda ENI as a generic interface', async () => {
+    const deleted: string[] = [];
+    const released: NetworkInterface = {
+      ...lambdaEni('eni-a', 'available'),
+      InterfaceType: 'interface',
+      Description: `AWS Lambda VPC ENI-${FUNCTION}`,
+    };
+    const client = clientOver([[lambdaEni('eni-a', 'in-use')], [released], []], deleted);
+    await expect(reclaimLambdaEnis(client, opts)).resolves.toEqual(['eni-a']);
+    expect(deleted).toEqual(['eni-a']);
+  });
+
+  it('does not claim a generic interface with a non-Lambda description', async () => {
+    const foreign: NetworkInterface = {
+      NetworkInterfaceId: 'eni-lookalike',
+      InterfaceType: 'interface',
+      Status: 'available',
+      Description: FUNCTION,
+    };
+    const deleted: string[] = [];
+    await expect(reclaimLambdaEnis(clientOver([[foreign]], deleted), opts)).rejects.toThrow('eni-lookalike');
+    expect(deleted).toEqual([]);
+  });
+
   it('never deletes an interface the function does not own', async () => {
     const foreign: NetworkInterface = {
       NetworkInterfaceId: 'eni-gantry',
