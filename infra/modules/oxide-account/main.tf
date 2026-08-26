@@ -27,22 +27,3 @@ locals {
     var.common_tags,
   )
 }
-
-# Account-wide baseline settings (default EBS encryption, the account-level S3 public-access block)
-# are account-level provisioning, owned outside oxide-infra by whoever owns the account. A state
-# that managed them keeps the live settings and merely forgets the resources.
-removed {
-  from = aws_ebs_encryption_by_default.this
-
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_s3_account_public_access_block.this
-
-  lifecycle {
-    destroy = false
-  }
-}

@@ -17,17 +17,6 @@ data "aws_ami" "tee_host" {
   }
 }
 
-# The old environment-owned module tracked one already-published AMI. Forget that image during the
-# substrate migration instead of deregistering it; the obsolete recipe, component, and baker role
-# can still be destroyed normally. Existing hosts keep running and the prior AMI remains rollbackable.
-removed {
-  from = module.tee_ami.aws_imagebuilder_image.host
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 module "shared_config" {
   source   = "../../../../modules/ssm-params"
   env_name = var.env_name

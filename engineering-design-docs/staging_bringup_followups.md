@@ -114,8 +114,7 @@ layer integration.
 - `oxide builder publish-tee-host-ami` owns the credential-free Nitro host recipe and retained private
   AMIs in regional account substrate. It records Image Builder provenance beside the approved AMI
   pointer. Protocol bootstrap only validates and copies that pointer, so ephemeral teardown cannot
-  deregister the AMI and subsequent bring-ups never wait for an identical host bake. Migration
-  forgets, rather than deregisters, any legacy environment-owned AMI already recorded in state.
+  deregister the AMI and subsequent bring-ups never wait for an identical host bake.
 - `oxide builder publish-ami` manages a manual, account-level Image Builder pipeline and publishes
   only a validated AMI to `/oxide/substrate/remote-builder/ami-id`. The toolchain installer is shared
   with the explicit stock-Ubuntu recovery path, and the image contains no checkout, credentials, or

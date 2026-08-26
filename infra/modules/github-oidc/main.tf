@@ -32,17 +32,6 @@ locals {
   ])
 }
 
-# The GitHub OIDC provider itself is an account-level singleton this module never creates —
-# account-level provisioning happens outside oxide-infra. A state that managed one keeps the live
-# resource and merely forgets it.
-removed {
-  from = aws_iam_openid_connect_provider.github
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 # ---------- Per-pipeline roles ----------
 
 data "aws_iam_policy_document" "trust" {
