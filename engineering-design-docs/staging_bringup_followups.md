@@ -8,14 +8,6 @@ completed successfully.
 
 ## Open
 
-### Increase registrar cold-start margin
-
-The repaired 4 GiB registrar image timed out once at Lambda's approximately ten-second init boundary,
-then initialized in 8.6 seconds on retry. Its handler subsequently used about 924 MiB and completed in
-roughly 278 seconds. Reduce import/startup work or otherwise make cold starts reliably fit within the
-init window. Keep the registration flow resumable because the on-chain work itself is legitimately
-long-running.
-
 ### Reconcile FPC funding latency with automated apply
 
 The testnet FPC caller bounty ramps for up to 24 hours, while `env:fund-fpc` waits ten minutes by
@@ -185,6 +177,10 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- The registrar handler keeps Lambda initialization minimal and dynamically loads its AWS and Aztec
+  runtime graph after invocation begins. It sends the launch-hook heartbeat before loading heavy
+  dependencies, retains resumable registration, and caches imports across warm retries. A local cold
+  module import now takes approximately 20ms instead of consuming Lambda's initialization window.
 - `oxide protocol registrar` creates a fresh immutable ECR tag, targets only the registrar Lambda in
   Terraform, verifies Lambda's resolved digest, and records the desired image without rebuilding the
   EIF. It proves the PCR0 record stayed unchanged and prints the supported `fleet-launch` recycle
