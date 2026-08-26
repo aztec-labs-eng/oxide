@@ -25,10 +25,6 @@ This should be a deliberate migration operation rather than an unrestricted full
 some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
 not be rerun merely to prepare teardown.
 
-### Prebuild and publish the remote-builder AMI out of band
-
-The throwaway remote builder currently starts from stock Ubuntu 24.04 and installs Docker, Buildx, AWS CLI, Node, Go `yq`, Foundry, Aztec, and native build packages on every invocation. Build an immutable versioned builder AMI out of band, pin every tool version, validate the normal cold-checkout preflight, and publish its regional AMI ID through an account-level SSM parameter. The image must contain no credentials, repository checkout, secrets, or build output; retain stock-Ubuntu bootstrap only as an explicit recovery path.
-
 ### Promote the TEE host AMI to shared regional substrate
 
 The Nitro host recipe contains no environment secret, application artifact, portal address, chain identifier, or version identifier. Move its Image Builder recipe, roles, and versioned AMI publication into out-of-band regional account substrate, publish the approved AMI ID through shared SSM, and keep environment teardown unable to deregister it. Record provenance and validation, retain prior approved versions for rollback, and use private AMI sharing or regional copies across accounts and regions.
@@ -129,6 +125,10 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- `oxide builder publish-ami` manages a manual, account-level Image Builder pipeline and publishes
+  only a validated AMI to `/oxide/substrate/remote-builder/ami-id`. The toolchain installer is shared
+  with the explicit stock-Ubuntu recovery path, and the image contains no checkout, credentials, or
+  build output. Environment teardown cannot reach the pipeline, parameter, or retained prior AMIs.
 - Remote builds import the newest retained BuildKit cache and export `mode=max` caches under immutable
   source-digest tags. Partial retries build only missing images. The remote builder now exports the
   TEE source-only runtime base, while local portal stamping imports it and retains local EIF

@@ -60,6 +60,7 @@ Commands:
   oxide prerequisites check     --env <e> [--json]
   oxide prerequisites provision --env <e> [--only state|oidc|dns|certificate]
   oxide state provision  --env <e>
+  oxide builder publish-ami --env <e> [--yes]
   oxide world bootstrap  [apply|destroy] --env <e> --only pre|post [--yes]
   oxide world secrets    --env <e>
 
@@ -218,6 +219,18 @@ platform owner.
 EOF
 }
 
+usage_builder() {
+  cat <<'EOF'
+oxide builder — account-level build substrate selected through an environment's account mapping.
+
+  oxide builder publish-ami --env <e> [--yes]
+
+`publish-ami` converges the regional Image Builder pipeline, bakes and validates a credential-free
+toolchain image, then advances `/oxide/substrate/remote-builder/ami-id`. Prior AMIs are retained.
+The pipeline, images, and parameter are outside every environment destroy sequence.
+EOF
+}
+
 usage_prerequisites() {
   cat <<'EOF'
 oxide prerequisites — read-only account checks and additive prerequisite convergence.
@@ -311,6 +324,7 @@ usage_group() {
     protocol) usage_protocol ;;
     world) usage_world ;;
     state) usage_state ;;
+    builder) usage_builder ;;
     prerequisites) usage_prerequisites ;;
     env) usage_env ;;
   esac
@@ -378,6 +392,16 @@ case "$GROUP" in
     exec "$SCRIPT_DIR/state.sh" ${ARGS[@]+"${ARGS[@]}"}
     ;;
 
+  builder)
+    VERB="${1:-}"
+    case "$VERB" in '' | -h | --help) usage_builder; exit 0 ;; publish-ami) ;; *) die "unknown builder verb '${VERB}'. Use 'oxide builder --help'." ;; esac
+    shift
+    take_env "$@"
+    [ "$HELP" = false ] || { usage_builder; exit 0; }
+    export ENV_NAME
+    exec "$SCRIPT_DIR/build/remote/publish-ami.sh" ${ARGS[@]+"${ARGS[@]}"}
+    ;;
+
   prerequisites)
     VERB="${1:-}"
     case "$VERB" in
@@ -420,6 +444,6 @@ case "$GROUP" in
     ;;
 
   *)
-    die "unknown command '$GROUP' (one of: build, config, prerequisites, state, world, protocol, resolver, relayer, env). See oxide --help."
+    die "unknown command '$GROUP' (one of: build, builder, config, prerequisites, state, world, protocol, resolver, relayer, env). See oxide --help."
     ;;
 esac

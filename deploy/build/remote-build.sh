@@ -9,8 +9,8 @@
 # OXIDE_BUILDER_INSTANCE_PROFILE (a pre-provisioned instance profile: SSM core, the token parameter
 # read+delete, ECR push to the target repos, CloudWatch log delivery).
 #
-# Tunables: OXIDE_BUILDER_INSTANCE_TYPE (default c7i.4xlarge), OXIDE_BUILDER_AMI (default: latest
-# Ubuntu 24.04 amd64), OXIDE_BUILDER_DISK_GB (default 200), OXIDE_BUILDER_DISK_IOPS (default 16000),
+# Tunables: OXIDE_BUILDER_INSTANCE_TYPE (default c7i.4xlarge), OXIDE_BUILDER_AMI (default: account
+# substrate parameter, with stock Ubuntu 24.04 as recovery), OXIDE_BUILDER_DISK_GB (default 200),
 # OXIDE_BUILDER_DISK_THROUGHPUT (default 1000 MiB/s), OXIDE_BUILDER_SPOT (default false),
 # OXIDE_BUILDER_KEEP (default false: terminate on exit), OXIDE_BUILDER_TIMEOUT_MINUTES (default 120),
 # OXIDE_AZTEC_VERSION / OXIDE_FOUNDRY_VERSION (defaults must track .github/workflows/deploy.yml).
@@ -79,9 +79,19 @@ REPO_HTTPS_URL="${REPO_HTTPS_URL%.git}.git"
 git -C "$REPO_ROOT" fetch -q origin "$GIT_SHA" 2>/dev/null \
   || oxide::die "commit ${GIT_SHA} is not on origin — push it first."
 
-AMI="${OXIDE_BUILDER_AMI:-$(aws ssm get-parameter \
-  --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
-  --query Parameter.Value --output text)}"
+AMI="${OXIDE_BUILDER_AMI:-}"
+if [ -z "$AMI" ]; then
+  AMI="$(aws ssm get-parameter --name /oxide/substrate/remote-builder/ami-id \
+    --query Parameter.Value --output text 2>/dev/null || true)"
+fi
+if [[ ! "$AMI" =~ ^ami-[0-9a-f]+$ ]]; then
+  AMI="$(aws ssm get-parameter \
+    --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
+    --query Parameter.Value --output text)"
+  oxide::log "No published remote-builder AMI; using the stock-Ubuntu recovery path (${AMI})."
+else
+  oxide::log "Using published remote-builder AMI ${AMI}."
+fi
 
 SHORT_SHA="${GIT_SHA:0:7}"
 # Same-commit builds may overlap (two deployers or a retry before cleanup). Give each handoff its own
@@ -150,16 +160,19 @@ done
 
 oxide::log "== Ship the build =="
 BUILDER_B64="$(oxide::b64_oneline <"${SCRIPT_DIR}/remote/builder.sh")"
+TOOLCHAIN_B64="$(oxide::b64_oneline <"${SCRIPT_DIR}/remote/toolchain.sh")"
 WRAPPER="$(cat <<WRAP
 set -euo pipefail
 WORK="\$(mktemp -d)"
 trap 'rm -rf "\$WORK"' EXIT
 printf '%s' '${BUILDER_B64}' | base64 -d > "\$WORK/builder.sh"
+printf '%s' '${TOOLCHAIN_B64}' | base64 -d > "\$WORK/toolchain.sh"
 AWS_DEFAULT_REGION='${AWS_DEFAULT_REGION}' \
   GIT_SHA='${GIT_SHA}' EXPECTED_DIGEST='${EXPECTED_DIGEST}' REPO_HTTPS_URL='${REPO_HTTPS_URL}' \
   ENV_NAME='${ENV_NAME}' TOKEN_PARAM='${TOKEN_PARAM}' IMAGES_SPEC='${IMAGES_SPEC}' \
   MISSING_IMAGES_SPEC='${MISSING_IMAGES_SPEC}' TEE_CACHE_URI='${TEE_CACHE_URI}' \
   AZTEC_VERSION='${AZTEC_VERSION}' FOUNDRY_VERSION='${FOUNDRY_VERSION}' \
+  TOOLCHAIN_SCRIPT="\$WORK/toolchain.sh" \
   bash "\$WORK/builder.sh"
 WRAP
 )"

@@ -30,6 +30,10 @@ describe('the Bash oxide dispatcher', () => {
     const build = path.join(deploy, 'build', 'repo.sh');
     writeFileSync(build, '#!/usr/bin/env bash\necho BUILD >&2\n');
     chmodSync(build, 0o755);
+    const publishAmi = path.join(deploy, 'build', 'remote', 'publish-ami.sh');
+    mkdirSync(path.dirname(publishAmi), { recursive: true });
+    writeFileSync(publishAmi, '#!/usr/bin/env bash\nprintf "publish-ami|%s|%s\\n" "$ENV_NAME" "$*"\n');
+    chmodSync(publishAmi, 0o755);
   });
 
   afterEach(() => rmSync(fixture, { recursive: true, force: true }));
@@ -41,6 +45,13 @@ describe('the Bash oxide dispatcher', () => {
     const result = run('state', 'provision', '--env', 'staging');
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('state.sh|staging|');
+    expect(result.stderr).not.toContain('BUILD');
+  });
+
+  it('routes account-level builder publication without the compiled CLI', () => {
+    const result = run('builder', 'publish-ami', '--env', 'staging', '--yes');
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('publish-ami|staging|--yes');
     expect(result.stderr).not.toContain('BUILD');
   });
 
@@ -109,6 +120,7 @@ describe('the Bash oxide dispatcher', () => {
       ['resolver', 'bootstrap', '--help'],
       ['world', 'secrets', '--help'],
       ['state', '--help'],
+      ['builder', '--help'],
       ['prerequisites', '--help'],
     ]) {
       const result = run(...args);

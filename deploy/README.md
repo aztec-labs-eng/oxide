@@ -47,6 +47,7 @@ contracts remain intentionally.
 | `build/push-image.sh`     | Push one pre-built image to ECR under its content tag       |
 | `build/remote-build.sh`   | Run the image build on a throwaway EC2 builder over SSM     |
 | `build/remote/builder.sh` | The builder-side toolchain bootstrap, build, and push       |
+| `build/remote/toolchain.sh` | Shared pinned AMI and recovery-path toolchain installer   |
 | `install/service-host.sh` | Stage resolver services over SSM                            |
 | `install/relayer-host.sh` | Stage the relayer over SSM                                  |
 | `install/remote/`         | Host-side systemd installation                              |
@@ -90,6 +91,13 @@ repos, and CloudWatch Logs delivery for `/aws/ssm/*`. The caller needs
 read-only discovery of every target ECR repo, and read on the SSM log group. Each concurrent build
 uses a distinct token parameter. Instance type, AMI, disk, spot, and timeout are tunable through
 `OXIDE_BUILDER_*` variables (see `build/remote-build.sh`).
+
+Publish the regional builder image out of band with `oxide builder publish-ami --env <e>`. The
+environment selects only the account and region; Terraform state lives at the account-level
+`oxide-substrate/remote-builder.tfstate` key. The command validates the image before advancing
+`/oxide/substrate/remote-builder/ami-id`, retains prior AMIs, and is unreachable from environment
+destroy. Remote builds prefer that parameter, accept `OXIDE_BUILDER_AMI` as an explicit override,
+and retain stock Ubuntu plus the same pinned installer as a logged recovery path.
 
 ## Terraform runners
 
