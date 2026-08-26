@@ -14,11 +14,13 @@ import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './sta
 /** Canonical ERC-4337 v0.8 EntryPoint */
 export const CANONICAL_ENTRY_POINT_V08 = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
 
-/** Sentinel non-zero pool the resolver record is signed up with before any version re-points it. */
+/** Sentinel non-zero pool the resolver-operator record is signed up with before any version re-points it. */
 export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
 
-/** Sentinel non-zero L2 address the resolver record is signed up with; each version cutover sets the real one. */
-export const PLACEHOLDER_RESOLVER_L2_ADDRESS = '0x0000000000000000000000000000000000000000000000000000000000000001';
+/** Sentinel non-zero L2 address the resolver-operator record is signed up with; each version cutover sets the real
+ * one. */
+export const PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS =
+  '0x0000000000000000000000000000000000000000000000000000000000000001';
 
 /** The EIP-3668 CCIP gateway URL template the AccountRegistry hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
@@ -385,6 +387,8 @@ export class DeploymentEnvState {
   paymasterSignerKey(): Promise<string> {
     return this.requireHexKey('paymaster-signer-key');
   }
+  /** Owner key of the on-chain resolver-operator record. The secret name predates the ResolverOperator rename and
+   * stays as persisted state. */
   resolverRecordOwnerKey(): Promise<string> {
     return this.requireHexKey('resolver-record-owner-key');
   }

@@ -118,7 +118,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   // ---------------------------------------------------------------------------
-  // updateUserPublicKey / updateUserResolver
+  // updateUserPublicKey / updateUserResolverOperator
   // ---------------------------------------------------------------------------
 
   function test_updatePublicKey_updatesStateAndEmits() public {
@@ -172,20 +172,20 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
   }
 
-  function test_updateResolver_updatesStateAndEmits() public {
-    address newResolver = makeAddr("newResolver");
+  function test_updateUserResolverOperator_updatesStateAndEmits() public {
+    address newResolverOperator = makeAddr("newResolverOperator");
 
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserResolverChange(userAddr, resolverAddr, newResolver);
+    emit AccountRegistry.UserResolverOperatorChange(userAddr, resolverOperatorAddr, newResolverOperator);
     vm.prank(userAddr);
-    registry.updateUserResolver(newResolver);
+    registry.updateUserResolverOperator(newResolverOperator);
 
-    assertEq(registry.getUser(userAddr).resolver, newResolver);
+    assertEq(registry.getUser(userAddr).resolverOperator, newResolverOperator);
   }
 
-  function test_updateResolver_revertsWhenNotOwner() public {
+  function test_updateUserResolverOperator_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
-    registry.updateUserResolver(makeAddr("newResolver"));
+    registry.updateUserResolverOperator(makeAddr("newResolverOperator"));
   }
 }

@@ -60,22 +60,22 @@ library Errors {
   // ── AccountRegistry ──
   error AccountRegistry__UnsupportedResolverFunction(bytes4 selector);
   error AccountRegistry__MalformedResolveData();
-  error AccountRegistry__RollupVersionMismatch(uint256 resolverVersion, uint256 userVersion);
+  error AccountRegistry__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error AccountRegistry__InvalidProof();
   error AccountRegistry__StaleProof(uint32 proofDay, uint32 currentDay);
   error AccountRegistry__UserRecordMismatch();
-  error AccountRegistry__ResolverRecordMismatch();
+  error AccountRegistry__ResolverOperatorRecordMismatch();
   error AccountRegistry__InvalidPublicKey();
   error AccountRegistry__SIPAMismatch(address expected, address actual);
   error AccountRegistry__EmptyNameHash();
   error AccountRegistry__UserAlreadyExists();
   error AccountRegistry__NameHashAlreadyRegistered();
-  error AccountRegistry__EmptyResolverURL();
+  error AccountRegistry__EmptyResolverOperatorURL();
   error AccountRegistry__EmptyDepositPool();
   error AccountRegistry__EmptyDepositFeeStore();
-  error AccountRegistry__EmptyResolverL2Address();
-  error AccountRegistry__ResolverAlreadyExists(address resolver);
-  error AccountRegistry__ResolverNotFound(address resolver);
+  error AccountRegistry__EmptyResolverOperatorL2Address();
+  error AccountRegistry__ResolverOperatorAlreadyExists(address resolverOperator);
+  error AccountRegistry__ResolverOperatorNotFound(address resolverOperator);
   error AccountRegistry__UserNotFound();
   error AccountRegistry__DomainAuthExpired();
   error AccountRegistry__DomainNonceAlreadyUsed();

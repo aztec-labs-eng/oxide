@@ -26,7 +26,7 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 /**
  * How the reader sources resolvers:
  * - `allowlist`: serve a fixed set, configured by the operator.
- * - `all`: discover ALL resolvers from the L1 registry's `getResolvers`, cached for `resolverRefreshMs`.
+ * - `all`: discover ALL resolvers from the L1 registry's `getResolverOperators`, cached for `resolverRefreshMs`.
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
@@ -51,6 +51,7 @@ export class ResolverPoolSet {
  * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA resolver registry, sourcing resolvers per
  * the configured scope, then reading each resolver's current entry.
  */
+// TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
 export class ResolverRegistryReader {
   private resolverCache?: { resolvers: string[]; expiresAtMs: number };
 
@@ -84,7 +85,7 @@ export class ResolverRegistryReader {
     const resolvers = await deps.publicClient.readContract({
       address: deps.registry.toString(),
       abi: AccountRegistryAbi,
-      functionName: 'getResolvers',
+      functionName: 'getResolverOperators',
     });
     const normalized = resolvers.map(resolver => resolver.toLowerCase());
     this.resolverCache = {
@@ -100,7 +101,7 @@ export class ResolverRegistryReader {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: AccountRegistryAbi,
-      functionName: 'getResolver',
+      functionName: 'getResolverOperator',
       args: [resolver],
     });
     // An unregistered address returns a zero-initialized struct (empty url).
