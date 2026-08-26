@@ -66,7 +66,8 @@ Commands:
   oxide protocol <verb>  bootstrap | secrets | contracts | deploy | seed | import | teardown
   oxide resolver <verb>  bootstrap | secrets | seed | contracts | apply | cutover | destroy
   oxide relayer <verb>   bootstrap | secrets | apply | seed
-  oxide env <verb>       plan | apply | publish | destroy | revoke-key-grants | fund | uniswap-pool | fund-fpc (oxide env --help)
+  oxide env <verb>       plan | apply | publish | destroy | revoke-key-grants | purge-secret-residue (oxide env --help)
+                         fund | uniswap-pool | fund-fpc
 
 Every environment command takes --env <e>; infra/environments.yaml is the allow-list.
 EOF
@@ -83,6 +84,7 @@ another unit; anything that has to lives here.
   oxide env publish  --env <e> --version <v> [--yes]
   oxide env destroy  --env <e> [--version <v>] [--from <step>] [--yes]
   oxide env revoke-key-grants --env <e> [--yes]
+  oxide env purge-secret-residue --env <e> [--yes]
   oxide env fund     --env <e> --version <v> [--tokens N] [--fund-to-target] [--plan] [--yes]
   oxide env uniswap-pool --env <e> --version <v> [--tokens N] [--plan] [--yes]
   oxide env fund-fpc --env <e> --version <v> [--wait-minutes N] [--no-claim] [--plan]
@@ -102,12 +104,16 @@ apply, creates an immutable release only when the built protocol artifacts chang
 environment index. Resolver and protocol subcommands never publish partial manifest state.
 
 `destroy` runs the ordered inverse of the bring-up: version, resolver services, retained-key workload-grant
-revocation, world post, the three trees, then world pre. A step that fails names the `--from <step>` that
-resumes at it, so recovery does not replay the roots it already emptied. Step ids are version,
-resolver-services, key-grants, world-post, relayer-tree, resolver-tree, protocol-tree and world-pre.
+revocation, world post, the three trees, world pre, then Secrets Manager residue cleanup. A step that fails
+names the `--from <step>` that resumes at it, so recovery does not replay the roots it already emptied. Step
+ids are version, resolver-services, key-grants, world-post, relayer-tree, resolver-tree, protocol-tree,
+world-pre and secret-residue.
 
 `revoke-key-grants` is the idempotent retained-key access boundary used by `destroy`. It reads only tracked
 key registries, revokes grants for their exact environment workload roles, and leaves human and CI grants.
+
+`purge-secret-residue` is the final ephemeral destroy boundary. It force-deletes only secrets under the
+exact environment prefix with matching Terraform ownership tags, including names already pending deletion.
 
 `uniswap-pool` initializes the testnet FPC swap pool and commits initial full-range liquidity once per
 token/fee-asset pair. The default is 500 whole tokens per side. The deployer pays transaction gas in ETH;

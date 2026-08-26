@@ -331,6 +331,12 @@ const DESTROY_ORDER: readonly (readonly [id: string, command: string, what: stri
     'world bootstrap destroy --only pre',
     'the world pre root: deploy ledger, CI plan identity, builder identity',
   ],
+  [
+    'secret-residue',
+    'env purge-secret-residue',
+    'Terraform-owned Secrets Manager residue reserved after ephemeral teardown',
+    'teardown-hygiene',
+  ],
 ];
 
 export interface DestroyStep {

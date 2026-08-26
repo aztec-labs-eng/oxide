@@ -54,8 +54,10 @@ describe('selectDestroySteps', () => {
 
   it('resumes at the named step and reports the earlier ones as already done', () => {
     const { steps, done } = selectDestroySteps(DESTROY_SEQUENCE, { version: 'v1', from: 'world-pre' });
-    expect(steps.map(step => step.id)).toEqual(['world-pre']);
-    expect(done.map(step => step.id)).toEqual(DESTROY_SEQUENCE.slice(0, -1).map(step => step.id));
+    expect(steps.map(step => step.id)).toEqual(['world-pre', 'secret-residue']);
+    expect(done.map(step => step.id)).toEqual(
+      DESTROY_SEQUENCE.slice(0, DESTROY_SEQUENCE.findIndex(step => step.id === 'world-pre')).map(step => step.id),
+    );
   });
 
   it('resumes without a version, since the version step is already gone by then', () => {

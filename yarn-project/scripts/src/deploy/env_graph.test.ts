@@ -278,6 +278,14 @@ describe('the destroy inverses', () => {
     expect(DESTROY_SEQUENCE[grants]?.kind).toBe('teardown-hygiene');
   });
 
+  it('purges ephemeral secret residue only after every Terraform root', () => {
+    expect(DESTROY_SEQUENCE.at(-1)).toMatchObject({
+      id: 'secret-residue',
+      command: 'env purge-secret-residue',
+      kind: 'teardown-hygiene',
+    });
+  });
+
   it('runs each command once, however many nodes name it', () => {
     const commands = DESTROY_SEQUENCE.map(s => s.command);
     expect(new Set(commands).size).toBe(commands.length);
@@ -285,7 +293,9 @@ describe('the destroy inverses', () => {
   });
 
   it('brings the world pre root down last, since it is the substrate every tree stands on', () => {
-    expect(DESTROY_SEQUENCE[DESTROY_SEQUENCE.length - 1].command).toBe('world bootstrap destroy --only pre');
+    expect(DESTROY_SEQUENCE.filter(step => step.kind === 'graph-inverse').at(-1)?.command).toBe(
+      'world bootstrap destroy --only pre',
+    );
   });
 
   it('brings the world post root down before the resolver tree, whose VPC the peering blocks', () => {

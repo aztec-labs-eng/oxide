@@ -24,6 +24,7 @@ import {
 import { fundEnvironment } from './funding.js';
 import { revokeKeyGrantsCommand } from './key_grants.js';
 import { preflight } from './preflight.js';
+import { purgeSecretResidueCommand } from './secret_residue.js';
 import {
   DEPLOY_SOURCE_COMMIT_ENV,
   requireCleanDeploymentStart,
@@ -458,6 +459,7 @@ export const verbs = {
   apply,
   publish: publishCommand,
   destroy,
+  'purge-secret-residue': purgeSecretResidueCommand,
   'revoke-key-grants': revokeKeyGrantsCommand,
   fund: fundEnvironmentCommand,
   'uniswap-pool': uniswapPoolCommand,

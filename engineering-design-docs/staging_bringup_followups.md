@@ -95,6 +95,8 @@ Consider `--force-delete-without-recovery` for Secrets Manager inputs owned by a
 
 Any implementation must target exact secret ARNs, refuse production environments, require `lifecycle.ephemeral: true`, and wait until `DescribeSecret` returns `ResourceNotFoundException`. The teardown must report that every retained secret version becomes unrecoverable. This path prevents a later bring-up from inheriting reserved names and an unusable KMS dependency.
 
+The isolated teardown fix adds `env purge-secret-residue` as the final `secret-residue` destroy step after every Terraform root. It lists only the exact `oxide/<env>/` prefix, requires matching `oxide:env` and `oxide:managed-by=terraform` tags, restores entries already pending deletion, force-deletes them without recovery, and waits until every exact ARN returns `ResourceNotFoundException`. Retained registry key material uses different names and is outside this prefix.
+
 ### Revoke retained-key workload grants before deleting roles
 
 Protocol and resolver signing keys intentionally outlive an ephemeral environment, but their workload grants name deploy roles that environment teardown deletes. Deleting a role does not remove its KMS grants, and recreating the same role name does not make those stale grants safe or useful. Teardown must enumerate grants on the exact retained key ARNs, revoke only grants for the environment-owned workload role ARNs while those roles still exist, and verify no matching grants remain before deleting the roles.
