@@ -4,8 +4,6 @@ pragma solidity >=0.8.27;
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {Errors as OZErrors} from "@openzeppelin/contracts/utils/Errors.sol";
-
 import {Errors} from "@periphery/Errors.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
@@ -129,16 +127,47 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertEq(dai.balanceOf(secondRelayer), 0);
   }
 
-  /// @dev Strict one-shot: a funded `deploy` against an already-deployed escrow reverts on the CREATE2 collision.
-  function test_RefundedDeployedEscrowReverts() external {
+  function test_RefundedDeployedEscrowExecutesAgain() external {
     SwapEscrow.Args memory args = _args(0);
     address escrow = _fundAndDeploy(args, AMOUNT);
     assertGt(escrow.code.length, 0);
+    uint256 recipientBalance = usdc.balanceOf(alice);
 
     dai.mint(escrow, AMOUNT);
-    vm.prank(relayer);
-    vm.expectRevert(OZErrors.FailedDeployment.selector);
+    address secondRelayer = makeAddr("second-relayer");
+    vm.prank(secondRelayer);
+    address executed = factory.deploy(args);
+
+    assertEq(executed, escrow);
+    assertEq(usdc.balanceOf(alice), recipientBalance + ((AMOUNT - TIP) * USDC_RATE) / 1e18);
+    assertEq(dai.balanceOf(secondRelayer), TIP);
+    assertEq(dai.balanceOf(escrow), 0);
+  }
+
+  function test_EarlyDeploymentCannotTrapLaterWithdrawalFunding() external {
+    SwapEscrow.Args memory args = _args(0);
+    address escrow = factory.predictEscrowAddress(args);
+
+    // An observer who sees the broadcast can deploy the clone early for the cost of a tiny swap.
+    uint256 earlySwapAmount = 1e18;
+    dai.mint(escrow, TIP + earlySwapAmount);
+    address attacker = makeAddr("attacker");
+    vm.prank(attacker);
     factory.deploy(args);
+
+    assertGt(escrow.code.length, 0);
+    assertEq(dai.balanceOf(attacker), TIP);
+    assertEq(usdc.balanceOf(alice), (earlySwapAmount * USDC_RATE) / 1e18);
+
+    // The real withdrawal can still use the existing clone and cannot be trapped by the early deployment.
+    dai.mint(escrow, AMOUNT);
+    address honestRelayer = makeAddr("honest-relayer");
+    vm.prank(honestRelayer);
+    factory.deploy(args);
+
+    assertEq(usdc.balanceOf(alice), ((earlySwapAmount + AMOUNT - TIP) * USDC_RATE) / 1e18);
+    assertEq(dai.balanceOf(honestRelayer), TIP);
+    assertEq(dai.balanceOf(escrow), 0);
   }
 
   function test_ExecuteRevertsForNonFactoryCaller() external {

@@ -91,8 +91,7 @@ contract SwapEscrow {
   /// @notice Swap the DAI balance above `relayerTip` along the committed route to the committed recipient, then pay
   ///         `relayerTip` to `_tipRecipient`. Factory-only: the factory's balance gate is what makes calling this safe,
   ///         and the factory passes its own caller as `_tipRecipient`.
-  /// @dev The `amountIn > 0` guard keeps a balance-exactly-tip edge from bricking the tip sweep on a 0-amount
-  ///      router call.
+  /// @dev The factory only calls with a balance above the tip; the `amountIn > 0` guard is defense in depth.
   function execute(address _tipRecipient) external {
     require(msg.sender == FACTORY, SwapEscrow__NotFactory());
     Args memory args = _args();

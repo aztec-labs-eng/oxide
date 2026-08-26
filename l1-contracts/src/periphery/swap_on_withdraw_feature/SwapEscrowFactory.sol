@@ -17,10 +17,10 @@ import {SwapEscrow} from "./SwapEscrow.sol";
 ///         `payout < minPayout` branch defers the operation as `unprofitable` without consuming retry attempts, and
 ///         it re-quotes every backoff until the funds land. No relayer changes needed.
 ///
-///         Escrows are strict one-shots: `deploy` always clones, so a funded call against an already-deployed escrow
-///         reverts on the CREATE2 collision (`Errors.FailedDeployment`). Known trade-off: DAI that lands at an escrow
-///         after it executed (e.g. a pre-funding donation of `relayerTip` that triggered an early, empty execution)
-///         stays there with no route out.
+///         Escrows can execute again if more DAI arrives after their first execution. This is load-bearing: the
+///         broadcast reveals the escrow args before the withdrawal lands, so an observer can pre-fund and deploy the
+///         clone. Reusing an already-deployed clone ensures that later withdrawal funding cannot be trapped by that
+///         early deployment.
 contract SwapEscrowFactory {
   IERC20 public immutable DAI;
   address public immutable IMPLEMENTATION;
@@ -33,18 +33,19 @@ contract SwapEscrowFactory {
     IMPLEMENTATION = address(new SwapEscrow(_dai, _usdc, _usdt, _weth, _router));
   }
 
-  /// @notice Deploy and execute the escrow committed to `_args`, paying its tip to the caller. A no-op while the
-  ///         escrow's DAI balance is zero or below the tip; reverts if the escrow is already deployed — see the
-  ///         contract natspec for why.
+  /// @notice Deploy (if needed) and execute the escrow committed to `_args`, paying its tip to the caller. A no-op
+  ///         until the escrow's DAI balance is greater than the tip, so every execution performs a nonzero swap.
   function deploy(SwapEscrow.Args calldata _args) external returns (address escrow) {
     escrow = predictEscrowAddress(_args);
 
     uint256 balance = DAI.balanceOf(escrow);
-    if (balance == 0 || balance < _args.relayerTip) {
+    if (balance <= _args.relayerTip) {
       return escrow;
     }
 
-    Clones.cloneDeterministicWithImmutableArgs(IMPLEMENTATION, abi.encode(_args), bytes32(0));
+    if (escrow.code.length == 0) {
+      Clones.cloneDeterministicWithImmutableArgs(IMPLEMENTATION, abi.encode(_args), bytes32(0));
+    }
     SwapEscrow(escrow).execute(msg.sender);
     emit SwapEscrowExecuted(escrow, msg.sender);
   }

@@ -65,12 +65,15 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     factory.deploy(args);
   }
 
-  function test_BalanceExactlyTipSweepsTipWithoutTouchingRouter() external {
-    address escrow = _fundAndDeploy(_args(0), TIP);
+  function test_BalanceExactlyTipDeployIsNoOp() external {
+    SwapEscrow.Args memory args = _args(0);
+    address escrow = _fundAndDeploy(args, TIP);
 
+    assertEq(escrow, factory.predictEscrowAddress(args));
+    assertEq(escrow.code.length, 0);
     assertEq(router.callCount(), 0);
-    assertEq(dai.balanceOf(relayer), TIP);
-    assertEq(dai.balanceOf(escrow), 0);
+    assertEq(dai.balanceOf(relayer), 0);
+    assertEq(dai.balanceOf(escrow), TIP);
     assertEq(usdc.balanceOf(alice), 0);
   }
 
