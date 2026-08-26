@@ -8,23 +8,6 @@ completed successfully.
 
 ## Open
 
-### Pin manifest writes to the environment KMS key
-
-The 2026-08-25 staging publisher set `ServerSideEncryption: aws:kms` without `SSEKMSKeyId`. S3 therefore encrypted new manifest objects with the AWS-managed `alias/aws/s3` key instead of the bucket's customer-managed default key. CloudFront OAC could not decrypt those objects and public verification failed with HTTP 403. Retrying publication repeated the write and reproduced the failure.
-
-Every manifest write must provide the environment customer-managed key ARN explicitly and enable the S3 bucket key. The static-site bucket policy must reject writes that omit that key ARN or name another key. Unit tests must cover the exact S3 encryption headers and reject `alias/aws/s3`; an AWS integration check should publish through CloudFront and prove the public object returns HTTP 200.
-
-### Drain launch-hook-held instances deterministically
-
-`fleet-launch` lowers an ASG to zero and waits 20 minutes, but an instance already held in
-`Pending:Wait` by the one-hour `oxide-registrar` launch hook can outlive that drain timeout. The first
-staging recovery required an operator to complete the launch action with `ABANDON`; its subsequent
-termination hook also made progress opaque.
-
-The drain path should identify launch-hook-held instances that belong to the capacity reduction,
-abandon those launch actions, and report lifecycle state transitions. It must not abandon healthy
-registrations merely because they are slow.
-
 ### Make registrar-only recovery a supported deployment operation
 
 The registrar runtime fix had to be shipped by pushing a unique immutable ECR tag and directly updating
@@ -217,6 +200,12 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- `ccd3c031` pins every manifest write to the environment CMK, enables bucket keys, and makes the
+  bucket reject missing or different KMS-key headers. Unit coverage checks the exact headers and
+  rejects `alias/aws/s3`; the next live environment will repeat the CloudFront HTTP-200 check.
+- Fleet capacity reduction records the exact pre-drain instance IDs, abandons an `oxide-registrar`
+  `Pending:Wait` only for those retiring hosts, and reports every lifecycle transition. A registration
+  that reaches `InService` before polling follows the ordinary termination drain instead.
 - Manifest schema v5 uses plain `vN` version IDs and publishes `/<env>.json`, immutable
   `/deployments/<env>/<version>-<timestamp>.json`, network-scoped
   `/releases/<mainnet|testnet>/<version>.json`, and mutable `/<env>/<version>/latest.json` aliases.

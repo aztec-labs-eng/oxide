@@ -84,7 +84,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
   const clients = fleetClients(region);
   const names = fleetNames(env, version);
-  const retired = await drainFleetToZero(clients, names.asg, 20 * 60, console.log);
+  const retired = await drainFleetToZero(clients, names.asg, 20 * 60, console.log, names.launchHook);
   if (retired > 0) {
     console.log(`Retired ${retired} host(s); the fleet will come back on the current launch template.`);
   }

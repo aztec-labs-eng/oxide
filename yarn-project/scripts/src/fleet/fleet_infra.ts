@@ -2,6 +2,7 @@ import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 
 import {
   AutoScalingClient,
+  CompleteLifecycleActionCommand,
   DescribeAutoScalingGroupsCommand,
   UpdateAutoScalingGroupCommand,
 } from '@aws-sdk/client-auto-scaling';
@@ -10,12 +11,14 @@ import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
 export interface FleetNames {
   asg: string;
   cloudMapService: string;
+  launchHook: string;
 }
 
 export function fleetNames(env: string, version: string): FleetNames {
   return {
     asg: `oxide-tee-${env}-${version}`,
     cloudMapService: `tee-${version}`,
+    launchHook: 'oxide-registrar',
   };
 }
 
@@ -45,38 +48,86 @@ export async function drainFleetToZero(
   asgName: string,
   timeoutSeconds: number,
   log: (msg: string) => void,
+  launchHookName = 'oxide-registrar',
+  pollMilliseconds = 15_000,
 ): Promise<number> {
-  const live = async (): Promise<string[]> => {
+  type Host = { id: string; state: string };
+  const live = async (): Promise<Host[]> => {
     const { AutoScalingGroups } = await c.asg.send(
       new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [asgName] }),
     );
-    return (AutoScalingGroups?.[0]?.Instances ?? []).map(i => i.InstanceId!).filter(Boolean);
+    return (AutoScalingGroups?.[0]?.Instances ?? []).flatMap(i =>
+      i.InstanceId ? [{ id: i.InstanceId, state: i.LifecycleState ?? 'unknown' }] : [],
+    );
   };
 
   const initial = await live();
   if (initial.length === 0) {
     return 0;
   }
-  log(`  retiring ${initial.length} host(s) before raising capacity: ${initial.join(' ')}`);
+  const retiring = new Set(initial.map(host => host.id));
+  log(`  retiring ${initial.length} host(s) before raising capacity: ${[...retiring].join(' ')}`);
+  for (const host of initial) {
+    log(`  host ${host.id}: ${host.state}`);
+  }
   await setFleetCapacity(c, asgName, 0, 0);
 
   const deadline = Date.now() + timeoutSeconds * 1000;
   let last = -1;
+  let lastRemaining: Host[] = initial;
+  const priorStates = new Map(initial.map(host => [host.id, host.state]));
+  const releasedLaunchHolds = new Set<string>();
   while (Date.now() < deadline) {
     const remaining = await live();
+    lastRemaining = remaining;
     if (remaining.length === 0) {
       log(`  fleet ${asgName} drained.`);
       return initial.length;
+    }
+    for (const host of remaining) {
+      const prior = priorStates.get(host.id);
+      if (prior !== host.state) {
+        log(`  host ${host.id}: ${prior ?? 'new'} -> ${host.state}`);
+        priorStates.set(host.id, host.state);
+      }
+    }
+
+    const heldLaunches = remaining.filter(
+      host => retiring.has(host.id) && host.state === 'Pending:Wait' && !releasedLaunchHolds.has(host.id),
+    );
+    for (const host of heldLaunches) {
+      log(`  host ${host.id}: abandoning ${launchHookName} launch hold for requested capacity reduction.`);
+      try {
+        await c.asg.send(
+          new CompleteLifecycleActionCommand({
+            AutoScalingGroupName: asgName,
+            LifecycleHookName: launchHookName,
+            LifecycleActionResult: 'ABANDON',
+            InstanceId: host.id,
+          }),
+        );
+        releasedLaunchHolds.add(host.id);
+      } catch (err) {
+        const refreshed = await live();
+        const current = refreshed.find(candidate => candidate.id === host.id);
+        if (!current || current.state !== 'Pending:Wait') {
+          releasedLaunchHolds.add(host.id);
+          log(`  host ${host.id}: launch hold completed concurrently (${current?.state ?? 'removed'}).`);
+          continue;
+        }
+        throw err;
+      }
     }
     if (remaining.length !== last) {
       log(`  draining: ${remaining.length} host(s) left`);
       last = remaining.length;
     }
-    await new Promise(r => setTimeout(r, 15_000));
+    await new Promise(r => setTimeout(r, pollMilliseconds));
   }
   throw new Error(
-    `fleet ${asgName} still has hosts after ${timeoutSeconds}s. Check the drain agents ` +
-      '(journalctl -u oxide-tee-drain) — a stuck termination hook holds an instance until its timeout.',
+    `fleet ${asgName} still has hosts after ${timeoutSeconds}s: ` +
+      `${lastRemaining.map(host => `${host.id}=${host.state}`).join(', ')}. ` +
+      'Check the reported lifecycle states and drain-agent logs (journalctl -u oxide-tee-drain).',
   );
 }
 

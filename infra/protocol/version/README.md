@@ -13,6 +13,11 @@ One Terraform root per `(env, version)`, applied by `oxide protocol deploy`.
 The group starts at zero capacity. `fleet-launch` raises its floor after PCR0 approval. Runtime
 capacity remains outside Terraform through `ignore_changes`.
 
+Before raising capacity, `fleet-launch` lowers desired capacity to zero and records the exact hosts
+being retired. If one of those hosts is still held by the `oxide-registrar` launch hook, the drain
+completes that action with `ABANDON` and reports its lifecycle transitions. A host whose registration
+already reached `InService` follows the normal termination hook and enclave drain grace period.
+
 Version state remains under `/oxide/<env>/versions/<version>/*`. The relayer host belongs to
 `infra/relayer`. The shared router log group remains environment-scoped.
 
