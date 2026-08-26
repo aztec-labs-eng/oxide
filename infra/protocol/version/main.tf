@@ -43,9 +43,7 @@ resource "aws_service_discovery_service" "tee" {
   # idempotent backstop for a direct Terraform destroy or a teardown that lost its SSM fleet handle.
   force_destroy = true
 
-  health_check_custom_config {
-    failure_threshold = 1
-  }
+  health_check_custom_config {}
 }
 
 

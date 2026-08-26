@@ -8,12 +8,6 @@ completed successfully.
 
 ## Open
 
-### Remove the deprecated Cloud Map health threshold argument
-
-Terraform's AWS provider reports `health_check_custom_config.failure_threshold` as unsupported and
-always fixed to one. Remove the argument before the provider's next major version removes the schema
-field.
-
 ### Reconcile protected resources before an ephemeral destroy
 
 Staging was created while its lifecycle was non-ephemeral, then changed to `ephemeral: true` immediately
@@ -163,6 +157,8 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- The protocol Cloud Map service no longer configures the deprecated
+  `health_check_custom_config.failure_threshold`; AWS fixes custom health thresholds at one.
 - Every local, remote, and deploy-time image path now preflights GitHub Packages credentials before
   building. It distinguishes unset, invalid or expired, missing `read:packages`, and missing
   `aztec-labs-eng` SSO authorization by probing the authenticated user and required private package.
