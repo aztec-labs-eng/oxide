@@ -11,7 +11,7 @@ error InverseOfZero();
 error NonCanonicalInput(uint256 value);
 
 /// @dev Reject a value that is not the unique representative of its scalar field class.
-function requireCanonical(uint256 value) pure {
+function requireCanonicalFr(uint256 value) pure {
   if (value >= R) revert NonCanonicalInput(value);
 }
 

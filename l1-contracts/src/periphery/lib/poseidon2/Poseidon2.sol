@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {R, requireCanonical} from "../bn254/Fp.sol";
+import {R, requireCanonicalFr} from "../bn254/Fp.sol";
 
 /// @title Poseidon2 over the BN254 scalar field.
 /// @dev Ported from barretenberg `barretenberg/cpp/src/barretenberg/crypto/poseidon2/`
@@ -19,9 +19,9 @@ library Poseidon2 {
   }
 
   function hash3(uint256 a, uint256 b, uint256 c) public pure returns (uint256) {
-    requireCanonical(a);
-    requireCanonical(b);
-    requireCanonical(c);
+    requireCanonicalFr(a);
+    requireCanonicalFr(b);
+    requireCanonicalFr(c);
     uint256[4] memory state = [a, b, c, uint256(3) << 64];
     _permute(state, _externalRoundConstants(), _internalRoundConstants());
     return state[0];
