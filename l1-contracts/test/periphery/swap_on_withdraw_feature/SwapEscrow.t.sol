@@ -86,6 +86,7 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     assertEq(amountIn, 1);
     assertEq(dai.balanceOf(relayer), TIP);
     assertEq(dai.balanceOf(escrow), 0);
+    assertEq(usdc.balanceOf(alice), 0);
   }
 
   function test_EthRouteToNonPayableRecipientReverts() external {
