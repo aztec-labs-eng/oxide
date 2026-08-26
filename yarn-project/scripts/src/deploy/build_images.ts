@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { prefixedLineWriter } from './wave_runner.js';
 
@@ -15,6 +16,8 @@ export interface ImageSpec {
   /** Repo-relative Dockerfile path. The build context is always the repo root. */
   dockerfile: string;
 }
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
 export const IMAGES: readonly ImageSpec[] = [
   { name: 'tee-proxy', dockerfile: 'yarn-project/tee-proxy/Dockerfile' },
@@ -39,15 +42,31 @@ export function imageExists(image: string): boolean {
 /** Mirrors deploy/util/lib.sh oxide::require_packages_token for the in-process builds. */
 export function requirePackagesToken(): string {
   const fromEnv = process.env.GITHUB_PACKAGES_TOKEN;
-  if (fromEnv) {
-    return fromEnv;
-  }
-  const gh = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8' });
-  const token = gh.status === 0 ? gh.stdout.trim() : '';
+  const gh = fromEnv ? undefined : spawnSync('gh', ['auth', 'token'], { encoding: 'utf8' });
+  const token = fromEnv ?? (gh?.status === 0 ? gh.stdout.trim() : '');
   if (!token) {
     throw new Error(
       'GITHUB_PACKAGES_TOKEN is unset and `gh auth token` gave nothing. Export a PAT with read:packages.',
     );
+  }
+  const preflight = spawnSync(
+    'bash',
+    [
+      '-c',
+      'source "$1"; oxide::validate_packages_token',
+      'packages-preflight',
+      path.join(REPO_ROOT, 'deploy/util/lib.sh'),
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_PACKAGES_TOKEN: token },
+    },
+  );
+  if (preflight.status !== 0) {
+    throw new Error(preflight.stderr.trim() || 'GitHub Packages credential preflight failed.');
+  }
+  if (preflight.stderr.trim()) {
+    process.stderr.write(preflight.stderr);
   }
   return token;
 }

@@ -55,11 +55,73 @@ oxide::git_build_tag() {
 : "${OXIDE_IMAGE_PLATFORM:=linux/amd64}"
 
 oxide::require_packages_token() {
-  [ -n "${GITHUB_PACKAGES_TOKEN:-}" ] && return 0
-  command -v gh >/dev/null 2>&1 || oxide::die "GITHUB_PACKAGES_TOKEN is unset and gh is not on PATH. Export a PAT with read:packages."
-  GITHUB_PACKAGES_TOKEN="$(gh auth token 2>/dev/null)" || true
-  [ -n "$GITHUB_PACKAGES_TOKEN" ] || oxide::die "GITHUB_PACKAGES_TOKEN is unset and \`gh auth token\` returned nothing. Export a PAT with read:packages."
+  if [ -z "${GITHUB_PACKAGES_TOKEN:-}" ]; then
+    command -v gh >/dev/null 2>&1 || oxide::die "GITHUB_PACKAGES_TOKEN is unset and gh is not on PATH. Export a PAT with read:packages."
+    GITHUB_PACKAGES_TOKEN="$(gh auth token 2>/dev/null)" || true
+  fi
+  [ -n "${GITHUB_PACKAGES_TOKEN:-}" ] \
+    || oxide::die "GITHUB_PACKAGES_TOKEN is unset and \`gh auth token\` returned nothing. Export a PAT with read:packages."
   export GITHUB_PACKAGES_TOKEN
+  oxide::validate_packages_token
+}
+
+oxide::validate_packages_token() {
+  command -v curl >/dev/null 2>&1 || oxide::die "curl is required for the GitHub Packages credential preflight."
+  command -v jq >/dev/null 2>&1 || oxide::die "jq is required for the GitHub Packages credential preflight."
+  local work user_status package_status login scopes
+  work="$(mktemp -d)"
+
+  user_status="$(curl -sS \
+    -D "$work/user.headers" \
+    -o "$work/user.json" \
+    -w '%{http_code}' \
+    -H "Authorization: Bearer ${GITHUB_PACKAGES_TOKEN}" \
+    -H 'Accept: application/vnd.github+json' \
+    -H 'X-GitHub-Api-Version: 2022-11-28' \
+    https://api.github.com/user)" || {
+      rm -rf "$work"
+      oxide::die "GitHub credential preflight could not reach api.github.com."
+    }
+  if [ "$user_status" = 401 ]; then
+    rm -rf "$work"
+    oxide::die "GITHUB_PACKAGES_TOKEN is invalid or expired."
+  fi
+  if [ "$user_status" != 200 ]; then
+    rm -rf "$work"
+    oxide::die "GitHub credential preflight returned HTTP ${user_status} for the authenticated user."
+  fi
+  login="$(jq -r '.login // empty' "$work/user.json")"
+  [ -n "$login" ] || {
+    rm -rf "$work"
+    oxide::die "GitHub credential preflight returned no authenticated login."
+  }
+  scopes="$(awk -F ': ' 'tolower($1) == "x-oauth-scopes" { print tolower($2) }' "$work/user.headers" | tr -d '\r')"
+
+  package_status="$(curl -sS \
+    -D "$work/package.headers" \
+    -o "$work/package.body" \
+    -w '%{http_code}' \
+    -H "Authorization: Bearer ${GITHUB_PACKAGES_TOKEN}" \
+    -H 'Accept: application/vnd.npm.install-v1+json' \
+    'https://npm.pkg.github.com/@aztec-labs-eng%2Fkms-signer')" || {
+      rm -rf "$work"
+      oxide::die "GitHub credential preflight could not reach npm.pkg.github.com."
+    }
+  if [ "$package_status" = 200 ]; then
+    oxide::log "GitHub Packages credential ok (${login})."
+    rm -rf "$work"
+    return 0
+  fi
+  if grep -Eiq '^x-github-sso:.*required|saml|single sign-on' "$work/package.headers" "$work/package.body"; then
+    rm -rf "$work"
+    oxide::die "GITHUB_PACKAGES_TOKEN is valid but lacks aztec-labs-eng SSO authorization. Authorize it, then retry."
+  fi
+  if [ -n "$scopes" ] && ! [[ ",$scopes," =~ ,[[:space:]]*read:packages[[:space:]]*, ]]; then
+    rm -rf "$work"
+    oxide::die "GITHUB_PACKAGES_TOKEN is valid but lacks read:packages."
+  fi
+  rm -rf "$work"
+  oxide::die "GITHUB_PACKAGES_TOKEN cannot read @aztec-labs-eng/kms-signer (HTTP ${package_status}); check read:packages and organization SSO authorization."
 }
 
 oxide::build_and_push() {

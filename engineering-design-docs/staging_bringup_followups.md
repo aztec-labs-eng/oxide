@@ -8,13 +8,6 @@ completed successfully.
 
 ## Open
 
-### Fail fast on unusable GitHub Packages credentials
-
-The image scripts check only that `GITHUB_PACKAGES_TOKEN` is non-empty. A placeholder, expired token, or
-an unexported replacement survives that check and fails later inside `yarn install` as an anonymous
-user. Add a credential preflight that distinguishes unset, invalid, missing `read:packages`, and missing
-organization SSO authorization without printing the token.
-
 ### Remove the deprecated Cloud Map health threshold argument
 
 Terraform's AWS provider reports `health_check_custom_config.failure_threshold` as unsupported and
@@ -170,6 +163,10 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- Every local, remote, and deploy-time image path now preflights GitHub Packages credentials before
+  building. It distinguishes unset, invalid or expired, missing `read:packages`, and missing
+  `aztec-labs-eng` SSO authorization by probing the authenticated user and required private package.
+  No error or success path prints the token.
 - Environment apply runs FPC funding in explicit non-blocking mode. It persists the pre-mint L1 block,
   tops up the FPCFunder, and continues without mistaking the 24-hour bounty ramp for failure. A later
   `fund-fpc` run resumes from that block, finds swaps emitted while no command was watching, claims the

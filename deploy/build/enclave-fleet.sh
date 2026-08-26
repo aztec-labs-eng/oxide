@@ -22,11 +22,7 @@ log() { echo "$*" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 # The stamp normally cache-hits, but a cold builder rebuilds the workspace stage, which needs the token.
-if [ -z "${GITHUB_PACKAGES_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
-  GITHUB_PACKAGES_TOKEN="$(gh auth token 2>/dev/null)" || true
-fi
-[ -n "${GITHUB_PACKAGES_TOKEN:-}" ] || die "GITHUB_PACKAGES_TOKEN is unset (and gh auth token gave nothing). Export a PAT with read:packages."
-export GITHUB_PACKAGES_TOKEN
+oxide::require_packages_token
 
 for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION TEE_URI \
   PROXY_IMAGE ROUTER_IMAGE REGISTRAR_IMAGE BUILD_DIGEST EIF_BUCKET; do

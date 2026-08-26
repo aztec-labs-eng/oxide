@@ -26,6 +26,10 @@ Environment commands require `--env <e>`. The canonical allow-list and AWS place
 Run `oxide --help` or a command group’s `--help` for flags and subcommands. CI invokes the same
 entrypoint.
 
+Image entrypoints validate `GITHUB_PACKAGES_TOKEN` before starting expensive work. The token must be
+valid, include `read:packages`, and be SSO-authorized for `aztec-labs-eng`; the preflight never prints
+its value.
+
 `oxide protocol teardown` is a version reset: it drains and destroys its runtime, retains the inactive
 version's manifest record as deployment history, and retains its host-independent deployment tuple
 unless `--complete` is supplied. It refuses the resolver's active version. For the last active version,
