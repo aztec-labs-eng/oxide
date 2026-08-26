@@ -80,9 +80,11 @@ usage_env() {
 oxide env — operations that join two deployables, so they belong to neither. A unit must not block on
 another unit; anything that has to lives here.
 
-  oxide env plan     --env <e> [--version <v>]
+  oxide env plan     --env <e> [--version <v>] [--registration-min <base-units>]
+                     [--registration-fee <base-units>]
   oxide env apply    --env <e> [--version <v>] [--env-file <path>] [--from <node>] [--to <node>]
-                     [--only <node>] [--serial] [--fund-to-target] [--yes]
+                     [--only <node>] [--registration-min <base-units>]
+                     [--registration-fee <base-units>] [--serial] [--fund-to-target] [--yes]
   oxide env publish  --env <e> --version <v> [--yes]
   oxide env destroy  --env <e> [--version <v>] [--from <step>] [--yes]
   oxide env reconcile-destroy --env <e> [--yes]
@@ -101,6 +103,8 @@ you want the terminal. It asks once, up front, and the nodes never ask. A node n
 the resolver's public network/ENS seed or the external funding key — stops the walk and names itself; run it
 yourself and resume with --from <next node>. Supplying a mode-0600 `--env-file` lets `apply` run the
 resolver-seed and funding nodes from private environment values without putting secrets on argv.
+`--registration-min` and `--registration-fee` are uint256 fee-token base units forwarded only to the
+environment-scoped resolver-contract deployment; both default to zero when omitted.
 
 `publish` is the environment-owned manifest boundary. It writes one immutable deployment on every successful
 apply, creates an immutable release only when the built protocol artifacts changed, then advances the mutable
@@ -151,11 +155,19 @@ rollback.
   oxide resolver secrets   --env <e>
   oxide resolver seed      --env <e> --aztec-node-url <url> [--ens-domain <name>]
                          [--ens-registry 0x…] [--ens-version v1|v2] [--plan] [--force]
-  oxide resolver contracts --env <e> [--domain-owner 0x…] [--only <step>] [--force]
+  oxide resolver contracts --env <e> [--domain-owner 0x…] [--registration-min <base-units>]
+                         [--registration-fee <base-units>] [--only <step>] [--force]
                          [--verify] [--rotate-claim-fpc]
+  oxide resolver add-beneficiary --env <e> --beneficiary 0x… [--plan] [--yes]
   oxide resolver apply     --env <e> [--only <step>] [--force]
   oxide resolver cutover   --env <e> --version <v> [--plan]
   oxide resolver destroy   --env <e> [--yes]
+
+`add-beneficiary` is idempotent and domain-owner gated. Supply the signer with
+`OXIDE_DOMAIN_OWNER_PRIVATE_KEY`, an explicit `OXIDE_DOMAIN_OWNER_KMS_KEY_ID` (plus optional
+`OXIDE_DOMAIN_OWNER_KMS_ADDRESS` / `OXIDE_DOMAIN_OWNER_KMS_SIGNER_ROLE_ARN`), or a provisioned
+resolver key-registry entry named `domain-owner`. Private keys are read from the environment and cleared
+before any network operation; never put them on argv.
 EOF
 }
 

@@ -7,6 +7,7 @@ import { ResolverState } from '@oxide/deploy-lib/resolver_state.js';
 
 import { applyResolverServicesStack, destroyResolverServicesStack } from '../lib/resolver_services_stack.js';
 import { liveResolverBlock, stageServices } from '../lib/stage_services.js';
+import { addRegistrationBeneficiary } from './add_registration_beneficiary.js';
 import { requireVersionLabel } from './cli_args.js';
 import { preflight } from './preflight.js';
 import { healResolverLivenessForApply, preconditions as resolverLivenessPreconditions } from './resolver_liveness.js';
@@ -147,4 +148,4 @@ async function destroy(argv: readonly string[]): Promise<void> {
   log(`\nResolver services destroyed on '${env}'. The record, the name and the contracts remain.`);
 }
 
-export const verbs = { seed: seedResolver, apply, cutover, destroy };
+export const verbs = { seed: seedResolver, apply, cutover, destroy, 'add-beneficiary': addRegistrationBeneficiary };

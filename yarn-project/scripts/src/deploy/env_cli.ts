@@ -38,12 +38,36 @@ import { parseLiquidityTokens } from './uniswap_pool_config.js';
 import { prefixedLineWriter, walkWaves } from './wave_runner.js';
 
 const DEFAULT_WAIT_MINUTES = 10;
+const UINT256_MAX = (1n << 256n) - 1n;
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const OXIDE = path.join(REPO_ROOT, 'deploy', 'oxide');
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
+}
+
+export interface RegistrationPolicyOptions {
+  registrationMin?: string;
+  registrationFee?: string;
+}
+
+function uint256Flag(argv: readonly string[], flag: string): string | undefined {
+  const raw = parseStringFlag(argv, flag);
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!/^\d+$/.test(raw) || BigInt(raw) > UINT256_MAX) {
+    throw new Error(`--${flag} must be a uint256 in base units (got '${raw}').`);
+  }
+  return raw;
+}
+
+export function registrationPolicyOptions(argv: readonly string[]): RegistrationPolicyOptions {
+  return {
+    registrationMin: uint256Flag(argv, 'registration-min'),
+    registrationFee: uint256Flag(argv, 'registration-fee'),
+  };
 }
 
 async function fundEnvironmentCommand(argv: readonly string[]): Promise<void> {
@@ -109,6 +133,7 @@ function paint(code: number, value: string): string {
 async function plan(argv: readonly string[]): Promise<void> {
   const env = parseEnvFlag(argv);
   const version = parseStringFlag(argv, 'version');
+  const registrationPolicy = registrationPolicyOptions(argv);
   const ordered = topologicalOrder(ENV_GRAPH);
   process.stderr.write(`\noxide env plan: env=${env}${version ? ` version=${version}` : ' (no --version)'}\n`);
 
@@ -145,7 +170,8 @@ async function plan(argv: readonly string[]): Promise<void> {
         : 'unchecked';
     const stateColor = state === 'BLOCKED' ? 31 : state === 'ready' ? 32 : state === 'skipped' ? 2 : 33;
     process.stdout.write(
-      `  ${paint(stateColor, state.padEnd(9))} ${node.id.padEnd(26)} ${node.commandFor(env, version)}\n`,
+      `  ${paint(stateColor, state.padEnd(9))} ${node.id.padEnd(26)} ` +
+        `${commandForRun(node, env, version, false, false, registrationPolicy)}\n`,
     );
     for (const line of formatPreconditionResults(checks ?? [])) {
       process.stdout.write(`    ${line.trim()}\n`);
@@ -217,14 +243,26 @@ export function commandForRun(
   version: string | undefined,
   suppliedManualInputs: boolean,
   fundToTarget: boolean,
+  registrationPolicy: RegistrationPolicyOptions = {},
 ): string {
-  const command =
+  let command =
     suppliedManualInputs && node.id === 'resolver:seed'
       ? `oxide resolver seed --env ${env}`
       : suppliedManualInputs && node.id === 'env:fund'
         ? `oxide env fund --env ${env} --version ${version!}`
         : node.commandFor(env, version);
-  return fundToTarget && node.id === 'env:fund' ? `${command} --fund-to-target` : command;
+  if (fundToTarget && node.id === 'env:fund') {
+    command += ' --fund-to-target';
+  }
+  if (node.id === 'resolver:contracts') {
+    if (registrationPolicy.registrationMin !== undefined) {
+      command += ` --registration-min ${registrationPolicy.registrationMin}`;
+    }
+    if (registrationPolicy.registrationFee !== undefined) {
+      command += ` --registration-fee ${registrationPolicy.registrationFee}`;
+    }
+  }
+  return command;
 }
 
 async function runWave(
@@ -233,10 +271,12 @@ async function runWave(
   version: string | undefined,
   suppliedManualInputs: boolean,
   fundToTarget: boolean,
+  registrationPolicy: RegistrationPolicyOptions,
   total: number,
   done: number,
 ): Promise<NodeFailure[]> {
-  const commandFor = (node: GraphNode): string => commandForRun(node, env, version, suppliedManualInputs, fundToTarget);
+  const commandFor = (node: GraphNode): string =>
+    commandForRun(node, env, version, suppliedManualInputs, fundToTarget, registrationPolicy);
   const started = (node: GraphNode, i: number): string =>
     `\n════════ ${done + i + 1}/${total}  ${node.id} ════════\n${commandFor(node)}`;
 
@@ -318,6 +358,7 @@ async function applyLoaded(
 ): Promise<void> {
   const versionFlag = parseStringFlag(argv, 'version');
   const fundToTarget = argv.includes('--fund-to-target');
+  const registrationPolicy = registrationPolicyOptions(argv);
   if (versionFlag && process.env.DEPLOY_VERSION && versionFlag !== process.env.DEPLOY_VERSION) {
     throw new Error('--version and DEPLOY_VERSION disagree');
   }
@@ -363,7 +404,16 @@ async function applyLoaded(
       requirePinnedDeploymentSource(REPO_ROOT, pinnedCommit);
     },
     async (wave, done) => {
-      const failures = await runWave(wave, env, version, suppliedManualInputs, fundToTarget, nodes.length, done);
+      const failures = await runWave(
+        wave,
+        env,
+        version,
+        suppliedManualInputs,
+        fundToTarget,
+        registrationPolicy,
+        nodes.length,
+        done,
+      );
       if (failures.length > 0) {
         throw new Error(
           `${failures.map(f => `${f.id} (exit ${f.code})`).join(', ')}. Resume with --from ${failures[0].id}.`,

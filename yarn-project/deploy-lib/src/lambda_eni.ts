@@ -101,11 +101,17 @@ async function describeGroupInterfaces(ec2: EC2Client, securityGroupId: string):
 }
 
 /**
- * Lambda names each managed interface after its function. Requiring the `lambda` interface type and the function name,
- * on a security group the function alone uses, is what makes the delete unambiguous.
+ * Lambda names each managed interface after its function. Attached Hyperplane ENIs normally report the `lambda`
+ * interface type, but AWS can reclassify one as a generic `interface` while asynchronously releasing it after function
+ * deletion. Accept both representations only when the canonical Lambda description names this exact function. The
+ * caller has already scoped the query to the dedicated gateway security group, and deletion remains limited to an
+ * interface whose status is `available`.
  */
 function belongsToFunction(eni: NetworkInterface, functionName: string): boolean {
-  return eni.InterfaceType === 'lambda' && (eni.Description ?? '').includes(functionName);
+  const description = eni.Description ?? '';
+  const expected = `AWS Lambda VPC ENI-${functionName}`;
+  const namesFunction = description === expected || description.startsWith(`${expected}-`);
+  return (eni.InterfaceType === 'lambda' || eni.InterfaceType === 'interface') && namesFunction;
 }
 
 async function deleteInterface(ec2: EC2Client, id: string): Promise<'deleted' | 'gone' | 'in-use'> {
