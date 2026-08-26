@@ -20,8 +20,10 @@ const Ajv: AjvCtor = ((AjvDefault as { default?: unknown }).default ?? AjvDefaul
 const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: unknown }).default ??
   addFormatsDefault) as (ajv: unknown) => void;
 
-export const MANIFEST_SCHEMA_VERSION = '4' as const;
+export const MANIFEST_SCHEMA_VERSION = '5' as const;
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+export type ReleaseNetwork = 'mainnet' | 'testnet';
 
 export interface ClaimFpcManifest {
   classId: string;
@@ -57,7 +59,8 @@ export interface ReleaseArtifacts {
 
 export interface ReleaseDocument {
   schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
-  releaseId: string;
+  versionId: string;
+  network: ReleaseNetwork;
   createdAt: string;
   gitSha: string;
   artifacts: ReleaseArtifacts;
@@ -65,7 +68,7 @@ export interface ReleaseDocument {
 
 export interface DeploymentDocument {
   schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
-  releaseId: string;
+  versionId: string;
   chainId: string;
   network: string;
   deployedAt: string;
@@ -132,6 +135,7 @@ export interface ManifestKeys {
   release: string;
   deployment: string;
   environment: string;
+  latest: string;
 }
 
 export interface ManifestTarget {
@@ -156,6 +160,7 @@ export interface PublishDocumentsResult {
   releaseCreated: boolean;
   deploymentCreated: boolean;
   environmentChanged: boolean;
+  latestChanged: boolean;
 }
 
 export interface PublishedManifestDocuments {
@@ -207,26 +212,35 @@ export function validateDocument(kind: DocumentKind, document: unknown): void {
   }
 }
 
-export function releaseIdForVersion(version: string): string {
-  return version.startsWith('oxide-') ? version : `oxide-${version}`;
+export function versionIdForVersion(version: string): string {
+  if (!/^v[1-9][0-9]*$/.test(version)) {
+    throw new Error(`manifest version ID must be vN, got '${version}'`);
+  }
+  return version;
+}
+
+export function releaseNetworkForTier(tier: EnvironmentDocument['tier']): ReleaseNetwork {
+  return tier === 'production' ? 'mainnet' : 'testnet';
 }
 
 export function manifestKeys(
   environmentId: string,
-  releaseId: string,
+  releaseNetwork: ReleaseNetwork,
+  versionId: string,
   deploymentId: string,
-  environmentKey = `environments/${environmentId}/environment.json`,
+  environmentKey = `${environmentId}.json`,
 ): ManifestKeys {
   return {
-    release: `releases/${releaseId}.json`,
-    deployment: `environments/${environmentId}/deployments/${deploymentId}.json`,
+    release: `releases/${releaseNetwork}/${versionId}.json`,
+    deployment: `deployments/${environmentId}/${deploymentId}.json`,
     environment: environmentKey,
+    latest: `${environmentId}/${versionId}/latest.json`,
   };
 }
 
-export function deploymentIdFor(environmentId: string, releaseId: string, deployedAt: string): string {
+export function deploymentIdFor(versionId: string, deployedAt: string): string {
   const stamp = deployedAt.replace(/[-:.]/g, '').toLowerCase();
-  return `${environmentId}-${releaseId}-${stamp}`;
+  return `${versionId}-${stamp}`;
 }
 
 function canonicalValue(value: unknown): unknown {
@@ -271,41 +285,41 @@ export function emptyEnvironment(opts: {
 
 export function advanceEnvironment(
   existing: EnvironmentDocument,
-  releaseId: string,
+  versionId: string,
   deploymentId: string,
   now: string,
 ): EnvironmentDocument {
-  if (existing.current[releaseId] === deploymentId) {
+  if (existing.current[versionId] === deploymentId) {
     return existing;
   }
-  const prior = existing.current[releaseId];
-  const priorHistory = existing.history[releaseId] ?? [];
+  const prior = existing.current[versionId];
+  const priorHistory = existing.history[versionId] ?? [];
   const history = prior ? [prior, ...priorHistory.filter(id => id !== prior)] : priorHistory;
   return {
     ...existing,
     updatedAt: now,
-    current: { ...existing.current, [releaseId]: deploymentId },
-    history: { ...existing.history, [releaseId]: history.filter(id => id !== deploymentId) },
+    current: { ...existing.current, [versionId]: deploymentId },
+    history: { ...existing.history, [versionId]: history.filter(id => id !== deploymentId) },
   };
 }
 
 export function retireEnvironmentRelease(
   existing: EnvironmentDocument,
-  releaseId: string,
+  versionId: string,
   now: string,
 ): EnvironmentDocument {
-  const retired = existing.current[releaseId];
+  const retired = existing.current[versionId];
   if (!retired) {
     return existing;
   }
   const current = { ...existing.current };
-  delete current[releaseId];
-  const priorHistory = existing.history[releaseId] ?? [];
+  delete current[versionId];
+  const priorHistory = existing.history[versionId] ?? [];
   return {
     ...existing,
     updatedAt: now,
     current,
-    history: { ...existing.history, [releaseId]: [retired, ...priorHistory.filter(id => id !== retired)] },
+    history: { ...existing.history, [versionId]: [retired, ...priorHistory.filter(id => id !== retired)] },
   };
 }
 
@@ -349,31 +363,36 @@ export async function readPublishedManifestDocuments(opts: {
   region: string;
   environmentId: string;
   deploymentId: string;
-  releaseId: string;
+  releaseNetwork: ReleaseNetwork;
+  versionId: string;
 }): Promise<PublishedManifestDocuments> {
   const s3 = new S3Client({ region: opts.region, credentials: cliCredentialProvider() });
-  const keys = manifestKeys(opts.environmentId, opts.releaseId, opts.deploymentId);
-  const [storedRelease, storedDeployment] = await Promise.all([
-    getDocument<ReleaseDocument>(s3, opts.bucket, keys.release),
-    getDocument<DeploymentDocument>(s3, opts.bucket, keys.deployment),
-  ]);
+  const keys = manifestKeys(opts.environmentId, opts.releaseNetwork, opts.versionId, opts.deploymentId);
+  const storedRelease = await getDocument<ReleaseDocument>(s3, opts.bucket, keys.release);
   if (!storedRelease) {
     throw new Error(`published release is missing at s3://${opts.bucket}/${keys.release}`);
   }
+  validateDocument('release', storedRelease.document);
+  if (storedRelease.document.versionId !== opts.versionId) {
+    throw new Error(
+      `published release at ${keys.release} names '${storedRelease.document.versionId}', expected '${opts.versionId}'`,
+    );
+  }
+  if (storedRelease.document.network !== opts.releaseNetwork) {
+    throw new Error(
+      `published release at ${keys.release} names network '${storedRelease.document.network}', ` +
+        `expected '${opts.releaseNetwork}'`,
+    );
+  }
+  const storedDeployment = await getDocument<DeploymentDocument>(s3, opts.bucket, keys.deployment);
   if (!storedDeployment) {
     throw new Error(`published deployment is missing at s3://${opts.bucket}/${keys.deployment}`);
   }
-  validateDocument('release', storedRelease.document);
   validateDocument('deployment', storedDeployment.document);
-  if (storedRelease.document.releaseId !== opts.releaseId) {
+  if (storedDeployment.document.versionId !== opts.versionId) {
     throw new Error(
-      `published release at ${keys.release} names '${storedRelease.document.releaseId}', expected '${opts.releaseId}'`,
-    );
-  }
-  if (storedDeployment.document.releaseId !== opts.releaseId) {
-    throw new Error(
-      `published deployment ${opts.deploymentId} names '${storedDeployment.document.releaseId}', ` +
-        `expected '${opts.releaseId}'`,
+      `published deployment ${opts.deploymentId} names '${storedDeployment.document.versionId}', ` +
+        `expected '${opts.versionId}'`,
     );
   }
   return { release: storedRelease.document, deployment: storedDeployment.document };
@@ -416,12 +435,20 @@ async function putImmutable(
   return false;
 }
 
-async function listReleaseDocuments(s3: S3Client, bucket: string): Promise<ReleaseDocument[]> {
+async function listReleaseDocuments(
+  s3: S3Client,
+  bucket: string,
+  releaseNetwork: ReleaseNetwork,
+): Promise<ReleaseDocument[]> {
   const releases: ReleaseDocument[] = [];
   let continuationToken: string | undefined;
   do {
     const page = await s3.send(
-      new ListObjectsV2Command({ Bucket: bucket, Prefix: 'releases/', ContinuationToken: continuationToken }),
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: `releases/${releaseNetwork}/`,
+        ContinuationToken: continuationToken,
+      }),
     );
     for (const object of page.Contents ?? []) {
       if (!object.Key?.endsWith('.json')) {
@@ -452,20 +479,21 @@ async function ensureRelease(
     const actual = releaseFingerprint(existing.document.artifacts);
     if (actual !== wantedFingerprint) {
       throw new Error(
-        `release '${release.releaseId}' already exists with artifact fingerprint ${actual}; ` +
+        `release '${release.network}/${release.versionId}' already exists with artifact fingerprint ${actual}; ` +
           `the assembled deployment has ${wantedFingerprint}. Use a new version.`,
       );
     }
     return false;
   }
 
-  const alias = (await listReleaseDocuments(s3, bucket)).find(
+  const alias = (await listReleaseDocuments(s3, bucket, release.network)).find(
     candidate =>
-      candidate.releaseId !== release.releaseId && releaseFingerprint(candidate.artifacts) === wantedFingerprint,
+      candidate.versionId !== release.versionId && releaseFingerprint(candidate.artifacts) === wantedFingerprint,
   );
   if (alias) {
     throw new Error(
-      `release artifacts already belong to '${alias.releaseId}'; refusing alias '${release.releaseId}'. ` +
+      `release artifacts already belong to '${alias.network}/${alias.versionId}'; refusing alias ` +
+        `'${release.network}/${release.versionId}'. ` +
         `Deploy the existing release label instead.`,
     );
   }
@@ -477,7 +505,8 @@ async function ensureRelease(
     kmsKeyId,
     release,
     candidate =>
-      (candidate as Partial<ReleaseDocument>).releaseId === release.releaseId &&
+      (candidate as Partial<ReleaseDocument>).versionId === release.versionId &&
+      (candidate as Partial<ReleaseDocument>).network === release.network &&
       releaseFingerprint((candidate as ReleaseDocument).artifacts) === wantedFingerprint,
   );
 }
@@ -490,7 +519,7 @@ async function updateEnvironment(
     environmentId: string;
     displayName: string;
     tier: EnvironmentDocument['tier'];
-    releaseId: string;
+    versionId: string;
     kmsKeyId: string;
     now: string;
     mutate: (existing: EnvironmentDocument) => EnvironmentDocument;
@@ -517,11 +546,11 @@ async function updateEnvironment(
     }
 
     if (attempt === 1) {
-      observedReleaseCurrent = existing.current[opts.releaseId];
-    } else if (existing.current[opts.releaseId] !== observedReleaseCurrent) {
+      observedReleaseCurrent = existing.current[opts.versionId];
+    } else if (existing.current[opts.versionId] !== observedReleaseCurrent) {
       throw new Error(
-        `concurrent manifest update changed current.${opts.releaseId} from ` +
-          `${observedReleaseCurrent ?? '(absent)'} to ${existing.current[opts.releaseId] ?? '(absent)'}`,
+        `concurrent manifest update changed current.${opts.versionId} from ` +
+          `${observedReleaseCurrent ?? '(absent)'} to ${existing.current[opts.versionId] ?? '(absent)'}`,
       );
     }
 
@@ -553,24 +582,94 @@ async function updateEnvironment(
   return false;
 }
 
-async function invalidateEnvironment(
+/** Keep the convenient mutable alias aligned with the authoritative environment index. Re-reading
+ * the index after each conditional write prevents an older concurrent publisher from winning last. */
+async function syncLatestDeployment(
+  s3: S3Client,
+  opts: {
+    bucket: string;
+    environmentKey: string;
+    environmentId: string;
+    versionId: string;
+    latestKey: string;
+    kmsKeyId: string;
+  },
+): Promise<boolean> {
+  let changed = false;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    const environment = await getDocument<EnvironmentDocument>(s3, opts.bucket, opts.environmentKey);
+    if (!environment) {
+      throw new Error(`environment manifest is missing at s3://${opts.bucket}/${opts.environmentKey}`);
+    }
+    validateDocument('environment', environment.document);
+    const deploymentId = environment.document.current[opts.versionId];
+    if (!deploymentId) {
+      return changed;
+    }
+    const deploymentKey = `deployments/${opts.environmentId}/${deploymentId}.json`;
+    const deployment = await getDocument<DeploymentDocument>(s3, opts.bucket, deploymentKey);
+    if (!deployment) {
+      throw new Error(`current deployment is missing at s3://${opts.bucket}/${deploymentKey}`);
+    }
+    validateDocument('deployment', deployment.document);
+    if (deployment.document.versionId !== opts.versionId) {
+      throw new Error(
+        `current deployment ${deploymentId} names '${deployment.document.versionId}', expected '${opts.versionId}'`,
+      );
+    }
+
+    const latest = await getDocument<DeploymentDocument>(s3, opts.bucket, opts.latestKey);
+    const matches = latest && canonicalJson(latest.document) === canonicalJson(deployment.document);
+    if (!matches) {
+      try {
+        await s3.send(
+          new PutObjectCommand({
+            Bucket: opts.bucket,
+            Key: opts.latestKey,
+            Body: objectBody(deployment.document),
+            ContentType: 'application/json',
+            CacheControl: 'no-cache, max-age=0, must-revalidate',
+            ...manifestEncryption(opts.kmsKeyId),
+            ...(latest?.etag ? { IfMatch: latest.etag } : { IfNoneMatch: '*' }),
+          }),
+        );
+        changed = true;
+      } catch (err) {
+        if (!isLostConditionalWrite(err) || attempt === 6) {
+          throw err;
+        }
+        continue;
+      }
+    }
+
+    const confirmed = await getDocument<EnvironmentDocument>(s3, opts.bucket, opts.environmentKey);
+    if (confirmed?.document.current[opts.versionId] === deploymentId) {
+      return changed;
+    }
+    console.log(`  current.${opts.versionId} moved concurrently; re-syncing latest alias (${attempt + 1}/6).`);
+  }
+  throw new Error(`could not stabilize latest alias for ${opts.environmentId}/${opts.versionId}`);
+}
+
+async function invalidateDocuments(
   cloudfront: CloudFrontClient,
   distributionId: string,
-  key: string,
+  keys: string[],
   label: string,
 ): Promise<void> {
+  const paths = [...new Set(keys.map(key => `/${key}`))];
   const response = await cloudfront.send(
     new CreateInvalidationCommand({
       DistributionId: distributionId,
       InvalidationBatch: {
         CallerReference: `${label}-${Date.now()}`,
-        Paths: { Quantity: 1, Items: [`/${key}`] },
+        Paths: { Quantity: paths.length, Items: paths },
       },
     }),
   );
   const id = response.Invalidation?.Id;
   if (!id) {
-    throw new Error(`CloudFront returned no invalidation id for /${key}`);
+    throw new Error(`CloudFront returned no invalidation id for ${paths.join(', ')}`);
   }
   await waitUntilInvalidationCompleted(
     { client: cloudfront, maxWaitTime: 600 },
@@ -580,7 +679,7 @@ async function invalidateEnvironment(
 
 async function verifyPublicEnvironment(
   url: string,
-  releaseId: string,
+  versionId: string,
   expectedDeploymentId: string | undefined,
   allowMissingDocument = false,
 ): Promise<void> {
@@ -598,11 +697,11 @@ async function verifyPublicEnvironment(
       }
       if (response.ok) {
         const document = (await response.json()) as EnvironmentDocument;
-        const actual = document.current?.[releaseId];
+        const actual = document.current?.[versionId];
         if (actual === expectedDeploymentId) {
           return;
         }
-        last = `current.${releaseId} is ${actual ?? '(absent)'}, expected ${expectedDeploymentId ?? '(absent)'}`;
+        last = `current.${versionId} is ${actual ?? '(absent)'}, expected ${expectedDeploymentId ?? '(absent)'}`;
       }
     } catch (err) {
       last = (err as Error).message;
@@ -614,15 +713,56 @@ async function verifyPublicEnvironment(
   throw new Error(`public environment verification failed at ${url}: ${last}`);
 }
 
+async function verifyPublicLatest(url: string, versionId: string, expectedDeploymentId: string): Promise<void> {
+  let last = '';
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      const separator = url.includes('?') ? '&' : '?';
+      const response = await fetch(`${url}${separator}oxide-manifest=${Date.now()}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+      last = `HTTP ${response.status}`;
+      if (response.ok) {
+        const document = (await response.json()) as DeploymentDocument;
+        const actualDeploymentId =
+          document.versionId && document.deployedAt
+            ? deploymentIdFor(document.versionId, document.deployedAt)
+            : '(invalid document)';
+        if (
+          document.schemaVersion === MANIFEST_SCHEMA_VERSION &&
+          document.versionId === versionId &&
+          actualDeploymentId === expectedDeploymentId
+        ) {
+          return;
+        }
+        last = `deployment is ${actualDeploymentId}, expected ${expectedDeploymentId}`;
+      }
+    } catch (err) {
+      last = (err as Error).message;
+    }
+    if (attempt < 6) {
+      await new Promise(resolve => setTimeout(resolve, 5_000));
+    }
+  }
+  throw new Error(`public latest-deployment verification failed at ${url}: ${last}`);
+}
+
 export async function publishManifestDocuments(opts: PublishDocumentsOptions): Promise<PublishDocumentsResult> {
-  if (opts.release.releaseId !== opts.deployment.releaseId) {
+  if (opts.release.versionId !== opts.deployment.versionId) {
     throw new Error(
-      `release document is '${opts.release.releaseId}' but deployment names '${opts.deployment.releaseId}'`,
+      `release document is '${opts.release.versionId}' but deployment names '${opts.deployment.versionId}'`,
     );
   }
   validateDocument('release', opts.release);
   validateDocument('deployment', opts.deployment);
-  const keys = manifestKeys(opts.environmentId, opts.release.releaseId, opts.deploymentId, opts.environmentKey);
+  const keys = manifestKeys(
+    opts.environmentId,
+    opts.release.network,
+    opts.release.versionId,
+    opts.deploymentId,
+    opts.environmentKey,
+  );
   const credentials = cliCredentialProvider();
   const s3 = new S3Client({ region: opts.region, credentials });
   const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
@@ -642,20 +782,37 @@ export async function publishManifestDocuments(opts: PublishDocumentsOptions): P
     environmentId: opts.environmentId,
     displayName: opts.displayName,
     tier: opts.tier,
-    releaseId: opts.release.releaseId,
+    versionId: opts.release.versionId,
     kmsKeyId: opts.kmsKeyId,
     now: opts.deployment.deployedAt,
     mutate: existing =>
-      advanceEnvironment(existing, opts.release.releaseId, opts.deploymentId, opts.deployment.deployedAt),
+      advanceEnvironment(existing, opts.release.versionId, opts.deploymentId, opts.deployment.deployedAt),
+  });
+  const latestChanged = await syncLatestDeployment(s3, {
+    bucket: opts.bucket,
+    environmentKey: keys.environment,
+    environmentId: opts.environmentId,
+    versionId: opts.release.versionId,
+    latestKey: keys.latest,
+    kmsKeyId: opts.kmsKeyId,
   });
 
-  if (environmentChanged) {
-    await invalidateEnvironment(cloudfront, opts.distributionId, keys.environment, opts.deploymentId);
+  if (environmentChanged || latestChanged) {
+    await invalidateDocuments(
+      cloudfront,
+      opts.distributionId,
+      [...(environmentChanged ? [keys.environment] : []), ...(latestChanged ? [keys.latest] : [])],
+      opts.deploymentId,
+    );
   }
   if (opts.publicEnvironmentUrl) {
-    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.release.releaseId, opts.deploymentId);
+    const latestUrl = new URL(`/${keys.latest}`, opts.publicEnvironmentUrl).toString();
+    await Promise.all([
+      verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.release.versionId, opts.deploymentId),
+      verifyPublicLatest(latestUrl, opts.release.versionId, opts.deploymentId),
+    ]);
   }
-  return { releaseCreated, deploymentCreated, environmentChanged };
+  return { releaseCreated, deploymentCreated, environmentChanged, latestChanged };
 }
 
 export async function retirePublishedRelease(
@@ -663,14 +820,14 @@ export async function retirePublishedRelease(
     environmentId: string;
     displayName: string;
     tier: EnvironmentDocument['tier'];
-    releaseId: string;
+    versionId: string;
     now?: string;
   },
 ): Promise<boolean> {
   const credentials = cliCredentialProvider();
   const s3 = new S3Client({ region: opts.region, credentials });
   const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
-  const key = opts.environmentKey ?? `environments/${opts.environmentId}/environment.json`;
+  const key = opts.environmentKey ?? `${opts.environmentId}.json`;
   const now = opts.now ?? new Date().toISOString();
   const changed = await updateEnvironment(s3, {
     bucket: opts.bucket,
@@ -678,18 +835,18 @@ export async function retirePublishedRelease(
     environmentId: opts.environmentId,
     displayName: opts.displayName,
     tier: opts.tier,
-    releaseId: opts.releaseId,
+    versionId: opts.versionId,
     kmsKeyId: opts.kmsKeyId,
     now,
-    mutate: existing => retireEnvironmentRelease(existing, opts.releaseId, now),
+    mutate: existing => retireEnvironmentRelease(existing, opts.versionId, now),
   });
   if (changed) {
-    await invalidateEnvironment(cloudfront, opts.distributionId, key, `retire-${opts.releaseId}`);
+    await invalidateDocuments(cloudfront, opts.distributionId, [key], `retire-${opts.versionId}`);
   }
   if (opts.publicEnvironmentUrl) {
     // A no-op retirement may legitimately target an environment document that was never published.
     // Once S3 changed, however, a CDN 404 is not proof of retirement: it could hide every other release.
-    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.releaseId, undefined, !changed);
+    await verifyPublicEnvironment(opts.publicEnvironmentUrl, opts.versionId, undefined, !changed);
   }
   return changed;
 }

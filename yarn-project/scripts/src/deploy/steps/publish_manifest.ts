@@ -16,8 +16,9 @@ import {
   ZERO_ADDRESS,
   deploymentIdFor,
   publishManifestDocuments,
-  releaseIdForVersion,
+  releaseNetworkForTier,
   retirePublishedRelease,
+  versionIdForVersion,
 } from '../../lib/env_manifest.js';
 import { readReleaseArtifacts } from '../../lib/release_artifacts.js';
 import { sharedClaimFpc } from '../claim_fpc_env.js';
@@ -37,7 +38,7 @@ interface TargetOverrides {
 interface PendingDeployment {
   deploymentId: string;
   deployedAt: string;
-  releaseId: string;
+  versionId: string;
   buildDigest: string;
 }
 
@@ -57,7 +58,7 @@ function networkForChain(chainId: string): string {
 
 async function pendingDeployment(
   state: ProtocolVersionState,
-  releaseId: string,
+  versionId: string,
   buildDigest: string,
 ): Promise<PendingDeployment> {
   const raw = await state.getParam('pending-manifest-deployment');
@@ -70,19 +71,19 @@ async function pendingDeployment(
         `${state.versionParam('pending-manifest-deployment')} is not valid JSON; remove it deliberately.`,
       );
     }
-    if (pending.releaseId !== releaseId || pending.buildDigest !== buildDigest) {
+    if (pending.versionId !== versionId || pending.buildDigest !== buildDigest) {
       throw new Error(
-        `pending manifest deployment ${pending.deploymentId} belongs to ${pending.releaseId}/${pending.buildDigest}, ` +
-          `not ${releaseId}/${buildDigest}. Resolve that interrupted publication before deploying another build.`,
+        `pending manifest deployment ${pending.deploymentId} belongs to ${pending.versionId}/${pending.buildDigest}, ` +
+          `not ${versionId}/${buildDigest}. Resolve that interrupted publication before deploying another build.`,
       );
     }
     return pending;
   }
   const deployedAt = new Date().toISOString();
   const pending = {
-    deploymentId: deploymentIdFor(state.env, releaseId, deployedAt),
+    deploymentId: deploymentIdFor(versionId, deployedAt),
     deployedAt,
-    releaseId,
+    versionId,
     buildDigest,
   };
   await state.putParam('pending-manifest-deployment', JSON.stringify(pending));
@@ -153,11 +154,13 @@ export async function buildManifestDocuments(opts: {
   if (!resolverContracts) {
     throw new Error('cannot publish deployment: resolver contracts are missing');
   }
-  const releaseId = releaseIdForVersion(opts.version);
+  const versionId = versionIdForVersion(opts.version);
+  const releaseNetwork = releaseNetworkForTier(environmentFor(opts.env).tier);
   const artifacts = await readReleaseArtifacts(REPO_ROOT, chainId);
   const release: ReleaseDocument = {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
-    releaseId,
+    versionId,
+    network: releaseNetwork,
     createdAt: opts.deployedAt,
     gitSha: build.commit,
     artifacts,
@@ -171,7 +174,7 @@ export async function buildManifestDocuments(opts: {
     release,
     deployment: {
       schemaVersion: MANIFEST_SCHEMA_VERSION,
-      releaseId,
+      versionId,
       chainId,
       network: networkForChain(chainId),
       deployedAt: opts.deployedAt,
@@ -233,7 +236,7 @@ function requiredClaimFpc<T>(value: T | undefined): T {
 
 export async function publishDeployment(
   opts: TargetOverrides & { env: Env; version: string },
-): Promise<{ deploymentId: string; releaseId: string }> {
+): Promise<{ deploymentId: string; versionId: string }> {
   const stale = buildStaleness(REPO_ROOT);
   if (stale) {
     throw new Error(stale);
@@ -244,8 +247,8 @@ export async function publishDeployment(
   if (!build) {
     throw new Error('no recorded build — run `oxide build` before publishing a deployment');
   }
-  const releaseId = releaseIdForVersion(opts.version);
-  const pending = await pendingDeployment(versionState, releaseId, build.digest);
+  const versionId = versionIdForVersion(opts.version);
+  const pending = await pendingDeployment(versionState, versionId, build.digest);
   const [{ release, deployment }, target] = await Promise.all([
     buildManifestDocuments({
       env: opts.env,
@@ -270,9 +273,10 @@ export async function publishDeployment(
   console.log(
     `Published ${pending.deploymentId}: release=${result.releaseCreated ? 'created' : 'reused'} ` +
       `deployment=${result.deploymentCreated ? 'created' : 'verified'} ` +
-      `environment=${result.environmentChanged ? 'advanced' : 'already-current'}`,
+      `environment=${result.environmentChanged ? 'advanced' : 'already-current'} ` +
+      `latest=${result.latestChanged ? 'updated' : 'already-current'}`,
   );
-  return { deploymentId: pending.deploymentId, releaseId };
+  return { deploymentId: pending.deploymentId, versionId };
 }
 
 export async function retireVersionPublication(
@@ -281,18 +285,18 @@ export async function retireVersionPublication(
   const state = ResolverState.forEnv(opts.env, { config: opts.config });
   const target = await targetFor(state, opts);
   const environment = environmentFor(opts.env);
-  const releaseId = releaseIdForVersion(opts.version);
+  const versionId = versionIdForVersion(opts.version);
   const changed = await retirePublishedRelease({
     ...target,
     environmentId: opts.env,
     displayName: `Oxide ${opts.env}`,
     tier: environment.tier,
-    releaseId,
+    versionId,
   });
   console.log(
     changed
-      ? `Retired current.${releaseId}; its deployment remains in history.`
-      : `${releaseId} has no current deployment; manifest retirement is already complete.`,
+      ? `Retired current.${versionId}; its deployment remains in history.`
+      : `${versionId} has no current deployment; manifest retirement is already complete.`,
   );
   return changed;
 }

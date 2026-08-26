@@ -55,7 +55,7 @@ export function resolverLayerConfigFor(env: Env, overrides: ResolverLayerConfigO
       secretPrefix: overrides.relayer?.secretPrefix ?? `oxide/${env}/relayer`,
     },
     manifest: {
-      key: overrides.manifest?.key ?? `environments/${env}/environment.json`,
+      key: overrides.manifest?.key ?? `${env}.json`,
     },
     region: overrides.region ?? environmentFor(env).aws.region,
   };

@@ -11,8 +11,9 @@ import {
   manifestEncryption,
   manifestKeys,
   releaseFingerprint,
-  releaseIdForVersion,
+  releaseNetworkForTier,
   retireEnvironmentRelease,
+  versionIdForVersion,
 } from './env_manifest.js';
 
 const ARTIFACTS: ReleaseArtifacts = {
@@ -57,20 +58,25 @@ describe('manifest identity', () => {
     expect(() => manifestEncryption('alias/aws/s3')).toThrow('customer-managed key ARN');
   });
 
-  it('normalizes CLI versions to release IDs and produces the three publication keys', () => {
-    expect(releaseIdForVersion('v4')).toBe('oxide-v4');
-    expect(releaseIdForVersion('oxide-v4')).toBe('oxide-v4');
-    expect(manifestKeys('staging', 'oxide-v4', 'staging-oxide-v4-20260825t040735068z')).toEqual({
-      release: 'releases/oxide-v4.json',
-      deployment: 'environments/staging/deployments/staging-oxide-v4-20260825t040735068z.json',
-      environment: 'environments/staging/environment.json',
+  it('requires plain vN identifiers and produces every publication key', () => {
+    expect(versionIdForVersion('v4')).toBe('v4');
+    expect(() => versionIdForVersion('oxide-v4')).toThrow('must be vN');
+    expect(manifestKeys('staging', 'testnet', 'v4', 'v4-20260825t040735068z')).toEqual({
+      release: 'releases/testnet/v4.json',
+      deployment: 'deployments/staging/v4-20260825t040735068z.json',
+      environment: 'staging.json',
+      latest: 'staging/v4/latest.json',
     });
   });
 
   it('builds a stable deployment ID from the publication timestamp', () => {
-    expect(deploymentIdFor('staging', 'oxide-v4', '2026-08-25T04:07:35.068Z')).toBe(
-      'staging-oxide-v4-20260825t040735068z',
-    );
+    expect(deploymentIdFor('v4', '2026-08-25T04:07:35.068Z')).toBe('v4-20260825t040735068z');
+  });
+
+  it('maps production releases to mainnet and every other tier to testnet', () => {
+    expect(releaseNetworkForTier('production')).toBe('mainnet');
+    expect(releaseNetworkForTier('testnet')).toBe('testnet');
+    expect(releaseNetworkForTier('development')).toBe('testnet');
   });
 
   it('fingerprints artifact content independently of object insertion order', () => {
@@ -84,55 +90,40 @@ describe('manifest identity', () => {
 
 describe('environment index transitions', () => {
   it('moves the prior current deployment into history on every new apply', () => {
-    const first = advanceEnvironment(
-      environment(),
-      'oxide-v1',
-      'staging-oxide-v1-20260820t090000000z',
-      '2026-08-20T09:00:00.000Z',
-    );
-    const second = advanceEnvironment(
-      first,
-      'oxide-v1',
-      'staging-oxide-v1-20260825t040735068z',
-      '2026-08-25T04:07:35.068Z',
-    );
-    expect(second.current['oxide-v1']).toBe('staging-oxide-v1-20260825t040735068z');
-    expect(second.history['oxide-v1']).toEqual(['staging-oxide-v1-20260820t090000000z']);
+    const first = advanceEnvironment(environment(), 'v1', 'v1-20260820t090000000z', '2026-08-20T09:00:00.000Z');
+    const second = advanceEnvironment(first, 'v1', 'v1-20260825t040735068z', '2026-08-25T04:07:35.068Z');
+    expect(second.current.v1).toBe('v1-20260825t040735068z');
+    expect(second.history.v1).toEqual(['v1-20260820t090000000z']);
   });
 
   it('is idempotent for the same deployment and preserves unrelated releases', () => {
     const original: EnvironmentDocument = {
       ...environment(),
       current: {
-        'oxide-v1': 'staging-oxide-v1-20260825t040735068z',
-        'oxide-v2': 'staging-oxide-v2-20261001t100000000z',
+        v1: 'v1-20260825t040735068z',
+        v2: 'v2-20261001t100000000z',
       },
-      history: { 'oxide-v1': [], 'oxide-v2': [] },
+      history: { v1: [], v2: [] },
     };
-    expect(
-      advanceEnvironment(original, 'oxide-v1', 'staging-oxide-v1-20260825t040735068z', '2026-08-25T04:08:00.000Z'),
-    ).toBe(original);
+    expect(advanceEnvironment(original, 'v1', 'v1-20260825t040735068z', '2026-08-25T04:08:00.000Z')).toBe(original);
   });
 
   it('retires only a release current and preserves its immutable deployment history', () => {
     const original: EnvironmentDocument = {
       ...environment(),
       current: {
-        'oxide-v1': 'staging-oxide-v1-20260825t040735068z',
-        'oxide-v2': 'staging-oxide-v2-20261001t100000000z',
+        v1: 'v1-20260825t040735068z',
+        v2: 'v2-20261001t100000000z',
       },
-      history: { 'oxide-v1': ['staging-oxide-v1-20260820t090000000z'], 'oxide-v2': [] },
+      history: { v1: ['v1-20260820t090000000z'], v2: [] },
     };
-    const retired = retireEnvironmentRelease(original, 'oxide-v1', '2026-10-02T00:00:00.000Z');
-    expect(retired.current).toEqual({ 'oxide-v2': 'staging-oxide-v2-20261001t100000000z' });
-    expect(retired.history['oxide-v1']).toEqual([
-      'staging-oxide-v1-20260825t040735068z',
-      'staging-oxide-v1-20260820t090000000z',
-    ]);
-    expect(retireEnvironmentRelease(retired, 'oxide-v1', '2026-10-03T00:00:00.000Z')).toBe(retired);
+    const retired = retireEnvironmentRelease(original, 'v1', '2026-10-02T00:00:00.000Z');
+    expect(retired.current).toEqual({ v2: 'v2-20261001t100000000z' });
+    expect(retired.history.v1).toEqual(['v1-20260825t040735068z', 'v1-20260820t090000000z']);
+    expect(retireEnvironmentRelease(retired, 'v1', '2026-10-03T00:00:00.000Z')).toBe(retired);
   });
 
-  it('creates a schema-v4 empty index', () => {
+  it('creates a schema-v5 empty index', () => {
     expect(environment().schemaVersion).toBe(MANIFEST_SCHEMA_VERSION);
     expect(environment().current).toEqual({});
   });

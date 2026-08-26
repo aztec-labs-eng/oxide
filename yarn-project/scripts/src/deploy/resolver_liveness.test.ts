@@ -11,8 +11,8 @@ import {
 
 const complete = (): ResolverLivenessSnapshot => ({
   liveVersion: 'v1',
-  liveDeploymentId: 'staging-oxide-v1-20260825t040735068z',
-  publishedDeploymentId: 'staging-oxide-v1-20260825t040735068z',
+  liveDeploymentId: 'v1-20260825t040735068z',
+  publishedDeploymentId: 'v1-20260825t040735068z',
   resolverAccountAddress: '0x01',
   resolverAccountSecretPresent: true,
   sipaBroadcaster: '0x02',

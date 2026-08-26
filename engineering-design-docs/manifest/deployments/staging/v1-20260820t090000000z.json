@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "4",
-  "releaseId": "oxide-v1",
+  "schemaVersion": "5",
+  "versionId": "v1",
   "chainId": "11155111",
   "network": "sepolia",
   "deployedAt": "2026-08-20T09:00:00.000Z",

@@ -457,7 +457,7 @@ describe('ResolverState lifecycle record', () => {
 
   it('round-trips and idempotently clears the cutover intent marker', async () => {
     const { st } = newResolverState();
-    const pending = { version: 'v4', deploymentId: 'dev-oxide-v4-20260825t040735068z' };
+    const pending = { version: 'v4', deploymentId: 'v4-20260825t040735068z' };
     await st.writePendingCutover(pending);
     expect(await st.getPendingCutover()).toEqual(pending);
     expect(await st.deletePendingCutover()).toBe(true);
@@ -467,9 +467,9 @@ describe('ResolverState lifecycle record', () => {
   it('clears the live marker idempotently for last-version environment retirement', async () => {
     const { st } = newResolverState();
     await st.writeLiveVersion('v4');
-    await st.writeLiveDeploymentId('dev-oxide-v4-20260825t040735068z');
+    await st.writeLiveDeploymentId('v4-20260825t040735068z');
     expect(await st.getLiveVersion()).toBe('v4');
-    expect(await st.getLiveDeploymentId()).toBe('dev-oxide-v4-20260825t040735068z');
+    expect(await st.getLiveDeploymentId()).toBe('v4-20260825t040735068z');
     expect(await st.deleteLiveVersion()).toBe(true);
     expect(await st.deleteLiveVersion()).toBe(false);
     expect(await st.deleteLiveDeploymentId()).toBe(true);

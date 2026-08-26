@@ -61,7 +61,7 @@ export function App() {
       </p>
       {state.kind === "ready" && (
         <p style={{ color: "#666", fontSize: "0.875rem" }}>
-          release <code>{state.manifest.releaseId}</code>
+          version <code>{state.manifest.versionId}</code>
           {" · "}
           deployed <code>{currentDeployment(state.manifest).deployedAt}</code>
         </p>

@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": [
     "schemaVersion",
-    "releaseId",
+    "versionId",
     "chainId",
     "network",
     "deployedAt",
@@ -24,8 +24,8 @@
     "relayer"
   ],
   "properties": {
-    "schemaVersion": { "const": "4" },
-    "releaseId": { "type": "string", "pattern": "^oxide-[a-z][a-z0-9-]{0,30}$" },
+    "schemaVersion": { "const": "5" },
+    "versionId": { "type": "string", "pattern": "^v[1-9][0-9]*$" },
     "chainId": { "$ref": "#/$defs/uint" },
     "network": { "type": "string", "minLength": 1 },
     "deployedAt": { "type": "string", "format": "date-time" },

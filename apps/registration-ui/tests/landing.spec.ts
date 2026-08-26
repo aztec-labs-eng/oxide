@@ -6,6 +6,9 @@ const FIXTURE = fileURLToPath(new URL("./fixtures/dev.json", import.meta.url));
 const DEPLOYMENT_FIXTURE = fileURLToPath(
   new URL("./fixtures/dev-deployment.json", import.meta.url),
 );
+const RELEASE_FIXTURE = fileURLToPath(
+  new URL("./fixtures/dev-release.json", import.meta.url),
+);
 const PORTAL_RE = /^0x[0-9a-fA-F]{40}$/;
 
 test("landing page renders portal address from env-manifest", async ({
@@ -13,10 +16,14 @@ test("landing page renders portal address from env-manifest", async ({
 }) => {
   const fixture = await readFile(FIXTURE, "utf8");
   const deployment = await readFile(DEPLOYMENT_FIXTURE, "utf8");
-  await page.route("**/environment.json", (route) =>
+  const release = await readFile(RELEASE_FIXTURE, "utf8");
+  await page.route("**/dev.json", (route) =>
     route.fulfill({ contentType: "application/json", body: fixture }),
   );
-  await page.route("**/deployments/*.json", (route) =>
+  await page.route("**/releases/testnet/v1.json", (route) =>
+    route.fulfill({ contentType: "application/json", body: release }),
+  );
+  await page.route("**/deployments/dev/*.json", (route) =>
     route.fulfill({ contentType: "application/json", body: deployment }),
   );
 

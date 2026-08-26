@@ -4,10 +4,11 @@
   "title": "Oxide protocol release",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "releaseId", "createdAt", "gitSha", "artifacts"],
+  "required": ["schemaVersion", "versionId", "network", "createdAt", "gitSha", "artifacts"],
   "properties": {
-    "schemaVersion": { "const": "4" },
-    "releaseId": { "type": "string", "pattern": "^oxide-[a-z][a-z0-9-]{0,30}$" },
+    "schemaVersion": { "const": "5" },
+    "versionId": { "type": "string", "pattern": "^v[1-9][0-9]*$" },
+    "network": { "enum": ["mainnet", "testnet"] },
     "createdAt": { "type": "string", "format": "date-time" },
     "gitSha": { "$ref": "#/$defs/gitSha" },
     "artifacts": {

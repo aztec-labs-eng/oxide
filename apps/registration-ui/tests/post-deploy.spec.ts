@@ -6,7 +6,7 @@ const PORTAL_RE = /^0x[0-9a-fA-F]{40}$/;
 // `REGISTRATION_UI_URL=... yarn playwright test --config=playwright.post-deploy.config.ts -g registration-ui`.
 //
 // The asserted invariant: data-testid="portal-address" renders an 0x-prefixed
-// 40-hex string sourced through environment.json -> deployments/<id>.json. That proves three things in
+// 40-hex string sourced through dev.json -> deployments/dev/<id>.json. That proves three things in
 // one assertion — the page loaded over HTTPS, the sync dropped a parseable
 // environment index is reachable, and the client-side fetch chain resolved an immutable deployment
 // entry — which together cover the spec for this job.

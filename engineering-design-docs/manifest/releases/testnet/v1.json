@@ -1,6 +1,7 @@
 {
-  "schemaVersion": "4",
-  "releaseId": "oxide-v1",
+  "schemaVersion": "5",
+  "versionId": "v1",
+  "network": "testnet",
   "createdAt": "2026-08-19T18:00:00.000Z",
   "gitSha": "a11ff40db012cc23c18e2c1991c1e7282ae368d7",
   "artifacts": {

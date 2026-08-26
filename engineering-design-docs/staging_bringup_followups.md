@@ -14,10 +14,6 @@ The 2026-08-25 staging publisher set `ServerSideEncryption: aws:kms` without `SS
 
 Every manifest write must provide the environment customer-managed key ARN explicitly and enable the S3 bucket key. The static-site bucket policy must reject writes that omit that key ARN or name another key. Unit tests must cover the exact S3 encryption headers and reject `alias/aws/s3`; an AWS integration check should publish through CloudFront and prove the public object returns HTTP 200.
 
-### Simplify public manifest paths and identify the release network
-
-Review the public manifest layout and migrate it to `/<env>.json`, `/deployments/<env>/<version>-<timestamp>.json`, and `/releases/<mainnet|testnet>/<version>.json`. The release document must write `mainnet` or `testnet` near its top so clients can reject a release from the wrong network before resolving its artifacts or deployments. Define the field name and schema placement explicitly, update generated schemas and examples, preserve unambiguous immutable deployment identities, and document redirect or compatibility behavior for existing URLs.
-
 ### Drain launch-hook-held instances deterministically
 
 `fleet-launch` lowers an ASG to zero and waits 20 minutes, but an instance already held in
@@ -221,6 +217,12 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- Manifest schema v5 uses plain `vN` version IDs and publishes `/<env>.json`, immutable
+  `/deployments/<env>/<version>-<timestamp>.json`, network-scoped
+  `/releases/<mainnet|testnet>/<version>.json`, and mutable `/<env>/<version>/latest.json` aliases.
+  Releases declare `network` near the top, and consumers reject a wrong network before loading a
+  deployment. Schema-v4 immutable paths remain untouched without redirects; rebuilt ephemeral
+  environments start directly on v5.
 - `b22ff40d` copies `infra/environments.yaml` from the registrar builder into the Lambda runtime image.
 - `a94e4855` makes the environment contract available in the registrar builder stage.
 - `310abd49` streams parallel node logs, prints plan checks progressively, preserves blank optional

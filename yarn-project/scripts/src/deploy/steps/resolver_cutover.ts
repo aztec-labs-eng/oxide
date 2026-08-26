@@ -2,6 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { signingAccount, signingAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
+import { environmentFor } from '@oxide/deploy-lib/environment_config.js';
 import type { Precondition } from '@oxide/deploy-lib/preconditions.js';
 import { ResolverState, ccipGatewayUrl } from '@oxide/deploy-lib/resolver_state.js';
 import { ProtocolVersionState } from '@oxide/deploy-lib/state.js';
@@ -15,7 +16,7 @@ import {
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 
 import { runAsScript } from '../../lib/entrypoint.js';
-import { readPublishedManifestDocuments, releaseIdForVersion } from '../../lib/env_manifest.js';
+import { readPublishedManifestDocuments, releaseNetworkForTier, versionIdForVersion } from '../../lib/env_manifest.js';
 import { smokeResolverGateway } from '../../lib/stage_resolver_gateway.js';
 import { resolverDataDir, stageServices } from '../../lib/stage_services.js';
 import type { StepOpts } from '../cli_args.js';
@@ -66,13 +67,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!l2SipaBroadcaster) {
     throw new Error(`no SIPABroadcaster for '${env}' — run \`oxide resolver apply --only sipa-broadcaster\` first.`);
   }
-  const releaseId = releaseIdForVersion(version);
+  const versionId = versionIdForVersion(version);
   const { deployment } = await readPublishedManifestDocuments({
     bucket: manifestBucket,
     region: resolverState.config.region,
     environmentId: env,
     deploymentId,
-    releaseId,
+    releaseNetwork: releaseNetworkForTier(environmentFor(env).tier),
+    versionId,
   });
   requireMatch('resolver.accountRegistry', deployment.resolver.accountRegistry, registry, true);
   requireMatch('resolver.sipaBroadcaster', deployment.resolver.sipaBroadcaster, l2SipaBroadcaster, true);

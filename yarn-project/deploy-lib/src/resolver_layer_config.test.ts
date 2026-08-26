@@ -19,7 +19,7 @@ describe('resolverLayerConfigFor defaults', () => {
         paramPrefix: '/oxide/dev/relayer',
         secretPrefix: 'oxide/dev/relayer',
       },
-      manifest: { key: 'environments/dev/environment.json' },
+      manifest: { key: 'dev.json' },
       region: 'us-east-1',
     });
   });

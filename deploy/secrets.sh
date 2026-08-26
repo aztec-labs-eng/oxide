@@ -131,7 +131,7 @@ if seeds protocol; then
     generate tee-registrar-key "fund"
   fi
 
-  # Manifest v4 is deployment output. The environment coordinator creates the first immutable
+  # Manifest v5 is deployment output. The environment coordinator creates the first immutable
   # release/deployment and the mutable environment index after it has a complete concrete tuple.
 fi
 

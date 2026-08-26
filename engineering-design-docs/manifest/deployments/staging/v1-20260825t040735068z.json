@@ -1,13 +1,13 @@
 {
-  "schemaVersion": "4",
-  "releaseId": "oxide-v2",
+  "schemaVersion": "5",
+  "versionId": "v1",
   "chainId": "11155111",
   "network": "sepolia",
-  "deployedAt": "2026-10-01T10:00:00.000Z",
-  "gitSha": "c33ff40db012cc23c18e2c1991c1e7282ae368d9",
-  "buildDigest": "3030303030303030303030303030303030303030303030303030303030303030",
-  "registry": "0x2222222222222222222222222222222222222222",
-  "rollupVersion": "1821665231",
+  "deployedAt": "2026-08-25T04:07:35.068Z",
+  "gitSha": "b22ff40db012cc23c18e2c1991c1e7282ae368d8",
+  "buildDigest": "2020202020202020202020202020202020202020202020202020202020202020",
+  "registry": "0x1111111111111111111111111111111111111111",
+  "rollupVersion": "1821665230",
   "token": "0x83f1c5e17201015c936129fb493fe61cf69a6581",
   "certManager": "0x61e34f5c0851b40571286d32918bdc109189e8d7",
   "nitroValidator": "0x0abbc9d402a501a3ac9df986437cd1959093eeb7",
@@ -36,29 +36,29 @@
     "accountServiceUrl": "http://44.217.223.163:8082"
   },
   "l1Contracts": {
-    "portal": "0x2222222222222222222222222222222222222222",
-    "pool": "0x3333333333333333333333333333333333333333",
-    "depositSubsidyManager": "0x4444444444444444444444444444444444444444",
-    "withdrawalSubsidyManager": "0x5555555555555555555555555555555555555555",
-    "operationExecutor": "0x6666666666666666666666666666666666666666",
-    "firstProverProofSubmitter": "0x7777777777777777777777777777777777777777",
-    "fpcFunder": "0x8888888888888888888888888888888888888888",
+    "portal": "0xeD28c99deCb0318568459B98615cF63EC0184e92",
+    "pool": "0x94e07F2a71E75268cd741697b2d897a00A0c58b5",
+    "depositSubsidyManager": "0x5B7c522651345e501Fb9D7dDC5D0B11635F5BA97",
+    "withdrawalSubsidyManager": "0x98c0c9628b78aFD678699e90c2c90786b3113809",
+    "operationExecutor": "0x6d95d4fA8e0d66740004e7BE28FbCD6ed51fdFFC",
+    "firstProverProofSubmitter": "0x662F15a0859c5D1F8e6f83d63CB9E9E0675b9CD5",
+    "fpcFunder": "0x6e014b5F6D2fBC3dce48Af924A36Db852F0204C5",
     "fpcBeneficiary": "0x19e22b8b7edb946f69f41e8daa0508c822a2e5896708c9cf9909f05f7cc50667",
     "refundVerifiers": {
-      "frozenNotes": "0x9999999999999999999999999999999999999999",
-      "frozenDeposit": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "unprocessedDeposit": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      "frozenNotes": "0xFEA3E9F9161b637B5bd441B5608a82fA2E3B4255",
+      "frozenDeposit": "0x56Bb7E951aBA32B42B6B1A7624168448286e2300",
+      "unprocessedDeposit": "0xe17d06692DCb27f291746CC9B29838693605Df5e"
     }
   },
   "l2Contracts": {
-    "oxideToken": "0x2222222222222222222222222222222222222222222222222222222222222222"
+    "oxideToken": "0x019db3704393ac1b44566ec4dc5856dd8a0942c4398853a08bb1ed4e3f83eeda"
   },
   "tee": {
-    "pcr0": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "eifSha256": "3131313131313131313131313131313131313131313131313131313131313131",
-    "rpcUrl": "https://v2.staging.flocker.aztec-labs.com/rpc"
+    "pcr0": "9dc8a8501779728fdd3c5501a933933bfe4aa1682465e9823dbb2849419717ab71d110118c188df00a1e11313fb68795",
+    "eifSha256": "2121212121212121212121212121212121212121212121212121212121212121",
+    "rpcUrl": "https://v1.staging.flocker.aztec-labs.com/rpc"
   },
   "relayer": {
-    "address": "0xcccccccccccccccccccccccccccccccccccccccc"
+    "address": "0x0600B89cE68805e9274D95795b4C2780700F2d50"
   }
 }

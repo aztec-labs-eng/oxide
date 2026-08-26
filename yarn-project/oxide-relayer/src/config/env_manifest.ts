@@ -23,13 +23,13 @@ export interface EnvManifestPublicConfig {
 
 export interface ResolvedEnvManifest {
   selectedVersion: string;
-  selectedReleaseId: string;
+  selectedVersionId: string;
   deploymentId: string;
   publicConfig: EnvManifestPublicConfig;
 }
 
 export interface ResolveEnvManifestOptions {
-  /** URL or local path of environments/<env>/environment.json. */
+  /** URL or local path of <env>.json. */
   envManifestUrl: string;
   version: string;
   fetch?: typeof fetch;
@@ -37,12 +37,20 @@ export interface ResolveEnvManifestOptions {
 
 interface EnvironmentDocument {
   schemaVersion?: unknown;
+  environmentId?: string;
+  tier?: 'development' | 'testnet' | 'production';
   current?: Record<string, string>;
+}
+
+interface ReleaseDocument {
+  schemaVersion?: unknown;
+  versionId?: string;
+  network?: string;
 }
 
 interface DeploymentDocument {
   schemaVersion?: unknown;
-  releaseId?: string;
+  versionId?: string;
   chainId: string;
   registry: string;
   rollupVersion: string;
@@ -58,38 +66,63 @@ interface DeploymentDocument {
   tee: { rpcUrl: string };
 }
 
-function releaseIdForVersion(version: string): string {
-  return version.startsWith('oxide-') ? version : `oxide-${version}`;
+function versionIdForVersion(version: string): string {
+  if (!/^v[1-9][0-9]*$/.test(version)) {
+    throw new Error(`manifest version ID must be vN, got '${version}'`);
+  }
+  return version;
+}
+
+function releaseNetwork(tier: unknown): 'mainnet' | 'testnet' {
+  if (tier === 'production') {
+    return 'mainnet';
+  }
+  if (tier === 'development' || tier === 'testnet') {
+    return 'testnet';
+  }
+  throw new Error(`environment manifest tier must be development, testnet, or production, got ${JSON.stringify(tier)}`);
 }
 
 export async function resolveEnvManifest(opts: ResolveEnvManifestOptions): Promise<ResolvedEnvManifest> {
   const fetchFn = opts.fetch ?? fetch;
   const environment = await readJson<EnvironmentDocument>(opts.envManifestUrl, fetchFn, 'environment');
-  requireSchemaV4(environment, opts.envManifestUrl);
-  const releaseId = releaseIdForVersion(opts.version);
-  const deploymentId = environment.current?.[releaseId];
+  requireSchemaV5(environment, opts.envManifestUrl);
+  const environmentId = required(environment.environmentId, 'environmentId', opts.envManifestUrl);
+  const versionId = versionIdForVersion(opts.version);
+  const deploymentId = environment.current?.[versionId];
   if (!deploymentId) {
     const available =
       Object.keys(environment.current ?? {})
         .sort()
         .join(', ') || '(none)';
     throw new Error(
-      `environment manifest ${opts.envManifestUrl} has no current.${releaseId} (available releases: ${available})`,
+      `environment manifest ${opts.envManifestUrl} has no current.${versionId} (available versions: ${available})`,
     );
   }
 
-  const deploymentUrl = siblingDocument(opts.envManifestUrl, `deployments/${deploymentId}.json`);
-  const deployment = await readJson<DeploymentDocument>(deploymentUrl, fetchFn, 'deployment');
-  requireSchemaV4(deployment, deploymentUrl);
-  if (deployment.releaseId !== releaseId) {
+  const network = releaseNetwork(environment.tier);
+  const releaseUrl = siblingDocument(opts.envManifestUrl, `releases/${network}/${versionId}.json`);
+  const release = await readJson<ReleaseDocument>(releaseUrl, fetchFn, 'release');
+  requireSchemaV5(release, releaseUrl);
+  if (release.versionId !== versionId || release.network !== network) {
     throw new Error(
-      `deployment ${deploymentUrl} names releaseId ${JSON.stringify(deployment.releaseId)}, expected ${releaseId}`,
+      `release ${releaseUrl} names ${JSON.stringify(release.network)}/${JSON.stringify(release.versionId)}, ` +
+        `expected ${network}/${versionId}`,
+    );
+  }
+
+  const deploymentUrl = siblingDocument(opts.envManifestUrl, `deployments/${environmentId}/${deploymentId}.json`);
+  const deployment = await readJson<DeploymentDocument>(deploymentUrl, fetchFn, 'deployment');
+  requireSchemaV5(deployment, deploymentUrl);
+  if (deployment.versionId !== versionId) {
+    throw new Error(
+      `deployment ${deploymentUrl} names versionId ${JSON.stringify(deployment.versionId)}, expected ${versionId}`,
     );
   }
 
   return {
     selectedVersion: opts.version,
-    selectedReleaseId: releaseId,
+    selectedVersionId: versionId,
     deploymentId,
     publicConfig: {
       chainId: BigInt(deployment.chainId),
@@ -119,12 +152,19 @@ function siblingDocument(environmentUrl: string, relative: string): string {
   return path.resolve(path.dirname(environmentUrl), relative);
 }
 
-function requireSchemaV4(document: { schemaVersion?: unknown }, url: string): void {
-  if (document?.schemaVersion !== '4') {
+function requireSchemaV5(document: { schemaVersion?: unknown }, url: string): void {
+  if (document?.schemaVersion !== '5') {
     throw new Error(
-      `manifest ${url} has unsupported schemaVersion ${JSON.stringify(document?.schemaVersion)} (want "4")`,
+      `manifest ${url} has unsupported schemaVersion ${JSON.stringify(document?.schemaVersion)} (want "5")`,
     );
   }
+}
+
+function required(value: string | undefined, field: string, url: string): string {
+  if (!value) {
+    throw new Error(`manifest ${url} is missing ${field}`);
+  }
+  return value;
 }
 
 async function readJson<T>(url: string, fetchFn: typeof fetch, kind: string): Promise<T> {

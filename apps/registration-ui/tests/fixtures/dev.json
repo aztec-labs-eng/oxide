@@ -1,14 +1,14 @@
 {
-  "schemaVersion": "4",
+  "schemaVersion": "5",
   "environmentId": "dev",
   "displayName": "Oxide dev",
   "tier": "development",
   "createdAt": "2026-05-19T00:00:00.000Z",
   "updatedAt": "2026-05-19T00:00:00.000Z",
   "current": {
-    "oxide-v1": "dev-oxide-v1-20260519t000000000z"
+    "v1": "v1-20260519t000000000z"
   },
   "history": {
-    "oxide-v1": []
+    "v1": []
   }
 }

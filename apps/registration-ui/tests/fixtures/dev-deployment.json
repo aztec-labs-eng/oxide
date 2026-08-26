@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "4",
-  "releaseId": "oxide-v1",
+  "schemaVersion": "5",
+  "versionId": "v1",
   "chainId": "31337",
   "network": "anvil",
   "deployedAt": "2026-05-19T00:00:00.000Z",

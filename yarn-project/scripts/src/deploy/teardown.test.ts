@@ -15,7 +15,7 @@ describe('version teardown safety', () => {
   });
 
   it('refuses exact deployment and pending-cutover references even if live-version is stale', () => {
-    const publishedDeploymentId = 'dev-oxide-v4-20260825t040735068z';
+    const publishedDeploymentId = 'v4-20260825t040735068z';
     expect(() =>
       assertVersionMayBeTornDown({ liveDeploymentId: publishedDeploymentId, publishedDeploymentId }, 'v4', false),
     ).toThrow(/active or pending cutover state/);

@@ -6,29 +6,30 @@ This directory is a worked example of the proposed manifest shape. The values ar
 
 ```text
 manifest/
-  releases/<release-id>.json
-  environments/<environment-id>/environment.json
-  environments/<environment-id>/deployments/<deployment-id>.json
+  <environment-id>.json
+  <environment-id>/<version-id>/latest.json
+  releases/<mainnet|testnet>/<version-id>.json
+  deployments/<environment-id>/<version-id>-<timestamp>.json
 ```
 
-A **release** is the immutable identity of a set of protocol artifacts. Its identity is derived from the artifact fields in the release document. Publishing an existing release ID with different artifact content is an error and requires a new release ID.
+A **release** is the immutable identity of a set of protocol artifacts on `mainnet` or `testnet`. Its public version ID is exactly `vN`. Publishing an existing network/version with different artifact content is an error and requires a new version ID.
 
 A **deployment** is an immutable record of one environment apply. It binds a release to the concrete chain, rollup, contracts, services, and endpoints produced or selected by that apply. Every successful full apply writes a deployment, even when it deploys an existing release again.
 
-The **environment** document is the only mutable manifest document. For each release, `current` points to its latest deployment and `history` contains its earlier deployments. `current` means latest for that release; it does not mean live traffic.
+The **environment** index and each **latest alias** are mutable. For each version, `current` points to its latest deployment and `history` contains earlier deployments. `<environment>/<version>/latest.json` contains that same current deployment document for direct access. These pointers mean latest published; they do not mean live traffic.
 
 The on-chain resolver record remains the authority for what is live. Resolver cutover is a separate operation from publishing a deployment.
 
 ## Release creation
 
-The coordinator computes a canonical fingerprint over `artifacts`, including field names and values. `createdAt`, `gitSha`, `releaseId`, and `schemaVersion` are metadata and are not part of that fingerprint.
+The coordinator computes a canonical fingerprint over `artifacts`, including field names and values. `createdAt`, `gitSha`, `versionId`, `network`, and `schemaVersion` are metadata and are not part of that fingerprint.
 
 On apply:
 
 1. If no release has that fingerprint, the coordinator creates a release and its deployment.
-2. If the fingerprint already belongs to the requested release ID, the coordinator reuses the release and creates only a deployment.
-3. If the fingerprint belongs to another release ID, the coordinator rejects the requested ID rather than creating an alias. The apply must use the existing release label.
-4. If the requested release ID exists with another fingerprint, the coordinator stops and requires a new release ID.
+2. If the fingerprint already belongs to the requested network/version, the coordinator reuses the release and creates only a deployment.
+3. If the fingerprint belongs to another version on that network, the coordinator rejects the requested version rather than creating an alias.
+4. If the requested network/version exists with another fingerprint, the coordinator stops and requires a new version ID.
 
 Release lookup must use the fingerprint rather than `gitSha`: a commit can change deployment code or configuration without changing the protocol artifacts.
 
@@ -84,7 +85,7 @@ Today the resolver record shape and CCIP gateway behaviour are compatibility con
 
 ## Relayer compatibility
 
-The relayer should be started for a deployment ID, or for a release ID resolved through `environment.current`. It then reads that exact deployment rather than a mutable amalgamation of fields. At startup it must validate the manifest schema and the deployment's chain/registry/rollup tuple before processing work.
+The relayer should be started for a deployment ID, or for a version ID resolved through `environment.current`. It first validates the release network, then reads that exact deployment. At startup it must validate the manifest schema and the deployment's chain/registry/rollup tuple before processing work.
 
 For now, the deployment build identity and the coordinator's same-build rule tie the relayer to the other components. The release is not claiming that arbitrary relayer builds are compatible with it.
 
