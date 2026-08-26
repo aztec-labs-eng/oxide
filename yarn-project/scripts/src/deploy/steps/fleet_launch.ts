@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
+import { waitForRoutableInstances } from '@oxide/deploy-lib/cloudmap.js';
 import { signingAddress } from '@oxide/deploy-lib/deployer_account.js';
 import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '@oxide/deploy-lib/env.js';
 import { profileFor } from '@oxide/deploy-lib/env_profile.js';
@@ -96,7 +96,14 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   await waitForInService(clients, names.asg, min, 45 * 60, console.log);
 
-  const routable = await routableInstanceCount(clients.cloudMap, shared.namespaceName, names.cloudMapService);
+  const routable = await waitForRoutableInstances(
+    clients.cloudMap,
+    shared.namespaceName,
+    names.cloudMapService,
+    min,
+    10 * 60 * 1_000,
+    console.log,
+  );
   console.log(`Fleet up: ${routable} enclave(s) routable in Cloud Map.`);
   console.log(`Clients reach the fleet at ${await state.getEnclaveUrl()}.`);
 }
