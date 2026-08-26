@@ -95,6 +95,30 @@ Consider `--force-delete-without-recovery` for Secrets Manager inputs owned by a
 
 Any implementation must target exact secret ARNs, refuse production environments, require `lifecycle.ephemeral: true`, and wait until `DescribeSecret` returns `ResourceNotFoundException`. The teardown must report that every retained secret version becomes unrecoverable. This path prevents a later bring-up from inheriting reserved names and an unusable KMS dependency.
 
+### Revoke retained-key workload grants before deleting roles
+
+Protocol and resolver signing keys intentionally outlive an ephemeral environment, but their workload grants name deploy roles that environment teardown deletes. Deleting a role does not remove its KMS grants, and recreating the same role name does not make those stale grants safe or useful. Teardown must enumerate grants on the exact retained key ARNs, revoke only grants for the environment-owned workload role ARNs while those roles still exist, and verify no matching grants remain before deleting the roles.
+
+Keep human, operator, and GitHub grants outside this cleanup. Prefer separating retained key ownership from ephemeral workload-access state so Terraform can destroy and recreate access without touching key material. The cleanup must use the configured grant-retiring principal, report every key and grant ID, and refuse ambiguous principals or keys outside the environment registries.
+
+The isolated teardown fix adds `env revoke-key-grants` as an idempotent `key-grants` destroy step before any bootstrap tree. It resolves only aliases declared by the tracked protocol and resolver registries, accepts only their exact environment deploy-role ARNs, revokes matching grant IDs, and verifies their disappearance before role destruction continues.
+
+### Batch Parameter Store cleanup and tolerate throttling
+
+The 2026-08-26 destroy completed the version Terraform and relayer-host removal, then Parameter Store throttled the sequence of individual version-parameter deletions after the SDK exhausted three retries. A retry cleared more parameters but throttled again on the final publication markers. Delete version parameters through the ten-name `DeleteParameters` API, preserve idempotent missing-name behavior, and configure the state client for adaptive retries with a larger attempt budget. This is Parameter Store cleanup and is unrelated to remote-builder SSM Run Command.
+
+### Prebuild and publish the remote-builder AMI out of band
+
+The throwaway remote builder currently starts from stock Ubuntu 24.04 and installs Docker, Buildx, AWS CLI, Node, Go `yq`, Foundry, Aztec, and native build packages on every invocation. Build an immutable versioned builder AMI out of band, pin every tool version, validate the normal cold-checkout preflight, and publish its regional AMI ID through an account-level SSM parameter. The image must contain no credentials, repository checkout, secrets, or build output; retain stock-Ubuntu bootstrap only as an explicit recovery path.
+
+### Export BuildKit cache and remote-build the TEE source base
+
+Add authenticated BuildKit registry cache import and export for trusted Oxide ECR repositories using `mode=max` and immutable source or toolchain cache keys. Image digests remain the deployment boundary; cache metadata is acceleration only. Once deploy-time enclave construction imports the same cache, build the source-only TEE runtime base remotely while retaining portal-bound EIF layers and measurement verification locally. Prove reproducibility across separate clean builders before enabling this by default.
+
+### Promote the TEE host AMI to shared regional substrate
+
+The Nitro host recipe contains no environment secret, application artifact, portal address, chain identifier, or version identifier. Move its Image Builder recipe, roles, and versioned AMI publication into out-of-band regional account substrate, publish the approved AMI ID through shared SSM, and keep environment teardown unable to deregister it. Record provenance and validation, retain prior approved versions for rollback, and use private AMI sharing or regional copies across accounts and regions.
+
 ## Manual requirements observed during the 2026-08-25 teardown
 
 These were recovery actions required for this particular first staging deployment. They are not meant

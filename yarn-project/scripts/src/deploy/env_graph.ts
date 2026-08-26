@@ -309,10 +309,18 @@ export function declaredInverses(graph: readonly GraphNode[] = ENV_GRAPH): Map<s
   return byCommand;
 }
 
+export type DestroyStepKind = 'graph-inverse' | 'teardown-hygiene';
+
 // The id is the resume handle for `env destroy --from`, so it stays stable even when the command behind it changes.
-const DESTROY_ORDER: readonly (readonly [id: string, command: string, what: string])[] = [
+const DESTROY_ORDER: readonly (readonly [id: string, command: string, what: string, kind?: DestroyStepKind])[] = [
   ['version', TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
   ['resolver-services', 'resolver destroy', 'the resolver services host and gateway'],
+  [
+    'key-grants',
+    'env revoke-key-grants',
+    'retained signing-key grants for environment workload roles',
+    'teardown-hygiene',
+  ],
   // Before the resolver tree: the peering connection blocks the resolver VPC's deletion.
   ['world-post', 'world bootstrap destroy --only post', 'the world post root: collector, peering, alarms topic'],
   ['relayer-tree', 'relayer bootstrap destroy', 'the relayer tree'],
@@ -330,13 +338,15 @@ export interface DestroyStep {
   what: string;
   command: string;
   perVersion: boolean;
+  kind: DestroyStepKind;
 }
 
-export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([id, command, what]) => ({
+export const DESTROY_SEQUENCE: readonly DestroyStep[] = DESTROY_ORDER.map(([id, command, what, kind]) => ({
   id,
   what,
   command,
   perVersion: command === TEARDOWN,
+  kind: kind ?? 'graph-inverse',
 }));
 
 export function topologicalOrder(graph: readonly GraphNode[] = ENV_GRAPH): { node: GraphNode; depth: number }[] {

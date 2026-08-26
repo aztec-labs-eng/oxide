@@ -263,8 +263,19 @@ describe('the environment graph', () => {
 describe('the destroy inverses', () => {
   it('runs every inverse the rows declare, and nothing else', () => {
     const declared = [...declaredInverses().keys()].sort();
-    const sequenced = DESTROY_SEQUENCE.map(s => s.command).sort();
+    const sequenced = DESTROY_SEQUENCE.filter(s => s.kind === 'graph-inverse')
+      .map(s => s.command)
+      .sort();
     expect(sequenced).toEqual(declared);
+  });
+
+  it('revokes retained-key workload grants before destroying any bootstrap tree', () => {
+    const grants = DESTROY_SEQUENCE.findIndex(step => step.id === 'key-grants');
+    expect(grants).toBeGreaterThan(DESTROY_SEQUENCE.findIndex(step => step.id === 'version'));
+    for (const id of ['relayer-tree', 'resolver-tree', 'protocol-tree']) {
+      expect(grants).toBeLessThan(DESTROY_SEQUENCE.findIndex(step => step.id === id));
+    }
+    expect(DESTROY_SEQUENCE[grants]?.kind).toBe('teardown-hygiene');
   });
 
   it('runs each command once, however many nodes name it', () => {

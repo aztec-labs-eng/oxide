@@ -1,6 +1,7 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import {
   DeleteParameterCommand,
+  DeleteParametersCommand,
   GetParameterCommand,
   GetParametersByPathCommand,
   PutParameterCommand,
@@ -195,7 +196,7 @@ export class ProtocolVersionState {
     const region = environmentFor(env).aws.region;
     return new ProtocolVersionState(
       version,
-      new SSMClient({ region, credentials }),
+      new SSMClient({ region, credentials, maxAttempts: 10, retryMode: 'adaptive' }),
       new SecretsManagerClient({ region, credentials }),
       env,
     );
@@ -303,13 +304,15 @@ export class ProtocolVersionState {
     }
   }
 
-  /** Delete each version-scoped key in turn, returning the full parameter names actually removed. */
+  /** Delete version-scoped keys in SSM's ten-name batches, returning the full names actually removed. */
   async clearVersionParams(keys: readonly string[]): Promise<string[]> {
+    const names = [...new Set(keys.map(key => this.versionParam(key)))];
     const cleared: string[] = [];
-    for (const key of keys) {
-      if (await this.deleteParam(key)) {
-        cleared.push(this.versionParam(key));
-      }
+    for (let offset = 0; offset < names.length; offset += 10) {
+      const batch = names.slice(offset, offset + 10);
+      const result = await this.ssm.send(new DeleteParametersCommand({ Names: batch }));
+      const deleted = new Set(result.DeletedParameters ?? []);
+      cleared.push(...batch.filter(name => deleted.has(name)));
     }
     return cleared;
   }

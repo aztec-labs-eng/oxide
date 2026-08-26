@@ -22,6 +22,7 @@ import {
   selectDestroySteps,
 } from './environment_destroy.js';
 import { fundEnvironment } from './funding.js';
+import { revokeKeyGrantsCommand } from './key_grants.js';
 import { preflight } from './preflight.js';
 import {
   DEPLOY_SOURCE_COMMIT_ENV,
@@ -233,8 +234,7 @@ async function runWave(
   total: number,
   done: number,
 ): Promise<NodeFailure[]> {
-  const commandFor = (node: GraphNode): string =>
-    commandForRun(node, env, version, suppliedManualInputs, fundToTarget);
+  const commandFor = (node: GraphNode): string => commandForRun(node, env, version, suppliedManualInputs, fundToTarget);
   const started = (node: GraphNode, i: number): string =>
     `\n════════ ${done + i + 1}/${total}  ${node.id} ════════\n${commandFor(node)}`;
 
@@ -458,6 +458,7 @@ export const verbs = {
   apply,
   publish: publishCommand,
   destroy,
+  'revoke-key-grants': revokeKeyGrantsCommand,
   fund: fundEnvironmentCommand,
   'uniswap-pool': uniswapPoolCommand,
   'fund-fpc': fundFpcCommand,

@@ -1,5 +1,11 @@
 import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
-import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
+import {
+  DeleteParameterCommand,
+  DeleteParametersCommand,
+  GetParameterCommand,
+  PutParameterCommand,
+  type SSMClient,
+} from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 
 import { type ResolverLayerConfig, resolverLayerConfigFor } from './resolver_layer_config.js';
@@ -22,6 +28,7 @@ import {
 class FakeSsm {
   readonly store = new Map<string, { value: string; type: string }>();
   readonly puts: Array<{ name: string; value: string; type: string; overwrite: boolean | undefined }> = [];
+  readonly deleteBatches: string[][] = [];
 
   send(cmd: unknown): Promise<unknown> {
     if (cmd instanceof GetParameterCommand) {
@@ -52,6 +59,15 @@ class FakeSsm {
         return Promise.reject(named('ParameterNotFound', `no such parameter ${name}`));
       }
       return Promise.resolve({});
+    }
+    if (cmd instanceof DeleteParametersCommand) {
+      const names = cmd.input.Names ?? [];
+      const deleted = names.filter(name => this.store.delete(name));
+      this.deleteBatches.push([...names]);
+      return Promise.resolve({
+        DeletedParameters: deleted,
+        InvalidParameters: names.filter(name => !deleted.includes(name)),
+      });
     }
     return Promise.reject(new Error(`unexpected command ${(cmd as object).constructor.name}`));
   }
@@ -289,7 +305,7 @@ describe('ProtocolVersionState required reads + deletes', () => {
   });
 
   it('clearVersionParams removes the present keys and reports the full names', async () => {
-    const { st } = newState('v9');
+    const { st, ssm } = newState('v9');
     await st.setEnclaveUrl('http://h/rpc');
     await st.setPcr0('pcr');
     // l2 accounts not set → not reported as cleared.
@@ -297,6 +313,18 @@ describe('ProtocolVersionState required reads + deletes', () => {
     expect(cleared).toEqual(['/oxide/dev/versions/v9/enclave-url', '/oxide/dev/versions/v9/pcr0']);
     expect(await st.getEnclaveUrl()).toBeUndefined();
     expect(await st.getPcr0()).toBeUndefined();
+    expect(ssm.deleteBatches).toHaveLength(1);
+    expect(ssm.deleteBatches[0]).toHaveLength(HOST_OUTPUT_KEYS.length + L2_ACCOUNT_KEYS.length);
+  });
+
+  it('clearVersionParams batches more than ten names and de-duplicates inputs', async () => {
+    const { st, ssm } = newState('v9');
+    const keys = Array.from({ length: 12 }, (_, index) => `output-${index}`);
+    for (const key of keys) {
+      ssm.seed(st.versionParam(key), key);
+    }
+    expect(await st.clearVersionParams([...keys, keys[0]!])).toHaveLength(12);
+    expect(ssm.deleteBatches.map(batch => batch.length)).toEqual([10, 2]);
   });
 
   it('a complete teardown also clears the L1/L2 outputs', async () => {
