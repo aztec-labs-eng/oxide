@@ -1,5 +1,11 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
-import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import {
+  DeleteParameterCommand,
+  DeleteParametersCommand,
+  GetParameterCommand,
+  PutParameterCommand,
+  SSMClient,
+} from '@aws-sdk/client-ssm';
 
 import { cliCredentialProvider } from './credentials.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
@@ -347,6 +353,17 @@ export class ResolverState {
     await this.put(this.resolverParam('staged/svc-host-instance-id'), staged.serviceHostInstanceId);
     await this.put(this.resolverParam('staged/resolver-image'), staged.resolverImage);
     await this.put(this.resolverParam('staged/account-image'), staged.accountImage);
+  }
+
+  /** Remove the exact operational markers written by resolver service staging. */
+  async clearStagedServices(): Promise<string[]> {
+    const names = [
+      this.resolverParam('staged/svc-host-instance-id'),
+      this.resolverParam('staged/resolver-image'),
+      this.resolverParam('staged/account-image'),
+    ];
+    const result = await this.ssm.send(new DeleteParametersCommand({ Names: names }));
+    return result.DeletedParameters ?? [];
   }
 
   ensDomain(): Promise<string> {

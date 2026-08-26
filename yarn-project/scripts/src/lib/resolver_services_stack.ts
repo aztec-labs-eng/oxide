@@ -84,6 +84,9 @@ export async function destroyResolverServicesStack(state: ResolverState): Promis
     },
   });
   await reclaimGatewayInterfaces(state);
+  for (const name of await state.clearStagedServices()) {
+    console.error(`Cleared stale resolver service marker ${name}.`);
+  }
 }
 
 function depositTokens(chainId: string | undefined, portalToken: string | undefined): string {

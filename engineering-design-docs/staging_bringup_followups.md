@@ -109,6 +109,10 @@ The isolated teardown fix adds `env revoke-key-grants` as an idempotent `key-gra
 
 The 2026-08-26 destroy completed the version Terraform and relayer-host removal, then Parameter Store throttled the sequence of individual version-parameter deletions after the SDK exhausted three retries. A retry cleared more parameters but throttled again on the final publication markers. Delete version parameters through the ten-name `DeleteParameters` API, preserve idempotent missing-name behavior, and configure the state client for adaptive retries with a larger attempt budget. This is Parameter Store cleanup and is unrelated to remote-builder SSM Run Command.
 
+### Clear resolver service staging markers during teardown
+
+The completed 2026-08-26 environment destroy left three resolver staging parameters that referenced a deleted host and deleted ECR repositories. Resolver service teardown must batch-delete `staged/svc-host-instance-id`, `staged/resolver-image`, and `staged/account-image` after Terraform and Lambda ENI cleanup succeed. Retained signer registries, seed inputs, and on-chain contract records remain outside this operational cleanup.
+
 ### Prebuild and publish the remote-builder AMI out of band
 
 The throwaway remote builder currently starts from stock Ubuntu 24.04 and installs Docker, Buildx, AWS CLI, Node, Go `yq`, Foundry, Aztec, and native build packages on every invocation. Build an immutable versioned builder AMI out of band, pin every tool version, validate the normal cold-checkout preflight, and publish its regional AMI ID through an account-level SSM parameter. The image must contain no credentials, repository checkout, secrets, or build output; retain stock-Ubuntu bootstrap only as an explicit recovery path.

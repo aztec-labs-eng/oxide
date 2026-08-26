@@ -490,6 +490,25 @@ describe('ResolverState lifecycle record', () => {
     expect(await st.getStagedServices()).toEqual(staged);
   });
 
+  it('clears every staged resolver service marker in one batch', async () => {
+    const { st, ssm } = newResolverState();
+    await st.writeStagedServices({ serviceHostInstanceId: 'i-abc', resolverImage: 'resolver:one', accountImage: '' });
+
+    expect(await st.clearStagedServices()).toEqual([
+      '/oxide/dev/resolver/staged/svc-host-instance-id',
+      '/oxide/dev/resolver/staged/resolver-image',
+      '/oxide/dev/resolver/staged/account-image',
+    ]);
+    expect(ssm.deleteBatches).toEqual([
+      [
+        '/oxide/dev/resolver/staged/svc-host-instance-id',
+        '/oxide/dev/resolver/staged/resolver-image',
+        '/oxide/dev/resolver/staged/account-image',
+      ],
+    ]);
+    expect(await st.getStagedServices()).toBeUndefined();
+  });
+
   it('treats a partial staged record as absent', async () => {
     const { st, ssm } = newResolverState();
     ssm.seed('/oxide/dev/resolver/staged/svc-host-instance-id', 'i-abc');
