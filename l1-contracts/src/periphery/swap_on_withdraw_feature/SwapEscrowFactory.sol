@@ -17,7 +17,7 @@ import {SwapEscrow} from "./SwapEscrow.sol";
 ///         `payout < minPayout` branch defers the operation as `unprofitable` without consuming retry attempts, and
 ///         it re-quotes every backoff until the funds land. No relayer changes needed.
 ///
-///         Escrows can execute again if more DAI arrives after their first execution. This is load-bearing: the
+///         Escrows can execute again if more DAI arrives after their first execution. The
 ///         broadcast reveals the escrow args before the withdrawal lands, so an observer can pre-fund and deploy the
 ///         clone. Reusing an already-deployed clone ensures that later withdrawal funding cannot be trapped by that
 ///         early deployment.
