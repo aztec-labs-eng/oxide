@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {R} from "../bn254/Fp.sol";
-
-/// @dev An input is not a canonical scalar field element.
-error NonCanonicalInput(uint256 value);
+import {R, requireCanonical} from "../bn254/Fp.sol";
 
 /// @title Poseidon2 over the BN254 scalar field.
 /// @dev Ported from barretenberg `barretenberg/cpp/src/barretenberg/crypto/poseidon2/`
@@ -22,9 +19,9 @@ library Poseidon2 {
   }
 
   function hash3(uint256 a, uint256 b, uint256 c) public pure returns (uint256) {
-    _requireCanonical(a);
-    _requireCanonical(b);
-    _requireCanonical(c);
+    requireCanonical(a);
+    requireCanonical(b);
+    requireCanonical(c);
     uint256[4] memory state = [a, b, c, uint256(3) << 64];
     _permute(state, _externalRoundConstants(), _internalRoundConstants());
     return state[0];
@@ -33,10 +30,6 @@ library Poseidon2 {
   function permutation(uint256[4] memory state) internal pure returns (uint256[4] memory) {
     _permute(state, _externalRoundConstants(), _internalRoundConstants());
     return state;
-  }
-
-  function _requireCanonical(uint256 value) private pure {
-    if (value >= R) revert NonCanonicalInput(value);
   }
 
   function _permute(uint256[4] memory state, uint256[32] memory rcExternal, uint256[56] memory rcInternal)

@@ -2,8 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {R} from "@periphery/lib/bn254/Fp.sol";
-import {NonCanonicalInput, Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
+import {NonCanonicalInput, R} from "@periphery/lib/bn254/Fp.sol";
+import {Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
 
 /// @dev Ported test vectors from barretenberg `barretenberg/cpp/src/barretenberg/crypto/poseidon2/`
 /// (gh aztec-packages, commit 3827e14505a9b219aa98a48e71ba3ec6ba4e38c0)
