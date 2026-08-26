@@ -201,12 +201,13 @@ export class DepositSweepSubmitter {
     try {
       gasLimit = await this.estimateGas(call, sender);
     } catch (err) {
-      // A Pool fee-floor revert is permanent until a later transfer tops the SIPA up. Drop this work item rather
-      // than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
-      if (isDepositBelowFeeRevert(err)) {
-        this.log.info('Sweep is below the deposit fee; dropping sweep target until it is topped up', {
+      // A fee-floor or FPC-cut revert is permanent until a later transfer tops the SIPA up. Drop this work item
+      // rather than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
+      const depositFloorCause = depositFloorRevertCause(err);
+      if (depositFloorCause) {
+        this.log.info('Sweep is below the deposit floor; dropping sweep target until it is topped up', {
           event: 'deposit_sweep_dropped',
-          cause: 'below_fee',
+          cause: depositFloorCause,
           balance: balance.toString(),
           ...sweepLogFields(target),
         });
@@ -518,14 +519,17 @@ export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, rec
  * Viem exposes decoded custom errors either on `data.errorName` or in the cause-chain message, depending on the RPC
  * provider and whether the sweep was sent directly or through Multicall3.
  */
-function isDepositBelowFeeRevert(error: unknown): boolean {
+function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' | undefined {
   for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
     const text = `${current.data?.errorName ?? ''} ${current.message ?? ''}`;
     if (text.includes('Pool__DepositBelowFee')) {
-      return true;
+      return 'below_fee';
+    }
+    if (text.includes('OxidePortal__AmountNotAboveFpcFundingCut')) {
+      return 'below_fpc_cut';
     }
   }
-  return false;
+  return undefined;
 }
 
 function errMessage(err: unknown): string {

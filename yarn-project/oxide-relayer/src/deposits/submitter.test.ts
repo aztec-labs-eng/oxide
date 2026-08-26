@@ -379,6 +379,21 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('drops a sweep after the portal reports the FPC funding cut floor', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const simulationError = new Error('execution reverted') as Error & { cause: unknown };
+      simulationError.cause = { data: { errorName: 'OxidePortal__AmountNotAboveFpcFundingCut' } };
+      const l1 = fakeL1TxUtils({ estimateGas: simulationError });
+
+      const summary = await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(summary.deferred).toBe(0);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
   it('defers a target whose pool no longer pins the expected rollup version', async () => {
     await withStore(async store => {
       await seedTarget(store);
