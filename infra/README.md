@@ -30,6 +30,7 @@ the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-
 | `protocol/` | Protocol bootstrap and per-version fleet |
 | `resolver/` | Resolver bootstrap and per-environment services |
 | `relayer/` | Relayer bootstrap and per-version instance |
+| `substrate/` | Durable account-level AMI pipelines and publishing guide |
 | `modules/` | Shared Terraform modules |
 
 Each deployable owns a `deploy.yaml`, bootstrap root, state prefix, and deploy role.

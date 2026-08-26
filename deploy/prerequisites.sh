@@ -27,9 +27,46 @@ oxide::prerequisite_contract() {
 
 oxide::prerequisite_blocked_results() {
   local detail="$1" id
-  for id in aws.organization aws.operators aws.caller_operator aws.github_oidc aws.default_vpc state.bucket dns.zone dns.delegation certificate.acm; do
+  for id in aws.organization aws.operators aws.caller_operator aws.github_oidc aws.default_vpc state.bucket substrate.remote_builder_ami substrate.tee_host_ami dns.zone dns.delegation certificate.acm; do
     oxide::result "$id" PENDING "$detail"
   done
+}
+
+oxide::check_substrate_ami_into_results() {
+  local kind="$1" id="$2" publish_command="$3"
+  local parameter="/oxide/substrate/${kind}/ami-id" handoff response status ami image_state owner
+  handoff="./oxide builder ${publish_command} --env ${ENV_NAME}"
+  response="$(aws ssm get-parameter --name "$parameter" --region "$OXIDE_REGION" --output json 2>&1)" || {
+    status="$(oxide::aws_failure_status "$response")"
+    oxide::result "$id" "$status" "approved ${kind} AMI pointer ${parameter} is absent or inaccessible" "$handoff"
+    return
+  }
+  ami="$(jq -r '.Parameter.Value // ""' <<<"$response")"
+  if [[ ! "$ami" =~ ^ami-[0-9a-f]+$ ]]; then
+    oxide::result "$id" MISMATCH "${parameter} contains invalid AMI identifier '${ami}'" "$handoff"
+    return
+  fi
+  response="$(aws ec2 describe-images --image-ids "$ami" --owners self --region "$OXIDE_REGION" --output json 2>&1)" || {
+    status="$(oxide::aws_failure_status "$response")"
+    oxide::result "$id" "$status" "approved ${kind} AMI ${ami} is absent or inaccessible" "$handoff"
+    return
+  }
+  image_state="$(jq -r '.Images[0].State // ""' <<<"$response")"
+  owner="$(jq -r '.Images[0].OwnerId // ""' <<<"$response")"
+  if [ "$owner" != "$OXIDE_ACCOUNT_ID" ]; then
+    oxide::result "$id" MISSING "approved ${kind} AMI ${ami} is not owned by account ${OXIDE_ACCOUNT_ID}" "$handoff"
+  elif [ "$image_state" = available ]; then
+    oxide::result "$id" OK "${ami} is the available approved ${kind} AMI"
+  elif [ "$image_state" = pending ]; then
+    oxide::result "$id" PENDING "approved ${kind} AMI ${ami} is still pending" "$handoff"
+  else
+    oxide::result "$id" MISMATCH "approved ${kind} AMI ${ami} is '${image_state:-missing}', not available" "$handoff"
+  fi
+}
+
+oxide::check_substrate_amis_into_results() {
+  oxide::check_substrate_ami_into_results remote-builder substrate.remote_builder_ami publish-ami
+  oxide::check_substrate_ami_into_results tee-host substrate.tee_host_ami publish-tee-host-ami
 }
 
 oxide::check_state_into_results() {
@@ -156,6 +193,7 @@ oxide::prerequisites_check_into_results() {
   else oxide::result aws.default_vpc "$(oxide::aws_failure_status "$vpcs")" "cannot inspect default VPC"; fi
 
   oxide::check_state_into_results
+  oxide::check_substrate_amis_into_results
   oxide::dns_check_into_results
   oxide::certificate_check_into_results
 }

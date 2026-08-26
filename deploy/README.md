@@ -102,7 +102,8 @@ and retain stock Ubuntu plus the same pinned installer as a logged recovery path
 `oxide builder publish-tee-host-ami --env <e>` similarly publishes the private regional Nitro-host
 AMI at `/oxide/substrate/tee-host/ami-id`. Protocol bootstrap validates and records that approved
 AMI but never bakes or owns it. Ephemeral teardown removes only the environment pointer; it cannot
-deregister shared AMIs or destroy their pipeline.
+deregister shared AMIs or destroy their pipeline. See the
+[account substrate AMI guide](../infra/substrate/README.md) for ownership, update, and rollback.
 
 ## Terraform runners
 

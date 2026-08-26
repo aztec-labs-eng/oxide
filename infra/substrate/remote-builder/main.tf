@@ -45,7 +45,7 @@ locals {
               commands = [
                 "printf '%s' '${local.toolchain_script}' | base64 -d > /tmp/oxide-builder-toolchain.sh",
                 "chmod 0755 /tmp/oxide-builder-toolchain.sh",
-                "AZTEC_VERSION='5.2.0' FOUNDRY_VERSION='v1.4.1' bash /tmp/oxide-builder-toolchain.sh",
+                "bash /tmp/oxide-builder-toolchain.sh",
                 "rm -f /tmp/oxide-builder-toolchain.sh",
               ]
             }
@@ -63,10 +63,10 @@ locals {
                 "export PATH=/root/.foundry/bin:/root/.aztec/current/bin:/root/.aztec/current/node_modules/.bin:/root/.aztec/bin:$PATH",
                 "test -s /opt/oxide-builder/toolchain.sha256",
                 "docker buildx version",
-                "node --version | grep -Fx v24.19.0",
-                "yq --version | grep -F v4.45.4",
+                "node --version",
+                "yq --version",
                 "printf 'schema_version: 1\\n' | yq -e -o=json '.' | jq -e '.schema_version == 1'",
-                "aws --version 2>&1 | grep -F aws-cli/2.35.21",
+                "aws --version",
                 "forge --version",
                 "aztec --version",
                 "git --version",

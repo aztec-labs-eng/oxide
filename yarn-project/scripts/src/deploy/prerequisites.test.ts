@@ -34,6 +34,20 @@ case "$1 $2" in
   "iam get-open-id-connect-provider") printf '{"Url":"token.actions.githubusercontent.com","ClientIDList":["sts.amazonaws.com"],"ThumbprintList":["6938fd4d98bab03faadb97b34396831e3780aea1"]}\\n' ;;
   "ec2 describe-vpcs")
     if [ -n "\${STUB_VPCS_JSON:-}" ]; then printf '%s\\n' "$STUB_VPCS_JSON"; else printf '{"Vpcs":[{"VpcId":"vpc-123"}]}\\n'; fi ;;
+  "ssm get-parameter")
+    case "$*" in
+      *remote-builder*)
+        [ "\${STUB_REMOTE_AMI_MISSING:-false}" != true ] || { echo 'ParameterNotFound' >&2; exit 254; }
+        printf '{"Parameter":{"Value":"ami-11111111111111111"}}\\n' ;;
+      *tee-host*)
+        [ "\${STUB_TEE_AMI_MISSING:-false}" != true ] || { echo 'ParameterNotFound' >&2; exit 254; }
+        printf '{"Parameter":{"Value":"ami-22222222222222222"}}\\n' ;;
+    esac ;;
+  "ec2 describe-images")
+    case "$*" in
+      *ami-11111111111111111*) printf '{"Images":[{"ImageId":"ami-11111111111111111","OwnerId":"936303389581","State":"%s"}]}\\n' "\${STUB_REMOTE_AMI_STATE:-available}" ;;
+      *ami-22222222222222222*) printf '{"Images":[{"ImageId":"ami-22222222222222222","OwnerId":"936303389581","State":"%s"}]}\\n' "\${STUB_TEE_AMI_STATE:-available}" ;;
+    esac ;;
   "s3api head-bucket") ;;
   "s3api get-public-access-block") printf '{"PublicAccessBlockConfiguration":{"BlockPublicAcls":true,"IgnorePublicAcls":true,"BlockPublicPolicy":true,"RestrictPublicBuckets":true}}\\n' ;;
   "s3api get-bucket-ownership-controls") printf '{"OwnershipControls":{"Rules":[{"ObjectOwnership":"BucketOwnerEnforced"}]}}\\n' ;;
@@ -142,5 +156,21 @@ esac
     const certificate = body.components.find(component => component.id === 'certificate.acm');
     expect(certificate?.status).toBe('PENDING');
     expect(certificate?.handoff).toContain('prerequisites provision --env staging --only certificate');
+  });
+
+  it('requires both published substrate AMIs to exist and remain available', () => {
+    const missing = JSON.parse(run({ STUB_TEE_AMI_MISSING: 'true' }).stdout) as {
+      components: { id: string; status: string; handoff?: string }[];
+    };
+    const tee = missing.components.find(component => component.id === 'substrate.tee_host_ami');
+    expect(tee?.status).toBe('MISSING');
+    expect(tee?.handoff).toContain('builder publish-tee-host-ami --env staging');
+
+    const pending = JSON.parse(run({ STUB_REMOTE_AMI_STATE: 'pending' }).stdout) as {
+      components: { id: string; status: string; handoff?: string }[];
+    };
+    const builder = pending.components.find(component => component.id === 'substrate.remote_builder_ami');
+    expect(builder?.status).toBe('PENDING');
+    expect(builder?.handoff).toContain('builder publish-ami --env staging');
   });
 });
