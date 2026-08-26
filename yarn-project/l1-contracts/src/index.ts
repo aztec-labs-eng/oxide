@@ -96,6 +96,8 @@ export {
   MockSwapRouterBytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
+  MockJobRaceAbi,
+  MockJobRaceBytecode,
 } from './artifacts.js';
 export {
   deployContract,

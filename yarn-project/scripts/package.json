@@ -40,6 +40,11 @@
     "ops:broadcast-l1-operation": "yarn build && node ./dest/ops/broadcast_l1_operation.js",
     "ops:sponsored-fpc-address": "yarn build && node ./dest/ops/sponsored_fpc_address.js",
     "ops:telemetry-e2e-verification": "yarn build && node ./dest/ops/telemetry_e2e_verification.js",
+    "experiments:sepolia-protect-probe": "yarn build && node ./dest/experiments/sepolia_protect_probe.js",
+    "experiments:mainnet-protect-probe": "yarn build && node ./dest/experiments/mainnet_protect_probe.js",
+    "experiments:sepolia-job-race-setup": "yarn build && node ./dest/experiments/sepolia_job_race_setup.js",
+    "experiments:sepolia-job-race-probe": "yarn build && node ./dest/experiments/sepolia_job_race_probe.js",
+    "experiments:mainnet-job-race-setup": "yarn build && node ./dest/experiments/mainnet_job_race_setup.js",
     "tee-loadtest:generate": "yarn build && node ./dest/tee_loadtest/generate.js",
     "tee-loadtest:run": "yarn build && node ./dest/tee_loadtest/run.js"
   },
