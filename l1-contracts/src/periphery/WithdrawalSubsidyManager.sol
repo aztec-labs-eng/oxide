@@ -23,10 +23,10 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   IERC20 public immutable TOKEN;
   uint256 public $subsidyPerProverClaim;
 
-  constructor(address _owner, address _portal) Ownable(_owner) {
+  constructor(address _owner, address _portal, address _pool) Ownable(_owner) {
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
-    POOL = portal.POOL();
+    POOL = _pool;
     TOKEN = portal.UNDERLYING();
   }
 

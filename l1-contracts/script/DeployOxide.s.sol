@@ -13,7 +13,7 @@ import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -123,8 +123,6 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner, i.accountRegistry);
-    d.pool = address(poolContract);
     d.operationExecutor = address(new OperationExecutor());
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor());
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
@@ -135,7 +133,6 @@ contract DeployOxide is Script {
     d.portal = address(
       new OxidePortal(
         i.owner,
-        d.pool,
         OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
         i.certManager,
         i.nitroValidator,
@@ -151,9 +148,12 @@ contract DeployOxide is Script {
         i.globalLimit
       )
     );
+    Pool poolContract = new Pool(rollup, i.accountRegistry, IOxidePortal(d.portal));
+    d.pool = address(poolContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IFirstProverCapture(d.portal)));
     {
-      DepositSubsidyManager depositSubsidyManagerContract = new DepositSubsidyManager(i.owner, d.portal, i.priceFeed);
+      DepositSubsidyManager depositSubsidyManagerContract =
+        new DepositSubsidyManager(i.owner, d.pool, d.portal, i.priceFeed);
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
@@ -168,10 +168,6 @@ contract DeployOxide is Script {
       }
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
-
-    poolContract.registerPortal(ITippedPortal(d.portal));
-    // We currently only support one portal, so we can renounce ownership after setting it up.
-    poolContract.renounceOwnership();
 
     vm.stopBroadcast();
 

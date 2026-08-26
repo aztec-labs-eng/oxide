@@ -261,6 +261,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
+      OXIDE_POOL: manifest.pool,
       OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
     });
     const withdrawalSubsidyManager = readWithdrawalSubsidyManager();

@@ -37,9 +37,6 @@ export class PoolContract {
     return EthAddress.fromString(await this.pool.read.OUTBOX());
   }
 
-  async registerPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
-  }
   // ─── write plumbing ────────────────────────────────────────────────────────────────────────
 
   private writeClient(): ExtendedViemWalletClient {

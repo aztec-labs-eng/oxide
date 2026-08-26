@@ -172,10 +172,8 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
@@ -190,8 +188,7 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    vm.prank(OWNER);
-    pool.registerPortal(ITippedPortal(address(portal)));
+    pool = new Pool(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(portal)));
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);

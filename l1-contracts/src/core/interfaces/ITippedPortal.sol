@@ -11,16 +11,10 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
  *         verification, and the per-operation payload format.
  */
 interface ITippedPortal {
-  /// @notice Underlying ERC20 the Portal escrows. The Pool enforces one Portal per token at
-  ///         registration and caches this so reward releases route through the right rail.
+  /// @notice Underlying ERC20 the Portal escrows.
   function UNDERLYING() external view returns (IERC20);
 
-  /// @notice Pool the Portal pins as the only caller allowed to drive tipped-withdrawal
-  ///         finalisation and prover-reward releases. Checked at Pool registration.
-  function POOL() external view returns (address);
-
-  /// @notice L2 portal address paired with this Portal. It must never change.
-  ///         The Pool reads it when rebuilding the `L2ToL1Msg` envelope a prover claim is against.
+  /// @notice Immutable L2 portal address paired with this Portal.
   function L2_PORTAL() external view returns (bytes32);
 
   /// @notice Finalize a withdrawal-shaped operation and return its processor tip.

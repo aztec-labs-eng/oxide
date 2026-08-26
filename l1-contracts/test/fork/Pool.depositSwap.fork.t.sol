@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
@@ -41,14 +41,11 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
-    // The base fixture's pool already holds its single test-token Portal, so this suite runs its own Pool with
-    // a DAI Portal registered as the one Portal it serves.
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    daiPortal = _buildPortal(address(DAI));
-    vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    // The base fixture's pool already holds its single test-token Portal, so this suite runs its own Pool
+    // whose one Portal escrows DAI.
+    (pool, daiPortal) = _deployPoolWithPortal(address(DAI));
+    vm.prank(OWNER);
     daiPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
 
     feeStore = new DepositFeeStore();
     fee = feeStore.depositFee(DAI);
@@ -124,12 +121,9 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
-    Pool usdcPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    OxidePortal usdcPortal = _buildPortalFor(address(usdcPool), address(USDC));
-    vm.startPrank(OWNER);
-    usdcPool.registerPortal(ITippedPortal(address(usdcPortal)));
+    (Pool usdcPool, OxidePortal usdcPortal) = _deployPoolWithPortal(address(USDC));
+    vm.prank(OWNER);
     usdcPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
     ZeroFeeStore zeroFee = new ZeroFeeStore();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(usdcPool.THREE_POOL()));
 
@@ -143,25 +137,13 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   function test_GivenNonDaiPortal_WhenUsdcDeposited_ThenReverts() external {
     // The swap route only exists for a Pool whose single Portal escrows DAI; behind a non-DAI Portal a USDC
     // deposit has no route.
-    Pool otherPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    OxidePortal otherPortal = _buildPortalFor(address(otherPool), address(new TestERC20("Other", "OTH", OWNER)));
-    vm.startPrank(OWNER);
-    otherPool.registerPortal(ITippedPortal(address(otherPortal)));
+    (Pool otherPool, OxidePortal otherPortal) = _deployPoolWithPortal(address(new TestERC20("Other", "OTH", OWNER)));
+    vm.prank(OWNER);
     otherPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
     DepositSIPA sipa = _sipa(address(otherPool), address(feeStore));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(USDC)));
-    sipa.sweep(address(USDC), relayer, _depositIntent(), "");
-  }
-
-  function test_GivenUnregisteredPool_WhenDeposited_ThenReverts() external {
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    DepositSIPA sipa = _sipa(address(freshPool), address(feeStore));
-    deal(address(USDC), address(sipa), AMOUNT_6DEC);
-
-    vm.expectRevert(Errors.Pool__PortalNotRegistered.selector);
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
@@ -198,14 +180,14 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     _sipaContract.sweep(address(_token), relayer, _depositIntent(), "");
   }
 
-  function _buildPortal(address _underlying) internal returns (OxidePortal) {
-    return _buildPortalFor(address(pool), _underlying);
+  function _deployPoolWithPortal(address _underlying) internal returns (Pool newPool, OxidePortal newPortal) {
+    newPortal = _buildPortalFor(_underlying);
+    newPool = new Pool(IRollup(address(rollup)), address(accountRegistry), IOxidePortal(address(newPortal)));
   }
 
-  function _buildPortalFor(address _pool, address _underlying) internal returns (OxidePortal) {
+  function _buildPortalFor(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      _pool,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,

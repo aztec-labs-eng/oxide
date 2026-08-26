@@ -15,11 +15,11 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    manager = new WithdrawalSubsidyManager(OWNER, address(portal));
+    manager = new WithdrawalSubsidyManager(OWNER, address(portal), address(pool));
     underlying.mint(address(manager), 1_000_000 ether);
   }
 
-  function test_GivenConstructed_ThenImmutablesDerivedFromPortal() external view {
+  function test_GivenConstructed_ThenImmutablesMatchInputs() external view {
     assertEq(manager.PORTAL(), address(portal));
     assertEq(manager.POOL(), address(pool));
     assertEq(address(manager.TOKEN()), address(underlying));
@@ -28,7 +28,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new WithdrawalSubsidyManager(address(0), address(portal));
+    new WithdrawalSubsidyManager(address(0), address(portal), address(pool));
   }
 
   function test_GivenNonOwner_WhenSetPricing_ThenReverts() external {

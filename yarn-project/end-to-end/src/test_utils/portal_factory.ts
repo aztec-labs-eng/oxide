@@ -15,6 +15,7 @@ import {
   deployNitroValidator,
   deployOxidePortal,
   deployPlainWithdrawalExecutor,
+  deployPool,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -172,7 +173,6 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
-    pool: existingPool,
     subsidyPricing,
     subsidyBudget = 0n,
     fpcFundingCut = 0n,
@@ -196,12 +196,6 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: TeeSigner;
-    /**
-     * Pool to register the portal on instead of the suite's shared `rollupSetup.pool`. Required when the
-     * portal reuses another portal's token — the Pool binds one portal per token; get a fresh one from
-     * `rollupSetup.deployPool()`.
-     */
-    pool?: PoolContract;
     /**
      * Pricing to write onto the withdrawal subsidy manager. Omitted, the manager is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
@@ -262,12 +256,10 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const pool = existingPool ?? this.rollupSetup.pool;
     // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
     const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      pool: pool.address,
       fpcFunder: fpcFunderAddress,
       fpcFundingCut,
       certManager: certManagerAddress,
@@ -285,9 +277,22 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
+    const poolAddress = await deployPool(
+      l1Client,
+      EthAddress.fromString(context.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
+      this.rollupSetup.accountRegistry,
+      portal.address,
+    );
+    const pool = new PoolContract(l1Client, poolAddress);
+    logger.info(`Deployed pool ${pool.address} serving portal ${portal.address}`);
     await this.rollupSetup.ensureProverStarted(portal);
     const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client);
-    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(l1Client, owner, portal.address);
+    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
+      l1Client,
+      owner,
+      portal.address,
+      pool.address,
+    );
 
     if (subsidyPricing) {
       await configureWithdrawalSubsidyManager(
@@ -299,9 +304,6 @@ export class PortalFactory {
         logger,
       );
     }
-
-    await pool.registerPortal(portal.address, { waitForReceipt: true });
-    logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
     const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({

@@ -7,11 +7,13 @@ import { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from '../abis
 export async function deployDepositSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
+  pool: EthAddress,
   portal: EthAddress,
   priceFeed: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode, [
     owner.toString(),
+    pool.toString(),
     portal.toString(),
     priceFeed.toString(),
   ]);

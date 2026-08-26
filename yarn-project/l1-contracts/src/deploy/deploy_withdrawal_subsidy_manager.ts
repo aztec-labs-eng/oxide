@@ -8,10 +8,12 @@ export async function deployWithdrawalSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
   portal: EthAddress,
+  pool: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode, [
     owner.toString(),
     portal.toString(),
+    pool.toString(),
   ]);
   return address;
 }

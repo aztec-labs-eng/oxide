@@ -7,13 +7,13 @@ import { PoolAbi, PoolBytecode } from '../abis/Pool.js';
 export async function deployPool(
   client: ExtendedViemWalletClient,
   rollup: EthAddress,
-  owner: EthAddress,
   accountRegistry: EthAddress,
+  portal: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [
     rollup.toString(),
-    owner.toString(),
     accountRegistry.toString(),
+    portal.toString(),
   ]);
   return address;
 }

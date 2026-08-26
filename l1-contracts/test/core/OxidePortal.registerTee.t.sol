@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Pool} from "@periphery/Pool.sol";
-import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
@@ -10,7 +8,6 @@ import {TestCertManager} from "@test/fixtures/TestCertManager.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
-import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Test, stdJson} from "forge-std/Test.sol";
@@ -128,7 +125,6 @@ contract OxidePortalRegisterTEETest is Test {
 
     portal = new OxidePortal(
       OWNER,
-      address(new Pool(IRollup(address(rollup)), OWNER, address(deployTestAccountRegistry(OWNER)))),
       OxidePortal.FpcFunding({funder: address(0xF9C), cut: 0}),
       testCertManager,
       INitroValidator(address(nitroValidator)),

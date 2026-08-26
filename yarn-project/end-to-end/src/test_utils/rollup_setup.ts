@@ -31,12 +31,10 @@ import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
-  PoolContract,
   deployAccountRegistryStack,
   OxidePortalContract,
   deployContract,
   deployFirstProverProofSubmitter,
-  deployPool,
 } from '@oxide/l1-contracts';
 
 import path from 'node:path';
@@ -85,8 +83,6 @@ export class RollupSetup {
     public readonly context: EndToEndContext,
     /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
     public readonly fundedAccounts: InitialAccountData[],
-    /** The suite's Pool; `PortalFactory` registers every portal on it. */
-    public readonly pool: PoolContract,
     /** The AccountRegistry backing the suite's SIPA records. */
     public readonly accountRegistry: EthAddress,
     /** The SIPAFactory every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
@@ -176,9 +172,8 @@ export class RollupSetup {
       5,
     );
     const { accountRegistry, sipaFactory } = await RollupSetup.deployAccountRegistryStackFor(ctx);
-    const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    return new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, sipaFactory, priceFeed, mode);
+    return new RollupSetup(ctx, fundedAccounts, accountRegistry, sipaFactory, priceFeed, mode);
   }
 
   private static async deployAccountRegistryStackFor(
@@ -196,24 +191,6 @@ export class RollupSetup {
       l1Client.account.address,
     );
     return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
-  }
-
-  private static async deployPoolFor(ctx: EndToEndContext, accountRegistry: EthAddress): Promise<PoolContract> {
-    const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const address = await deployPool(
-      l1Client,
-      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
-      EthAddress.fromString(l1Client.account.address),
-      accountRegistry,
-    );
-    return new PoolContract(l1Client, address);
-  }
-
-  /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's AccountRegistry.
-   */
-  deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, this.accountRegistry);
   }
 
   /**

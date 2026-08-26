@@ -34,7 +34,6 @@ export async function startWithdrawalProcessor(
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
-  const poolAddress = await portalContract.getPool();
   const teeSigner = await FleetSigner.connect(enclaveUrl, portalContract);
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
@@ -43,7 +42,7 @@ export async function startWithdrawalProcessor(
 
   const processor = await OxideTippedWithdrawalProcessor.create({
     node,
-    poolAddress,
+    poolAddress: publicConfig.pool,
     portalAddress: publicConfig.portal,
     subsidyManagerAddress: subsidyManager,
     plainWithdrawalExecutor: publicConfig.plainWithdrawalExecutor,

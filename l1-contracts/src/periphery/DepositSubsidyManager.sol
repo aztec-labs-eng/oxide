@@ -69,12 +69,12 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
   Config public $depositConfig;
 
-  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+  constructor(address _owner, address _pool, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
-    POOL = portal.POOL();
+    POOL = _pool;
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();

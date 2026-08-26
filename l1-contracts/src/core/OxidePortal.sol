@@ -52,9 +52,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice Reward Pool authorised to submit tipped withdrawals.
-  address public immutable POOL;
-
   /// @notice Receives the FPC funding cut skimmed from deposits and non-frozen withdrawals.
   address public immutable FPC_FUNDER;
 
@@ -122,7 +119,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   constructor(
     address _owner,
-    address _pool,
     FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
@@ -133,7 +129,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
-    POOL = _pool;
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
@@ -311,9 +306,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _runWithdraw(_args);
   }
 
-  /// @dev Body shared by the public `withdraw` (direct path) and `processWithdrawal` (Pool path).
-  ///      The direct-call rule is enforced at each external entrypoint, not here, so callers reach
-  ///      this helper only after the rule has been checked or bypassed by the Pool.
   function _runWithdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 netAfterTips) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
@@ -416,7 +408,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _runRefundFrozenNotes(_args);
   }
 
-  /// @dev Body shared by the public `refundFrozenNotes` (direct path) and `processWithdrawal` (Pool path).
   function _runRefundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
     internal
     returns (uint256 recipientAmount)
@@ -477,7 +468,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _runRefundFrozenDeposit(_args);
   }
 
-  /// @dev Body shared by the public `refundFrozenDeposit` (direct path) and `processWithdrawal` (Pool path).
   function _runRefundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
     internal
     returns (uint256 recipientAmount)
@@ -525,7 +515,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _runRefundUnprocessedDeposit(_args);
   }
 
-  /// @dev Body shared by the public `refundUnprocessedDeposit` (direct path) and `processWithdrawal` (Pool path).
   function _runRefundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
     internal
     returns (uint256 recipientAmount)
@@ -595,8 +584,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _assertTeeActive(signer);
   }
 
-  /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
-  // TODO(benesjan): make it clearer that this processes refunds as well.
+  /// @notice Finalizes an encoded withdrawal-shaped operation and returns its processor reward context.
   function processWithdrawal(bytes calldata _processData)
     external
     override(ITippedPortal)
@@ -750,8 +738,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     }
   }
 
-  function _enforceDirectCallRule(uint256 _processorTip) internal view {
-    require(msg.sender != POOL, Errors.OxidePortal__PoolMustUseDispatch());
+  function _enforceDirectCallRule(uint256 _processorTip) internal pure {
     require(_processorTip == 0, Errors.OxidePortal__DirectCallTipped());
   }
 

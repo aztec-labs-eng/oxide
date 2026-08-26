@@ -4,13 +4,12 @@ pragma solidity >=0.8.27;
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
-import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
@@ -22,8 +21,8 @@ IERC20 constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
 IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
 IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
-/// @notice Relays registry-deployed SIPA deposits into one registered Portal.
-contract Pool is Ownable, IDepositPool {
+/// @notice Relays registry-deployed SIPA deposits into one pinned Portal.
+contract Pool is IDepositPool {
   using SafeERC20 for IERC20;
 
   IRollup public immutable ROLLUP;
@@ -46,42 +45,30 @@ contract Pool is Ownable, IDepositPool {
   uint256 internal constant MAINNET_CHAIN_ID = 1;
   // ##################################
 
-  /// @notice The single Portal this Pool serves, set once via `registerPortal`.
-  ITippedPortal public $portal;
-  /// @notice Underlying ERC20 of `$portal`.
-  IERC20 public $token;
+  /// @notice The single Portal this Pool serves.
+  IOxidePortal public immutable PORTAL;
+  /// @notice Underlying ERC20 of `PORTAL`.
+  IERC20 public immutable TOKEN;
 
-  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
+  constructor(IRollup _rollup, address _accountRegistry, IOxidePortal _portal) {
     require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
     ACCOUNT_REGISTRY = _accountRegistry;
 
+    IERC20 token = _portal.UNDERLYING();
+    require(address(token) != address(0), Errors.Pool__InvalidToken());
+    PORTAL = _portal;
+    TOKEN = token;
+
+    // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
+    token.forceApprove(address(_portal), type(uint256).max);
+
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
       USDT.forceApprove(address(THREE_POOL), type(uint256).max);
     }
-  }
-
-  // ─── registration ───
-
-  /**
-   * @notice Bind the Pool's single Portal so processors and provers can target it. One-shot:
-   *         reverts if a Portal is already registered, if the Portal points at a different Pool,
-   *         or if it claims the zero token.
-   */
-  function registerPortal(ITippedPortal _portal) external onlyOwner {
-    IERC20 token = _portal.UNDERLYING();
-    require(address(token) != address(0), Errors.Pool__InvalidToken());
-    require(address($portal) == address(0), Errors.Pool__PortalAlreadyRegistered());
-    require(_portal.POOL() == address(this), Errors.Pool__WrongRewardPool());
-
-    $portal = _portal;
-    $token = token;
-
-    // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
-    token.forceApprove(address(_portal), type(uint256).max);
   }
 
   // ─── deposit flow ───
@@ -134,9 +121,8 @@ contract Pool is Ownable, IDepositPool {
     internal
     returns (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount)
   {
-    portal = IOxidePortalDeposit(address($portal));
-    require(address(portal) != address(0), Errors.Pool__PortalNotRegistered());
-    if (_tokenIn == $token) {
+    portal = IOxidePortalDeposit(address(PORTAL));
+    if (_tokenIn == TOKEN) {
       _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
       return (portal, _tokenIn, _amount);
     }
@@ -145,7 +131,7 @@ contract Pool is Ownable, IDepositPool {
     // a DAI Portal and if yes we swap to DAI.
     require(
       block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT))
-        && $token == DAI,
+        && TOKEN == DAI,
       Errors.Pool__NoPortalForToken(address(_tokenIn))
     );
     depositToken = DAI;

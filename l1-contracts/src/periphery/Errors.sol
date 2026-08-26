@@ -26,9 +26,6 @@ library Errors {
 
   // ── Pool ──
   error Pool__InvalidToken();
-  error Pool__PortalAlreadyRegistered();
-  error Pool__WrongRewardPool();
-  error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__CallerNotSIPA(address caller);

@@ -80,16 +80,15 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(approximateMinProfit, 0.1e18); // configured before the handover
   }
 
-  /// The Portal must be registered before the script gives up the Pool ownership that registration needs.
-  function test_runRegistersPortalThenRenouncesPoolOwnership() public {
+  function test_runBindsPoolToPortal() public {
     _prepareRun();
 
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
     Pool pool = Pool(d.pool);
-    assertEq(address(pool.$portal()), d.portal);
-    assertEq(address(pool.$token()), address(underlying));
-    assertEq(pool.owner(), address(0));
+    assertEq(address(pool.PORTAL()), d.portal);
+    assertEq(address(pool.TOKEN()), address(underlying));
+    assertEq(DepositSubsidyManager(d.depositSubsidyManager).POOL(), d.pool);
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

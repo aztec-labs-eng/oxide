@@ -15,7 +15,6 @@ import {
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
-  PoolContract,
   SIPAFactoryAbi,
   deployAccountRegistryStack,
   deployDepositFeeStore,
@@ -466,18 +465,10 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(
-    l1Client,
-    EthAddress.fromString(args.aztec.rollup),
-    owner,
-    EthAddress.fromString(registry),
-  );
-  const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    pool: depositPool,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
@@ -494,12 +485,18 @@ async function deployDepositL1(
     globalLimit: MAX_UINT256,
   });
 
+  const depositPool = await deployPool(
+    l1Client,
+    EthAddress.fromString(args.aztec.rollup),
+    EthAddress.fromString(registry),
+    portal.address,
+  );
+  const depositPoolAddress = depositPool.toString() as Address;
+
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
-  const pool = new PoolContract(l1Client, depositPool);
-  await pool.registerPortal(portal.address, { waitForReceipt: true });
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), args.priceFeed)
+    await deployDepositSubsidyManager(l1Client, owner, depositPool, EthAddress.fromString(portalAddress), args.priceFeed)
   ).toString() as Address;
   await waitForL1(
     l1Client,
