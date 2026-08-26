@@ -18,7 +18,7 @@ contract HashToG1Harness {
     return HashToG1.mapToCurve(u);
   }
 
-  function hashToField(bytes memory message, bytes memory dst) external view returns (uint256, uint256) {
+  function hashToField(bytes memory message, bytes memory dst) external pure returns (uint256, uint256) {
     return HashToG1.hashToField(message, dst);
   }
 }

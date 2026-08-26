@@ -12,7 +12,7 @@ import {ExpandMsgXmd, InvalidDst, OutputTooLong} from "@periphery/lib/rfc9380/Ex
  */
 /// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract ExpandMsgXmdHarness {
-  function expand(bytes memory message, bytes memory dst, uint256 lenInBytes) external view returns (bytes memory) {
+  function expand(bytes memory message, bytes memory dst, uint256 lenInBytes) external pure returns (bytes memory) {
     return ExpandMsgXmd.expand(message, dst, lenInBytes);
   }
 }
@@ -50,7 +50,7 @@ contract ExpandMsgXmdTest is Test {
   }
 
   /// @dev The tag is part of the preimage, so two tags must never give the same bytes.
-  function test_theTagSeparatesTheOutput() public view {
+  function test_theTagSeparatesTheOutput() public pure {
     bytes memory a = ExpandMsgXmd.expand("message", "TAG-A", 96);
     bytes memory b = ExpandMsgXmd.expand("message", "TAG-B", 96);
     assertNotEq(keccak256(a), keccak256(b), "the tag does not separate the output");
@@ -78,7 +78,7 @@ contract ExpandMsgXmdTest is Test {
   }
 
   /// @dev A 255-byte tag and a 255-block output are the largest inputs the library accepts.
-  function test_acceptsTheBoundaryInputs() public view {
+  function test_acceptsTheBoundaryInputs() public pure {
     bytes memory dst = new bytes(255);
     assertEq(ExpandMsgXmd.expand("message", dst, 96).length, 96, "255-byte tag");
     assertEq(ExpandMsgXmd.expand("message", "TAG", 255 * 32).length, 255 * 32, "255-block output");

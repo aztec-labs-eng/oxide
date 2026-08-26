@@ -57,7 +57,7 @@ library HashToG1 {
   }
 
   /// @notice Expand `message` into the two field elements the random-oracle suite maps.
-  function hashToField(bytes memory message, bytes memory dst) internal view returns (uint256, uint256) {
+  function hashToField(bytes memory message, bytes memory dst) internal pure returns (uint256, uint256) {
     bytes memory uniform = ExpandMsgXmd.expand(message, dst, 2 * L);
     return (_reduce(uniform, 0), _reduce(uniform, L));
   }
