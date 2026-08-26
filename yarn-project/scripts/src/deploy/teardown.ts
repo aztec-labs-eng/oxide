@@ -114,7 +114,7 @@ export async function teardown(args: readonly string[]): Promise<void> {
 
   // Clear the host-derived outputs (so the enclave step re-stages) and the version's L2 accounts (so
   // the next deploy provisions fresh ones). `--complete` also clears the host-independent L1/L2 outputs.
-  const keys: string[] = [...HOST_OUTPUT_KEYS, ...L2_ACCOUNT_KEYS];
+  const keys: string[] = [...HOST_OUTPUT_KEYS, ...L2_ACCOUNT_KEYS, 'fpc-funding-start-block'];
   if (a.complete) {
     keys.push(...L1_L2_OUTPUT_KEYS);
   }

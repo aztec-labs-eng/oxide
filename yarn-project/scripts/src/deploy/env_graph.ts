@@ -27,7 +27,7 @@ const resolverApply: Preconditions = ({ env }) => [
 ];
 
 const PER_VERSION =
-  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer (?:seed|apply)(?: |$)|env (?:fund|uniswap-pool|fund-fpc|publish)$|resolver cutover$)/;
+  /^(protocol (?:seed|deploy|import|teardown)(?: |$)|relayer (?:seed|apply)(?: |$)|env (?:fund|uniswap-pool|fund-fpc|publish)(?: |$)|resolver cutover$)/;
 
 export type Inverse = string | { none: string } | { missing: string };
 export type Interaction = 'automatic' | 'interactive' | 'manual';
@@ -242,7 +242,7 @@ const ROWS: Row[] = [
   [
     'env:fund-fpc',
     ['relayer:apply', 'env:uniswap-pool'],
-    'env fund-fpc',
+    'env fund-fpc --wait-minutes 0',
     { none: 'a mint, a swap and an L2 claim' },
     'none',
   ],

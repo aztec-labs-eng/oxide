@@ -126,8 +126,9 @@ only to its funding node. `--plan` needs no key; apply reads `FUNDER_KEY` from t
 aggregate plus gas, and refuses production.
 
 `fund-fpc` tops the version's FPCFunder up and waits for a relayer to swap the balance into fee juice,
-so `oxide relayer apply` must have run for the same version. `--wait-minutes` defaults to 10 and the
-bounty ramps over 24h, so a deferred swap wants more; `--wait-minutes 0` tops up and returns.
+so `oxide relayer apply` must have run for the same version. Environment apply uses `--wait-minutes 0`:
+it persists the starting L1 block, tops up, and continues without treating the 24-hour bounty ramp as
+a deployment failure. Re-run the printed command later to find an already-emitted event and claim it.
 EOF
 }
 

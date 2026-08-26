@@ -8,13 +8,6 @@ completed successfully.
 
 ## Open
 
-### Reconcile FPC funding latency with automated apply
-
-The testnet FPC caller bounty ramps for up to 24 hours, while `env:fund-fpc` waits ten minutes by
-default. A full automated apply can therefore stop even when the pool, relayer, and funding route are
-healthy. Make this node explicitly resumable/non-blocking, provide a deliberate initial bounty policy,
-or persist enough progress that the graph can report `waiting` instead of `failed`.
-
 ### Fail fast on unusable GitHub Packages credentials
 
 The image scripts check only that `GITHUB_PACKAGES_TOKEN` is non-empty. A placeholder, expired token, or
@@ -177,6 +170,10 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- Environment apply runs FPC funding in explicit non-blocking mode. It persists the pre-mint L1 block,
+  tops up the FPCFunder, and continues without mistaking the 24-hour bounty ramp for failure. A later
+  `fund-fpc` run resumes from that block, finds swaps emitted while no command was watching, claims the
+  L2 deposit, and clears the progress marker.
 - The registrar handler keeps Lambda initialization minimal and dynamically loads its AWS and Aztec
   runtime graph after invocation begins. It sends the launch-hook heartbeat before loading heavy
   dependencies, retains resumable registration, and caches imports across warm retries. A local cold

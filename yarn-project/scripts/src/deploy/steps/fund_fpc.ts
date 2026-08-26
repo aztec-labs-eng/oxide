@@ -18,6 +18,7 @@ const FPC_FUNDER_TOKENS = 100n;
 const SWAP_POLL_MS = 10_000;
 
 const POOL_NOT_INITIALIZED = '0x486aa307';
+const FUNDING_START_BLOCK_KEY = 'fpc-funding-start-block';
 
 export interface FundFpcOpts {
   env: Env;
@@ -51,7 +52,14 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
-  const startBlock = await publicClient.getBlockNumber();
+  const recordedStartBlock = await state.getParam(FUNDING_START_BLOCK_KEY);
+  const startBlock = recordedStartBlock
+    ? parseStartBlock(recordedStartBlock, state.versionParam(FUNDING_START_BLOCK_KEY))
+    : await publicClient.getBlockNumber();
+  if (!plan && !recordedStartBlock) {
+    // Persist before minting so a crash or non-blocking apply can resume across an already-emitted event.
+    await state.putParam(FUNDING_START_BLOCK_KEY, startBlock.toString());
+  }
 
   const decimals = await publicClient.readContract({
     address: token as Address,
@@ -103,7 +111,8 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
   }
 
   if (opts.waitMinutes === 0) {
-    console.error(`FPCFunder funded for '${version}'. Not waiting for the swap.`);
+    console.error(`FPCFunder funded for '${version}'. Swap settlement remains pending from L1 block ${startBlock}.`);
+    console.error(`Resume later: oxide env fund-fpc --env ${env} --version ${version} --wait-minutes 1440`);
     return;
   }
 
@@ -131,7 +140,15 @@ export async function fundFpc(opts: FundFpcOpts): Promise<void> {
     l2Beneficiary,
     deposit,
   );
+  await state.deleteParam(FUNDING_START_BLOCK_KEY);
   console.error(`FPC beneficiary ${l2Beneficiary.toString()} funded with fee juice for '${version}'.`);
+}
+
+function parseStartBlock(raw: string, location: string): bigint {
+  if (!/^[0-9]+$/.test(raw)) {
+    throw new Error(`${location} must be an unsigned L1 block number, got '${raw}'.`);
+  }
+  return BigInt(raw);
 }
 
 async function reportSwapability(

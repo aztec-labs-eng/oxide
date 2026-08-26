@@ -74,6 +74,7 @@ describe('the environment graph', () => {
     const fundFpc = ENV_GRAPH.find(n => n.id === 'env:fund-fpc')!;
     expect(fundFpc.needs).toContain('relayer:apply');
     expect(fundFpc.needs).toContain('env:uniswap-pool');
+    expect(fundFpc.commandFor('staging', 'v4')).toBe('oxide env fund-fpc --env staging --version v4 --wait-minutes 0');
   });
 
   it('serializes Uniswap pool creation after every earlier protocol-deployer transaction', () => {
