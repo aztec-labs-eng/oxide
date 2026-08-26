@@ -3,8 +3,8 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {P} from "@periphery/lib/bn254/Fp.sol";
-import {HashToG1, NonCanonicalFieldElement} from "@periphery/lib/bn254/HashToG1.sol";
+import {NonCanonicalInput, P} from "@periphery/lib/bn254/Fp.sol";
+import {HashToG1} from "@periphery/lib/bn254/HashToG1.sol";
 
 /**
  * @notice Tests hash-to-curve against the published gnark-crypto vectors and against the TypeScript reference.
@@ -84,7 +84,7 @@ contract HashToG1Test is Test {
   }
 
   function test_mapToCurveRejectsNonCanonicalInput() public {
-    vm.expectRevert(abi.encodeWithSelector(NonCanonicalFieldElement.selector, P));
+    vm.expectRevert(abi.encodeWithSelector(NonCanonicalInput.selector, P));
     harness.mapToCurve(P);
   }
 

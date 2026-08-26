@@ -2,10 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {ExpandMsgXmd} from "../rfc9380/ExpandMsgXmd.sol";
-import {Fp, P} from "./Fp.sol";
+import {Fp, P, requireCanonicalFp} from "./Fp.sol";
 
-/// @dev A field element handed to `mapToCurve` is not reduced modulo `P`.
-error NonCanonicalFieldElement(uint256 u);
 /// @dev The square root of `g(x3)` does not exist, which the Shallue-van de Woestijne map forbids.
 error MapToCurveFailed(uint256 u);
 /// @dev The two mapped points cancelled, so the hash produced the point at infinity.
@@ -70,7 +68,7 @@ library HashToG1 {
    * test and the root, where the RFC uses a Legendre symbol and then a square root.
    */
   function mapToCurve(uint256 u) internal view returns (uint256[2] memory) {
-    if (u >= P) revert NonCanonicalFieldElement(u);
+    requireCanonicalFp(u);
 
     uint256 tv1 = mulmod(mulmod(u, u, P), C1, P);
     uint256 tv2 = addmod(1, tv1, P);

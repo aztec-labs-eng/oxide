@@ -7,12 +7,25 @@ uint256 constant R = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f
 error ModExpFailed();
 error UnsupportedFrobeniusPower();
 error InverseOfZero();
+<<<<<<< HEAD
+=======
+/// @dev An input is not a canonical field element.
+>>>>>>> 7f42251d (t)
 error NonCanonicalInput(uint256 value);
 
 function requireCanonicalFr(uint256 value) pure {
   if (value >= R) revert NonCanonicalInput(value);
 }
 
+<<<<<<< HEAD
+=======
+/// @dev Reject a value that is not the unique representative of its base field class.
+function requireCanonicalFp(uint256 value) pure {
+  if (value >= P) revert NonCanonicalInput(value);
+}
+
+/// @title The BN254 base field, Fp.
+>>>>>>> 7f42251d (t)
 library Fp {
   uint256 private constant SQRT_EXPONENT = 0x0c19139cb84c680a6e14116da060561765e05aa45a1c72a34f082305b61f3f52;
 
