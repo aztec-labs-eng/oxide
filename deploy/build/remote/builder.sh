@@ -6,9 +6,9 @@
 # tears everything down.
 #
 # Required env: GIT_SHA, EXPECTED_DIGEST, REPO_HTTPS_URL, TOKEN_PARAM, TOOLCHAIN_SCRIPT,
-# MISSING_IMAGES_SPEC (possibly empty), TEE_CACHE_URI, AZTEC_VERSION, FOUNDRY_VERSION. The instance
-# IMAGE_DOCKERFILES_SPEC, BUILD_TEE_BASE. The instance role must allow the token read, ECR push,
-# and CloudWatch log delivery.
+# MISSING_IMAGES_SPEC (possibly empty), TEE_CACHE_URI, HOST_ARTIFACTS_CACHE_URI, AZTEC_VERSION,
+# FOUNDRY_VERSION, IMAGE_DOCKERFILES_SPEC, BUILD_TEE_BASE. The instance role must allow the token
+# read, ECR push, and CloudWatch log delivery.
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -19,7 +19,7 @@ export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-10}"
 log() { echo "== $* ==" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM TOOLCHAIN_SCRIPT TEE_CACHE_URI AZTEC_VERSION FOUNDRY_VERSION BUILD_TEE_BASE; do
+for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM TOOLCHAIN_SCRIPT TEE_CACHE_URI HOST_ARTIFACTS_CACHE_URI AZTEC_VERSION FOUNDRY_VERSION BUILD_TEE_BASE; do
   [ -n "${!var:-}" ] || die "builder: missing required env ${var}."
 done
 [ "${MISSING_IMAGES_SPEC+x}" = x ] || die "builder: missing required env MISSING_IMAGES_SPEC."
@@ -101,6 +101,68 @@ OXIDE_TEE_CACHE_FROM="$(jq -r '."tee-base".from // empty' <<<"$CACHE_CONFIG")"
 OXIDE_TEE_CACHE_TO="$(jq -r '."tee-base".to // empty' <<<"$CACHE_CONFIG")"
 export OXIDE_TEE_CACHE_FROM OXIDE_TEE_CACHE_TO
 
+# Docker can reuse the compiled workspace layers from its registry cache, but it still checksums
+# every COPY source first. A clean checkout intentionally lacks generated Noir artifacts and L1 ABI
+# bindings, so cache those build-context inputs separately under a digest of only the sources and
+# toolchain versions that produce them. Unrelated application/deploy changes keep this key stable.
+host_artifacts_digest() {
+  {
+    printf '%s\n' 'oxide-host-artifacts-v1'
+    printf 'node=%s\naztec=%s\nfoundry=%s\n' "$(node --version)" "$AZTEC_VERSION" "$FOUNDRY_VERSION"
+    git ls-tree -r HEAD -- \
+      deploy/build/repo.sh \
+      noir-projects \
+      l1-contracts \
+      yarn-project/l1-contracts \
+      yarn-project/noir-contracts.js \
+      yarn-project/package.json \
+      yarn-project/yarn.lock \
+      yarn-project/.yarnrc.yml \
+      yarn-project/tsconfig.base.json
+  } | sha256sum | awk '{print $1}'
+}
+
+restore_host_artifacts() {
+  local image="$1" container
+  docker pull "$image" >/dev/null
+  # A dedicated cache image is FROM scratch and deliberately has no runtime command. `docker create`
+  # only needs a placeholder command so its filesystem can be copied; the container is never run.
+  container="$(docker create "$image" /bin/true)"
+  mkdir -p \
+    noir-projects \
+    yarn-project/l1-contracts/src/abis \
+    yarn-project/noir-contracts.js/src \
+    yarn-project/noir-contracts.js/artifacts
+  docker cp "${container}:/repo/noir-projects/." noir-projects/
+  docker cp "${container}:/repo/yarn-project/l1-contracts/src/abis/." yarn-project/l1-contracts/src/abis/
+  docker cp "${container}:/repo/yarn-project/noir-contracts.js/src/." yarn-project/noir-contracts.js/src/
+  docker cp "${container}:/repo/yarn-project/noir-contracts.js/artifacts/." yarn-project/noir-contracts.js/artifacts/
+  docker cp "${container}:/repo/yarn-project/noir-contracts.js/codegenCache.json" \
+    yarn-project/noir-contracts.js/codegenCache.json
+  docker rm "$container" >/dev/null
+}
+
+ensure_host_artifacts() {
+  local digest tag image repo
+  digest="$(host_artifacts_digest)"
+  tag="host-artifacts-v1-${digest}"
+  image="${HOST_ARTIFACTS_CACHE_URI}:${tag}"
+  repo="${HOST_ARTIFACTS_CACHE_URI##*/}"
+  if aws ecr describe-images --repository-name "$repo" --image-ids "imageTag=${tag}" >/dev/null 2>&1; then
+    log "  host artifacts: restore ${image}"
+    restore_host_artifacts "$image"
+    return
+  fi
+
+  log "  host artifacts: cache miss ${tag}; compiling once"
+  ./deploy/build/repo.sh
+  docker buildx build \
+    --builder "$BUILDER" --platform "${OXIDE_IMAGE_PLATFORM:-linux/amd64}" \
+    --provenance=false --sbom=false --push \
+    -f deploy/build/remote/host-artifacts.Dockerfile -t "$image" .
+  log "  host artifacts: published ${image}"
+}
+
 declare -A dockerfiles=()
 IFS=',' read -r -a dockerfile_pairs <<<"$IMAGE_DOCKERFILES_SPEC"
 for pair in "${dockerfile_pairs[@]}"; do
@@ -144,6 +206,9 @@ tasks=()
 tasks+=("${image_names[@]}")
 width="${OXIDE_BUILD_IMAGE_CONCURRENCY:-6}"
 [[ "$width" =~ ^[1-9][0-9]*$ ]] || die "OXIDE_BUILD_IMAGE_CONCURRENCY must be a positive integer."
+if [ "${#image_names[@]}" -gt 0 ]; then
+  ensure_host_artifacts
+fi
 log "5/7 direct image build (${#tasks[@]} task(s), concurrency ${width}; no host compile)"
 failures=()
 for ((offset = 0; offset < ${#tasks[@]}; offset += width)); do

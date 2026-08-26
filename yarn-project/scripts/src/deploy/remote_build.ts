@@ -75,6 +75,7 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
       IMAGE_DOCKERFILES_SPEC: images.map(([name]) => `${name}=${dockerfiles.get(name)!}`).join(','),
       BUILD_TEE_BASE: String(!only || only.includes('tee-base')),
       TEE_CACHE_URI: teeUri,
+      HOST_ARTIFACTS_CACHE_URI: registrarUri,
       OXIDE_BUILDER_INSTANCE_PROFILE: instanceProfile,
     },
   });

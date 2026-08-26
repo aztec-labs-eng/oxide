@@ -6,6 +6,7 @@
 #
 # Required env (from remote_build.ts): ENV_NAME, GIT_SHA, EXPECTED_DIGEST, IMAGES_SPEC (name=uri,…),
 # IMAGE_DOCKERFILES_SPEC (name=repo-relative-path,…), BUILD_TEE_BASE, TEE_CACHE_URI,
+# HOST_ARTIFACTS_CACHE_URI,
 # OXIDE_BUILDER_INSTANCE_PROFILE (a pre-provisioned instance profile: SSM core, the token parameter
 # read+delete, ECR push to the target repos, CloudWatch log delivery).
 #
@@ -22,7 +23,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # shellcheck source=../util/lib.sh
 source "${REPO_ROOT}/deploy/util/lib.sh"
 
-for var in ENV_NAME GIT_SHA EXPECTED_DIGEST BUILD_TEE_BASE TEE_CACHE_URI OXIDE_BUILDER_INSTANCE_PROFILE; do
+for var in ENV_NAME GIT_SHA EXPECTED_DIGEST BUILD_TEE_BASE TEE_CACHE_URI HOST_ARTIFACTS_CACHE_URI OXIDE_BUILDER_INSTANCE_PROFILE; do
   [ -n "${!var:-}" ] || oxide::die "remote-build: missing required env ${var}."
 done
 [ "${IMAGES_SPEC+x}" = x ] || oxide::die "remote-build: missing required env IMAGES_SPEC."
@@ -178,6 +179,7 @@ AWS_DEFAULT_REGION='${AWS_DEFAULT_REGION}' \
   ENV_NAME='${ENV_NAME}' TOKEN_PARAM='${TOKEN_PARAM}' IMAGES_SPEC='${IMAGES_SPEC}' \
   IMAGE_DOCKERFILES_SPEC='${IMAGE_DOCKERFILES_SPEC}' BUILD_TEE_BASE='${BUILD_TEE_BASE}' \
   MISSING_IMAGES_SPEC='${MISSING_IMAGES_SPEC}' TEE_CACHE_URI='${TEE_CACHE_URI}' \
+  HOST_ARTIFACTS_CACHE_URI='${HOST_ARTIFACTS_CACHE_URI}' \
   AZTEC_VERSION='${AZTEC_VERSION}' FOUNDRY_VERSION='${FOUNDRY_VERSION}' \
   TOOLCHAIN_SCRIPT="\$WORK/toolchain.sh" \
   bash "\$WORK/builder.sh"
