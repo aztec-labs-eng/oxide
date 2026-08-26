@@ -72,9 +72,14 @@ system Ruby YAML parser. Both paths emit JSON and validate it with `jq`.
 every image to the env's ECR repos under the content tag, so deploys from any machine find them
 already present. The instance is requested with plain AWS CLI calls — no runner fleet — shipped the
 build over SSM, streamed back through the SSM CloudWatch log group, and terminated on exit (a
-shutdown fuse self-terminates a leaked builder). The local half of a laptop deploy stays local:
-`oxide build --host-only` for the host artifacts and `oxide build --images-only --only tee-base` for
-the enclave cache warm.
+shutdown fuse self-terminates a leaked builder). The local host-artifact build stays local. The
+remote build also exports the source-only TEE base, so portal-bound enclave stamping imports that
+cache and only builds the final environment-specific layers locally.
+
+Every source image exports a maximal BuildKit cache to its existing ECR repository under an
+immutable `buildcache-v1-<source-digest>` tag. A builder imports the newest retained cache and never
+overwrites it; repositories retain the ten newest cache generations. Partial retries build only
+missing application images, while still ensuring the TEE source cache exists.
 
 The builder's instance profile (`oxide-builder-<env>`) is provisioned by the world `pre` root, which
 publishes its name at the `shared/builder/instance-profile-name` parameter; setting

@@ -50,6 +50,17 @@ locals {
     rules = [
       {
         rulePriority = 1
+        description  = "Retain the ten newest immutable BuildKit caches."
+        selection = {
+          tagStatus     = "tagged"
+          tagPrefixList = ["buildcache-v1-"]
+          countType     = "imageCountMoreThan"
+          countNumber   = 10
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
         description  = "Prune untagged images older than ${var.untagged_retention_days} days."
         selection = {
           tagStatus   = "untagged"

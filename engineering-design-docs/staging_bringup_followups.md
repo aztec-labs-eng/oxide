@@ -29,10 +29,6 @@ not be rerun merely to prepare teardown.
 
 The throwaway remote builder currently starts from stock Ubuntu 24.04 and installs Docker, Buildx, AWS CLI, Node, Go `yq`, Foundry, Aztec, and native build packages on every invocation. Build an immutable versioned builder AMI out of band, pin every tool version, validate the normal cold-checkout preflight, and publish its regional AMI ID through an account-level SSM parameter. The image must contain no credentials, repository checkout, secrets, or build output; retain stock-Ubuntu bootstrap only as an explicit recovery path.
 
-### Export BuildKit cache and remote-build the TEE source base
-
-Add authenticated BuildKit registry cache import and export for trusted Oxide ECR repositories using `mode=max` and immutable source or toolchain cache keys. Image digests remain the deployment boundary; cache metadata is acceleration only. Once deploy-time enclave construction imports the same cache, build the source-only TEE runtime base remotely while retaining portal-bound EIF layers and measurement verification locally. Prove reproducibility across separate clean builders before enabling this by default.
-
 ### Promote the TEE host AMI to shared regional substrate
 
 The Nitro host recipe contains no environment secret, application artifact, portal address, chain identifier, or version identifier. Move its Image Builder recipe, roles, and versioned AMI publication into out-of-band regional account substrate, publish the approved AMI ID through shared SSM, and keep environment teardown unable to deregister it. Record provenance and validation, retain prior approved versions for rollback, and use private AMI sharing or regional copies across accounts and regions.
@@ -133,6 +129,10 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- Remote builds import the newest retained BuildKit cache and export `mode=max` caches under immutable
+  source-digest tags. Partial retries build only missing images. The remote builder now exports the
+  TEE source-only runtime base, while local portal stamping imports it and retains local EIF
+  measurement verification. ECR retains only the ten newest cache generations per repository.
 - `4c3e50d0` adds `env purge-secret-residue` as the final destroy step. It force-deletes only exact,
   Terraform-tagged secrets for an ephemeral environment and waits until AWS releases every name.
 - `7ba241e6` revokes only tracked environment workload grants from retained protocol and resolver keys

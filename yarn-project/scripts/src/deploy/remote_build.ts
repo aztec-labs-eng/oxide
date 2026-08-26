@@ -31,15 +31,22 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
   const resolver = ResolverState.forEnv(env);
   // The tee sidecar repos are env-shared parameters; the version on this handle is never read.
   const shared = ProtocolVersionState.forEnv(env, 'unused');
+  const [teeUri, proxyUri, routerUri, registrarUri, resolverUri, accountUri, relayerUri] = await Promise.all([
+    shared.ecrTeeUri(),
+    shared.ecrProxyUri(),
+    shared.ecrRouterUri(),
+    shared.ecrRegistrarUri(),
+    resolver.ecrResolverServiceUri(),
+    profile.deploysAccountAbstraction ? resolver.ecrAccountServiceUri() : Promise.resolve(''),
+    profile.requiresRelayer ? resolver.ecrRelayerUri() : Promise.resolve(''),
+  ]);
   const images: [name: string, uri: string][] = [
-    ['tee-proxy', await shared.ecrProxyUri()],
-    ['tee-router', await shared.ecrRouterUri()],
-    ['tee-registrar', await shared.ecrRegistrarUri()],
-    ['resolver-service', await resolver.ecrResolverServiceUri()],
-    ...(profile.deploysAccountAbstraction
-      ? ([['account-service', await resolver.ecrAccountServiceUri()]] as [string, string][])
-      : []),
-    ...(profile.requiresRelayer ? ([['relayer', await resolver.ecrRelayerUri()]] as [string, string][]) : []),
+    ['tee-proxy', proxyUri],
+    ['tee-router', routerUri],
+    ['tee-registrar', registrarUri],
+    ['resolver-service', resolverUri],
+    ...(accountUri ? ([['account-service', accountUri]] as [string, string][]) : []),
+    ...(relayerUri ? ([['relayer', relayerUri]] as [string, string][]) : []),
   ];
 
   // world pre provisions the profile and publishes its name; an explicit env value overrides.
@@ -55,6 +62,7 @@ export async function runRemote(argv: readonly string[]): Promise<void> {
       GIT_SHA: current.commit,
       EXPECTED_DIGEST: current.digest,
       IMAGES_SPEC: images.map(([name, uri]) => `${name}=${uri}`).join(','),
+      TEE_CACHE_URI: teeUri,
       OXIDE_BUILDER_INSTANCE_PROFILE: instanceProfile,
     },
   });

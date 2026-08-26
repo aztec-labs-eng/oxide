@@ -5,18 +5,20 @@
 # (deploy/build/remote-build.sh) provisions the instance, ships this script, streams the output, and
 # tears everything down.
 #
-# Required env: GIT_SHA, EXPECTED_DIGEST, REPO_HTTPS_URL, TOKEN_PARAM, IMAGES_SPEC (name=uri,…),
-# AZTEC_VERSION, FOUNDRY_VERSION. The instance role must allow: the token parameter read, ECR auth +
-# push to the target repos, and CloudWatch log delivery for SSM output.
+# Required env: GIT_SHA, EXPECTED_DIGEST, REPO_HTTPS_URL, TOKEN_PARAM,
+# MISSING_IMAGES_SPEC (possibly empty), TEE_CACHE_URI, AZTEC_VERSION, FOUNDRY_VERSION. The instance
+# role must allow the token read, ECR push, and CloudWatch log delivery.
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 export HOME="${HOME:-/root}"
+export AWS_RETRY_MODE="${AWS_RETRY_MODE:-adaptive}"
+export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-10}"
 
 log() { echo "== $* ==" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM IMAGES_SPEC AZTEC_VERSION FOUNDRY_VERSION; do
+for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM TEE_CACHE_URI AZTEC_VERSION FOUNDRY_VERSION; do
   [ -n "${!var:-}" ] || die "builder: missing required env ${var}."
 done
 
@@ -65,7 +67,7 @@ export GITHUB_PACKAGES_TOKEN="$TOKEN"
 git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
 git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:" --add
 
-log "3/6 Checkout ${GIT_SHA}"
+log "3/7 Checkout ${GIT_SHA}"
 mkdir -p /build && cd /build
 git init -q oxide && cd oxide
 git remote add origin "$REPO_HTTPS_URL"
@@ -75,28 +77,83 @@ git checkout -q FETCH_HEAD
 # Fail explicitly if the cold builder ever loses a prerequisite needed before the build starts.
 yq -e -o=json '.' infra/environments.yaml | jq -e . >/dev/null
 
-IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
-image_names=()
-for pair in "${pairs[@]}"; do
-  image_names+=("${pair%%=*}")
-done
-ONLY_IMAGES="$(IFS=,; printf '%s' "${image_names[*]}")"
+log "4/7 BuildKit registry cache"
+REGISTRY="${TEE_CACHE_URI%/*}"
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+BUILDER=oxide-remote-builder
+docker buildx inspect "$BUILDER" >/dev/null 2>&1 \
+  || docker buildx create --name "$BUILDER" --driver docker-container --use >/dev/null
+docker buildx inspect "$BUILDER" --bootstrap >/dev/null
+export OXIDE_BUILDX_BUILDER="$BUILDER"
 
-log "4/6 oxide build (host artifacts + ${#image_names[@]} source-only images)"
+CACHE_CONFIG='{}'
+CACHE_TARGETS=()
+prepare_cache() {
+  local name="$1" uri="$2" repo tag current previous_tag from="" to=""
+  [ "${uri%/*}" = "$REGISTRY" ] || die "cache repository ${uri} is outside builder registry ${REGISTRY}."
+  repo="${uri##*/}"
+  tag="buildcache-v1-${EXPECTED_DIGEST}"
+  current="${uri}:${tag}"
+  if aws ecr describe-images --repository-name "$repo" --image-ids "imageTag=${tag}" >/dev/null 2>&1; then
+    from="$current"
+  else
+    previous_tag="$(aws ecr describe-images --repository-name "$repo" --filter tagStatus=TAGGED --output json \
+      | jq -r '[.imageDetails[] | . as $image | .imageTags[]? | select(startswith("buildcache-v1-")) |
+          {tag:., pushed:$image.imagePushedAt}] | sort_by(.pushed) | last | .tag // empty')"
+    [ -z "$previous_tag" ] || from="${uri}:${previous_tag}"
+    to="$current"
+  fi
+  CACHE_CONFIG="$(jq -c --arg name "$name" --arg from "$from" --arg to "$to" \
+    '. + {($name): ({from:$from,to:$to} | with_entries(select(.value != "")))}' <<<"$CACHE_CONFIG")"
+  CACHE_TARGETS+=("${name}=${current}")
+  log "  ${name}: import=${from:-cold} export=${to:-already-present}"
+}
+
+prepare_cache tee-base "$TEE_CACHE_URI"
+missing_pairs=()
+if [ -n "${MISSING_IMAGES_SPEC:-}" ]; then
+  IFS=',' read -r -a missing_pairs <<<"$MISSING_IMAGES_SPEC"
+fi
+image_names=()
+for pair in "${missing_pairs[@]}"; do
+  name="${pair%%=*}"
+  uri="${pair#*=}"
+  prepare_cache "$name" "$uri"
+  image_names+=("$name")
+done
+ONLY_IMAGES="tee-base"
+[ "${#image_names[@]}" -eq 0 ] || ONLY_IMAGES="tee-base,$(IFS=,; printf '%s' "${image_names[*]}")"
+export OXIDE_BUILD_CACHE_CONFIG="$CACHE_CONFIG"
+OXIDE_TEE_CACHE_FROM="$(jq -r '."tee-base".from // empty' <<<"$CACHE_CONFIG")"
+OXIDE_TEE_CACHE_TO="$(jq -r '."tee-base".to // empty' <<<"$CACHE_CONFIG")"
+export OXIDE_TEE_CACHE_FROM OXIDE_TEE_CACHE_TO
+
+log "5/7 oxide build (TEE base + ${#image_names[@]} missing source images, concurrency ${OXIDE_BUILD_IMAGE_CONCURRENCY:-6})"
 export OXIDE_BUILD_IMAGE_CONCURRENCY="${OXIDE_BUILD_IMAGE_CONCURRENCY:-6}"
 ./oxide build --only "$ONLY_IMAGES"
 
-log "5/6 Digest check"
+log "6/7 Digest check and image push"
 DIGEST="$(jq -r .digest .oxide-build/digest.json)"
 [ "$DIGEST" = "$EXPECTED_DIGEST" ] \
   || die "built digest ${DIGEST} does not match the expected ${EXPECTED_DIGEST} — the checkout differs from the caller's tree."
 
-log "6/6 Push images"
-for pair in "${pairs[@]}"; do
+for pair in "${missing_pairs[@]}"; do
   name="${pair%%=*}"
   uri="${pair#*=}"
   LOCAL_IMAGE="oxide-${name}:${DIGEST}" REMOTE_URI="$uri" TAG="$DIGEST" FORCE=false \
     bash deploy/build/push-image.sh
+done
+
+log "7/7 Verify immutable registry caches"
+for target in "${CACHE_TARGETS[@]}"; do
+  name="${target%%=*}"
+  current="${target#*=}"
+  repo="${current%:*}"
+  repo="${repo##*/}"
+  tag="${current##*:}"
+  aws ecr describe-images --repository-name "$repo" --image-ids "imageTag=${tag}" >/dev/null \
+    || die "BuildKit did not publish expected cache ${current}."
+  log "  ${name}: ${current}"
 done
 
 log "remote build complete: ${DIGEST}"

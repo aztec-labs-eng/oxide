@@ -33,9 +33,16 @@ SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 
 # rewrite-timestamp needs a docker-container builder: the default docker driver silently skips
 # the rewrite when layers come from the daemon's cache.
-BUILDER_NAME=oxide-tee-builder
+BUILDER_NAME="${OXIDE_BUILDX_BUILDER:-oxide-tee-builder}"
 docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1 \
     || docker buildx create --name "${BUILDER_NAME}" --driver docker-container >/dev/null
+
+CACHE_FROM_ARGS=()
+[ -z "${OXIDE_TEE_CACHE_FROM:-}" ] \
+  || CACHE_FROM_ARGS=(--cache-from "type=registry,ref=${OXIDE_TEE_CACHE_FROM}")
+CACHE_TO_ARGS=()
+[ -z "${OXIDE_TEE_CACHE_TO:-}" ] \
+  || CACHE_TO_ARGS=(--cache-to "type=registry,ref=${OXIDE_TEE_CACHE_TO},mode=max,image-manifest=true,oci-mediatypes=true")
 
 if [ "$BASE_ONLY" = true ]; then
   # No -t and no --output: the result only has to land in the builder's cache. SOURCE_DATE_EPOCH
@@ -47,6 +54,8 @@ if [ "$BASE_ONLY" = true ]; then
       --secret "id=github_packages_token,env=GITHUB_PACKAGES_TOKEN" \
       --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
       --provenance=false --sbom=false \
+      ${CACHE_FROM_ARGS[@]+"${CACHE_FROM_ARGS[@]}"} \
+      ${CACHE_TO_ARGS[@]+"${CACHE_TO_ARGS[@]}"} \
       --target runtime-base \
       -f "${SCRIPT_DIR}/Dockerfile" \
       "${REPO_ROOT}"
@@ -70,6 +79,7 @@ docker buildx build \
     --build-arg "ROLLUP_VERSION=${ROLLUP_VERSION}" \
     --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
     --provenance=false --sbom=false \
+    ${CACHE_FROM_ARGS[@]+"${CACHE_FROM_ARGS[@]}"} \
     --output "type=docker,rewrite-timestamp=true" \
     -t "${IMAGE_TAG}" \
     -f "${SCRIPT_DIR}/Dockerfile" \

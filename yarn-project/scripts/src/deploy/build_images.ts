@@ -83,12 +83,74 @@ interface BuildTask {
   argv: readonly string[];
 }
 
-function dockerBuildTask(repoRoot: string, spec: ImageSpec, digest: string, epoch: string): BuildTask {
+export interface RegistryCache {
+  from?: string;
+  to?: string;
+}
+
+export function parseRegistryCaches(raw: string | undefined): Record<string, RegistryCache> {
+  if (!raw) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('OXIDE_BUILD_CACHE_CONFIG must be valid JSON.');
+  }
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') {
+    throw new Error('OXIDE_BUILD_CACHE_CONFIG must be an object keyed by image name.');
+  }
+  const caches: Record<string, RegistryCache> = {};
+  for (const [name, value] of Object.entries(parsed)) {
+    if (!value || Array.isArray(value) || typeof value !== 'object') {
+      throw new Error(`OXIDE_BUILD_CACHE_CONFIG.${name} must be an object.`);
+    }
+    const candidate = value as Record<string, unknown>;
+    for (const key of Object.keys(candidate)) {
+      if (key !== 'from' && key !== 'to') {
+        throw new Error(`OXIDE_BUILD_CACHE_CONFIG.${name}.${key} is not supported.`);
+      }
+    }
+    const from = candidate.from;
+    const to = candidate.to;
+    if (from !== undefined && (typeof from !== 'string' || !from)) {
+      throw new Error(`OXIDE_BUILD_CACHE_CONFIG.${name}.from must be a non-empty string.`);
+    }
+    if (to !== undefined && (typeof to !== 'string' || !to)) {
+      throw new Error(`OXIDE_BUILD_CACHE_CONFIG.${name}.to must be a non-empty string.`);
+    }
+    caches[name] = { from: from as string | undefined, to: to as string | undefined };
+  }
+  return caches;
+}
+
+export function dockerBuildTask(
+  repoRoot: string,
+  spec: ImageSpec,
+  digest: string,
+  epoch: string,
+  cache?: RegistryCache,
+): BuildTask {
+  const useBuildx = Boolean(cache?.from || cache?.to);
+  const command = useBuildx ? ['docker', 'buildx', 'build'] : ['docker', 'build'];
+  if (useBuildx) {
+    const builder = process.env.OXIDE_BUILDX_BUILDER;
+    if (!builder) {
+      throw new Error(`registry cache requested for ${spec.name}, but OXIDE_BUILDX_BUILDER is unset.`);
+    }
+    command.push('--builder', builder, '--load');
+    if (cache?.from) {
+      command.push('--cache-from', `type=registry,ref=${cache.from}`);
+    }
+    if (cache?.to) {
+      command.push('--cache-to', `type=registry,ref=${cache.to},mode=max,image-manifest=true,oci-mediatypes=true`);
+    }
+  }
   return {
     label: spec.name,
     argv: [
-      'docker',
-      'build',
+      ...command,
       '--platform',
       process.env.OXIDE_IMAGE_PLATFORM ?? 'linux/amd64',
       '--provenance=false',
@@ -151,6 +213,7 @@ export async function buildImages(repoRoot: string, digest: string, only?: reado
 
   const env: NodeJS.ProcessEnv = { ...process.env, GITHUB_PACKAGES_TOKEN: requirePackagesToken() };
   const epoch = sourceDateEpoch(repoRoot);
+  const caches = parseRegistryCaches(process.env.OXIDE_BUILD_CACHE_CONFIG);
 
   const tasks: BuildTask[] = [];
   if (warmBase) {
@@ -163,7 +226,7 @@ export async function buildImages(repoRoot: string, digest: string, only?: reado
       process.stderr.write(`[${spec.name}] ${localImage(spec.name, digest)} already built — skipping.\n`);
       continue;
     }
-    tasks.push(dockerBuildTask(repoRoot, spec, digest, epoch));
+    tasks.push(dockerBuildTask(repoRoot, spec, digest, epoch, caches[spec.name]));
   }
   if (tasks.length === 0) {
     return;

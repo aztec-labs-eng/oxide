@@ -5,6 +5,7 @@
 # amd64 machine — builds run native instead of emulated, on as many cores as the type buys.
 #
 # Required env (from remote_build.ts): ENV_NAME, GIT_SHA, EXPECTED_DIGEST, IMAGES_SPEC (name=uri,…),
+# TEE_CACHE_URI,
 # OXIDE_BUILDER_INSTANCE_PROFILE (a pre-provisioned instance profile: SSM core, the token parameter
 # read+delete, ECR push to the target repos, CloudWatch log delivery).
 #
@@ -21,7 +22,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # shellcheck source=../util/lib.sh
 source "${REPO_ROOT}/deploy/util/lib.sh"
 
-for var in ENV_NAME GIT_SHA EXPECTED_DIGEST IMAGES_SPEC OXIDE_BUILDER_INSTANCE_PROFILE; do
+for var in ENV_NAME GIT_SHA EXPECTED_DIGEST IMAGES_SPEC TEE_CACHE_URI OXIDE_BUILDER_INSTANCE_PROFILE; do
   [ -n "${!var:-}" ] || oxide::die "remote-build: missing required env ${var}."
 done
 command -v aws >/dev/null 2>&1 || oxide::die "aws not found on PATH."
@@ -41,20 +42,21 @@ SSM_LOG_GROUP="/aws/ssm/AWS-RunShellScript"
 
 # Content-addressed idempotence: when every image for the digest is already in ECR there is nothing
 # for a builder to do, so a re-run (an env apply resume, a repeated node) launches no instance.
-if [ "${FORCE:-false}" != true ]; then
-  ALL_PRESENT=true
-  IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
-  for pair in "${pairs[@]}"; do
-    uri="${pair#*=}"
-    if ! oxide::ecr_tag_exists "${uri##*/}" "$EXPECTED_DIGEST"; then
-      ALL_PRESENT=false
-      break
-    fi
-  done
-  if [ "$ALL_PRESENT" = true ]; then
-    oxide::log "All images for ${EXPECTED_DIGEST} already in ECR — nothing to build."
-    exit 0
+MISSING_PAIRS=()
+IFS=',' read -r -a pairs <<<"$IMAGES_SPEC"
+for pair in "${pairs[@]}"; do
+  uri="${pair#*=}"
+  if [ "${FORCE:-false}" = true ] || ! oxide::ecr_tag_exists "${uri##*/}" "$EXPECTED_DIGEST"; then
+    MISSING_PAIRS+=("$pair")
   fi
+done
+MISSING_IMAGES_SPEC="$(IFS=,; printf '%s' "${MISSING_PAIRS[*]}")"
+TEE_CACHE_TAG="buildcache-v1-${EXPECTED_DIGEST}"
+TEE_CACHE_PRESENT=false
+oxide::ecr_tag_exists "${TEE_CACHE_URI##*/}" "$TEE_CACHE_TAG" && TEE_CACHE_PRESENT=true
+if [ "${#MISSING_PAIRS[@]}" -eq 0 ] && [ "$TEE_CACHE_PRESENT" = true ] && [ "${FORCE:-false}" != true ]; then
+  oxide::log "All images and the TEE source cache for ${EXPECTED_DIGEST} already exist — nothing to build."
+  exit 0
 fi
 
 for t in jq git; do
@@ -155,7 +157,8 @@ trap 'rm -rf "\$WORK"' EXIT
 printf '%s' '${BUILDER_B64}' | base64 -d > "\$WORK/builder.sh"
 AWS_DEFAULT_REGION='${AWS_DEFAULT_REGION}' \
   GIT_SHA='${GIT_SHA}' EXPECTED_DIGEST='${EXPECTED_DIGEST}' REPO_HTTPS_URL='${REPO_HTTPS_URL}' \
-  TOKEN_PARAM='${TOKEN_PARAM}' IMAGES_SPEC='${IMAGES_SPEC}' \
+  ENV_NAME='${ENV_NAME}' TOKEN_PARAM='${TOKEN_PARAM}' IMAGES_SPEC='${IMAGES_SPEC}' \
+  MISSING_IMAGES_SPEC='${MISSING_IMAGES_SPEC}' TEE_CACHE_URI='${TEE_CACHE_URI}' \
   AZTEC_VERSION='${AZTEC_VERSION}' FOUNDRY_VERSION='${FOUNDRY_VERSION}' \
   bash "\$WORK/builder.sh"
 WRAP

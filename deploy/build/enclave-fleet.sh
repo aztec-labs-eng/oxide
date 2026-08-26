@@ -70,6 +70,17 @@ if all_present; then
   [[ "$EIF_SHA" =~ ^[0-9a-f]{64}$ ]] \
     || die "s3://${EIF_BUCKET}/${EIF_S3_KEY} has no sha256 metadata (got '${EIF_SHA}'); rebuild with FORCE=true rather than reusing an unverifiable EIF."
 else
+  TEE_CACHE_TAG="$(aws ecr describe-images --repository-name "${TEE_URI##*/}" --filter tagStatus=TAGGED --output json 2>/dev/null \
+    | jq -r '[.imageDetails[] | . as $image | .imageTags[]? | select(startswith("buildcache-v1-")) |
+        {tag:., pushed:$image.imagePushedAt}] | sort_by(.pushed) | last | .tag // empty' || true)"
+  if [ -n "$TEE_CACHE_TAG" ]; then
+    export OXIDE_TEE_CACHE_FROM="${TEE_URI}:${TEE_CACHE_TAG}"
+    oxide::with_retry oxide::ecr_login "$TEE_URI"
+    log "== Import remote TEE source cache (${OXIDE_TEE_CACHE_FROM}) =="
+  else
+    log "== No remote TEE source cache found; the portal stamp will build cold =="
+  fi
+
   log "== Stamp enclave image (portal layers over the pre-warmed base) =="
   "${REPO_ROOT}/enclave/build.sh"
 
