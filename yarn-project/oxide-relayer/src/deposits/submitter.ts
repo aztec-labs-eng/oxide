@@ -178,12 +178,11 @@ export class DepositSweepSubmitter {
       }
     }
 
-    if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
+    if (!pools.match(known.depositPool).inScope) {
       this.log.info('Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
         depositPool: known.depositPool.toString().toLowerCase(),
-        depositFeeStore: known.depositFeeStore.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
@@ -258,7 +257,6 @@ export class DepositSweepSubmitter {
             depositSubsidyManager: this.deps.depositSubsidyManager,
           },
           { sentToken: target.token, portalToken: this.deps.portalToken },
-          known.depositFeeStore,
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;
@@ -431,7 +429,6 @@ export class DepositSweepSubmitter {
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),
-        depositFeeStore: known.depositFeeStore.toString(),
         resweepable: known.resweepable,
       },
       sweepArgs: {

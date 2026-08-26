@@ -1,9 +1,7 @@
-// Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// deposit subsidy manager's gas-priced top-up, both quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
+import { DEPOSIT_FEE, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 
@@ -21,22 +19,10 @@ export interface DepositRewardTokens {
 }
 
 /**
- * Reward a sweep would pay the relayer, denominated in the Portal underlying. The fee comes from the SIPA's own store
- * — third-party stores can serve a different value than the canonical constant — and the subsidy from the configured
- * manager.
+ * Estimate the relayer reward in the Portal underlying from the protocol fee and configured subsidy manager.
  */
-export async function estimateDepositReward(
-  deps: DepositRewardDeps,
-  tokens: DepositRewardTokens,
-  depositFeeStore: EthAddress,
-): Promise<bigint> {
-  const fee = await deps.publicClient.readContract({
-    address: depositFeeStore.toString(),
-    abi: DepositFeeStoreAbi,
-    functionName: 'depositFee',
-    args: [tokens.portalToken.toString()],
-  });
-
+export async function estimateDepositReward(deps: DepositRewardDeps, tokens: DepositRewardTokens): Promise<bigint> {
+  const fee = DEPOSIT_FEE;
   const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
   const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
 

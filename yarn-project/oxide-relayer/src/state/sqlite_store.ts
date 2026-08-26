@@ -212,10 +212,10 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, implementation, intent_hash, intent_payload,
-            recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable, created_at, updated_at
+            recovery_address, rollup_version, deposit_pool, resweepable, created_at, updated_at
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sipa) DO UPDATE SET
           registry = excluded.registry,
           sipa_broadcaster = excluded.sipa_broadcaster,
@@ -227,7 +227,6 @@ export class SqliteStateStore implements StateStore {
           recovery_address = excluded.recovery_address,
           rollup_version = excluded.rollup_version,
           deposit_pool = excluded.deposit_pool,
-          deposit_fee_store = excluded.deposit_fee_store,
           resweepable = excluded.resweepable,
           updated_at = excluded.updated_at
       `,
@@ -242,7 +241,6 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(sipa.recoveryAddress),
       sipa.rollupVersion.toString(),
       normalizeAddress(sipa.depositPool),
-      normalizeAddress(sipa.depositFeeStore),
       sipa.resweepable ? 1 : 0,
       createdAt,
       now,
@@ -656,7 +654,6 @@ export class SqliteStateStore implements StateStore {
         recovery_address TEXT NOT NULL,
         rollup_version TEXT NOT NULL,
         deposit_pool TEXT NOT NULL,
-        deposit_fee_store TEXT NOT NULL,
         resweepable INTEGER NOT NULL,
         retired_at TEXT,
         created_at TEXT NOT NULL,
@@ -766,7 +763,6 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
-    depositFeeStore: EthAddress.fromString(stringField(row, 'deposit_fee_store')),
     resweepable: numberField(row, 'resweepable') !== 0,
     retiredAt: dateField(row, 'retired_at', { optional: true }),
     sipa: EthAddress.fromString(stringField(row, 'sipa')),

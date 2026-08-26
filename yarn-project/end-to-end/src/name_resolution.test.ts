@@ -70,7 +70,7 @@ describe('name resolution', () => {
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
-    const { depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
+    const { depositPoolAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
       await deployResolverStack({
         deployerWallet,
         publicClient,
@@ -85,7 +85,6 @@ describe('name resolution', () => {
       user,
       registryAddress,
       depositPoolAddress,
-      depositFeeStoreAddress,
       resolverUrl: RESOLVER_URL,
     });
 
@@ -131,7 +130,6 @@ describe('name resolution', () => {
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,
-      depositFeeStoreAddress,
       true,
     );
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [

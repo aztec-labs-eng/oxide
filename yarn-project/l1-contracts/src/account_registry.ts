@@ -33,7 +33,6 @@ export type ResolverOperatorArg = {
   l2Address: Hex;
   url: string;
   oxidePortal: Address;
-  depositFeeStore: Address;
 };
 export type NameClaimTypedDataArgs = {
   chainId: bigint | number;
@@ -149,13 +148,13 @@ export async function readResolverOperator(
   accountRegistry: Address,
   resolverOperator: Address,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, l2Address, url, oxidePortal, depositFeeStore] = (await publicClient.readContract({
+  const [publicKey, l2Address, url, oxidePortal] = (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'resolverOperators',
     args: [resolverOperator],
-  } as any)) as [K1PointArg, Hex, string, Address, Address];
-  return { publicKey, l2Address, url, oxidePortal, depositFeeStore };
+  } as any)) as [K1PointArg, Hex, string, Address];
+  return { publicKey, l2Address, url, oxidePortal };
 }
 
 /// Create or replace the caller's resolver-operator record — an upsert keyed by msg.sender. Discovery is via

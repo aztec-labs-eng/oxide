@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
@@ -18,7 +16,6 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     AccountRegistry.ResolverOperator memory stored = registry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
     assertEq(stored.oxidePortal, address(depositPool));
-    assertEq(address(stored.depositFeeStore), address(depositFeeStore));
     assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
@@ -57,7 +54,6 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     updated.url = "https://new.example.com";
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
     updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION + 1));
-    updated.depositFeeStore = new DepositFeeStore();
     updated.publicKey = AccountRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(registry));
@@ -70,7 +66,6 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     assertEq(stored.url, updated.url);
     assertEq(stored.l2Address, updated.l2Address);
     assertEq(stored.oxidePortal, updated.oxidePortal);
-    assertEq(address(stored.depositFeeStore), address(updated.depositFeeStore));
     assertEq(stored.publicKey.x, updated.publicKey.x);
     assertEq(stored.publicKey.y, updated.publicKey.y);
   }
@@ -101,15 +96,6 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
 
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountRegistry__EmptyOxidePortal.selector);
-    registry.updateResolverOperator(resolverOperator);
-  }
-
-  function test_updateResolverOperator_revertsOnEmptyDepositFeeStore() public {
-    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
-    resolverOperator.depositFeeStore = IDepositFeeStore(address(0));
-
-    vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountRegistry__EmptyDepositFeeStore.selector);
     registry.updateResolverOperator(resolverOperator);
   }
 

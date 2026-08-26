@@ -216,7 +216,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
         recoveryAddress.toString(),
         user.rollupVersion,
         resolverOperator.oxidePortal,
-        resolverOperator.depositFeeStore,
         true, // CCIP resolutions always produce resweepable SIPAs.
       ),
     ),
@@ -230,7 +229,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
       depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
-      depositFeeStore: EthAddress.fromString(resolverOperator.depositFeeStore),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

@@ -94,7 +94,6 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       recoveryAddress.toString() as Address,
       rollupVersion,
       resolverOperator.oxidePortal,
-      resolverOperator.depositFeeStore,
       note.resweepable,
     );
 

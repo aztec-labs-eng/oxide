@@ -5,8 +5,6 @@ import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deploym
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
   AccountRegistryAbi,
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
   deployAccountRegistryStack,
   deployContract,
   deployOxideAccountFactory,
@@ -31,8 +29,8 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 /**
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
- * ZKTranscriptLib, SIPAFactory + AccountRegistry + SIPAResolver wired as the registry's resolution module,
- * DepositFeeStore) on every deployment env, plus the ERC-4337 stack
+ * ZKTranscriptLib, SIPAFactory + AccountRegistry + SIPAResolver wired as the registry's resolution module)
+ * on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
  * version-scoped and deployed by the per-version `01-l1` step, not here.
@@ -131,8 +129,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
   await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
 
-  const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
-
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
@@ -165,7 +161,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster,
     accountFactory,
     resolverProofVerifier,
-    depositFeeStore,
     entryPoint,
     sipaFactory,
     sipaResolver,
@@ -173,9 +168,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   console.error(
-    `\nEnv contracts deployed: registry=${accountRegistry} registrationController=${registrationController} ` +
+      `\nEnv contracts deployed: registry=${accountRegistry} registrationController=${registrationController} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
-      `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
+      `resolverProofVerifier=${resolverProofVerifier} ` +
       `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
   );
 
@@ -261,8 +256,6 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
       'src/periphery/OxideAccountFactory.sol:OxideAccountFactory',
     );
   }
-  forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
-
   // RegistrationController: a plain (un-linked) contract holding the registration payment policy.
   if (contracts.registrationController) {
     forgeVerify(

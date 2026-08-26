@@ -17,8 +17,8 @@ import {SIPABase} from "./SIPABase.sol";
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
 /// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy.
 ///
-/// The immutable-args blob is `abi.encode(SIPABase.Args)` — six 32-byte words in this order:
-/// `intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable`. A client mirrors the
+/// The immutable-args blob is `abi.encode(SIPABase.Args)` — five 32-byte words in this order:
+/// `intentHash, recoveryAddress, rollupVersion, depositPool, resweepable`. A client mirrors the
 /// address as `predictDeterministicAddressWithImmutableArgs(implementation, blob, bytes32(0), sipaFactory)`.
 contract SIPAFactory {
   /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
@@ -39,13 +39,10 @@ contract SIPAFactory {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore,
     bool resweepable
   ) external view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
-      implementation,
-      _args(intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
-      bytes32(0)
+      implementation, _args(intentHash, recoveryAddress, rollupVersion, depositPool, resweepable), bytes32(0)
     );
   }
 
@@ -55,13 +52,10 @@ contract SIPAFactory {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore,
     bool resweepable
   ) external returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
-      implementation,
-      _args(intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
-      bytes32(0)
+      implementation, _args(intentHash, recoveryAddress, rollupVersion, depositPool, resweepable), bytes32(0)
     );
   }
 
@@ -71,7 +65,6 @@ contract SIPAFactory {
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
-    address depositFeeStore,
     bool resweepable
   ) private pure returns (bytes memory) {
     return abi.encode(
@@ -80,7 +73,6 @@ contract SIPAFactory {
         recoveryAddress: recoveryAddress,
         rollupVersion: rollupVersion,
         depositPool: IDepositPool(depositPool),
-        depositFeeStore: depositFeeStore,
         resweepable: resweepable
       })
     );

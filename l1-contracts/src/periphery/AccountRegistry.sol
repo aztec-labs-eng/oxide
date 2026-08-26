@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
@@ -45,7 +44,6 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
     bytes32 l2Address; // L2 account the resolver operator broadcasts SIPA notes from
     string url; // CCIP gateway URL of the operator's resolver service
     address oxidePortal;
-    IDepositFeeStore depositFeeStore;
   }
 
   mapping(address => User) public users; // account address => User
@@ -205,10 +203,6 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
 
     if (resolverOperator.oxidePortal == address(0)) {
       revert Errors.AccountRegistry__EmptyOxidePortal();
-    }
-
-    if (address(resolverOperator.depositFeeStore) == address(0)) {
-      revert Errors.AccountRegistry__EmptyDepositFeeStore();
     }
 
     if (resolverOperator.l2Address == bytes32(0)) {

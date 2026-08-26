@@ -6,7 +6,6 @@ import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
@@ -36,7 +35,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   // The registry's initial allowlisted funder (seeded as `FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
   uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
-  DepositFeeStore internal feeStore;
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
 
@@ -53,8 +51,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     _initialize();
-    feeStore = new DepositFeeStore();
-
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);
     accountRegistry.updateDomainOwner(regDomainOwner);
@@ -215,7 +211,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
         makeAddr("recovery"),
         ROLLUP_VERSION,
         address(pool),
-        address(feeStore),
         true
       )
     );
@@ -244,12 +239,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     DomainAuth memory domainAuth,
     SignedTerms memory signedTerms
   ) internal {
-    sipa.sweep(
-      address(underlying),
-      relayer,
-      address(depositSubsidyManager),
-      registrationData,
-      _regProofs(consentSig, domainAuth, signedTerms)
-    );
+    sipa.sweep(address(underlying), relayer, registrationData, _regProofs(consentSig, domainAuth, signedTerms));
   }
 }

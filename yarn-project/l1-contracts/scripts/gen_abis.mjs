@@ -27,7 +27,6 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
-  DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },

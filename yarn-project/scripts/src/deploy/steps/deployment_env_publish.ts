@@ -34,7 +34,6 @@ async function buildSharedConfig(state: DeploymentEnvState): Promise<SharedConfi
     paymaster: contracts.paymaster,
     accountFactory: contracts.accountFactory,
     resolverProofVerifier: contracts.resolverProofVerifier,
-    depositFeeStore: contracts.depositFeeStore,
     entryPoint: contracts.entryPoint,
     sipaFactory: contracts.sipaFactory,
     sipaResolver: contracts.sipaResolver,

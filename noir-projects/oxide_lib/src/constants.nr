@@ -86,9 +86,9 @@ pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 
 // SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
 // [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
-// payload byte length: [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,
+// payload byte length: [implementation, recovery_address, deposit_pool, resweepable,
 // intent_payload_bytes_len]. The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with,
 // packed into 31-byte field chunks. The largest current intent is registration (~1.1KB: a 288-byte record plus
 // three signed proofs), so 40 fields (1240 bytes) leaves headroom.
-pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 6;
+pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 5;
 pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 40;

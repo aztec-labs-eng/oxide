@@ -11,7 +11,6 @@ export interface SipaDeployArgs {
   recoveryAddress: Address;
   rollupVersion: bigint;
   depositPool: Address;
-  depositFeeStore: Address;
   resweepable: boolean;
 }
 
@@ -25,7 +24,6 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
       args.recoveryAddress,
       args.rollupVersion,
       args.depositPool,
-      args.depositFeeStore,
       args.resweepable,
     ],
   });
@@ -51,13 +49,12 @@ export async function predictSIPA(
   recoveryAddress: Address,
   rollupVersion: bigint,
   depositPool: Address,
-  depositFeeStore: Address,
   resweepable: boolean,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, resweepable],
   } as any)) as Address;
 }

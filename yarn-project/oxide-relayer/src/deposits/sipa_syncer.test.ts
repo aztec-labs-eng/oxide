@@ -27,7 +27,6 @@ const SIPA_FACTORY = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const RECOVERY = EthAddress.random();
 const POOL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 const TX_HASH = TxHash.random();
@@ -46,7 +45,6 @@ async function fakeTx(): Promise<Tx> {
     IMPLEMENTATION.toField(),
     RECOVERY.toField(),
     POOL.toField(),
-    FEE_STORE.toField(),
     new Fr(1n),
     new Fr(bytesLen),
     ...fields,
@@ -110,7 +108,6 @@ describe('SIPASyncer', () => {
         sipa: SIPA,
         implementation: IMPLEMENTATION,
         depositPool: POOL,
-        depositFeeStore: FEE_STORE,
         rollupVersion: 4n,
         resolver: RESOLVER,
         resweepable: true,
@@ -140,7 +137,7 @@ describe('SIPASyncer', () => {
       });
       await syncer.runOnce();
       // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositPool,
-      // depositFeeStore, resweepable].
+      // resweepable].
       const call = (publicClient.readContract as jest.Mock).mock.calls[0][0] as { args: unknown[] };
       expect((call.args[0] as string).toLowerCase()).toBe(IMPLEMENTATION.toString().toLowerCase());
       expect(call.args[1]).toBe(INTENT_HASH);

@@ -13,6 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Hex, TransactionReceipt } from 'viem';
 
+import { DEPOSIT_FEE } from '@oxide/l1-contracts';
+
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
@@ -24,7 +26,6 @@ const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const PORTAL = EthAddress.random();
 const POOL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
@@ -44,7 +45,6 @@ const KNOWN_SIPA: KnownSIPA = {
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: POOL,
-  depositFeeStore: FEE_STORE,
   resweepable: true,
   sipa: SIPA,
 };
@@ -70,7 +70,6 @@ interface FakeClientOpts {
   deployed?: boolean;
   swept?: boolean;
   rollupVersion?: number;
-  depositFee?: bigint;
   depositSubsidy?: bigint;
 }
 
@@ -90,9 +89,6 @@ function fakeClient(opts: FakeClientOpts = {}) {
       }
       if (args.functionName === 'rollupVersion') {
         return Promise.resolve(opts.rollupVersion ?? 4);
-      }
-      if (args.functionName === 'depositFee') {
-        return Promise.resolve(opts.depositFee ?? 0n);
       }
       if (args.functionName === 'depositSubsidy') {
         return Promise.resolve(opts.depositSubsidy ?? 0n);
@@ -446,8 +442,9 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
+      const priceOracle = fakePriceOracle({ usdPerWei: 3_000_000_000_000n });
 
-      await makeSubmitter(store, { l1, allowUnprofitable: false }).runOnce();
+      await makeSubmitter(store, { l1, priceOracle, allowUnprofitable: false }).runOnce();
 
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
@@ -474,14 +471,13 @@ describe('DepositSweepSubmitter', () => {
       expect(summary.submitted).toBe(1);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
       expect(priceOracle.weiToUSD).not.toHaveBeenCalled();
-      expect(client.readContract).not.toHaveBeenCalledWith(expect.objectContaining({ functionName: 'depositFee' }));
     });
   });
 
   it('submits when the sender-funded deposit fee covers oracle-priced gas', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const client = fakeClient({ depositFee: 2_000_000n });
+      const client = fakeClient();
       const l1 = fakeL1TxUtils();
       const config = makeConfig({ minProfit: 500_000n });
 
@@ -495,9 +491,9 @@ describe('DepositSweepSubmitter', () => {
   it('defers when oracle gas pricing makes the token reward unprofitable', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const client = fakeClient({ depositFee: 2_000_000n });
+      const client = fakeClient();
       const l1 = fakeL1TxUtils();
-      const priceOracle = fakePriceOracle({ usdPerWei: 3n });
+      const priceOracle = fakePriceOracle({ usdPerWei: 3_000_000_000_000n });
 
       await makeSubmitter(store, { client, l1, priceOracle, allowUnprofitable: false }).runOnce();
 
@@ -510,15 +506,14 @@ describe('DepositSweepSubmitter', () => {
   it('pins a maxFeePerGas above the network estimate when the reward affords more', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      // (2_000_000 fee - 500_000 minProfit) / 100_000 gas = 15, above the network's 10.
-      const client = fakeClient({ depositFee: 2_000_000n });
+      const client = fakeClient();
       const l1 = fakeL1TxUtils();
       const config = makeConfig({ minProfit: 500_000n });
 
       await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
 
       expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        maxFeePerGas: 15n,
+        maxFeePerGas: (DEPOSIT_FEE - 500_000n) / 100_000n,
         maxPriorityFeePerGas: 1n,
       });
     });
@@ -527,10 +522,9 @@ describe('DepositSweepSubmitter', () => {
   it('submits when fee plus subsidy clears the profit floor', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      // gas cost = 100_000 gas * 10 wei; fee + subsidy exceeds it without the unprofitable override.
-      const client = fakeClient({ depositFee: 800_000n, depositSubsidy: 400_000n });
+      const client = fakeClient({ depositSubsidy: 400_000n });
       const l1 = fakeL1TxUtils();
-      const config = makeConfig({ minProfit: 100_000n });
+      const config = makeConfig({ minProfit: DEPOSIT_FEE - 800_000n });
 
       const summary = await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
 

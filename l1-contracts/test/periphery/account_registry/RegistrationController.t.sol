@@ -61,7 +61,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
         Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
       )
     );
-    sipa.sweep(address(other), relayer, address(depositSubsidyManager), registrationData, _proofs(registrationData));
+    sipa.sweep(address(other), relayer, registrationData, _proofs(registrationData));
   }
 
   // ── floor ──

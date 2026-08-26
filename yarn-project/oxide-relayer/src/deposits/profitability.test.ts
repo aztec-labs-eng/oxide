@@ -1,5 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { DEPOSIT_FEE } from '@oxide/l1-contracts';
+
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit } from './profitability.js';
@@ -7,7 +9,6 @@ import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit }
 const PORTAL_TOKEN = EthAddress.random();
 const SENT_TOKEN = EthAddress.random();
 const PORTAL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
 const TOKENS = { sentToken: SENT_TOKEN, portalToken: PORTAL_TOKEN };
@@ -18,9 +19,6 @@ function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
     reads,
     readContract: jest.fn((call: { functionName: string; args: unknown[] }) => {
       reads.push(call);
-      if (call.functionName === 'depositFee') {
-        return Promise.resolve(opts.fee ?? 0n);
-      }
       if (call.functionName === 'depositSubsidy') {
         return Promise.resolve(opts.subsidy ?? 0n);
       }
@@ -38,28 +36,23 @@ function callArgs(client: any, functionName: string): unknown[] {
 }
 
 describe('estimateDepositReward', () => {
-  it('adds the granted subsidy to the store fee', async () => {
-    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+  it('adds the granted subsidy to the protocol fee', async () => {
+    const client = fakeClient({ subsidy: 400_000n });
     const reward = await estimateDepositReward(
       { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
       TOKENS,
-      FEE_STORE,
     );
-    expect(reward).toBe(500_000n);
+    expect(reward).toBe(DEPOSIT_FEE + 400_000n);
   });
 
-  // The Pool charges the fee on the post-swap amount but prices the subsidy on the route the sent token carries, so
-  // quoting both on the same token misprices every swapped deposit.
-  it('quotes the fee on the portal token and the subsidy on the sent token', async () => {
-    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+  it('quotes the subsidy on the sent token with the protocol fee', async () => {
+    const client = fakeClient({ subsidy: 400_000n });
     await estimateDepositReward(
       { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
       TOKENS,
-      FEE_STORE,
     );
 
-    expect(callArgs(client, 'depositFee')).toEqual([PORTAL_TOKEN.toString()]);
-    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), 100_000n]);
+    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), DEPOSIT_FEE]);
   });
 });
 

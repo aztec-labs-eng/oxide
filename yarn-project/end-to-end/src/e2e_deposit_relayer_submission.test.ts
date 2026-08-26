@@ -11,13 +11,12 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
   AccountRegistryAbi,
-  DepositFeeStoreAbi,
+  DEPOSIT_FEE,
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
   SIPAFactoryAbi,
   deployAccountRegistryStack,
-  deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
@@ -80,7 +79,6 @@ interface DeployedDepositL1 {
   registry: Address;
   sipaFactory: Address;
   depositPool: Address;
-  depositFeeStore: Address;
   portal: Address;
   resolverOperator: Address;
   depositSubsidyManager: Address;
@@ -208,7 +206,6 @@ describe('e2e_deposit_relayer_submission', () => {
             implementation,
             recoveryAddress,
             EthAddress.fromString(l1.depositPool),
-            EthAddress.fromString(l1.depositFeeStore),
             true, // Resweepable: the warm re-sweep below is the cheapest-path regime the gas constant prices.
             bytesLen,
             fields,
@@ -268,11 +265,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(receipt.to?.toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
         await expectContractCode(l1Client, known.sipa.toString());
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
-        const depositFee = await getContract({
-          address: l1.depositFeeStore,
-          abi: DepositFeeStoreAbi,
-          client: l1Client,
-        }).read.depositFee([l1.token]);
+        const depositFee = DEPOSIT_FEE;
         // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
         const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
           if (depositFee < SUBSIDY_MIN_PROFIT) {
@@ -465,8 +458,6 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositFeeStore = await deployDepositFeeStore(l1Client);
-  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
     owner,
     fpcFunder: EthAddress.random(),
@@ -522,7 +513,6 @@ async function deployDepositL1(
           // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
           // relayer's scope check must agree on it.
           oxidePortal: depositPoolAddress,
-          depositFeeStore: depositFeeStoreAddress,
         },
       ],
     }),
@@ -534,7 +524,6 @@ async function deployDepositL1(
     registry,
     sipaFactory,
     depositPool: depositPoolAddress,
-    depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,
     depositSubsidyManager,

@@ -7,6 +7,7 @@ import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {FeeLib} from "@periphery/FeeLib.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -34,7 +35,7 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_registersWritesRecordPaysFeeAndBridges() external {
     uint256 portalBefore = underlying.balanceOf(address(portal));
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = FeeLib.DEPOSIT_FEE;
 
     (SIPABase sipa,) = _sweepDefault();
 
@@ -114,14 +115,13 @@ contract RegisterTest is RegistrationTestBase {
         makeAddr("recovery"),
         ROLLUP_VERSION,
         address(pool),
-        address(feeStore),
         true
       )
     );
     underlying.mint(address(deposit), DEPOSIT);
 
     // Sweeping it forwards the funds as a plain deposit (no proofs consumed) and registers nothing.
-    deposit.sweep(address(underlying), relayer, address(depositSubsidyManager), registrationData, "");
+    deposit.sweep(address(underlying), relayer, registrationData, "");
     assertEq(accountRegistry.userByNameHash(NAME_HASH), address(0));
   }
 
@@ -215,9 +215,7 @@ contract RegisterTest is RegistrationTestBase {
         Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
       )
     );
-    sipa.sweep(
-      address(other), relayer, address(depositSubsidyManager), registrationData, _regProofs(consent, auth, _noTerms())
-    );
+    sipa.sweep(address(other), relayer, registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
   // ── name mismatch: a claim for one name cannot register another ──
@@ -302,7 +300,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, REGISTRATION_MIN, nextNonce++, _deadline());
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = FeeLib.DEPOSIT_FEE;
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
@@ -323,7 +321,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, 0, nextNonce++, _deadline());
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = FeeLib.DEPOSIT_FEE;
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
@@ -381,7 +379,7 @@ contract RegisterTest is RegistrationTestBase {
     SignedTerms memory terms =
       _signedTerms(NAME_HASH, defaultOwner, signedFee, REGISTRATION_MIN, nextNonce++, _deadline());
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = FeeLib.DEPOSIT_FEE;
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 

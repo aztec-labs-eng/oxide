@@ -196,14 +196,13 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
       resolverOperator.oxidePortal,
-      address(resolverOperator.depositFeeStore),
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
       true
     );
 
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the oxide portal or deposit fee store were updated in the
+    // resolver isn't watching. This could happen if the oxide portal were updated in the
     // AccountRegistry between the resolver's response and this resolution.
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 

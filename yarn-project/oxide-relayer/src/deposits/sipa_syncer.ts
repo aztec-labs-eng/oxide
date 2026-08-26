@@ -137,15 +137,13 @@ export class SIPASyncer {
     l2TxHash: string,
     index: number,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } =
-      broadcast;
+    const { implementation, recoveryAddress, depositPool, resweepable, intentData, proofs } = broadcast;
 
-    const match = pools.match(depositPool, depositFeeStore);
+    const match = pools.match(depositPool);
     if (!match.inScope) {
       this.log.debug('SIPA broadcast out of resolver scope', {
         event: 'sipa_broadcast_out_of_scope',
         depositPool: depositPool.toString().toLowerCase(),
-        depositFeeStore: depositFeeStore.toString().toLowerCase(),
         l2Block: Number(l2BlockNumber),
         l2TxHash,
       });
@@ -161,7 +159,6 @@ export class SIPASyncer {
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
       depositPool,
-      depositFeeStore,
       resweepable,
     });
 
@@ -176,7 +173,6 @@ export class SIPASyncer {
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
       depositPool,
-      depositFeeStore,
       resweepable,
       sipa,
     };
@@ -186,7 +182,6 @@ export class SIPASyncer {
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
       depositPool: depositPool.toString().toLowerCase(),
-      depositFeeStore: depositFeeStore.toString().toLowerCase(),
       recoveryAddress: recoveryAddress.toString().toLowerCase(),
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,

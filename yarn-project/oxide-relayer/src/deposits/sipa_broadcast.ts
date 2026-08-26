@@ -17,7 +17,6 @@ export interface BroadcastSIPA {
   implementation: EthAddress;
   recoveryAddress: EthAddress;
   depositPool: EthAddress;
-  depositFeeStore: EthAddress;
   resweepable: boolean;
   intentData: Hex;
   proofs: Hex;
@@ -40,7 +39,6 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
       implementation,
       recoveryAddress,
       depositPool,
-      depositFeeStore,
       resweepable,
       bytesLen,
       ...payloadFields
@@ -55,7 +53,6 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
         implementation: EthAddress.fromField(implementation),
         recoveryAddress: EthAddress.fromField(recoveryAddress),
         depositPool: EthAddress.fromField(depositPool),
-        depositFeeStore: EthAddress.fromField(depositFeeStore),
         resweepable: resweepable.toBigInt() === 1n,
         intentData,
         proofs,

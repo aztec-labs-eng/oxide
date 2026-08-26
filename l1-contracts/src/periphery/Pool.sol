@@ -7,7 +7,7 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {FeeLib} from "./FeeLib.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
@@ -79,26 +79,23 @@ contract Pool is IDepositPool {
   }
 
   /// @inheritdoc IDepositPool
-  function relayedDeposit(
-    address sentToken,
-    address relayer,
-    uint256 amount,
-    bytes32 recipientCommitment,
-    address depositFeeStore
-  ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
+  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 creditedAmount)
+  {
     _requireSIPACaller();
-    require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
     (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount) =
       _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
-    uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(depositToken);
-    require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
+    uint256 depositFee = FeeLib.DEPOSIT_FEE;
+    require(depositAmount > depositFee, Errors.Pool__DepositBelowFee(depositAmount, depositFee));
 
-    (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
+    (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - depositFee);
 
-    if (fee > 0) {
-      depositToken.safeTransfer(relayer, fee);
+    if (depositFee > 0) {
+      depositToken.safeTransfer(relayer, depositFee);
     }
   }
 

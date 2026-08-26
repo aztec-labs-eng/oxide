@@ -6,6 +6,7 @@ import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {FeeLib} from "@periphery/FeeLib.sol";
 
 /// @notice The permissionless one-transaction registration helper: it pulls the caller's tokens, deploys the
 ///         registration SIPA through the registry, and sweeps it with the caller as relayer. It holds no authority —
@@ -33,11 +34,9 @@ contract RegistrationRouterTest is RegistrationTestBase {
     p.recoveryAddress = makeAddr("recovery");
     p.rollupVersion = ROLLUP_VERSION;
     p.depositPool = address(pool);
-    p.depositFeeStore = address(feeStore);
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;
-    p.subsidyManager = address(depositSubsidyManager);
     p.registrationData = registrationData;
     p.consentSig = _consentSig(bootstrapKey, registrationData);
     p.domainAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
@@ -48,7 +47,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = FeeLib.DEPOSIT_FEE;
     uint256 callerBefore = underlying.balanceOf(caller);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 

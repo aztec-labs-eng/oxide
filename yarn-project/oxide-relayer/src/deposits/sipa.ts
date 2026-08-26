@@ -13,7 +13,6 @@ export interface SIPAConstructorArgs {
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
-  depositFeeStore: EthAddress;
   resweepable: boolean;
 }
 
@@ -30,7 +29,6 @@ export async function predictSIPA(
     args.recoveryAddress.toString(),
     args.rollupVersion,
     args.depositPool.toString(),
-    args.depositFeeStore.toString(),
     args.resweepable,
   );
   return EthAddress.fromString(address);

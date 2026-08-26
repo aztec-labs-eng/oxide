@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {FeeLib} from "@periphery/FeeLib.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -52,7 +52,7 @@ contract DeployOxideTest is OxidePortalBase {
       DepositSubsidyManager(d.depositSubsidyManager).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.25e18);
-    assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
+    assertEq(minFee, FeeLib.DEPOSIT_FEE);
     assertTrue(d.operationExecutor.code.length > 0);
     assertTrue(d.plainWithdrawalExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));

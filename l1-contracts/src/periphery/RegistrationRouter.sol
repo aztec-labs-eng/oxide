@@ -18,7 +18,7 @@ import {Errors} from "@periphery/Errors.sol";
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
-  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
+  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/resweepable), the funding token and amount,
   ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
   ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
   ///      revealed proofs.
@@ -26,11 +26,9 @@ contract RegistrationRouter {
     address recoveryAddress;
     uint256 rollupVersion;
     address depositPool;
-    address depositFeeStore;
     bool resweepable;
     address token;
     uint256 amount;
-    address subsidyManager;
     bytes registrationData;
     bytes consentSig;
     DomainAuth domainAuth;
@@ -53,14 +51,10 @@ contract RegistrationRouter {
         p.recoveryAddress,
         p.rollupVersion,
         p.depositPool,
-        p.depositFeeStore,
         p.resweepable
       );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
-    SIPABase(sipa)
-      .sweep(
-        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms)
-      );
+    SIPABase(sipa).sweep(p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));
   }
 }

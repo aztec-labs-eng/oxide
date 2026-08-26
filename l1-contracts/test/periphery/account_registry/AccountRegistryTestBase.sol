@@ -9,7 +9,6 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 
@@ -65,7 +64,6 @@ abstract contract AccountRegistryTestBase is Test {
   Resolver internal resolver;
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
-  DepositFeeStore internal depositFeeStore;
   OxideAccountFactory internal accountFactory;
 
   address internal registryOwner;
@@ -97,7 +95,6 @@ abstract contract AccountRegistryTestBase is Test {
 
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
-    depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
     sipaFactory = new SIPAFactory();
     // The registry ctor takes the initial resolver and the resolver ctor takes the registry, so the resolver is
@@ -186,7 +183,6 @@ abstract contract AccountRegistryTestBase is Test {
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
     resolverOperator.oxidePortal = address(depositPool);
-    resolverOperator.depositFeeStore = depositFeeStore;
   }
 
   function _registerDefaultResolverOperator() internal {

@@ -19,8 +19,6 @@ export {
   PoolBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
   DepositSubsidyManagerAbi,
   DepositSubsidyManagerBytecode,
   IDepositSubsidyManagerAbi,
@@ -41,7 +39,6 @@ export {
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
-  deployDepositFeeStore,
   deployNitroValidator,
   deployPool,
   deployFirstProverProofSubmitter,
@@ -63,6 +60,7 @@ export {
 } from './oxide_portal.js';
 export { PoolContract } from './pool.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
+export { DEPOSIT_FEE } from './fee.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

@@ -41,7 +41,6 @@ export interface DeploymentEnvContracts {
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
-  depositFeeStore: string;
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
@@ -311,17 +310,12 @@ export class DeploymentEnvState {
   getAccountRegistry(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-registry'));
   }
-  getDepositFeeStore(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('deposit-fee-store'));
-  }
-
   async getContracts(): Promise<DeploymentEnvContracts | undefined> {
     const [
       accountRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
-      depositFeeStore,
       entryPoint,
       sipaFactory,
       sipaResolver,
@@ -332,7 +326,6 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('paymaster')),
       this.getOptional(this.sharedParam('account-factory')),
       this.getOptional(this.sharedParam('resolver-proof-verifier')),
-      this.getOptional(this.sharedParam('deposit-fee-store')),
       this.getOptional(this.sharedParam('entry-point')),
       this.getOptional(this.sharedParam('sipa-factory')),
       this.getOptional(this.sharedParam('sipa-resolver')),
@@ -346,7 +339,6 @@ export class DeploymentEnvState {
       !paymaster ||
       !accountFactory ||
       !resolverProofVerifier ||
-      !depositFeeStore ||
       !entryPoint ||
       !sipaFactory ||
       !sipaResolver
@@ -358,7 +350,6 @@ export class DeploymentEnvState {
       paymaster,
       accountFactory,
       resolverProofVerifier,
-      depositFeeStore,
       entryPoint,
       sipaFactory,
       sipaResolver,
@@ -372,7 +363,6 @@ export class DeploymentEnvState {
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
-    await this.put(this.sharedParam('deposit-fee-store'), c.depositFeeStore);
     await this.put(this.sharedParam('entry-point'), c.entryPoint);
     await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
     await this.put(this.sharedParam('sipa-resolver'), c.sipaResolver);

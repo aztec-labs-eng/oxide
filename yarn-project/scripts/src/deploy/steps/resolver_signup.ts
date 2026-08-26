@@ -29,8 +29,8 @@ import type { StepOpts } from '../cli_args.js';
  * record to its real portal and L2 publishing account at cutover (another `updateResolverOperator` call);
  * the publishing account is version-scoped, so it is not known here.
  *
- * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
- * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
+ * `url` is the CCIP gateway template and `publicKey` is the resolver circuit key's public point.
+ * Idempotent: a no-op once a record
  * exists for the owner.
  *
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
@@ -45,11 +45,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
-  const [registry, depositFeeStore] = await Promise.all([state.getAccountRegistry(), state.getDepositFeeStore()]);
-  if (!registry || !depositFeeStore) {
-    throw new Error(
-      'no deployment-env AccountRegistry / DepositFeeStore recorded — run the deployment-env contracts step first.',
-    );
+  const registry = await state.getAccountRegistry();
+  if (!registry) {
+    throw new Error('no deployment-env AccountRegistry recorded — run the deployment-env contracts step first.');
   }
   const [chainId, l1RpcUrl, recordOwnerKey, circuitKey, serviceBase] = await Promise.all([
     state.chainId(),
@@ -72,13 +70,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     const url = ccipGatewayUrl(serviceBase);
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
-    console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
+    console.error(`Signing up resolver ${owner.address}: url=${url} (placeholder pool)`);
     await updateResolverOperator(wallet, publicClient, registry as Address, {
       publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
       oxidePortal: PLACEHOLDER_DEPOSIT_POOL as Address,
-      depositFeeStore: depositFeeStore as Address,
     });
     console.error('Resolver signup confirmed.');
   }

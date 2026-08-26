@@ -36,7 +36,6 @@ export interface SharedConfig {
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
-  depositFeeStore: string;
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
@@ -83,7 +82,6 @@ export function zeroShared(): SharedConfig {
     paymaster: ZERO_ADDRESS,
     accountFactory: ZERO_ADDRESS,
     resolverProofVerifier: ZERO_ADDRESS,
-    depositFeeStore: ZERO_ADDRESS,
     entryPoint: ZERO_ADDRESS,
     sipaFactory: ZERO_ADDRESS,
     sipaResolver: ZERO_ADDRESS,

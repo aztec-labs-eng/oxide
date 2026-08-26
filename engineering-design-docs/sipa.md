@@ -62,7 +62,6 @@ struct ResolverOperator {
     l2Address: bytes32, // L2 account the resolver operator broadcasts SIPA notes from
     url: string, // CCIP gateway URL of the operator's resolver service
     oxidePortal: address, // Routes deposits into the per-token portals and pays relayer rewards
-    depositFeeStore: address, // Store serving the flat protocol deposit fee
 }
 
 mapping(address => User) public users; // account address => User
@@ -128,7 +127,6 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
         recoveryAddress,
         user.rollupVersion,
         resolverOperator.oxidePortal,
-        resolverOperator.depositFeeStore,
         true // resweepable
     );
 
@@ -217,7 +215,6 @@ contract SIPABroadcaster {
         implementation: EthAddress, // the intent type (deposit, registration, ...)
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
-        deposit_fee_store: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
         intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS], // abi.encode(intentData, proofs), 31 bytes/field
@@ -227,7 +224,7 @@ contract SIPABroadcaster {
         // The relayer's intent: metadata plus the opaque payload, enqueued as a public call's arguments (short-lived DA
         // held until the tx finalizes), signalled by the SIPABroadcast public log.
         enqueue_sipa_broadcast_event(
-            [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, intent_payload_bytes_len],
+            [implementation, recovery_address, deposit_pool, resweepable, intent_payload_bytes_len],
             intent_payload,
         );
     }
@@ -248,7 +245,7 @@ A pool is a contract that coordinates tipped withdrawals and prover claims (see 
 
 The pool is pinned to a single rollup version.
 
-The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver service's trust model).
+The deposit fee is the immutable `FeeLib.DEPOSIT_FEE` protocol constant.
 
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee).
 
@@ -264,16 +261,11 @@ interface IDepositPool {
         address token,
         address relayer,
         uint256 amount,
-        bytes32 recipientCommitment,
-        address depositFeeStore
+        bytes32 recipientCommitment
     )
         external returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
     function rollupVersion() external view returns (uint256);
-}
-
-interface IDepositFeeStore {
-    function depositFee(address token) external view returns (uint256);
 }
 ```
 
@@ -288,7 +280,7 @@ It's a counterfactual contract predicted by the resolver service and deployed an
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the five creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
 SIPAs can be `resweepable` or not.
 A resweepable SIPA can be swept any number of times, while non-resweepable only once.
@@ -302,7 +294,6 @@ contract SIPA {
         address recoveryAddress;
         uint256 rollupVersion;
         IDepositPool depositPool;
-        address depositFeeStore;
         bool resweepable;
         // 0 for a plain deposit; else keccak256(registrationData) — see "Registration by deposit".
         bytes32 registration;
@@ -337,8 +328,7 @@ contract SIPA {
             token,
             relayer,
             balance,
-            args.recipientCommitment,
-            args.depositFeeStore
+            args.recipientCommitment
         );
 
         emit Sweep(index, creditedAmount);
@@ -396,7 +386,7 @@ The recipient recomputes the SIPA contract's create2 address from `(implementati
 - `implementation` — the intent type. A payment discovered through this note is the deposit intent, so the recipient uses the deployment-constant `DepositSIPA` implementation; the note therefore carries no implementation word. Self-initiated intents (registration, migration) are tracked locally by the initiating wallet, which already knows the implementation it built the intent with.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
-- `deposit_pool`, `deposit_fee_store` — deployment-constant, known to the recipient's wallet from config (the resolver operator's L1 registry entry for the deployment).
+- `deposit_pool` — deployment-constant, known from the resolver operator's L1 registry entry.
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
 These values, embedded as immutable args in the clone init code together with the fixed deployer and the intent `implementation`, determine the create2 address (the same computation the `SIPAFactory`'s `predictSIPA` performs during resolution).

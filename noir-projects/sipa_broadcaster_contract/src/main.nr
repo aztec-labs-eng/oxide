@@ -50,7 +50,6 @@ pub contract SIPABroadcaster {
         implementation: EthAddress,
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
-        deposit_fee_store: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
         intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS],
@@ -64,7 +63,6 @@ pub contract SIPABroadcaster {
             implementation,
             recovery_address,
             deposit_pool,
-            deposit_fee_store,
             resweepable,
             intent_payload_bytes_len,
         );

@@ -30,7 +30,6 @@ library Errors {
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__CallerNotSIPA(address caller);
   error Pool__MissingAccountRegistry();
-  error Pool__MissingDepositFeeStore();
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
 
@@ -53,7 +52,6 @@ library Errors {
   error AccountRegistry__NameHashAlreadyRegistered();
   error AccountRegistry__EmptyResolverOperatorURL();
   error AccountRegistry__EmptyOxidePortal();
-  error AccountRegistry__EmptyDepositFeeStore();
   error AccountRegistry__EmptyResolverOperatorL2Address();
   error AccountRegistry__UserNotFound();
   error AccountRegistry__DomainAuthExpired();

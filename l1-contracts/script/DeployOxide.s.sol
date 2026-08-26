@@ -11,7 +11,7 @@ import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {FeeLib} from "@periphery/FeeLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
@@ -160,7 +160,7 @@ contract DeployOxide is Script {
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.25e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", FeeLib.DEPOSIT_FEE))
       );
       // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {

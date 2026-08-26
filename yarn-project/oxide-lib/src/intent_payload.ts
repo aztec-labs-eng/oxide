@@ -9,9 +9,9 @@ import { SIPA_INTENT_BROADCAST_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS } fro
  * the abi-encoded `(intentData, proofs)` frame (see `encodeIntentPayload` in `@oxide/l1-contracts`) rides the enqueued
  * public call's arguments, which the node holds only until the tx finalizes, signalled by a `SIPABroadcast` public log.
  *
- * The enqueued `sipa_broadcast_event()` calldata is `[selector, ...metadata (6), ...payload (SIPA_INTENT_PAYLOAD_FIELDS)]`.
+ * The enqueued `sipa_broadcast_event()` calldata is `[selector, ...metadata (5), ...payload (SIPA_INTENT_PAYLOAD_FIELDS)]`.
  * The metadata is what the relayer predicts the SIPA address from plus the payload byte length:
- * `[implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, payload_bytes_len]`. This module owns
+ * `[implementation, recovery_address, deposit_pool, resweepable, payload_bytes_len]`. This module owns
  * only the generic bytes<->fields packing; it never inspects the intent.
  */
 

@@ -9,7 +9,6 @@ import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {IExtendedResolver} from "@periphery/interfaces/IExtendedResolver.sol";
 import {ISupportsInterface} from "@periphery/interfaces/ISupportsInterface.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 
 contract ResolverConstructionTest is AccountRegistryTestBase {
@@ -92,14 +91,13 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   /// @dev The deposit-intent SIPA for the canonical fixture's derived preimage under an explicit derivation state. A
   ///      CCIP resolution produces a `DepositSIPA` whose intentHash commits to the recipient commitment.
-  function _sipaWith(uint256 rollupVersion, address pool, address feeStore) internal view returns (address) {
+  function _sipaWith(uint256 rollupVersion, address pool) internal view returns (address) {
     return sipaFactory.predictSIPA(
       sipaFactory.depositSIPAImplementation(),
       keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
       FIXTURE_RECOVERY_ADDRESS,
       rollupVersion,
       pool,
-      feeStore,
       true
     );
   }
@@ -114,7 +112,7 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   /// @dev Response whose expected SIPA matches the canonical fixture state.
   function _response(Resolver.ResolutionPublicInputs memory resolution) internal view returns (bytes memory) {
-    return _response(resolution, _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
+    return _response(resolution, _sipaWith(ROLLUP_VERSION, address(depositPool)));
   }
 
   // ---------------------------------------------------------------------------
@@ -197,7 +195,7 @@ contract ResolutionTest is AccountRegistryTestBase {
     bytes memory result = resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
     address sipa = abi.decode(result, (address));
 
-    assertEq(sipa, _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
+    assertEq(sipa, _sipaWith(ROLLUP_VERSION, address(depositPool)));
 
     // The returned address is where the deposit actually lands.
     assertEq(
@@ -207,7 +205,6 @@ contract ResolutionTest is AccountRegistryTestBase {
         FIXTURE_RECOVERY_ADDRESS,
         ROLLUP_VERSION,
         address(depositPool),
-        address(depositFeeStore),
         true
       ),
       sipa
@@ -347,7 +344,6 @@ contract ResolutionTest is AccountRegistryTestBase {
       twoG,
       ROLLUP_VERSION,
       address(depositPool),
-      address(depositFeeStore),
       true
     );
     bytes memory result =
@@ -370,24 +366,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     vm.prank(resolverOperatorAddr);
     registry.updateResolverOperator(updated);
 
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(ROLLUP_VERSION, address(newPool), address(depositFeeStore));
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsWhenDepositFeeStoreRotatedAfterPrediction() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-
-    DepositFeeStore newFeeStore = new DepositFeeStore();
-    AccountRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.depositFeeStore = newFeeStore;
-    vm.prank(resolverOperatorAddr);
-    registry.updateResolverOperator(updated);
-
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(newFeeStore));
+    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool));
+    address live = _sipaWith(ROLLUP_VERSION, address(newPool));
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
@@ -402,8 +382,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     vm.prank(userAddr);
     registry.updateUserL2Address(USER_L2_ADDRESS, ROLLUP_VERSION + 1);
 
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore));
+    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool));
+    address live = _sipaWith(ROLLUP_VERSION + 1, address(depositPool));
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
@@ -411,7 +391,7 @@ contract ResolutionTest is AccountRegistryTestBase {
   // A tampered expected SIPA can only force a revert, never redirect the returned address.
   function test_resolveWithProof_revertsOnTamperedExpectedSIPA() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(ROLLUP_VERSION, address(depositPool));
     address tampered = makeAddr("tampered");
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, tampered, live));

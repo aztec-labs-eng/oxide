@@ -25,7 +25,6 @@ type ResolutionRow = {
   recipient_l2_address: string;
   rollup_version: string;
   deposit_pool: string;
-  deposit_fee_store: string;
   day: number;
   nonce: number;
   sipa_state: string;
@@ -40,7 +39,6 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
     depositPool: EthAddress.fromString(row.deposit_pool),
-    depositFeeStore: EthAddress.fromString(row.deposit_fee_store),
     sipa: EthAddress.fromString(row.sipa),
     day: row.day,
     nonce: row.nonce,
@@ -105,7 +103,6 @@ export class PgResolverStore implements ResolverStore {
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
         deposit_pool TEXT NOT NULL,
-        deposit_fee_store TEXT NOT NULL,
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted')),
@@ -146,8 +143,8 @@ export class PgResolverStore implements ResolverStore {
     await this.pool.query({
       text: `
         INSERT INTO resolutions (sipa, recipient_commitment, shared_secret_salt, recovery_address, recipient_l2_address,
-          rollup_version, deposit_pool, deposit_fee_store, day, nonce, sipa_state, broadcast_tx_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unfunded', NULL)
+          rollup_version, deposit_pool, day, nonce, sipa_state, broadcast_tx_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
           shared_secret_salt = EXCLUDED.shared_secret_salt,
@@ -155,7 +152,6 @@ export class PgResolverStore implements ResolverStore {
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
           deposit_pool = EXCLUDED.deposit_pool,
-          deposit_fee_store = EXCLUDED.deposit_fee_store,
           day = EXCLUDED.day,
           nonce = EXCLUDED.nonce,
           sipa_state = 'unfunded',
@@ -169,7 +165,6 @@ export class PgResolverStore implements ResolverStore {
         record.recipientL2Address,
         record.rollupVersion.toString(),
         record.depositPool.toString(),
-        record.depositFeeStore.toString(),
         record.day,
         record.nonce,
       ],

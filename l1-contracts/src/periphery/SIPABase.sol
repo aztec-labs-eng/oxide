@@ -32,7 +32,6 @@ abstract contract SIPABase {
     address recoveryAddress;
     uint256 rollupVersion;
     IDepositPool depositPool;
-    address depositFeeStore;
     bool resweepable;
   }
 
@@ -74,10 +73,6 @@ abstract contract SIPABase {
     return _args().depositPool;
   }
 
-  function depositFeeStore() external view returns (address) {
-    return _args().depositFeeStore;
-  }
-
   function resweepable() external view returns (bool) {
     return _args().resweepable;
   }
@@ -85,16 +80,11 @@ abstract contract SIPABase {
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
   ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
-  ///         paid the per-token fee from `depositFeeStore`.
+  ///         paid the protocol deposit fee.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
   ///         non-committed data the intent's `_execute` consumes (empty for a plain deposit).
-  function sweep(
-    address token,
-    address relayer,
-    bytes calldata intentData,
-    bytes calldata proofs
-  ) external {
+  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
     Args memory args = _args();
 
     require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
@@ -121,8 +111,8 @@ abstract contract SIPABase {
 
     balance -= routing.fee;
     IERC20(token).forceApprove(address(args.depositPool), balance);
-    (, uint256 index, uint256 creditedAmount) = args.depositPool
-      .relayedDeposit(token, relayer, balance, routing.remainderRecipient, args.depositFeeStore);
+    (, uint256 index, uint256 creditedAmount) =
+      args.depositPool.relayedDeposit(token, relayer, balance, routing.remainderRecipient);
 
     emit Sweep(index, creditedAmount);
   }

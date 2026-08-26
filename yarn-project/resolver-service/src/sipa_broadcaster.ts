@@ -94,7 +94,6 @@ export class SipaBroadcaster {
         this.depositSIPAImplementation,
         record.recoveryAddress,
         record.depositPool,
-        record.depositFeeStore,
         true, // CCIP resolutions always produce resweepable SIPAs.
         bytesLen,
         fields,
