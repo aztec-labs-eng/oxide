@@ -12,23 +12,15 @@ error HashedToInfinity();
 error EcAddFailed();
 
 /**
- * @title Hash to BN254 G1, the RFC 9380 random-oracle suite `BN254G1_XMD:SHA-256_SVDW_RO_`.
+ * @title RFC 9380 Hash to BN254 G1.
  * @notice Maps an arbitrary message to a uniformly distributed point of BN254 G1.
- * @dev Byte for byte compatible with `bn254.HashToG1` in gnark-crypto v0.21.0 `ecc/bn254/hash_to_g1.go`, which
- * SIPA v2 pins as normative. The map is the straight-line Shallue-van de Woestijne construction of RFC 9380
- * Appendix F.1, over the method of section 6.6.1. Cofactor clearing is the identity, because BN254 G1 has
- * cofactor one.
- *
- * `encode_to_curve` is not a substitute: it is not a random oracle, and SIPA v2 forbids it.
- *
- * Every input is public, so this library branches rather than using the constant-time selects gnark needs. The
- * resolver's secret scalar enters only later, at `V = [a]P`.
+ * byte-identical with gnark-crypto v0.21.0 `bn254.HashToG1` in `ecc/bn254/hash_to_g1.go` 
  */
 library HashToG1 {
   /// @dev The `b` coefficient of `E/Fp: y^2 = x^3 + 3`.
   uint256 private constant B = 3;
 
-  /// @dev `Z`, the Shallue-van de Woestijne parameter gnark uses for BN254 G1.
+  /// @dev `Z`, the Shallue-van de Woestijne param.
   uint256 private constant Z = 1;
   /// @dev `c1 = g(Z)`.
   uint256 private constant C1 = 4;
@@ -46,7 +38,6 @@ library HashToG1 {
   uint256 private constant L = 48;
 
   /// @notice Hash `message` to a point of G1 under `dst`.
-  /// @dev Reverts if the two mapped points cancel. That needs a collision of the expander and cannot be steered.
   function hashToG1(bytes memory message, bytes memory dst) public view returns (uint256[2] memory) {
     (uint256 u0, uint256 u1) = hashToField(message, dst);
     uint256[2] memory q0 = mapToCurve(u0);
@@ -64,8 +55,7 @@ library HashToG1 {
 
   /**
    * @notice Map a field element to a point of the curve.
-   * @dev RFC 9380 Appendix F.1 with one change: a single `0x05` call per candidate yields both the square-root
-   * test and the root, where the RFC uses a Legendre symbol and then a square root.
+   * @dev RFC 9380 Appendix F.1.
    */
   function mapToCurve(uint256 u) internal view returns (uint256[2] memory) {
     requireCanonicalFp(u);
@@ -89,7 +79,6 @@ library HashToG1 {
       if (!isSquare) revert MapToCurveFailed(u);
     }
 
-    // RFC 9380 `sgn0` for `m = 1` is the low bit, and the map must reproduce the sign of `u`.
     if (u % 2 != y % 2) y = P - y;
     return [x, y];
   }
@@ -99,17 +88,23 @@ library HashToG1 {
     return addmod(mulmod(mulmod(x, x, P), x, P), B, P);
   }
 
-  /// @dev `OS2IP` of the 48 bytes at `offset`, reduced modulo `P` without a `0x05` call.
+  /// @dev Reduce 48-byte BE value to base field starting from &MEMORY[uniform + offset]
   function _reduce(bytes memory uniform, uint256 offset) private pure returns (uint256) {
     uint256 hi;
     uint256 lo;
     assembly ("memory-safe") {
-      let ptr := add(add(uniform, 32), offset)
-      // The 48 bytes split into a 16-byte high half and a 32-byte low half.
+      // Obscure pointer math
+      // value is 48 * 8 = 384 bits
+      // value = hi * 2^256 + lo, where hi < 2^128 & lo < 2^128
+      // value % P = hi * TWO_256_MOD_P + lo
+
+      // skip `bytes` prefix
+      let uniform_start := add(uniform, 32)
+      let ptr := add(uniform_start, offset)
+      // Read 32 bytes, drop bytes that belongs to `lo`
       hi := shr(128, mload(ptr))
       lo := mload(add(ptr, 16))
     }
-    // `hi < 2^128`, so `mulmod` is exact, and `addmod` reduces an arbitrary word.
     return addmod(mulmod(hi, TWO_256_MOD_P, P), lo, P);
   }
 
