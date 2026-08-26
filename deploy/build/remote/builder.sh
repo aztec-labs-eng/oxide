@@ -7,7 +7,8 @@
 #
 # Required env: GIT_SHA, EXPECTED_DIGEST, REPO_HTTPS_URL, TOKEN_PARAM, TOOLCHAIN_SCRIPT,
 # MISSING_IMAGES_SPEC (possibly empty), TEE_CACHE_URI, AZTEC_VERSION, FOUNDRY_VERSION. The instance
-# role must allow the token read, ECR push, and CloudWatch log delivery.
+# IMAGE_DOCKERFILES_SPEC, BUILD_TEE_BASE. The instance role must allow the token read, ECR push,
+# and CloudWatch log delivery.
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -18,9 +19,12 @@ export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-10}"
 log() { echo "== $* ==" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM TOOLCHAIN_SCRIPT TEE_CACHE_URI AZTEC_VERSION FOUNDRY_VERSION; do
+for var in GIT_SHA EXPECTED_DIGEST REPO_HTTPS_URL TOKEN_PARAM TOOLCHAIN_SCRIPT TEE_CACHE_URI AZTEC_VERSION FOUNDRY_VERSION BUILD_TEE_BASE; do
   [ -n "${!var:-}" ] || die "builder: missing required env ${var}."
 done
+[ "${MISSING_IMAGES_SPEC+x}" = x ] || die "builder: missing required env MISSING_IMAGES_SPEC."
+[ "${IMAGE_DOCKERFILES_SPEC+x}" = x ] || die "builder: missing required env IMAGE_DOCKERFILES_SPEC."
+case "$BUILD_TEE_BASE" in true | false) ;; *) die "BUILD_TEE_BASE must be true or false." ;; esac
 
 log "1/7 Toolchain (prebuilt AMI or pinned stock-Ubuntu recovery)"
 AZTEC_VERSION="$AZTEC_VERSION" FOUNDRY_VERSION="$FOUNDRY_VERSION" bash "$TOOLCHAIN_SCRIPT"
@@ -78,7 +82,9 @@ prepare_cache() {
   log "  ${name}: import=${from:-cold} export=${to:-already-present}"
 }
 
-prepare_cache tee-base "$TEE_CACHE_URI"
+if [ "$BUILD_TEE_BASE" = true ]; then
+  prepare_cache tee-base "$TEE_CACHE_URI"
+fi
 missing_pairs=()
 if [ -n "${MISSING_IMAGES_SPEC:-}" ]; then
   IFS=',' read -r -a missing_pairs <<<"$MISSING_IMAGES_SPEC"
@@ -90,21 +96,78 @@ for pair in "${missing_pairs[@]}"; do
   prepare_cache "$name" "$uri"
   image_names+=("$name")
 done
-ONLY_IMAGES="tee-base"
-[ "${#image_names[@]}" -eq 0 ] || ONLY_IMAGES="tee-base,$(IFS=,; printf '%s' "${image_names[*]}")"
 export OXIDE_BUILD_CACHE_CONFIG="$CACHE_CONFIG"
 OXIDE_TEE_CACHE_FROM="$(jq -r '."tee-base".from // empty' <<<"$CACHE_CONFIG")"
 OXIDE_TEE_CACHE_TO="$(jq -r '."tee-base".to // empty' <<<"$CACHE_CONFIG")"
 export OXIDE_TEE_CACHE_FROM OXIDE_TEE_CACHE_TO
 
-log "5/7 oxide build (TEE base + ${#image_names[@]} missing source images, concurrency ${OXIDE_BUILD_IMAGE_CONCURRENCY:-6})"
-export OXIDE_BUILD_IMAGE_CONCURRENCY="${OXIDE_BUILD_IMAGE_CONCURRENCY:-6}"
-./oxide build --only "$ONLY_IMAGES"
+declare -A dockerfiles=()
+IFS=',' read -r -a dockerfile_pairs <<<"$IMAGE_DOCKERFILES_SPEC"
+for pair in "${dockerfile_pairs[@]}"; do
+  name="${pair%%=*}"
+  dockerfile="${pair#*=}"
+  [ -n "$name" ] && [ -n "$dockerfile" ] && [ "$dockerfile" != "$pair" ] \
+    || die "invalid IMAGE_DOCKERFILES_SPEC entry '${pair}'."
+  [ -f "$dockerfile" ] || die "Dockerfile for ${name} not found: ${dockerfile}."
+  dockerfiles["$name"]="$dockerfile"
+done
+
+build_source_image() {
+  local name="$1" dockerfile="${dockerfiles[$1]:-}" from to
+  [ -n "$dockerfile" ] || die "no Dockerfile supplied for image ${name}."
+  from="$(jq -r --arg name "$name" '.[$name].from // empty' <<<"$CACHE_CONFIG")"
+  to="$(jq -r --arg name "$name" '.[$name].to // empty' <<<"$CACHE_CONFIG")"
+  local cache_args=()
+  [ -z "$from" ] || cache_args+=(--cache-from "type=registry,ref=${from}")
+  [ -z "$to" ] || cache_args+=(--cache-to "type=registry,ref=${to},mode=max,image-manifest=true,oci-mediatypes=true")
+  docker buildx build \
+    --builder "$BUILDER" --load \
+    --platform "${OXIDE_IMAGE_PLATFORM:-linux/amd64}" \
+    --provenance=false --sbom=false \
+    --secret id=github_packages_token,env=GITHUB_PACKAGES_TOKEN \
+    --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+    ${cache_args[@]+"${cache_args[@]}"} \
+    -f "$dockerfile" -t "oxide-${name}:${EXPECTED_DIGEST}" .
+}
+
+build_task() {
+  local name="$1"
+  if [ "$name" = tee-base ]; then
+    SOURCE_DATE_EPOCH=0 bash enclave/build.sh --base-only
+  else
+    build_source_image "$name"
+  fi
+}
+
+tasks=()
+[ "$BUILD_TEE_BASE" != true ] || tasks+=(tee-base)
+tasks+=("${image_names[@]}")
+width="${OXIDE_BUILD_IMAGE_CONCURRENCY:-6}"
+[[ "$width" =~ ^[1-9][0-9]*$ ]] || die "OXIDE_BUILD_IMAGE_CONCURRENCY must be a positive integer."
+log "5/7 direct image build (${#tasks[@]} task(s), concurrency ${width}; no host compile)"
+failures=()
+for ((offset = 0; offset < ${#tasks[@]}; offset += width)); do
+  pids=()
+  labels=()
+  for ((index = offset; index < ${#tasks[@]} && index < offset + width; index++)); do
+    label="${tasks[$index]}"
+    (set -o pipefail; build_task "$label" 2>&1 | sed -u "s/^/[${label}] /") &
+    pids+=("$!")
+    labels+=("$label")
+  done
+  for index in "${!pids[@]}"; do
+    wait "${pids[$index]}" || failures+=("${labels[$index]}")
+  done
+done
+[ "${#failures[@]}" -eq 0 ] || die "image build failed: ${failures[*]}."
 
 log "6/7 Digest check and image push"
-DIGEST="$(jq -r .digest .oxide-build/digest.json)"
-[ "$DIGEST" = "$EXPECTED_DIGEST" ] \
-  || die "built digest ${DIGEST} does not match the expected ${EXPECTED_DIGEST} — the checkout differs from the caller's tree."
+DIGEST="$(git rev-parse HEAD)"
+[ "$DIGEST" = "$GIT_SHA" ] && [ "$DIGEST" = "$EXPECTED_DIGEST" ] \
+  || die "checkout digest ${DIGEST} does not match source ${GIT_SHA}/${EXPECTED_DIGEST}."
+git diff --quiet HEAD -- || die "image build modified tracked source files; refusing to publish."
+[ -z "$(git ls-files --others --exclude-standard)" ] \
+  || die "image build created non-ignored source files; refusing to publish."
 
 for pair in "${missing_pairs[@]}"; do
   name="${pair%%=*}"

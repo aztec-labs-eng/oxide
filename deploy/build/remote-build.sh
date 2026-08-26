@@ -5,7 +5,7 @@
 # amd64 machine — builds run native instead of emulated, on as many cores as the type buys.
 #
 # Required env (from remote_build.ts): ENV_NAME, GIT_SHA, EXPECTED_DIGEST, IMAGES_SPEC (name=uri,…),
-# TEE_CACHE_URI,
+# IMAGE_DOCKERFILES_SPEC (name=repo-relative-path,…), BUILD_TEE_BASE, TEE_CACHE_URI,
 # OXIDE_BUILDER_INSTANCE_PROFILE (a pre-provisioned instance profile: SSM core, the token parameter
 # read+delete, ECR push to the target repos, CloudWatch log delivery).
 #
@@ -22,9 +22,12 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # shellcheck source=../util/lib.sh
 source "${REPO_ROOT}/deploy/util/lib.sh"
 
-for var in ENV_NAME GIT_SHA EXPECTED_DIGEST IMAGES_SPEC TEE_CACHE_URI OXIDE_BUILDER_INSTANCE_PROFILE; do
+for var in ENV_NAME GIT_SHA EXPECTED_DIGEST BUILD_TEE_BASE TEE_CACHE_URI OXIDE_BUILDER_INSTANCE_PROFILE; do
   [ -n "${!var:-}" ] || oxide::die "remote-build: missing required env ${var}."
 done
+[ "${IMAGES_SPEC+x}" = x ] || oxide::die "remote-build: missing required env IMAGES_SPEC."
+[ "${IMAGE_DOCKERFILES_SPEC+x}" = x ] || oxide::die "remote-build: missing required env IMAGE_DOCKERFILES_SPEC."
+case "$BUILD_TEE_BASE" in true | false) ;; *) oxide::die "BUILD_TEE_BASE must be true or false." ;; esac
 command -v aws >/dev/null 2>&1 || oxide::die "aws not found on PATH."
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
@@ -52,8 +55,11 @@ for pair in "${pairs[@]}"; do
 done
 MISSING_IMAGES_SPEC="$(IFS=,; printf '%s' "${MISSING_PAIRS[*]}")"
 TEE_CACHE_TAG="buildcache-v1-${EXPECTED_DIGEST}"
-TEE_CACHE_PRESENT=false
-oxide::ecr_tag_exists "${TEE_CACHE_URI##*/}" "$TEE_CACHE_TAG" && TEE_CACHE_PRESENT=true
+TEE_CACHE_PRESENT=true
+if [ "$BUILD_TEE_BASE" = true ]; then
+  TEE_CACHE_PRESENT=false
+  oxide::ecr_tag_exists "${TEE_CACHE_URI##*/}" "$TEE_CACHE_TAG" && TEE_CACHE_PRESENT=true
+fi
 if [ "${#MISSING_PAIRS[@]}" -eq 0 ] && [ "$TEE_CACHE_PRESENT" = true ] && [ "${FORCE:-false}" != true ]; then
   oxide::log "All images and the TEE source cache for ${EXPECTED_DIGEST} already exist — nothing to build."
   exit 0
@@ -170,6 +176,7 @@ printf '%s' '${TOOLCHAIN_B64}' | base64 -d > "\$WORK/toolchain.sh"
 AWS_DEFAULT_REGION='${AWS_DEFAULT_REGION}' \
   GIT_SHA='${GIT_SHA}' EXPECTED_DIGEST='${EXPECTED_DIGEST}' REPO_HTTPS_URL='${REPO_HTTPS_URL}' \
   ENV_NAME='${ENV_NAME}' TOKEN_PARAM='${TOKEN_PARAM}' IMAGES_SPEC='${IMAGES_SPEC}' \
+  IMAGE_DOCKERFILES_SPEC='${IMAGE_DOCKERFILES_SPEC}' BUILD_TEE_BASE='${BUILD_TEE_BASE}' \
   MISSING_IMAGES_SPEC='${MISSING_IMAGES_SPEC}' TEE_CACHE_URI='${TEE_CACHE_URI}' \
   AZTEC_VERSION='${AZTEC_VERSION}' FOUNDRY_VERSION='${FOUNDRY_VERSION}' \
   TOOLCHAIN_SCRIPT="\$WORK/toolchain.sh" \
