@@ -21,6 +21,7 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 - L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
 - Noir build: `./noir-projects/bootstrap.sh <package>...`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
+- TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
 
 Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
 
@@ -37,10 +38,21 @@ This applies to both markdown docs and code docs.
 
 Markdown is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap.
 
-## Pre-push checks: run format + lint before every push
+## Validation
 
-Run the checks listed in `.github/workflows/ci-format.yml` and `.github/workflows/ci-lint.yml`.
-If some of those do not pass, do the fixes and commit.
+### During implementation
+
+Run focused builds and tests for changed behavior.
+Run `./bootstrap.sh` first only when lint needs missing or stale generated artifacts or build outputs.
+
+### Before pushing code changes
+
+Run `./bootstrap.sh format --check`.
+For TypeScript changes, run `./bootstrap.sh lint <package-dir>...` for every changed package.
+
+### Before final handoff
+
+Run full `./bootstrap.sh lint` when TypeScript changes cross workspace boundaries, shared exports, configuration, or generated outputs.
 
 ## Pull requests: open as drafts
 

@@ -87,19 +87,46 @@ function format {
 
 # Runs eslint across every scoped workspace's `src/`. Each workspace has its own
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
-# `lint` fails fast on the first workspace that errors; `lint:fix` continues across every
-# workspace so a single failure doesn't block fixing the rest.
-#
 # eslint builds a type program over the whole workspace, so its peak is set by the type graph rather
 # than by the files linted. @oxide/scripts' AWS SDK types need ~2.8GB, past node's default heap on a
 # small CI runner.
 LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
 function lint {
-  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p'); do
+  local package_dirs=()
+  local failed=()
+
+  if [ "$#" -gt 0 ]; then
+    for selector in "$@"; do
+      if [ ! -d "./$selector/src" ]; then
+        echo "Error: Package '$selector' not found or has no src directory" >&2
+        return 1
+      fi
+      package_dirs+=("$selector")
+    done
+  else
+    while IFS= read -r line; do
+      local location name
+      location=$(echo "$line" | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
+      name=$(echo "$line" | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p')
+      [ -n "$name" ] && package_dirs+=("$location")
+    done < <(yarn workspaces list --json)
+  fi
+
+  for package_dir in "${package_dirs[@]}"; do
+    local pkg
+    pkg=$(node -p "require('./$package_dir/package.json').name")
     echo "==> lint $pkg"
-    NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint
+    if ! NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint; then
+      failed+=("$pkg")
+      rm -f "$package_dir/.eslintcache"
+    fi
   done
+
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo "lint failures in: ${failed[*]}" >&2
+    return 1
+  fi
 }
 
 function lint_fix {
@@ -168,7 +195,7 @@ case "$cmd" in
     format "$@"
     ;;
   lint)
-    lint
+    lint "$@"
     ;;
   lint:fix)
     lint_fix
@@ -184,7 +211,7 @@ case "$cmd" in
     ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build [--skip-install]|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [build [--skip-install]|format [--check] [<pkg>...]|lint [<pkg>...]|lint:fix|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
