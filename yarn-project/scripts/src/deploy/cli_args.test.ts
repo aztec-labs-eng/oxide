@@ -6,6 +6,7 @@ import {
   STEPS,
   parseDeployArgs,
   parseImportArgs,
+  parseRegistrarArgs,
   parseSeedArgs,
   parseTeardownArgs,
   requireVersionLabel,
@@ -53,6 +54,13 @@ describe('parseDeployArgs', () => {
 
   it('rejects an unknown --only step', () => {
     expect(() => parseDeployArgs(['--version', 'v4', '--only', 'nope'])).toThrow(/unknown --only/);
+  });
+});
+
+describe('parseRegistrarArgs', () => {
+  it('requires a version and accepts non-interactive approval', () => {
+    expect(parseRegistrarArgs(['--version', 'v4', '--yes'])).toEqual({ version: 'v4', yes: true });
+    expect(() => parseRegistrarArgs([])).toThrow(/--version is required/);
   });
 });
 

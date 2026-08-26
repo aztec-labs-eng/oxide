@@ -15,7 +15,12 @@ const PUSH_SCRIPT = path.join(REPO_ROOT, 'deploy', 'build', 'push-image.sh');
  * a missing or stale image is an instruction to run `oxide build`, not something to fix mid-deploy.
  * `force` re-pushes under a fresh tag, which forces downstream restages of an unchanged image.
  */
-export function ensureImage(opts: { name: string; remoteUri: string; force?: boolean }): string {
+export interface EnsuredImage {
+  image: string;
+  digest: string;
+}
+
+export function ensureImageDetails(opts: { name: string; remoteUri: string; force?: boolean }): EnsuredImage {
   const stale = buildStaleness(REPO_ROOT);
   if (stale) {
     throw new Error(stale);
@@ -42,14 +47,18 @@ export function ensureImage(opts: { name: string; remoteUri: string; force?: boo
     .map(l => l.trim())
     .filter(Boolean)
     .pop();
-  let parsed: { image?: string };
+  let parsed: Partial<EnsuredImage>;
   try {
-    parsed = JSON.parse(last ?? '') as { image?: string };
+    parsed = JSON.parse(last ?? '') as Partial<EnsuredImage>;
   } catch {
     throw new Error(`build/push-image.sh emitted no JSON result line (got: ${last?.slice(0, 200)})`);
   }
-  if (!parsed.image) {
-    throw new Error('build/push-image.sh result missing image.');
+  if (!parsed.image || !/^sha256:[0-9a-f]{64}$/.test(parsed.digest ?? '')) {
+    throw new Error('build/push-image.sh result missing image or digest.');
   }
-  return parsed.image;
+  return parsed as EnsuredImage;
+}
+
+export function ensureImage(opts: { name: string; remoteUri: string; force?: boolean }): string {
+  return ensureImageDetails(opts).image;
 }

@@ -80,6 +80,10 @@ export interface FleetOutputs {
   eventRuleName: string;
   eifS3Key: string;
   eifSha256: string;
+  bundleS3Key?: string;
+  proxyImage?: string;
+  routerImage?: string;
+  registrarImage?: string;
   tag: string;
 }
 

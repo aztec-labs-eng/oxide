@@ -10,7 +10,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { run as smoke } from '../post_deploy/smoke.js';
-import { type DeployArgs, type Step, type StepOpts, parseDeployArgs, selectSteps } from './cli_args.js';
+import {
+  type DeployArgs,
+  type Step,
+  type StepOpts,
+  parseDeployArgs,
+  parseRegistrarArgs,
+  selectSteps,
+} from './cli_args.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
 import { importEnv } from './import_env.js';
@@ -21,6 +28,7 @@ import { run as registerEnclave, preconditions as registerPreconditions } from '
 import { run as fundSubsidies, preconditions as fundSubsidiesPreconditions } from './steps/fund_subsidies.js';
 import { run as deployL2Token, preconditions as l2Preconditions } from './steps/l2_contracts.js';
 import { preconditions as l1Preconditions, run as l1Step } from './steps/portal_contracts.js';
+import { rolloutRegistrar } from './steps/registrar.js';
 import { teardown } from './teardown.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -149,8 +157,24 @@ async function deploy(args: readonly string[]): Promise<void> {
   }
 }
 
+async function registrar(args: readonly string[]): Promise<void> {
+  const env = parseEnvFlag(args);
+  const parsed = parseRegistrarArgs(args);
+  const state = ProtocolVersionState.forEnv(env, parsed.version);
+  log(`\noxide protocol registrar: env=${env} version=${parsed.version} region=${region()}`);
+  requireTools(['node', 'aws', 'docker', 'terraform']);
+  const account = await accountGuard(state);
+  log(`account guard ok (${account}).`);
+  await approve(env, {
+    yes: parsed.yes,
+    question: `Roll out a fresh registrar image for '${parsed.version}' in '${env}'?`,
+    phrase: parsed.version,
+  });
+  await rolloutRegistrar({ env, version: parsed.version });
+}
+
 function region(): string {
   return process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
 }
 
-export const verbs = { deploy, seed, import: importEnv, teardown };
+export const verbs = { deploy, registrar, seed, import: importEnv, teardown };

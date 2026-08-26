@@ -70,6 +70,17 @@ terraform init -input=false -reconfigure \
   -backend-config="region=${AWS_DEFAULT_REGION}" >&2
 
 VAR_FILES=(-var-file="$TF_VARS_FILE")
+TARGET_ARGS=()
+if [ -n "${TF_TARGETS:-}" ]; then
+  IFS=',' read -r -a REQUESTED_TARGETS <<<"$TF_TARGETS"
+  TARGET_PATTERN='^[a-zA-Z0-9_.\[\]-]+$'
+  for target in "${REQUESTED_TARGETS[@]}"; do
+    [[ "$target" =~ $TARGET_PATTERN ]] \
+      || oxide::die "terraform.sh: invalid target '${target}'."
+    TARGET_ARGS+=("-target=${target}")
+  done
+  oxide::log "   target : ${REQUESTED_TARGETS[*]}"
+fi
 
 if [ "$TF_ACTION" = "destroy" ]; then
   terraform destroy -input=false -auto-approve "${VAR_FILES[@]}" >&2
@@ -82,7 +93,7 @@ fi
 PLAN_FILE="tfplan.${ENV_NAME}${VERSION:+-${VERSION}}"
 
 PLAN_RC=0
-terraform plan -input=false -detailed-exitcode -out="$PLAN_FILE" "${VAR_FILES[@]}" >&2 || PLAN_RC=$?
+terraform plan -input=false -detailed-exitcode -out="$PLAN_FILE" "${VAR_FILES[@]}" "${TARGET_ARGS[@]}" >&2 || PLAN_RC=$?
 trap 'rm -f "${ROOT_DIR}/${PLAN_FILE}"' EXIT
 
 case "$PLAN_RC" in

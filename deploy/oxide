@@ -63,7 +63,7 @@ Commands:
   oxide world bootstrap  [apply|destroy] --env <e> --only pre|post [--yes]
   oxide world secrets    --env <e>
 
-  oxide protocol <verb>  bootstrap | secrets | contracts | deploy | seed | import | teardown
+  oxide protocol <verb>  bootstrap | secrets | contracts | deploy | registrar | seed | import | teardown
   oxide resolver <verb>  bootstrap | secrets | seed | contracts | apply | cutover | destroy
   oxide relayer <verb>   bootstrap | secrets | apply | seed
   oxide env <verb>       plan | apply | publish | destroy | revoke-key-grants | purge-secret-residue (oxide env --help)
@@ -177,6 +177,7 @@ operation manages one version, which stays invisible until `oxide resolver cutov
   oxide protocol contracts --env <e> [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
                             [--verify-only] [--no-verify] [--yes]
   oxide protocol deploy   --env <e> --version <v> [--only <s>] [--plan] [--force] [--yes]
+  oxide protocol registrar --env <e> --version <v> [--yes]
   oxide protocol seed     --env <e> --version <v> [--rollup-version N]
                          [--fee-juice-amount <base-units>] [--plan] [--force]
   oxide protocol import   --env <e> --version <v> --from-env <e> [--from-profile <p>] [--plan] [--force]
@@ -186,6 +187,10 @@ Teardown retires only the release's current deployment into immutable manifest h
 destroys the version runtime. It refuses the resolver's active version; cut over first. The last active version
 is retired by `oxide env destroy --env <e> --version <v>`. `--complete` also clears its
 deployment tuple and ledger; seed inputs and on-chain contracts remain.
+
+`registrar` rolls out only the Lambda registrar. It creates a fresh immutable tag from the recorded build,
+targets the registrar resource in Terraform, verifies Lambda's resolved digest, and never rebuilds the EIF.
+If a failed registration still holds a host, the command prints the supported `fleet-launch` recycle command.
 EOF
 }
 

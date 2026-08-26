@@ -48,6 +48,18 @@ export interface DeployArgs {
   yes: boolean;
 }
 
+export interface RegistrarArgs {
+  version: string;
+  yes: boolean;
+}
+
+export function parseRegistrarArgs(args: readonly string[]): RegistrarArgs {
+  return {
+    version: requireVersionLabel(requireFlag(args, 'version')),
+    yes: args.includes('--yes'),
+  };
+}
+
 export function parseDeployArgs(args: readonly string[]): DeployArgs {
   const version = requireVersionLabel(requireFlag(args, 'version'));
   const only = parseStringFlag(args, 'only');

@@ -16,6 +16,8 @@ export interface TerraformRun {
   version?: string;
   action?: TerraformAction;
   vars: Record<string, unknown>;
+  /** Deliberate recovery-only targeting. Normal deploys always leave this absent. */
+  targets?: string[];
 }
 
 interface OutputEntry {
@@ -37,6 +39,7 @@ export function runTerraform(run: TerraformRun): Record<string, unknown> {
         TF_VARS_FILE: varsFile,
         ENV_NAME: run.env,
         ...(run.version ? { VERSION: run.version } : {}),
+        ...(run.targets?.length ? { TF_TARGETS: run.targets.join(',') } : {}),
       },
     });
     if (result.status !== 0) {

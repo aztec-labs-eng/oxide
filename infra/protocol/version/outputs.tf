@@ -23,5 +23,9 @@ output "fleet" {
     eventRuleName       = aws_cloudwatch_event_rule.registrar.name
     eifS3Key            = var.eif_s3_key # gitleaks:allow — an S3 object key, not a credential
     eifSha256           = var.eif_sha256
+    bundleS3Key         = var.bundle_s3_key
+    proxyImage          = var.proxy_image
+    routerImage         = var.router_image
+    registrarImage      = var.registrar_image
   }
 }

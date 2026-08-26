@@ -18,6 +18,12 @@ being retired. If one of those hosts is still held by the `oxide-registrar` laun
 completes that action with `ABANDON` and reports its lifecycle transitions. A host whose registration
 already reached `InService` follows the normal termination hook and enclave drain grace period.
 
+`oxide protocol registrar --env <env> --version <version>` is the registrar-only recovery boundary. It
+creates a fresh immutable ECR tag, applies only the Lambda resource through Terraform, verifies the
+resolved Lambda digest, and preserves the recorded EIF and PCR0. Recycle a host only when the command
+reports it still held in `Pending:Wait`; use the printed `fleet-launch` command so normal drain ordering
+remains intact.
+
 Version state remains under `/oxide/<env>/versions/<version>/*`. The relayer host belongs to
 `infra/relayer`. The shared router log group remains environment-scoped.
 

@@ -8,21 +8,6 @@ completed successfully.
 
 ## Open
 
-### Make registrar-only recovery a supported deployment operation
-
-The registrar runtime fix had to be shipped by pushing a unique immutable ECR tag and directly updating
-the Lambda. That created temporary Terraform drift and required manual lifecycle-action recovery. Add a
-registrar-only image rollout that:
-
-- always produces or requires a fresh immutable tag;
-- verifies the resolved Lambda digest after the update;
-- updates the desired Terraform input/state without rebuilding the EIF;
-- preserves the approved PCR0 after portal ownership has been renounced; and
-- documents when to recycle a held fleet instance.
-
-Never require `enclave-fleet --force` for a registrar-only change: rebuilding the EIF after ownership
-renunciation can produce a PCR0 that can no longer be approved.
-
 ### Increase registrar cold-start margin
 
 The repaired 4 GiB registrar image timed out once at Lambda's approximately ten-second init boundary,
@@ -200,6 +185,10 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- `oxide protocol registrar` creates a fresh immutable ECR tag, targets only the registrar Lambda in
+  Terraform, verifies Lambda's resolved digest, and records the desired image without rebuilding the
+  EIF. It proves the PCR0 record stayed unchanged and prints the supported `fleet-launch` recycle
+  command only when hosts remain held in `Pending:Wait`.
 - `ccd3c031` pins every manifest write to the environment CMK, enables bucket keys, and makes the
   bucket reject missing or different KMS-key headers. Unit coverage checks the exact headers and
   rejects `alias/aws/s3`; the next live environment will repeat the CloudFront HTTP-200 check.
