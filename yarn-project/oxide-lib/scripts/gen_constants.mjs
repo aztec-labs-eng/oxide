@@ -92,9 +92,13 @@ function tsValue(c) {
 
 function solDecl(c) {
   // A byte array reaches Solidity as a `bytes` literal, so one source of truth covers all three languages.
+  // Printable ASCII stays a string, which is the form a reviewer checks a domain separation tag against.
   if (c.kind === 'bytes') {
+    const ascii = Buffer.from(c.bytes).toString('ascii');
+    const printable = /^[\x20-\x7e]*$/.test(ascii);
     const hex = c.bytes.map(b => b.toString(16).padStart(2, '0')).join('');
-    return `  bytes internal constant ${c.name} = hex"${hex}";`;
+    const lit = printable ? `"${ascii.replace(/[\\"]/g, m => `\\${m}`)}"` : `hex"${hex}"`;
+    return `  bytes internal constant ${c.name} = ${lit};`;
   }
   if (c.kind === 'fieldHash') {
     return `  bytes32 internal constant ${c.name} = bytes32(0x${c.value.toString(16).padStart(64, '0')});`;

@@ -10,7 +10,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { P } from './bn254.js';
-import { GNARK_NU_DST, GNARK_NU_VECTORS, GNARK_RO_DST, GNARK_RO_VECTORS } from './gnark_vectors.js';
+import { GNARK_NU_DST, GNARK_NU_VECTORS, GNARK_RO_DST, GNARK_RO_VECTORS } from './fixtures/gnark_vectors.js';
+import { RFC9380_XMD_DST, RFC9380_XMD_VECTORS } from './fixtures/rfc9380_vectors.js';
 import {
   DST_INDEX_STRING,
   INDEX_MESSAGE_BYTES,
@@ -20,7 +21,6 @@ import {
   mapToCurve,
   serializeIndexMessage,
 } from './hash_to_g1.js';
-import { RFC9380_XMD_DST, RFC9380_XMD_VECTORS } from './rfc9380_vectors.js';
 
 const FIXTURE = 'test/fixtures/hash_to_g1_vectors.json';
 /** How many random messages carry the TypeScript-to-Solidity differential. */

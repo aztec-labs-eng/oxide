@@ -14,7 +14,7 @@ error EcAddFailed();
 /**
  * @title RFC 9380 Hash to BN254 G1.
  * @notice Maps an arbitrary message to a uniformly distributed point of BN254 G1.
- * byte-identical with gnark-crypto v0.21.0 `bn254.HashToG1` in `ecc/bn254/hash_to_g1.go` 
+ * byte-identical with gnark-crypto v0.21.0 `bn254.HashToG1` in `ecc/bn254/hash_to_g1.go`
  */
 library HashToG1 {
   /// @dev The `b` coefficient of `E/Fp: y^2 = x^3 + 3`.

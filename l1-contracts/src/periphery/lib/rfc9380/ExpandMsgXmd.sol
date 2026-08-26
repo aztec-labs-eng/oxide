@@ -24,8 +24,6 @@ library ExpandMsgXmd {
     uint256 ell = (lenInBytes + B_IN_BYTES - 1) / B_IN_BYTES;
     if (ell > 255) revert OutputTooLong(lenInBytes);
 
-    // `b0` hashes `Z_pad || message || l_i_b_str || I2OSP(0, 1) || DST || I2OSP(len(DST), 1)`. The preimage is
-    // laid out byte by byte, rather than through `abi.encodePacked`, so a reviewer can check it against the RFC.
     uint256 dstLen = dst.length;
     uint256 tailOffset = S_IN_BYTES + message.length;
     bytes memory head = new bytes(tailOffset + 3 + dstLen + 1);
@@ -33,8 +31,6 @@ library ExpandMsgXmd {
       let ptr := add(head, 32)
       mcopy(add(ptr, S_IN_BYTES), add(message, 32), mload(message))
       let tail := add(ptr, tailOffset)
-      // `l_i_b_str || I2OSP(0, 1)`, the three bytes between the message and the tag. The `ell` check above
-      // bounds `lenInBytes` at 8160, so two bytes hold it.
       mstore8(tail, shr(8, lenInBytes))
       mstore8(add(tail, 1), lenInBytes)
       mcopy(add(tail, 3), add(dst, 32), dstLen)
