@@ -4,17 +4,14 @@ pragma solidity >=0.8.27;
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
-import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
-import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
-import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {IResolver} from "./interfaces/IResolver.sol";
@@ -25,23 +22,8 @@ IERC20 constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
 IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
 IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
-/**
- * @title Pool
- * @notice Atlatl reward Pool. Permissionless entry point for every tipped operation on its
- *         registered Portal: deposit forwarding, processor withdrawal finalisation, and prover
- *         claims.
- *
- *         The Pool serves exactly one Portal and its underlying ERC20 — governance registers the
- *         Portal once before deposits, processors, or provers can target it.
- *
- *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
- *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
- *
- *         On Ethereum mainnet `relayedDeposit` also accepts USDC and USDT, swapping them into DAI through
- *         the hardcoded Curve 3pool before depositing, when the Portal's token is DAI. On every other chain
- *         only the Portal's own token can deposit.
- */
-contract Pool is Ownable, IDepositPool, IFirstProverCapture {
+/// @notice Relays registry-deployed SIPA deposits into one registered Portal.
+contract Pool is Ownable, IDepositPool {
   using SafeERC20 for IERC20;
 
   IRollup public immutable ROLLUP;
@@ -68,17 +50,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   ITippedPortal public $portal;
   /// @notice Underlying ERC20 of `$portal`.
   IERC20 public $token;
-  /// @notice True once the reward for `(epoch, leafId)` has been collected. Each message pays out exactly
-  ///         once, to the prover captured for the earliest checkpoint covering it via `recordFirstProver`.
-  mapping(uint256 epoch => mapping(uint256 leafId => bool claimed)) public $claimed;
-
-  /// @notice First prover to prove `checkpointNumber`, or `address(0)` if none captured. Only the prover captured
-  ///         for the earliest checkpoint covering a message may claim its prover reward.
-  mapping(uint256 checkpointNumber => address prover) public $firstProver;
-
-  /// @notice The capture is the only on-chain record of who proved a checkpoint first, so off-chain provers index this
-  ///         event to find the block their capture landed in.
-  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
     require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
@@ -197,102 +168,5 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 daiBefore = DAI.balanceOf(address(this));
     THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
     return DAI.balanceOf(address(this)) - daiBefore;
-  }
-
-  // ─── prover flow ───
-
-  function processProverClaims(ProverClaimLib.ProverClaim[] calldata _claims) external {
-    uint256 totalTip;
-    ITippedPortal portal = $portal;
-    require(address(portal) != address(0), Errors.Pool__PortalNotRegistered());
-
-    ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
-
-    for (uint256 i = 0; i < _claims.length; i++) {
-      ProverClaimLib.ProverClaim calldata c = _claims[i];
-
-      totalTip += ProverClaimLib.verify(portal, msg.sender, c, chainEnv, $claimed, $firstProver);
-    }
-
-    _settleTo(portal, msg.sender, totalTip);
-  }
-
-  // ─── first-prover capture ───
-
-  /**
-   * @notice Stage a first-prover claim for `_checkpointNumber` on behalf of `_prover`. Must be
-   *         called in the same transaction as the proof submission, immediately before it.
-   * @dev Permissionless: anyone may stage a claim for any prover, since the flag alone confers no
-   *      reward. Only the post-proof `recordFirstProver` writes permanent state, and it requires
-   *      that the proven checkpoint just advanced to the staged one by the prover's proof.
-   */
-  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
-    require(_prover != address(0), Errors.Pool__InvalidProver());
-    uint256 proven = ROLLUP.getProvenCheckpointNumber();
-    require(proven < _checkpointNumber, Errors.Pool__CheckpointAlreadyProven(_checkpointNumber, proven));
-    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
-    assembly {
-      tstore(slot, 1)
-    }
-  }
-
-  /**
-   * @notice Bind `_prover` as the first-to-prove `_checkpointNumber`. Must be called in the same
-   *         transaction as the matching `prepareFirstProver` and after the proof submission.
-   *         Permissionless: the transient flag plus the just-advanced proven checkpoint together
-   *         attest that the prover drove the proof in.
-   * @param _checkpointNumber The captured checkpoint - the proven tip must have just advanced to it.
-   * @param _proofLength Length within `_checkpointNumber`'s epoch of the proof that
-   *        advanced the tip to it.
-   * @param _prover Address being bound as first-to-prove.
-   */
-  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
-    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
-    uint256 prepared;
-    assembly {
-      prepared := tload(slot)
-    }
-    require(prepared == 1, Errors.Pool__FirstProverNotPrepared(_checkpointNumber, _prover));
-    uint256 proven = ROLLUP.getProvenCheckpointNumber();
-    require(proven == _checkpointNumber, Errors.Pool__CheckpointNotJustProven(_checkpointNumber, proven));
-    address existing = $firstProver[_checkpointNumber];
-    require(existing == address(0), Errors.Pool__FirstProverAlreadyRecorded(_checkpointNumber, existing));
-
-    // Validate that `_proofLength` is exactly the position of `_checkpointNumber` within its
-    // epoch.
-    require(
-      _proofLength > 0 && _proofLength <= _checkpointNumber,
-      Errors.Pool__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
-    );
-    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
-    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
-    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
-
-    // The prover must be in the submitter set the rollup recorded for the proofLength in the epoch.
-    require(
-      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
-      Errors.Pool__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
-    );
-
-    $firstProver[_checkpointNumber] = _prover;
-    emit FirstProverRecorded(_checkpointNumber, _prover);
-  }
-
-  // ─── internals ───
-
-  function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
-    return ProverClaimLib.ChainEnv({rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION});
-  }
-
-  /// @dev Transient-storage slot for the `(checkpointNumber, prover)` prepare flag. Namespacing
-  ///      the slot avoids any collision with other transient uses inside this contract.
-  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
-    return keccak256(abi.encode("Pool.firstProverSlot", _checkpointNumber, _prover));
-  }
-
-  function _settleTo(ITippedPortal _portal, address _recipient, uint256 _totalTip) internal {
-    if (_totalTip > 0) {
-      _portal.release(_totalTip, _recipient);
-    }
   }
 }

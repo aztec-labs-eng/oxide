@@ -26,12 +26,4 @@ interface ITippedPortal {
   /// @notice Finalize a withdrawal-shaped operation and return its processor tip.
   function processWithdrawal(bytes calldata _processData) external returns (uint256 processorTip);
 
-  /// @notice Validate prover-claim data and return the message content and prover tip.
-  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
-    external
-    returns (bytes32 messageContent, uint256 tip);
-
-  /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
-  ///         address allowed to drain accrued processor or prover tips out of the Portal's escrow.
-  function release(uint256 _amount, address _to) external;
 }

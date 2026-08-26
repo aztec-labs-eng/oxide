@@ -285,6 +285,7 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
+    await this.rollupSetup.ensureProverStarted(portal);
     const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client);
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(l1Client, owner, portal.address);
 

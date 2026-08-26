@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/// @notice The Pool's first-prover capture surface, called around a Rollup proof submission within
+/// @notice A Portal's first-prover capture surface, called around a Rollup proof submission within
 ///         a single transaction.
 interface IFirstProverCapture {
   // Stages a transient flag before the proof.

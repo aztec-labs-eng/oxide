@@ -102,8 +102,10 @@ describe('Refund withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
-      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(portal.portal.address, [proverClaim], { waitForReceipt: true });
+      const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
+      await proverPortal.processProverClaims([proverClaim], {
+        waitForReceipt: true,
+      });
 
       expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
       expect(await portal.getPortalBalance()).toBe(0n);

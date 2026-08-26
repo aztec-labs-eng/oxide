@@ -2,7 +2,7 @@ import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { ProverClaim } from '@oxide/l1-contracts/pool.js';
+import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -38,7 +38,7 @@ describe('BatchPublisher', () => {
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
   const build = (overrides: Partial<BatchPublisherOptions> = {}) => {
-    const pool = {
+    const portalContract = {
       address: EthAddress.random(),
       getContract: () => ({ simulate: { processProverClaims: () => Promise.resolve() } }),
     } as any;
@@ -52,7 +52,7 @@ describe('BatchPublisher', () => {
       },
     } as any;
     const publisher = new BatchPublisher({
-      pool,
+      portal: portalContract,
       l1TxUtils,
       confirmations: 3n,
       confirmationPollIntervalMs: POLL_MS,
@@ -142,7 +142,7 @@ describe('BatchPublisher', () => {
     await expect(first.confirmed).rejects.toThrow(/reorged out or reverted/);
 
     const second = await publisher.publish(portal, [claim]);
-    // Confirmations are not chained: the claim pool re-pools the first batch, so a later batch must still settle.
+    // Confirmations are not chained: the backlog reclaims the first batch, so a later batch must still settle.
     await expect(second.confirmed).resolves.toBeUndefined();
   });
 });

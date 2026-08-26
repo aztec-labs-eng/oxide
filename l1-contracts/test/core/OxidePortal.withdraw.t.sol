@@ -380,40 +380,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenPoolCallsRelease_WhenReleaseIsCalled() external givenPortalIsInitialized {
-    // it should transfer underlying out of escrow and emit TipReleased
-    address payee = address(0xBEEF);
-    uint256 amount = 7 ether;
-    underlying.mint(address(portal), amount);
-
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit TipReleased(payee, amount);
-
-    vm.prank(address(pool));
-    portal.release(amount, payee);
-
-    assertEq(underlying.balanceOf(payee), amount);
-    assertEq(underlying.balanceOf(address(portal)), 0);
-  }
-
-  function test_GivenZeroTarget_WhenReleaseIsCalled() external givenPortalIsInitialized {
-    // it should revert
-    underlying.mint(address(portal), 1 ether);
-    vm.expectRevert(Errors.OxidePortal__ZeroReleaseTarget.selector);
-    vm.prank(address(pool));
-    portal.release(1 ether, address(0));
-  }
-
-  function test_GivenNonPoolCallerCallsRelease_WhenReleaseIsCalled() external givenPortalIsInitialized {
-    // it should reject the call so only the Pool can drain accrued tips
-    address payee = address(0xBEEF);
-    underlying.mint(address(portal), 1 ether);
-
-    vm.expectRevert(Errors.OxidePortal__NotPool.selector);
-    vm.prank(USER);
-    portal.release(1 ether, payee);
-  }
-
   function test_GivenEmptyProcessData_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
     // it should reject the call since there is no selector to dispatch on
     vm.expectRevert(Errors.Decoder__ProcessDataTooShort.selector);

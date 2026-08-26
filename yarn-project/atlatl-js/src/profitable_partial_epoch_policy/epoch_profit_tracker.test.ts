@@ -80,7 +80,7 @@ describe('EpochProfitTracker', () => {
   // Serves `firstProver` from `covered`, honoring the pinned read block: a record is visible only at or after
   // the block it landed in.
   const HEAD = 1_000n;
-  const pool = {
+  const capturePortal = {
     client: { getBlockNumber: () => Promise.resolve(HEAD) },
     firstProver: (checkpointNumber: CheckpointNumber, { blockNumber }: { blockNumber: bigint }) => {
       const recordedAt = covered.get(Number(checkpointNumber));
@@ -93,7 +93,7 @@ describe('EpochProfitTracker', () => {
   const makeTracker = (provingCostPerCheckpoint: bigint) =>
     new EpochProfitTracker({
       discoverer: { discover } as any,
-      pool,
+      portal: capturePortal,
       portals: [portal],
       priceOracle,
       getEffectiveGasPriceWei,
@@ -228,7 +228,7 @@ describe('EpochProfitTracker', () => {
 
     const tracker = new EpochProfitTracker({
       discoverer: { discover: () => Promise.resolve(claims) } as any,
-      pool,
+      portal: capturePortal,
       portals: [healthy, broken],
       priceOracle,
       getEffectiveGasPriceWei,

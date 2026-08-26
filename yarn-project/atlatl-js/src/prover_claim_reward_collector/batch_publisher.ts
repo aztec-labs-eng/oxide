@@ -2,8 +2,8 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -13,7 +13,7 @@ import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
 export interface BatchPublisherOptions {
-  pool: PoolContract;
+  portal: OxidePortalContract;
   // Must sign with the prover's key: `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it
   // to be the address captured in `$firstProver`.
   l1TxUtils: QueuedL1TxUtils;
@@ -46,27 +46,27 @@ export class BatchPublisher {
 
   // Resolves once the tx is MINED; submission stays serial so batch N+1 estimates against the state batch N left.
   // The returned `confirmed` resolves once the tx is `confirmations` deep.
-  async publish(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
-    const receipt = await this.queue.put(() => this.submit(portal, claims));
+  async publish(portalConfig: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
+    const receipt = await this.queue.put(() => this.submit(portalConfig, claims));
     const confirmed = this.awaitConfirmations(receipt);
     // Keep an unawaited `confirmed` from surfacing as an unhandled rejection; the returned promise still rejects.
     void confirmed.catch(() => {});
     return { confirmed };
   }
 
-  private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
+  private async submit(portalConfig: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
     const args = [claims.map(toProverClaimArgs)] as const;
 
-    const contract = this.options.pool.getContract();
+    const contract = this.options.portal.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();
 
     // Simulate first so a batch that would revert fails before we spend gas.
     await contract.simulate.processProverClaims(args, { account });
-    const data: Hex = encodeFunctionData({ abi: PoolAbi, functionName: 'processProverClaims', args });
+    const data: Hex = encodeFunctionData({ abi: OxidePortalAbi, functionName: 'processProverClaims', args });
 
-    this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portal.context.l1Portal}`);
+    this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portalConfig.context.l1Portal}`);
     const { settled } = await this.options.l1TxUtils.sendTransaction({
-      to: this.options.pool.address.toString(),
+      to: this.options.portal.address.toString(),
       data,
     });
     const receipt = await settled;
@@ -83,7 +83,7 @@ export class BatchPublisher {
   }
 
   // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a
-  // reorg that drops or reverts it throws (so the pool re-claims its batch) and a re-mine into a different block
+  // reorg that drops or reverts it throws (so the backlog reclaims its batch) and a re-mine into a different block
   // restarts the depth count from there.
   private async awaitConfirmations(receipt: MinedReceipt): Promise<void> {
     if (this.options.confirmations === 0n) {

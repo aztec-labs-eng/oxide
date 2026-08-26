@@ -4,8 +4,10 @@ pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
+import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
+import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 
-interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
+interface IOxidePortal is ITippedPortal, IOxidePortalDeposit, IFirstProverCapture {
   struct WithdrawContent {
     address recipient;
     uint256 amount;
@@ -129,6 +131,8 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
    * block before the rollup got frozen.
    */
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
+
+  function processProverClaims(ProverClaimLib.ProverClaim[] calldata _claims) external;
 
   function isTeeActive(address _tee) external view returns (bool);
 }

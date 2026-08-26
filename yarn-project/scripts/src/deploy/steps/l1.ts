@@ -70,7 +70,7 @@ interface DeployManifest {
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
   plainWithdrawalExecutor: string;
-  /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
+  /** The submitter prover nodes target so a proof captures first-prover status in the Portal. */
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
   fpcFunder: string;

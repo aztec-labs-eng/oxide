@@ -9,12 +9,11 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {Errors} from "@periphery/Errors.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 /**
  * @title ProverClaimLib
- * @notice Per-claim verification for the Pool's prover-claim flow.
+ * @notice Per-claim verification for the Portal's prover-claim flow.
  */
 library ProverClaimLib {
   /// @notice Height of the balanced epoch tree whose leaves are checkpoint out-hashes.
@@ -23,8 +22,8 @@ library ProverClaimLib {
   ///      a unit test so an upstream bump fails CI rather than landing silently here.
   uint256 internal constant EPOCH_OUT_HASH_TREE_HEIGHT = 5;
 
-  /// @notice Per-claim prover Pool input.
-  /// @param `claimData` Encoded data for the Portal's `consumeProverClaimContext` call.
+  /// @notice Per-claim prover Portal input.
+  /// @param `claimData` Encoded data for the Portal's prover-claim processing.
   /// @param `path` Outbox membership proof for `witness.messageLeafIndex` under `witness.epochNumber`.
   /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
   ///         which must cover the message's checkpoint.
@@ -43,7 +42,7 @@ library ProverClaimLib {
     uint256 messageLeafIndex;
   }
 
-  /// @notice Chain wiring the Pool snapshots at construction and the library reads on every claim.
+  /// @notice Chain wiring the Portal snapshots at construction and the library reads on every claim.
   struct ChainEnv {
     IRollup rollup;
     IOutbox outbox;
@@ -53,17 +52,15 @@ library ProverClaimLib {
   /// @notice Run the full per-claim verification pipeline and, on success, mark
   ///         `(portal, epoch, leafId)` as claimed.
   function verify(
-    ITippedPortal _portal,
+    address _portal,
+    bytes32 _l2Portal,
     address _prover,
     ProverClaim calldata _claim,
     ChainEnv memory _env,
     mapping(uint256 => mapping(uint256 => bool)) storage _claimed,
-    mapping(uint256 => address) storage _firstProver
-  ) internal returns (uint256 tip) {
-    bytes32 messageContent;
-    (messageContent, tip) =
-      _portal.consumeProverClaimContext(_claim.claimData, _claim.witness.epochNumber, _claim.proofLength);
-
+    mapping(uint256 => address) storage _firstProver,
+    bytes32 _messageContent
+  ) internal {
     // Validate the claim's shape (checkpoint binding, proof-length bounds, prover eligibility)
     // before the outbox lookup, so malformed claims revert with their specific error rather than
     // a missing-root `UnprovenEpoch`.
@@ -73,14 +70,14 @@ library ProverClaimLib {
     uint256 messagePosition = checkpointIndexInEpoch + 1;
     _assertProverEligibleInRange(_claim, messagePosition, _prover, _env.rollup, _firstProver);
 
-    _verifyOutboxInclusion(_portal, _claim, messageContent, _env.outbox, _env.rollupVersion);
+    _verifyOutboxInclusion(_portal, _l2Portal, _claim, _messageContent, _env.outbox, _env.rollupVersion);
 
     // The unique id for the message. This won't change even when the epoch is extended.
     // Match the implementation in `Outbox.sol`.
     uint256 leafId = (1 << _claim.path.length) + _claim.witness.messageLeafIndex;
     require(
       !_claimed[_claim.witness.epochNumber][leafId],
-      Errors.ProverClaim__ClaimAlreadyTracked(address(_portal), _claim.witness.epochNumber, leafId)
+      Errors.ProverClaim__ClaimAlreadyTracked(_portal, _claim.witness.epochNumber, leafId)
     );
     _claimed[_claim.witness.epochNumber][leafId] = true;
   }
@@ -92,7 +89,8 @@ library ProverClaimLib {
   ///      `path` must therefore be built against the epoch tree truncated to `proofLength`
   ///      checkpoints — a message earlier in the prefix verifies against that root like any other.
   function _verifyOutboxInclusion(
-    ITippedPortal _portal,
+    address _portal,
+    bytes32 _l2Portal,
     ProverClaim calldata _claim,
     bytes32 _messageContent,
     IOutbox _outbox,
@@ -102,8 +100,8 @@ library ProverClaimLib {
     require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.witness.epochNumber));
 
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: _portal.L2_PORTAL(), version: _rollupVersion}),
-      recipient: DataStructures.L1Actor({actor: address(_portal), chainId: block.chainid}),
+      sender: DataStructures.L2Actor({actor: _l2Portal, version: _rollupVersion}),
+      recipient: DataStructures.L1Actor({actor: _portal, chainId: block.chainid}),
       content: _messageContent
     });
     MerkleLib.verifyMembership(_claim.path, Hash.sha256ToField(message), _claim.witness.messageLeafIndex, epochRoot);

@@ -6,21 +6,21 @@ import {IRollup, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.
 import {IValidatorSelection} from "@aztec/core/interfaces/IValidatorSelection.sol";
 import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
-import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
+import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
 
 /**
  * @title FirstProverProofSubmitter
- * @notice `submitEpochRootProof` entrypoint that captures first-prover status in the atlatl Pool
+ * @notice `submitEpochRootProof` entrypoint that captures first-prover status in the Portal
  *         atomically with the proof. Capture needs `prepareFirstProver`, the proof, and
  *         `recordFirstProver` in one transaction.
  */
 contract FirstProverProofSubmitter {
   IRollup public immutable ROLLUP;
-  IFirstProverCapture public immutable POOL;
+  IFirstProverCapture public immutable PORTAL;
 
-  constructor(IRollup _rollup, IFirstProverCapture _pool) {
+  constructor(IRollup _rollup, IFirstProverCapture _portal) {
     ROLLUP = _rollup;
-    POOL = _pool;
+    PORTAL = _portal;
   }
 
   /// @dev The signature must match the Rollup's exactly so a prover node can target this contract
@@ -64,10 +64,10 @@ contract FirstProverProofSubmitter {
 
   function _prepareCapture(uint256 _checkpointNumber, address _prover, bool _strict) internal returns (bool) {
     if (_strict) {
-      POOL.prepareFirstProver(_checkpointNumber, _prover);
+      PORTAL.prepareFirstProver(_checkpointNumber, _prover);
       return true;
     }
-    try POOL.prepareFirstProver(_checkpointNumber, _prover) {
+    try PORTAL.prepareFirstProver(_checkpointNumber, _prover) {
       return true;
     } catch {
       return false;
@@ -76,9 +76,9 @@ contract FirstProverProofSubmitter {
 
   function _recordCapture(uint256 _checkpointNumber, uint256 _proofLength, address _prover, bool _strict) internal {
     if (_strict) {
-      POOL.recordFirstProver(_checkpointNumber, _proofLength, _prover);
+      PORTAL.recordFirstProver(_checkpointNumber, _proofLength, _prover);
     } else {
-      try POOL.recordFirstProver(_checkpointNumber, _proofLength, _prover) {} catch {}
+      try PORTAL.recordFirstProver(_checkpointNumber, _proofLength, _prover) {} catch {}
     }
   }
 }

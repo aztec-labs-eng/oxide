@@ -8,7 +8,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
-import { FirstProverRecordedEvent, PoolContract } from '@oxide/l1-contracts/pool.js';
+import { FirstProverRecordedEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { getFullCheckpoints } from '../node_block_stream_source.js';
 import { oldestRelevantCaptureTimestamp } from './capture_scan_floor.js';
@@ -28,7 +28,7 @@ export interface FirstProverHandlers {
 
 export interface FirstProverTrackerOptions {
   proverId: EthAddress;
-  pool: PoolContract;
+  portal: OxidePortalContract;
   rollup: RollupContract;
   node: AztecNode;
   /** First L1 block to scan FirstProverRecorded events from. */
@@ -68,7 +68,7 @@ export class FirstProverTracker {
     this.handlers = handlers;
 
     // Clamp the cursor to the confirmed head so the scan does not touch blocks a shallow reorg can still change.
-    const head = await this.options.pool.client.getBlockNumber();
+    const head = await this.options.portal.client.getBlockNumber();
     this.cursor = minBigint(this.cursor, maxBigint(head - this.options.confirmations, -1n));
 
     // A capture (by any prover) before fromBlock may be the boundary for the first range we emit, so seed it
@@ -100,12 +100,12 @@ export class FirstProverTracker {
     const floorTs = await oldestRelevantCaptureTimestamp(this.options.rollup, this.options.roundaboutSize, toBlock);
 
     for (let to = toBlock; to >= fromBlock; to -= this.options.maxBlockRange) {
-      const toTs = (await this.options.pool.client.getBlock({ blockNumber: to })).timestamp;
+      const toTs = (await this.options.portal.client.getBlock({ blockNumber: to })).timestamp;
       if (toTs < floorTs) {
         return floor;
       }
       const from = maxBigint(to - this.options.maxBlockRange + 1n, fromBlock);
-      const captures = await this.options.pool.getFirstProverRecordedEvents({ fromBlock: from, toBlock: to });
+      const captures = await this.options.portal.getFirstProverRecordedEvents({ fromBlock: from, toBlock: to });
       if (captures.length > 0) {
         const highest = captures[captures.length - 1].checkpointNumber;
         return highest > floor ? highest : floor;
@@ -118,7 +118,7 @@ export class FirstProverTracker {
     if (this.stopped) {
       return;
     }
-    const head = await this.options.pool.client.getBlockNumber();
+    const head = await this.options.portal.client.getBlockNumber();
     const safeHead = head - this.options.confirmations;
     if (safeHead <= this.cursor) {
       return;
@@ -127,7 +127,7 @@ export class FirstProverTracker {
     // Scan at most `maxBlockRange` per poll.
     const toBlock = minBigint(this.cursor + this.options.maxBlockRange, safeHead);
 
-    const events = await this.options.pool.getFirstProverRecordedEvents({ fromBlock: this.cursor + 1n, toBlock });
+    const events = await this.options.portal.getFirstProverRecordedEvents({ fromBlock: this.cursor + 1n, toBlock });
     this.processEvents(events);
     this.cursor = toBlock;
 

@@ -216,7 +216,7 @@ export interface VersionDeployment {
   operationExecutor?: string;
   plainWithdrawalExecutor?: string;
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
-   *  status in the Pool. Absent on versions that predate it. */
+   *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
@@ -843,7 +843,7 @@ export class VersionState {
     return this.put(this.versionParam('plain-withdrawal-executor'), address);
   }
   /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
-   * so a proof captures first-prover status in the Pool atomically with its submission. */
+   * so a proof captures first-prover status in the Portal atomically with its submission. */
   getFirstProverProofSubmitter(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('first-prover-proof-submitter'));
   }

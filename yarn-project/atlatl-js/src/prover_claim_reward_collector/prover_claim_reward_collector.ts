@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
@@ -29,7 +29,7 @@ export type ClaimBatchSubmitterOptions = Partial<Pick<ProfitableClaimBatchSubmit
 
 export interface ProverClaimRewardCollectorCreateOptions {
   proverId: EthAddress;
-  pool: PoolContract;
+  portal: OxidePortalContract;
   rollup: RollupContract;
   /**
    * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
@@ -55,7 +55,7 @@ export interface ProverClaimRewardCollectorOptions extends ProverClaimRewardColl
 
 /**
  * Collects prover claim rewards for `proverId`: it finds the prover's first-prover captures on L1, discovers the
- * claims behind each capture, and submits the profitable ones to the Pool in batches.
+ * claims behind each capture, and submits the profitable ones to the Portal in batches.
  *
  * The class is the composition root of that pipeline. It only builds the components and forwards `start`/`stop`;
  * at runtime the components drive each other: the tracker hands each captured range to the ingester, the ingester
@@ -75,7 +75,7 @@ export class ProverClaimRewardCollector {
     const discoverer = new ProverClaimDiscoverer({ binding: options.binding, portals: options.portals, log: this.log });
 
     this.publisher = new BatchPublisher({
-      pool: options.pool,
+      portal: options.portal,
       l1TxUtils: options.l1TxUtils,
       confirmations: options.trackerOptions?.confirmations ?? config.FIRST_PROVER_TRACKER__MIN_CONFIRMATIONS,
       log: this.log,
@@ -93,12 +93,12 @@ export class ProverClaimRewardCollector {
     this.submitter = new ProfitableClaimBatchSubmitter({
       intervalMs: config.PROVER_CLAIM__BATCH_SUBMITTER_POLL_INTERVAL_MS,
       ...options.claimBatchSubmitterOptions,
-      pool: options.pool,
+      portal: options.portal,
       rollup: options.rollup,
       portals: options.portals,
       backlog: this.backlog,
       priceOracle: options.priceOracle,
-      getEffectiveGasPriceWei: () => options.pool.client.getGasPrice(),
+      getEffectiveGasPriceWei: () => options.portal.client.getGasPrice(),
       publisher: this.publisher,
       senderAddress: options.l1TxUtils.getSenderAddress(),
       minBatchProfit: options.minBatchProfit ?? config.PROVER_CLAIM__MIN_BATCH_PROFIT,
@@ -113,7 +113,7 @@ export class ProverClaimRewardCollector {
       pollIntervalMs: config.FIRST_PROVER_TRACKER__POLL_INTERVAL_MS,
       ...options.trackerOptions,
       proverId: options.proverId,
-      pool: options.pool,
+      portal: options.portal,
       rollup: options.rollup,
       node: options.node,
       roundaboutSize: options.roundaboutSize,

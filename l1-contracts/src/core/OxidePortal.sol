@@ -17,10 +17,12 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {Decoder} from "./lib/Decoder.sol";
+import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -50,7 +52,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice Reward Pool authorised to submit tipped withdrawals and to drain accrued processor / prover tips.
+  /// @notice Reward Pool authorised to submit tipped withdrawals.
   address public immutable POOL;
 
   /// @notice Receives the FPC funding cut skimmed from deposits and non-frozen withdrawals.
@@ -74,6 +76,10 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalProverClaimSpent;
+
+  mapping(uint256 epoch => mapping(uint256 leafId => bool claimed)) public $claimed;
+
+  mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
@@ -99,6 +105,8 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
   event TipReleased(address indexed to, uint256 amount);
+
+  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   struct RefundVerifiers {
     IVerifier frozenNotes;
@@ -627,13 +635,30 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     revert Errors.OxidePortal__UnsupportedOperation(selector);
   }
 
-  /// @notice Validate prover-claim data and return the message content and prover tip.
-  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
-    external
-    override(ITippedPortal)
+  function processProverClaims(ProverClaimLib.ProverClaim[] calldata _claims) external override(IOxidePortal) {
+    uint256 totalTip;
+    ProverClaimLib.ChainEnv memory chainEnv = _proverClaimChainEnv();
+
+    for (uint256 i = 0; i < _claims.length; i++) {
+      ProverClaimLib.ProverClaim calldata claim = _claims[i];
+      (bytes32 messageContent, uint256 tip) =
+        _consumeProverClaimContext(claim.claimData, claim.witness.epochNumber, claim.proofLength);
+      ProverClaimLib.verify(
+        address(this), $l2Portal, msg.sender, claim, chainEnv, $claimed, $firstProver, messageContent
+      );
+      totalTip += tip;
+    }
+
+    if (totalTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, totalTip);
+      emit TipReleased(msg.sender, totalTip);
+    }
+  }
+
+  function _consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
+    internal
     returns (bytes32 messageContent, uint256 tip)
   {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
     bytes4 operationSelector = Decoder.selectorOf(_claimData);
 
     if (operationSelector == IOxidePortal.withdraw.selector) {
@@ -670,15 +695,52 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     tip = _args.content.proverTip;
   }
 
-  /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
-  ///         address allowed to drain accrued processor/prover tips. The Portal does no further
-  ///         accounting here; the Pool is responsible for tracking what each processor/prover is
-  ///         owed and calling `release` for the right amount.
-  function release(uint256 _amount, address _to) external override(ITippedPortal) {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    require(_to != address(0), Errors.OxidePortal__ZeroReleaseTarget());
-    UNDERLYING.safeTransfer(_to, _amount);
-    emit TipReleased(_to, _amount);
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external override(IFirstProverCapture) {
+    require(_prover != address(0), Errors.OxidePortal__InvalidProver());
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven < _checkpointNumber, Errors.OxidePortal__CheckpointAlreadyProven(_checkpointNumber, proven));
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    assembly {
+      tstore(slot, 1)
+    }
+  }
+
+  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover)
+    external
+    override(IFirstProverCapture)
+  {
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    uint256 prepared;
+    assembly {
+      prepared := tload(slot)
+    }
+    require(prepared == 1, Errors.OxidePortal__FirstProverNotPrepared(_checkpointNumber, _prover));
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven == _checkpointNumber, Errors.OxidePortal__CheckpointNotJustProven(_checkpointNumber, proven));
+    address existing = $firstProver[_checkpointNumber];
+    require(existing == address(0), Errors.OxidePortal__FirstProverAlreadyRecorded(_checkpointNumber, existing));
+    require(
+      _proofLength > 0 && _proofLength <= _checkpointNumber,
+      Errors.OxidePortal__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
+    );
+    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
+    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
+    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
+    require(
+      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
+      Errors.OxidePortal__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
+    );
+
+    $firstProver[_checkpointNumber] = _prover;
+    emit FirstProverRecorded(_checkpointNumber, _prover);
+  }
+
+  function _proverClaimChainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
+    return ProverClaimLib.ChainEnv({rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION});
+  }
+
+  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
+    return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
   }
 
   function _releaseProcessorTip(uint256 _amount) internal {
@@ -688,12 +750,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     }
   }
 
-  /// @dev Gate the direct calls. The Pool's only Portal route is `processWithdrawal`, so a direct
-  ///      call from `POOL` is rejected outright — that keeps processor reward accounting and
-  ///      subsidies on a single code path. Non-Pool callers may still finalize directly, but
-  ///      only with `processorTip == 0`; prover tips remain claimable by eligible provers through
-  ///      the Pool regardless of who finalized, so a non-zero prover tip does not block a direct
-  ///      call.
   function _enforceDirectCallRule(uint256 _processorTip) internal view {
     require(msg.sender != POOL, Errors.OxidePortal__PoolMustUseDispatch());
     require(_processorTip == 0, Errors.OxidePortal__DirectCallTipped());

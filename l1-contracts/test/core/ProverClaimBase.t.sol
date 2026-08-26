@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Pool} from "@periphery/Pool.sol";
-import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
+import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 
@@ -16,12 +15,11 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
-import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
-/// @notice Staging for `Pool.processProverClaims` tests. `_seedClaim` seeds the mock outbox with a leaf that
+/// @notice Staging for `OxidePortal.processProverClaims` tests. `_seedClaim` seeds the mock outbox with a leaf that
 ///         hashes to the portal's expected L2->L1 message, wires the mock rollup to bind the claimed
 ///         `(epoch, checkpointNumber)` to the position the leaf index encodes, and marks the prover as having
-///         submitted a proof in the closed epoch, so the claim it returns passes through the Pool.
+///         submitted a proof in the closed epoch, so the claim it returns passes through the Portal.
 abstract contract ProverClaimBase is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
   address internal constant L1_RECIPIENT = address(0xA1);
@@ -114,9 +112,9 @@ abstract contract ProverClaimBase is OxidePortalBase {
   /// @dev Capture PROVER for the message's checkpoint so claims for it are eligible.
   function _captureFirstProver() internal {
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
 
   function _seedClaim(uint256 _proverTip, uint256 _randomness)

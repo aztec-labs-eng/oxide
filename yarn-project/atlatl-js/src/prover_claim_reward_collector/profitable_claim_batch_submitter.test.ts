@@ -70,11 +70,10 @@ describe('ProfitableClaimBatchSubmitter', () => {
   };
 
   const build = (overrides: Partial<ProfitableClaimBatchSubmitterOptions> = {}) => {
-    const pool = {
+    const portalContract = {
       claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimedLeaves.has(leafId.toString())),
       getContract: () => ({
         estimateGas: { processProverClaims: (...args: any[]) => estimateGas(...args) },
-        simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
       }),
     } as any;
     const portal = {
@@ -82,7 +81,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
     } as any;
     return new ProfitableClaimBatchSubmitter({
-      pool,
+      portal: portalContract,
       rollup: { getCheckpointNumber: () => Promise.resolve(CheckpointNumber(pendingCheckpoint)) } as any,
       portals: [portal],
       backlog,
@@ -223,4 +222,5 @@ describe('ProfitableClaimBatchSubmitter', () => {
 
     expect(estimateGas.mock.calls[0][1]).toMatchObject({ account: SENDER.toString() });
   });
+
 });

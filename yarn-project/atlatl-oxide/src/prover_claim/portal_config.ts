@@ -1,6 +1,5 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { WithdrawalSubsidyManagerAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { EarlySubmitPortalConfig } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
@@ -18,24 +17,13 @@ async function buildContext(options: CreatePortalConfigOptions): Promise<PortalC
   return { l1Portal: options.portal.address, l2Portal, token, subsidyManager: options.subsidyManager };
 }
 
-/** Discovery config for the early-submit policy, with the subsidy quoted by the deployed manager. */
 export async function createPortalConfig(
   options: CreatePortalConfigOptions,
 ): Promise<EarlySubmitPortalConfig & { adaptor: ProverClaimDiscoveryAdaptor }> {
-  const client = options.portal.client;
-  const manager = { address: options.subsidyManager.toString(), abi: WithdrawalSubsidyManagerAbi } as const;
-
-  const managerPortal = EthAddress.fromString(await client.readContract({ ...manager, functionName: 'PORTAL' }));
-  if (!managerPortal.equals(options.portal.address)) {
-    throw new Error(
-      `Subsidy manager ${options.subsidyManager} is pinned to portal ${managerPortal}, not ${options.portal.address}`,
-    );
-  }
   return {
     context: await buildContext(options),
     adaptor: await ProverClaimDiscoveryAdaptor.create(options),
-    quoteProverSubsidy: numClaims =>
-      client.readContract({ ...manager, functionName: 'batchProverSubsidy', args: [numClaims] }),
+    quoteProverSubsidy: () => Promise.resolve(0n),
   };
 }
 

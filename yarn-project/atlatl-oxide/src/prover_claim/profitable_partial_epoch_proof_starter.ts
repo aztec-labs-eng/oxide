@@ -20,10 +20,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   nodeUrl: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
-  poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`.
-   *  Also the source of the forward-looking flat prover subsidy quote. */
   subsidyManagerAddresses: EthAddress[];
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;
@@ -45,6 +42,9 @@ export class ProfitablePartialEpochProofStarter {
   ) {}
 
   static async create(config: ProfitablePartialEpochProofStarterConfig): Promise<ProfitablePartialEpochProofStarter> {
+    if (config.portalAddresses.length === 0) {
+      throw new Error('portalAddresses must not be empty');
+    }
     if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
       throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
@@ -69,7 +69,7 @@ export class ProfitablePartialEpochProofStarter {
     );
 
     const policy = await ProfitablePartialEpochPolicy.create({
-      poolAddress: config.poolAddress,
+      portalAddress: config.portalAddresses[0],
       l1Client: config.l1Client,
       portals,
       priceOracle: config.priceOracle,

@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { maxUint256 } from 'viem';
 
@@ -15,7 +15,7 @@ import { BatchPublisher } from './batch_publisher.js';
 import { PendingProverClaim, ProverClaimBacklog } from './prover_claim_backlog.js';
 
 export interface ProfitableClaimBatchSubmitterOptions {
-  pool: PoolContract;
+  portal: OxidePortalContract;
   rollup: RollupContract;
   portals: ProverClaimPortalConfig[];
   backlog: ProverClaimBacklog;
@@ -134,7 +134,7 @@ export class ProfitableClaimBatchSubmitter {
     const checked = await Promise.all(
       claims.map(async claim => ({
         claim,
-        claimed: await this.options.pool.claimed(claim.claim.epochNumber, claim.claim.leafId),
+        claimed: await this.options.portal.claimed(claim.claim.epochNumber, claim.claim.leafId),
       })),
     );
     const claimed = checked.filter(entry => entry.claimed).map(entry => entry.claim);
@@ -222,19 +222,19 @@ export class ProfitableClaimBatchSubmitter {
     portal: ProverClaimPortalConfig,
     effectiveGasPriceWei: bigint,
   ): (subset: readonly PendingProverClaim[]) => Promise<{ totalGas: bigint; subsidy: bigint }> {
-    const poolContract = this.options.pool.getContract();
+    const portalContract = this.options.portal.getContract();
     const account = this.options.senderAddress.toString();
     return async subset => {
       if (subset.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
       const args = [subset.map(claim => toProverClaimArgs(claim.assembled!))] as const;
-      // A non-zero gas price makes the node check the sender's balance, so override it.
-      const totalGas = await poolContract.estimateGas.processProverClaims(args, {
+      const request = {
         account,
         gasPrice: effectiveGasPriceWei,
         stateOverride: [{ address: account, balance: maxUint256 }],
-      });
+      };
+      const totalGas = await portalContract.estimateGas.processProverClaims(args, request);
       return { totalGas, subsidy: 0n };
     };
   }

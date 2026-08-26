@@ -2,7 +2,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { ProverClaim } from '@oxide/l1-contracts/pool.js';
+import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { type Hex, encodeAbiParameters } from 'viem';
 
@@ -36,7 +36,7 @@ const PROVER_CLAIM_ARGS_ABI = [
   },
 ] as const;
 
-/** Build a `Pool.processProverClaims` request for a single withdrawal published in `txHash`'s burn tx.
+/** Build a `OxidePortal.processProverClaims` request for a single withdrawal published in `txHash`'s burn tx.
  *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
  *  TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
  *  the shortest proof that proves the checkpoint containing the burn tx. */

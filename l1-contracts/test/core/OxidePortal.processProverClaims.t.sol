@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Pool} from "@periphery/Pool.sol";
-import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
+import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {OxidePortal} from "@core/OxidePortal.sol";
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -15,13 +13,12 @@ import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
-import {ProverClaimBase} from "@test/periphery/ProverClaimBase.t.sol";
+import {ProverClaimBase} from "@test/core/ProverClaimBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
-import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
-/// @notice Coverage for `Pool.processProverClaims`. Each test stages a claim through `ProverClaimBase` and
-///         submits it through the Pool, then checks that the right tip is released (or the right revert).
-contract PoolProcessProverClaimsTest is ProverClaimBase {
+/// @notice Coverage for `OxidePortal.processProverClaims` using claims staged by `ProverClaimBase`.
+/// @dev Each test checks that the right tip is released or the right revert is raised.
+contract OxidePortalProcessProverClaimsTest is ProverClaimBase {
   function test_GivenValidClaim_WhenProcessProverClaims_ThenProverTipIsReleased()
     external
     givenPortalIsInitialized
@@ -36,14 +33,14 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
     assertEq(underlying.balanceOf(address(portal)), 0);
 
     // Claim slot is now marked; any further claim on the same leaf is locked out.
     uint256 leafId = (1 << claim.path.length) + claim.witness.messageLeafIndex;
-    assertTrue(pool.$claimed(CLAIM_EPOCH, leafId));
+    assertTrue(portal.$claimed(CLAIM_EPOCH, leafId));
   }
 
   function test_GivenNonProverCaller_WhenProcessProverClaims_ThenNothingConsumedAndProverStillCollects()
@@ -61,19 +58,17 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
     uint256 leafId = (1 << claim.path.length) + claim.witness.messageLeafIndex;
 
-    vm.expectRevert(
-      abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
-    );
+    vm.expectRevert(abi.encodeWithSelector(CoreErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
     vm.prank(relayer);
-    pool.processProverClaims(batch);
-    assertFalse(pool.$claimed(CLAIM_EPOCH, leafId));
+    portal.processProverClaims(batch);
+    assertFalse(portal.$claimed(CLAIM_EPOCH, leafId));
 
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
     assertEq(underlying.balanceOf(relayer), 0);
-    assertTrue(pool.$claimed(CLAIM_EPOCH, leafId));
+    assertTrue(portal.$claimed(CLAIM_EPOCH, leafId));
   }
 
   function test_GivenSameProverClaimsTwice_WhenProcessProverClaims_ThenReverts()
@@ -93,13 +88,13 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
 
     vm.expectRevert(
       abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenNonCapturedProver_WhenProcessProverClaims_ThenReverts()
@@ -114,11 +109,9 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
 
     address rando = address(0xDEAD);
-    vm.expectRevert(
-      abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
-    );
+    vm.expectRevert(abi.encodeWithSelector(CoreErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
     vm.prank(rando);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenProofCheckpointOutsideEpoch_WhenProcessProverClaims_ThenReverts()
@@ -140,11 +133,11 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
 
     vm.expectRevert(
       abi.encodeWithSelector(
-        PeripheryErrors.ProverClaim__ProofCheckpointNotInEpoch.selector, proofCheckpointNumber, CLAIM_EPOCH
+        CoreErrors.ProverClaim__ProofCheckpointNotInEpoch.selector, proofCheckpointNumber, CLAIM_EPOCH
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenProofLengthBelowMessageCheckpoint_WhenProcessProverClaims_ThenReverts()
@@ -163,13 +156,11 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
 
     vm.expectRevert(
       abi.encodeWithSelector(
-        PeripheryErrors.ProverClaim__ProofLengthBelowMessageCheckpoint.selector,
-        shortLength,
-        CHECKPOINT_INDEX_IN_EPOCH + 1
+        CoreErrors.ProverClaim__ProofLengthBelowMessageCheckpoint.selector, shortLength, CHECKPOINT_INDEX_IN_EPOCH + 1
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenOutboxPathTooShort_WhenProcessProverClaims_ThenReverts()
@@ -185,10 +176,10 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
 
     vm.expectRevert(
       abi.encodeWithSelector(
-        PeripheryErrors.ProverClaim__PathTooShort.selector, claim.path.length, ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT
+        CoreErrors.ProverClaim__PathTooShort.selector, claim.path.length, ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT
       )
     );
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenUnprovenEpoch_WhenProcessProverClaims_ThenReverts()
@@ -203,9 +194,9 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(PeripheryErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
+    vm.expectRevert(abi.encodeWithSelector(CoreErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenRootOnlyAtOtherDepth_WhenProcessProverClaims_ThenReverts()
@@ -223,9 +214,9 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(PeripheryErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
+    vm.expectRevert(abi.encodeWithSelector(CoreErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenProofLongerThanMessagePosition_WhenProcessProverClaims_ThenProverCollects()
@@ -252,7 +243,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
@@ -263,7 +254,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     givenTeeIsRegistered("tee-prover-bad-path")
   {
     // Corrupt the prover-supplied sibling path: the Portal's TEE-signature check still passes
-    // (content is untouched), but the Pool's outbox membership reconstruction lands at a
+    // (content is untouched), but the Portal's outbox membership reconstruction lands at a
     // different root.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x6);
     claim.path[0] = bytes32(uint256(0xDEADBEEF));
@@ -273,7 +264,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
 
     vm.expectPartialRevert(Errors.MerkleLib__InvalidRoot.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenCheckpointEpochMismatch_WhenProcessProverClaims_ThenReverts()
@@ -290,12 +281,10 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
 
     vm.expectRevert(
-      abi.encodeWithSelector(
-        PeripheryErrors.ProverClaim__CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH
-      )
+      abi.encodeWithSelector(CoreErrors.ProverClaim__CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   function test_GivenCheckpointNotAtBoundary_WhenProcessProverClaims_ThenReverts()
@@ -313,28 +302,11 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
 
     vm.expectRevert(
       abi.encodeWithSelector(
-        PeripheryErrors.ProverClaim__CheckpointNotEpochBoundary.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH
+        CoreErrors.ProverClaim__CheckpointNotEpochBoundary.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH
       )
     );
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
-  }
-
-  function test_GivenWrongRecipient_WhenProcessProverClaims_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-prover-wrong-recipient")
-  {
-    // Build a sibling Pool with this portal *unregistered* → the registration gate fires first.
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x9);
-    Pool fresh = new Pool(IRollup(address(rollup)), OWNER, address(sipaFactory));
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
-    vm.prank(PROVER);
-    fresh.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 
   /// @dev The rollup keeps a checkpoint's log in a circular buffer. `assertFirstCheckpointInEpoch` reads the
@@ -358,7 +330,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
 
     assertEq(underlying.balanceOf(PROVER), proverTip, "the last claimable checkpoint still pays");
   }
@@ -384,6 +356,6 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
         Errors.Rollup__UnavailableTempCheckpointLog.selector, OLDEST_READ_CHECKPOINT, upperLimit, upperLimit
       )
     );
-    pool.processProverClaims(batch);
+    portal.processProverClaims(batch);
   }
 }
