@@ -111,6 +111,9 @@ generated tfvars file and emits `terraform output -json`.
 
 `util/terraform-stack.sh` saves a bootstrap plan for review before apply or destroy. It reads
 committed inputs from the tree manifest and enforces protected-stack and ephemeral-environment gates.
+Its `reconcile-destroy` action accepts only allow-listed ephemeral destroy-safety updates from a
+saved plan; creates, deletes, replacements, unrelated fields, and unknown target values are rejected.
+`env destroy` validates all affected states before applying any reconciliation plan.
 
 ## Configuration
 

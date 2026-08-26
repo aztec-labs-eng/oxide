@@ -262,6 +262,14 @@ describe('the environment graph', () => {
 });
 
 describe('the destroy inverses', () => {
+  it('reconciles recorded destroy protections before removing anything', () => {
+    expect(DESTROY_SEQUENCE[0]).toMatchObject({
+      id: 'protection-reconcile',
+      command: 'env reconcile-destroy',
+      kind: 'teardown-hygiene',
+    });
+  });
+
   it('runs every inverse the rows declare, and nothing else', () => {
     const declared = [...declaredInverses().keys()].sort();
     const sequenced = DESTROY_SEQUENCE.filter(s => s.kind === 'graph-inverse')

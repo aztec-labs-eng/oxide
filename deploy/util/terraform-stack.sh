@@ -4,6 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/../../infra" && pwd)"
+RECONCILE_VALIDATOR="$SCRIPT_DIR/reconcile-destroy-plan.jq"
 # shellcheck source=./environment.sh
 source "$SCRIPT_DIR/environment.sh"
 
@@ -43,8 +44,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$ACTION" in
-  plan|apply|destroy-plan|destroy) ;;
-  *) die "action must be 'plan', 'apply', 'destroy-plan', or 'destroy' (got '${ACTION}')." ;;
+  plan|apply|destroy-plan|destroy|reconcile-destroy-plan|reconcile-destroy) ;;
+  *) die "unsupported Terraform stack action '${ACTION}'." ;;
 esac
 
 TREE_DIR="$INFRA_DIR/$DEPLOYABLE"
@@ -61,7 +62,7 @@ printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg s "$STACK" '[.apply[].stacks[]] | 
 
 STATE_KEY_PREFIX="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.state_key_prefix')"
 
-if [ "$ACTION" = "destroy" ] || [ "$ACTION" = "destroy-plan" ]; then
+if [[ "$ACTION" =~ ^(destroy|destroy-plan|reconcile-destroy|reconcile-destroy-plan)$ ]]; then
   printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg s "$STACK" '[.destroy[].stacks[]] | index($s)' >/dev/null \
     || die "refusing to destroy ${STACK}: ${CONFIG_FILE} applies it and never destroys it. For 30-keys that is because signing keys outlive the env around them — destroying the root schedules every key for deletion (7-day minimum, never immediate) and a rebuild mints new addresses. Retire keys one at a time by removing them from keys/<env>.keys.yaml and applying."
 fi
@@ -83,6 +84,7 @@ esac
 # dir) must not clobber each other's saved plans.
 PLAN_FILE="$STACK_DIR/tfplan.${ENV_NAME}.${STACK}"
 DESTROY_PLAN_FILE="$STACK_DIR/tfplan.destroy.${ENV_NAME}.${STACK}"
+RECONCILE_PLAN_FILE="$STACK_DIR/tfplan.reconcile-destroy.${ENV_NAME}.${STACK}"
 
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
 command -v terraform >/dev/null 2>&1 || die "terraform not found on PATH."
@@ -98,7 +100,7 @@ oxide::terraform_environment_json "$ENV_NAME" "$DEPLOYABLE" > "$TFVARS" \
   || die "no resolved ${DEPLOYABLE} bootstrap inputs for '${ENV_NAME}' in infra/environments.yaml."
 EPHEMERAL="$(jq -r '.ephemeral // false' "$TFVARS")"
 
-if { [ "$ACTION" = "destroy-plan" ] || [ "$ACTION" = "destroy" ]; } \
+if [[ "$ACTION" =~ ^(destroy|destroy-plan|reconcile-destroy|reconcile-destroy-plan)$ ]] \
   && [ "$EPHEMERAL" != "true" ]; then
   die "automated destroy is limited to environments with lifecycle.ephemeral: true in infra/environments.yaml."
 fi
@@ -157,6 +159,9 @@ confirm_direct_action() {
   if [ "$verb" = "destroy" ]; then
     read -r -p "Destroy ${STACK} in account ${ACTUAL_ACCOUNT}? Type 'destroy ${ENV_NAME}' to proceed: " reply
     [ "$reply" = "destroy ${ENV_NAME}" ] || die "aborted (got '${reply}')."
+  elif [ "$verb" = "reconcile" ]; then
+    read -r -p "Reconcile destroy protections for ${STACK}? Type 'reconcile ${ENV_NAME}' to proceed: " reply
+    [ "$reply" = "reconcile ${ENV_NAME}" ] || die "aborted (got '${reply}')."
   else
     read -r -p "Apply ${STACK} to account ${ACTUAL_ACCOUNT}? Type '${ENV_NAME}' to proceed: " reply
     [ "$reply" = "$ENV_NAME" ] || die "aborted (got '${reply}')."
@@ -241,5 +246,67 @@ case "$ACTION" in
     fi
 
     rm -f "$DESTROY_PLAN_FILE"
+    ;;
+
+  reconcile-destroy-plan)
+    rm -f "$RECONCILE_PLAN_FILE"
+    echo "[$STACK] init (${STATE_KEY})"
+    init_remote
+    echo "[$STACK] destroy-protection reconciliation plan (parallelism ${TF_PARALLELISM})"
+    if ! (
+      cd "$STACK_DIR"
+      terraform plan \
+        -input=false \
+        -parallelism="$TF_PARALLELISM" \
+        -var="env_name=$ENV_NAME" \
+        -var-file="$TFVARS" \
+        -out="$RECONCILE_PLAN_FILE"
+    ); then
+      rm -f "$RECONCILE_PLAN_FILE"
+      die "destroy-protection reconciliation plan failed for $STACK."
+    fi
+
+    PLAN_JSON="$TFVARS_DIR/reconcile-plan.json"
+    VIOLATIONS_FILE="$TFVARS_DIR/reconcile-violations.json"
+    (
+      cd "$STACK_DIR"
+      terraform show -json "$RECONCILE_PLAN_FILE"
+    ) > "$PLAN_JSON" || {
+      rm -f "$RECONCILE_PLAN_FILE"
+      die "could not inspect the reconciliation plan for $STACK."
+    }
+    jq -c -f "$RECONCILE_VALIDATOR" "$PLAN_JSON" > "$VIOLATIONS_FILE" || {
+      rm -f "$RECONCILE_PLAN_FILE"
+      die "could not validate the reconciliation plan for $STACK."
+    }
+    if [ "$(jq 'length' "$VIOLATIONS_FILE")" -ne 0 ]; then
+      echo "[$STACK] unsafe reconciliation changes:" >&2
+      jq -r '.[] | "  \(.address): actions=\(.actions | join(",")) changed=\(.changed | join(","))"' \
+        "$VIOLATIONS_FILE" >&2
+      rm -f "$RECONCILE_PLAN_FILE"
+      die "refusing reconciliation for $STACK; only allow-listed destroy-safety updates may apply."
+    fi
+    SAFE_UPDATES="$(jq '[.resource_changes[]? | select(.change.actions == ["update"])] | length' "$PLAN_JSON")"
+    echo "[$STACK] validated ${SAFE_UPDATES} destroy-safety update(s); no other mutation is present."
+    ;;
+
+  reconcile-destroy)
+    [ -f "$RECONCILE_PLAN_FILE" ] \
+      || die "saved reconciliation plan not found for $STACK; run reconcile-destroy-plan first."
+
+    confirm_direct_action reconcile
+    echo "[$STACK] reconcile destroy protections (parallelism ${TF_PARALLELISM})"
+    if ! (
+      cd "$STACK_DIR"
+      terraform apply \
+        -input=false \
+        -parallelism="$TF_PARALLELISM" \
+        "$RECONCILE_PLAN_FILE"
+    ); then
+      rm -f "$RECONCILE_PLAN_FILE"
+      die "destroy-protection reconciliation failed for $STACK; create a fresh plan before retrying."
+    fi
+
+    rm -f "$RECONCILE_PLAN_FILE"
     ;;
 esac

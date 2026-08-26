@@ -8,22 +8,7 @@ completed successfully.
 
 ## Open
 
-### Reconcile protected resources before an ephemeral destroy
-
-Staging was created while its lifecycle was non-ephemeral, then changed to `ephemeral: true` immediately
-before teardown. Terraform destroy uses the attributes already recorded on each remote resource; it
-does not first apply the new lifecycle settings. The destroy runner therefore needs a pre-destroy
-reconciliation phase, or a clear migration command, for mutable safety controls: ECR `force_delete`,
-versioned S3 `force_destroy`, RDS deletion protection/final-snapshot policy, DynamoDB deletion
-protection, Secrets Manager recovery windows, and KMS deletion windows. A newly created staging
-environment with the current profile receives the ephemeral values, but an existing environment that
-changes profile does not.
-
-The preferred experiment for a future lifecycle transition is to apply the existing roots once under
-the ephemeral profile, confirm that only destroy-safety attributes change, and only then run destroy.
-This should be a deliberate migration operation rather than an unrestricted full environment apply:
-some attributes (notably KMS deletion windows) may be immutable, and unrelated deploy graph nodes must
-not be rerun merely to prepare teardown.
+No unowned follow-ups remain from this bring-up.
 
 ## Manual requirements observed during the 2026-08-25 teardown
 
@@ -121,6 +106,11 @@ layer integration.
 
 ## Fixed on `rq/oxide-deploy-overhaul`
 
+- `env destroy` starts with `protection-reconcile`. Seven affected Terraform states plan concurrently
+  under the current ephemeral profile. A JSON allow-list admits only the intended ECR, S3, RDS,
+  DynamoDB, Secrets Manager, and KMS destroy-safety updates; any create, delete, replacement,
+  unrelated field, or unknown target value aborts before that state applies. A successful run then
+  proceeds through the ordinary freshly-planned destroy sequence.
 - `oxide builder publish-tee-host-ami` owns the credential-free Nitro host recipe and retained private
   AMIs in regional account substrate. It records Image Builder provenance beside the approved AMI
   pointer. Protocol bootstrap only validates and copies that pointer, so ephemeral teardown cannot

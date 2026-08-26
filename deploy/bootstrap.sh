@@ -30,7 +30,7 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    apply|destroy) BOOTSTRAP_ACTION="$1" ;;
+    apply|destroy|reconcile-destroy) BOOTSTRAP_ACTION="$1" ;;
     --tree)
       shift
       [ "$#" -gt 0 ] || die "--tree needs a value (protocol, resolver, relayer or world)."
@@ -84,7 +84,8 @@ ACCOUNT_ID="$(jq -er '.aws.account_id' <<<"$ENV_JSON")"
 REGION="$(jq -er '.aws.region' <<<"$ENV_JSON")"
 EPHEMERAL="$(jq -r '.lifecycle.ephemeral' <<<"$ENV_JSON")"
 
-if [ "$BOOTSTRAP_ACTION" = "destroy" ] && [ "$EPHEMERAL" != "true" ]; then
+if { [ "$BOOTSTRAP_ACTION" = "destroy" ] || [ "$BOOTSTRAP_ACTION" = "reconcile-destroy" ]; } \
+  && [ "$EPHEMERAL" != "true" ]; then
   die "automated destroy is limited to environments with lifecycle.ephemeral: true in infra/environments.yaml."
 fi
 export AWS_REGION="$REGION"
@@ -139,7 +140,7 @@ run_stack_action() {
   local action="$1"
   local stack="$2"
 
-  if [ "$action" = "apply" ] || [ "$action" = "destroy" ]; then
+  if [ "$action" = "apply" ] || [ "$action" = "destroy" ] || [ "$action" = "reconcile-destroy" ]; then
     ENV_NAME="$ENV_NAME" "$STACK_TOOL" "$action" "$stack" --yes
   else
     ENV_NAME="$ENV_NAME" "$STACK_TOOL" "$action" "$stack"
@@ -201,6 +202,10 @@ confirm_wave() {
     read -r -p "Destroy this wave in account ${ACTUAL_ACCOUNT}? Type 'destroy ${ENV_NAME}' to proceed: " reply
     [ "$reply" = "destroy ${ENV_NAME}" ] \
       || die "aborted before ${wave_name} (got '${reply}'). Earlier destroy waves, if any, remain destroyed."
+  elif [ "$action" = "reconcile-destroy" ]; then
+    read -r -p "Reconcile this wave in account ${ACTUAL_ACCOUNT}? Type 'reconcile ${ENV_NAME}' to proceed: " reply
+    [ "$reply" = "reconcile ${ENV_NAME}" ] \
+      || die "aborted before ${wave_name}; no reconciliation plan in this wave was applied."
   else
     read -r -p "Apply this wave to account ${ACTUAL_ACCOUNT}? Type '${ENV_NAME}' to proceed: " reply
     [ "$reply" = "$ENV_NAME" ] \
@@ -244,19 +249,39 @@ run_destroy_wave() {
     || die "${wave_name} destroy failed. Some independent states in the wave may have completed; inspect them before retrying."
 }
 
-WAVE_COUNT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" '.[$a] | length')"
-[ "$WAVE_COUNT" -gt 0 ] || die "no ${BOOTSTRAP_ACTION} waves declared in ${CONFIG_FILE}."
+run_reconcile_wave() {
+  local wave_name="$1"
+  shift
+  local -a stacks=("$@")
+
+  echo
+  echo "== ${wave_name}: destroy-protection reconciliation plan =="
+  run_bounded reconcile-destroy-plan "${stacks[@]}" \
+    || die "${wave_name} reconciliation planning failed; no state in this wave was applied."
+
+  confirm_wave reconcile-destroy "$wave_name" "${stacks[@]}"
+
+  echo
+  echo "== ${wave_name}: destroy-protection reconciliation =="
+  run_bounded reconcile-destroy "${stacks[@]}" \
+    || die "${wave_name} reconciliation failed. Some independent states may have completed; retry safely."
+}
+
+CONFIG_ACTION="$BOOTSTRAP_ACTION"
+[ "$CONFIG_ACTION" != "reconcile-destroy" ] || CONFIG_ACTION=destroy
+WAVE_COUNT="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$CONFIG_ACTION" '.[$a] | length')"
+[ "$WAVE_COUNT" -gt 0 ] || die "no ${CONFIG_ACTION} waves declared in ${CONFIG_FILE}."
 
 if [ -n "$ONLY_STACK" ]; then
-  printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg a "$BOOTSTRAP_ACTION" --arg s "$ONLY_STACK" \
+  printf '%s\n' "$BOOTSTRAP_JSON" | jq -e --arg a "$CONFIG_ACTION" --arg s "$ONLY_STACK" \
     '[.[$a][].stacks[]] | index($s)' >/dev/null \
-    || die "--only ${ONLY_STACK}: no such stack in the ${BOOTSTRAP_ACTION} waves of ${CONFIG_FILE}."
+    || die "--only ${ONLY_STACK}: no such stack in the ${CONFIG_ACTION} waves of ${CONFIG_FILE}."
 fi
 
 for i in $(seq 0 $((WAVE_COUNT - 1))); do
-  WAVE_NAME="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" --argjson i "$i" '.[$a][$i].name')"
+  WAVE_NAME="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$CONFIG_ACTION" --argjson i "$i" '.[$a][$i].name')"
   # shellcheck disable=SC2207  # stack ids are [a-z0-9-]; word splitting is what we want here.
-  WAVE_STACKS=($(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$BOOTSTRAP_ACTION" --argjson i "$i" '.[$a][$i].stacks[]'))
+  WAVE_STACKS=($(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "$CONFIG_ACTION" --argjson i "$i" '.[$a][$i].stacks[]'))
   if [ -n "$ONLY_STACK" ]; then
     # shellcheck disable=SC2207
     WAVE_STACKS=($(printf '%s\n' "${WAVE_STACKS[@]}" | grep -Fx "$ONLY_STACK" || true))
@@ -264,13 +289,18 @@ for i in $(seq 0 $((WAVE_COUNT - 1))); do
   fi
   if [ "$BOOTSTRAP_ACTION" = "apply" ]; then
     run_apply_wave "$WAVE_NAME" "${WAVE_STACKS[@]}"
-  else
+  elif [ "$BOOTSTRAP_ACTION" = "destroy" ]; then
     run_destroy_wave "$WAVE_NAME" "${WAVE_STACKS[@]}"
+  else
+    run_reconcile_wave "$WAVE_NAME" "${WAVE_STACKS[@]}"
   fi
 done
 
 STATE_PREFIX="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r '.state_key_prefix')"
-AFTER="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "after_${BOOTSTRAP_ACTION}" '.[$a] // ""')"
+AFTER=""
+if [ "$BOOTSTRAP_ACTION" != "reconcile-destroy" ]; then
+  AFTER="$(printf '%s\n' "$BOOTSTRAP_JSON" | jq -r --arg a "after_${BOOTSTRAP_ACTION}" '.[$a] // ""')"
+fi
 
 cat <<EOF
 

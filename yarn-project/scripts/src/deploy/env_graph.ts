@@ -313,6 +313,12 @@ export type DestroyStepKind = 'graph-inverse' | 'teardown-hygiene';
 
 // The id is the resume handle for `env destroy --from`, so it stays stable even when the command behind it changes.
 const DESTROY_ORDER: readonly (readonly [id: string, command: string, what: string, kind?: DestroyStepKind])[] = [
+  [
+    'protection-reconcile',
+    'env reconcile-destroy',
+    'recorded Terraform destroy-safety settings for every ephemeral resource',
+    'teardown-hygiene',
+  ],
   ['version', TEARDOWN, 'the version: its fleet, its relayer host, its parameters'],
   ['resolver-services', 'resolver destroy', 'the resolver services host and gateway'],
   [

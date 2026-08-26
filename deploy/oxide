@@ -62,7 +62,7 @@ Commands:
   oxide state provision  --env <e>
   oxide builder publish-ami --env <e> [--yes]
   oxide builder publish-tee-host-ami --env <e> [--yes]
-  oxide world bootstrap  [apply|destroy] --env <e> --only pre|post [--yes]
+  oxide world bootstrap  [apply|destroy|reconcile-destroy] --env <e> --only pre|post [--yes]
   oxide world secrets    --env <e>
 
   oxide protocol <verb>  bootstrap | secrets | contracts | deploy | registrar | seed | import | teardown
@@ -85,6 +85,7 @@ another unit; anything that has to lives here.
                      [--only <node>] [--serial] [--fund-to-target] [--yes]
   oxide env publish  --env <e> --version <v> [--yes]
   oxide env destroy  --env <e> [--version <v>] [--from <step>] [--yes]
+  oxide env reconcile-destroy --env <e> [--yes]
   oxide env revoke-key-grants --env <e> [--yes]
   oxide env purge-secret-residue --env <e> [--yes]
   oxide env fund     --env <e> --version <v> [--tokens N] [--fund-to-target] [--plan] [--yes]
@@ -105,11 +106,16 @@ resolver-seed and funding nodes from private environment values without putting 
 apply, creates an immutable release only when the built protocol artifacts changed, then advances the mutable
 environment index. Resolver and protocol subcommands never publish partial manifest state.
 
-`destroy` runs the ordered inverse of the bring-up: version, resolver services, retained-key workload-grant
-revocation, world post, the three trees, world pre, then Secrets Manager residue cleanup. A step that fails
+`destroy` first reconciles recorded destroy-safety settings, then runs the ordered inverse: version,
+resolver services, retained-key workload-grant revocation, world post, the three trees, world pre,
+then Secrets Manager residue cleanup. A step that fails
 names the `--from <step>` that resumes at it, so recovery does not replay the roots it already emptied. Step
-ids are version, resolver-services, key-grants, world-post, relayer-tree, resolver-tree, protocol-tree,
-world-pre and secret-residue.
+ids are protection-reconcile, version, resolver-services, key-grants, world-post, relayer-tree,
+resolver-tree, protocol-tree, world-pre and secret-residue.
+
+`reconcile-destroy` is the ephemeral lifecycle-migration boundary used by `destroy`. It concurrently
+plans affected Terraform states and applies only allow-listed destroy-safety updates. Any create,
+delete, replacement, unrelated update, or unknown target value aborts before that state is applied.
 
 `revoke-key-grants` is the idempotent retained-key access boundary used by `destroy`. It reads only tracked
 key registries, revokes grants for their exact environment workload roles, and leaves human and CI grants.
@@ -201,7 +207,7 @@ usage_world() {
   cat <<'EOF'
 oxide world — environment-wide Terraform roots and inputs that no deployable tree owns.
 
-  oxide world bootstrap [apply|destroy] --env <e> --only pre|post [--yes]
+  oxide world bootstrap [apply|destroy|reconcile-destroy] --env <e> --only pre|post [--yes]
   oxide world secrets   --env <e>
 
 The pre root runs before protocol, resolver, and relayer bootstrap; the post root runs after them.
