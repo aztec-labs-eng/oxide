@@ -95,8 +95,8 @@ library HashToG1 {
     assembly ("memory-safe") {
       // Obscure pointer math
       // value is 48 * 8 = 384 bits
-      // value = hi * 2^256 + lo, where hi < 2^128 & lo < 2^128
-      // value % P = hi * TWO_256_MOD_P + lo
+      // value = hi * 2^256 + lo, where hi < 2^128 & lo < 2^256
+      // value % P = (hi * TWO_256_MOD_P + lo) % P
 
       // skip `bytes` prefix
       let uniform_start := add(uniform, 32)

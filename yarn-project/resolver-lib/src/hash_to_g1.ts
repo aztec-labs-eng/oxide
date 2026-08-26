@@ -1,6 +1,7 @@
-// TS reference for l1-contracts/src/periphery/lib/bn254/HashToG1.sol. Both sides must be byte for byte
-// compatible with `bn254.HashToG1` from gnark-crypto v0.21.0, which SIPA v2 pins as normative.
-// hash_to_g1.test.ts generates the fixture vectors the Solidity tests read.
+// RFC 9380 hash to BN254 G1. Maps an arbitrary message to a uniformly distributed point of BN254 G1.
+// byte-identical with gnark-crypto v0.21.0 `bn254.HashToG1` in `ecc/bn254/hash_to_g1.go`
+// TS reference for l1-contracts/src/periphery/lib/bn254/HashToG1.sol. hash_to_g1.test.ts generates the fixture
+// vectors the Solidity tests read.
 import { DST_INDEX } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { hash_to_field as nobleHashToField } from '@noble/curves/abstract/hash-to-curve.js';
@@ -13,7 +14,7 @@ const Fp = bn254.fields.Fp;
 
 /** The `b` coefficient of `E/Fp: y^2 = x^3 + 3`. */
 const B = 3n;
-/** `Z`, the Shallue-van de Woestijne parameter gnark uses for BN254 G1. */
+/** `Z`, the Shallue-van de Woestijne param. */
 const Z = 1n;
 /** `c1 = g(Z)`. */
 const C1 = 4n;
@@ -24,7 +25,7 @@ const C3 = 0x16789af3a83522eb353c98fc6b36d713d5d8d1cc5dffffffan;
 /** `c4 = -4 * g(Z) / (3 * Z^2 + 4 * A)`. */
 const C4 = 0x10216f7ba065e00de81ac1e7808072c9dd2b2385cd7b438469602eb24829a9bdn;
 
-/** RFC 9380 hash-to-field parameters for the BN254 G1 random-oracle suite. */
+/** RFC 9380 hash-to-field parameters. noble derives `L = ceil((ceil(log2(P)) + k) / 8) = 48` at `k = 128`. */
 const H2F_OPTS = { p: P, m: 1, k: 128, expand: 'xmd', hash: sha256 } as const;
 
 /** The pinned SIPA v2 resolution-index tag, read from the shared constants so all three languages agree. */
@@ -35,18 +36,15 @@ function g(x: bigint): bigint {
   return Fp.add(Fp.mul(Fp.sqr(x), x), B);
 }
 
-/**
- * Expands `message` into the two field elements the random-oracle suite maps. noble's `hash_to_field` computes
- * `L = 48` for BN254 and runs the same `expand_message_xmd` gnark does, so only the map below is hand-written.
- */
+/** Expand `message` into the two field elements the random-oracle suite maps. */
 export function hashToField(message: Uint8Array, dst: string): [bigint, bigint] {
   const u = nobleHashToField(message, 2, { ...H2F_OPTS, DST: dst });
   return [u[0][0], u[1][0]];
 }
 
 /**
- * Maps a field element to a point of the curve with the straight-line Shallue-van de Woestijne construction of
- * RFC 9380 Appendix F.1. Every input is public, so this branches instead of using constant-time selects.
+ * Map a field element to a point of the curve.
+ * RFC 9380 Appendix F.1.
  */
 export function mapToCurve(u: bigint): G1Affine {
   if (u < 0n || u >= P) {
@@ -68,7 +66,6 @@ export function mapToCurve(u: bigint): G1Affine {
       continue;
     }
     let y = Fp.sqrt(gx);
-    // RFC 9380 `sgn0` for `m = 1` is the low bit, and the map must reproduce the sign of `u`.
     if ((u & 1n) !== (y & 1n)) {
       y = Fp.neg(y);
     }
@@ -77,7 +74,7 @@ export function mapToCurve(u: bigint): G1Affine {
   throw new Error(`map to curve failed for u = ${u}`);
 }
 
-/** Hashes `message` to a point of G1. The two mapped points cancel only on an expander collision. */
+/** Hash `message` to a point of G1 under `dst`. */
 export function hashToG1(message: Uint8Array, dst: string = DST_INDEX_STRING): G1Affine {
   const [u0, u1] = hashToField(message, dst);
   const q0 = bn254.G1.Point.fromAffine(mapToCurve(u0));
@@ -102,13 +99,8 @@ export type IndexMessage = {
   nonce: number;
 };
 
-/** The exact byte length of the hash-to-curve message. */
 export const INDEX_MESSAGE_BYTES = 284;
 
-/**
- * Builds the 284-byte message. G2 coefficients are emitted imaginary limb first, the order EIP-197 uses, and
- * nothing is ABI padded. `AccountRegistry` must rebuild this from storage in the same order.
- */
 export function serializeIndexMessage(m: IndexMessage): Buffer {
   const out = Buffer.concat([
     u256(m.chainId),
@@ -129,7 +121,7 @@ export function serializeIndexMessage(m: IndexMessage): Buffer {
   return out;
 }
 
-/** RFC 9380 `inv0`, which sends zero to zero. It is reached only at the exceptional inputs `u = +-1/2`. */
+/** RFC 9380 `inv0`, which sends zero to zero rather than throwing. */
 function inv0(a: bigint): bigint {
   return a === 0n ? 0n : Fp.inv(a);
 }
