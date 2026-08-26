@@ -146,6 +146,46 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
+  # The environment publisher must name the CMK explicitly. `aws:kms` without a key id overrides
+  # the bucket default with alias/aws/s3, producing objects CloudFront OAC cannot decrypt.
+  dynamic "statement" {
+    for_each = var.enforce_writer_kms_key_id ? [1] : []
+    content {
+      sid     = "DenyMissingWriterKmsKeyId"
+      effect  = "Deny"
+      actions = ["s3:PutObject"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      resources = ["${module.bucket.arn}/*"]
+      condition {
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values   = ["true"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enforce_writer_kms_key_id ? [1] : []
+    content {
+      sid     = "DenyWrongWriterKmsKeyId"
+      effect  = "Deny"
+      actions = ["s3:PutObject"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      resources = ["${module.bucket.arn}/*"]
+      condition {
+        test     = "StringNotEquals"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values   = [var.kms_key_arn]
+      }
+    }
+  }
+
   # Writer role (cd-dev) syncs the built assets. PutObject + DeleteObject
   # (atomic-rename-style syncs need delete). The SSE condition only attaches
   # to PutObject — DeleteObject doesn't carry an SSE header, and AWS rejects

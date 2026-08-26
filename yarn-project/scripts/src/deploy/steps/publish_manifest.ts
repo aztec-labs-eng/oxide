@@ -29,6 +29,7 @@ interface TargetOverrides {
   environmentKey?: string;
   bucket?: string;
   distributionId?: string;
+  kmsKeyId?: string;
   publicEnvironmentUrl?: string;
   config?: ResolverLayerConfig;
 }
@@ -89,14 +90,16 @@ async function pendingDeployment(
 }
 
 async function targetFor(state: ResolverState, overrides: TargetOverrides) {
-  const [bucket, distributionId, publicEnvironmentUrl] = await Promise.all([
+  const [bucket, distributionId, kmsKeyId, publicEnvironmentUrl] = await Promise.all([
     overrides.bucket ?? state.envManifestBucket(),
     overrides.distributionId ?? state.envManifestCloudfrontId(),
+    overrides.kmsKeyId ?? state.kmsKeyArn(),
     overrides.publicEnvironmentUrl ?? state.envManifestUrl(),
   ]);
   return {
     bucket,
     distributionId,
+    kmsKeyId,
     publicEnvironmentUrl,
     environmentKey: overrides.environmentKey ?? state.config.manifest.key,
     region: state.config.region,

@@ -8,6 +8,16 @@ completed successfully.
 
 ## Open
 
+### Pin manifest writes to the environment KMS key
+
+The 2026-08-25 staging publisher set `ServerSideEncryption: aws:kms` without `SSEKMSKeyId`. S3 therefore encrypted new manifest objects with the AWS-managed `alias/aws/s3` key instead of the bucket's customer-managed default key. CloudFront OAC could not decrypt those objects and public verification failed with HTTP 403. Retrying publication repeated the write and reproduced the failure.
+
+Every manifest write must provide the environment customer-managed key ARN explicitly and enable the S3 bucket key. The static-site bucket policy must reject writes that omit that key ARN or name another key. Unit tests must cover the exact S3 encryption headers and reject `alias/aws/s3`; an AWS integration check should publish through CloudFront and prove the public object returns HTTP 200.
+
+### Simplify public manifest paths and identify the release network
+
+Review the public manifest layout and migrate it to `/<env>.json`, `/deployments/<env>/<version>-<timestamp>.json`, and `/releases/<mainnet|testnet>/<version>.json`. The release document must write `mainnet` or `testnet` near its top so clients can reject a release from the wrong network before resolving its artifacts or deployments. Define the field name and schema placement explicitly, update generated schemas and examples, preserve unambiguous immutable deployment identities, and document redirect or compatibility behavior for existing URLs.
+
 ### Drain launch-hook-held instances deterministically
 
 `fleet-launch` lowers an ASG to zero and waits 20 minutes, but an instance already held in

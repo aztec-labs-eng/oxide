@@ -25,17 +25,18 @@ module "ecr" {
 }
 
 module "env_manifest_bucket" {
-  source               = "../../../../modules/static-site"
-  env_name             = var.env_name
-  purpose              = "env-manifest"
-  bucket_name          = "oxide-env-manifest-${var.env_name}-${local.account_id}"
-  kms_key_arn          = data.aws_kms_alias.oxide.target_key_arn
-  writer_role_arn      = local.deploy_role_arn
-  spa_fallback         = false
-  default_root_object  = ""
-  allow_writer_delete  = false
-  cors                 = true
-  force_destroy_bucket = var.ephemeral
+  source                    = "../../../../modules/static-site"
+  env_name                  = var.env_name
+  purpose                   = "env-manifest"
+  bucket_name               = "oxide-env-manifest-${var.env_name}-${local.account_id}"
+  kms_key_arn               = data.aws_kms_alias.oxide.target_key_arn
+  writer_role_arn           = local.deploy_role_arn
+  spa_fallback              = false
+  default_root_object       = ""
+  allow_writer_delete       = false
+  enforce_writer_kms_key_id = true
+  cors                      = true
+  force_destroy_bucket      = var.ephemeral
 }
 
 data "aws_iam_policy_document" "resolver_manifest_publisher" {

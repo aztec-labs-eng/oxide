@@ -227,6 +227,9 @@ export class ResolverState {
   envManifestUrl(): Promise<string> {
     return this.getRequiredShared(this.inputSharedParam('env-manifest-url'));
   }
+  kmsKeyArn(): Promise<string> {
+    return this.getRequiredShared(this.inputSharedParam('kms-key-arn'));
+  }
   resolverServiceUrl(): Promise<string> {
     return this.getRequiredShared(this.resolverParam('service-url'));
   }

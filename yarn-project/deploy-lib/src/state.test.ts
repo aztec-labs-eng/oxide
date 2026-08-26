@@ -396,12 +396,14 @@ describe('ResolverState default paths', () => {
     const { st, ssm, secrets } = newResolverState();
     ssm.seed('/oxide/dev/l1/chain-id', '11155111');
     ssm.seed('/oxide/dev/shared/env-manifest-bucket', 'oxide-dev-manifest');
+    ssm.seed('/oxide/dev/shared/kms-key-arn', 'arn:aws:kms:us-east-1:123456789012:key/abc-123');
     ssm.seed('/oxide/dev/resolver/keys/resolver-record-owner/arn', 'arn:aws:kms:::key/1');
     secrets.seed('oxide/dev/l1-rpc-url', 'https://node.example/key');
     secrets.seed('oxide/dev/portal-deployer-key', hexKey);
 
     expect(await st.chainId()).toBe('11155111');
     expect(await st.envManifestBucket()).toBe('oxide-dev-manifest');
+    expect(await st.kmsKeyArn()).toBe('arn:aws:kms:us-east-1:123456789012:key/abc-123');
     expect(await st.signingKeyArn('resolver-record-owner')).toBe('arn:aws:kms:::key/1');
     expect(await st.l1RpcUrl()).toBe('https://node.example/key');
     expect(await st.deployerKey()).toBe(hexKey);

@@ -8,6 +8,7 @@ import {
   canonicalJson,
   deploymentIdFor,
   emptyEnvironment,
+  manifestEncryption,
   manifestKeys,
   releaseFingerprint,
   releaseIdForVersion,
@@ -46,6 +47,16 @@ function environment(): EnvironmentDocument {
 }
 
 describe('manifest identity', () => {
+  it('pins every object write to an explicit customer-managed key ARN', () => {
+    const kmsKeyId = 'arn:aws:kms:us-east-1:936303389581:key/bad029fe-2a6a-4baf-8979-d5860e65a714';
+    expect(manifestEncryption(kmsKeyId)).toEqual({
+      ServerSideEncryption: 'aws:kms',
+      SSEKMSKeyId: kmsKeyId,
+      BucketKeyEnabled: true,
+    });
+    expect(() => manifestEncryption('alias/aws/s3')).toThrow('customer-managed key ARN');
+  });
+
   it('normalizes CLI versions to release IDs and produces the three publication keys', () => {
     expect(releaseIdForVersion('v4')).toBe('oxide-v4');
     expect(releaseIdForVersion('oxide-v4')).toBe('oxide-v4');

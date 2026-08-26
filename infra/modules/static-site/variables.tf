@@ -69,6 +69,12 @@ variable "allow_writer_delete" {
   default     = true
 }
 
+variable "enforce_writer_kms_key_id" {
+  description = "Deny object writes that do not explicitly name kms_key_arn. Enable for publishers that send the KMS key id header."
+  type        = bool
+  default     = false
+}
+
 variable "cors" {
   description = "When true, serve cross-origin reads from any web origin: `access-control-allow-origin: *` on every response and S3-answered preflight."
   type        = bool

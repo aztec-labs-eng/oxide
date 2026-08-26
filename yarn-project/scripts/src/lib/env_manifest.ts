@@ -137,6 +137,7 @@ export interface ManifestKeys {
 export interface ManifestTarget {
   bucket: string;
   distributionId: string;
+  kmsKeyId: string;
   region: string;
   publicEnvironmentUrl?: string;
   environmentKey?: string;
@@ -160,6 +161,19 @@ export interface PublishDocumentsResult {
 export interface PublishedManifestDocuments {
   release: ReleaseDocument;
   deployment: DeploymentDocument;
+}
+
+/** Every manifest object must name the environment CMK explicitly. Supplying only `aws:kms` makes
+ * S3 select `alias/aws/s3`, which CloudFront OAC cannot decrypt. */
+export function manifestEncryption(kmsKeyId: string) {
+  if (!/^arn:(?:aws|aws-us-gov|aws-cn):kms:[a-z0-9-]+:[0-9]{12}:key\/(?:mrk-)?[0-9a-f-]+$/.test(kmsKeyId)) {
+    throw new Error(`manifest KMS key must be a customer-managed key ARN, got '${kmsKeyId}'`);
+  }
+  return {
+    ServerSideEncryption: 'aws:kms' as const,
+    SSEKMSKeyId: kmsKeyId,
+    BucketKeyEnabled: true,
+  };
 }
 
 const SCHEMAS = {
@@ -373,6 +387,7 @@ async function putImmutable(
   s3: S3Client,
   bucket: string,
   key: string,
+  kmsKeyId: string,
   document: unknown,
   equivalent: (existing: unknown) => boolean,
 ): Promise<boolean> {
@@ -384,7 +399,7 @@ async function putImmutable(
         Body: objectBody(document),
         ContentType: 'application/json',
         CacheControl: 'public, max-age=31536000, immutable',
-        ServerSideEncryption: 'aws:kms',
+        ...manifestEncryption(kmsKeyId),
         IfNoneMatch: '*',
       }),
     );
@@ -423,7 +438,13 @@ async function listReleaseDocuments(s3: S3Client, bucket: string): Promise<Relea
   return releases;
 }
 
-async function ensureRelease(s3: S3Client, bucket: string, key: string, release: ReleaseDocument): Promise<boolean> {
+async function ensureRelease(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+  kmsKeyId: string,
+  release: ReleaseDocument,
+): Promise<boolean> {
   const wantedFingerprint = releaseFingerprint(release.artifacts);
   const existing = await getDocument<ReleaseDocument>(s3, bucket, key);
   if (existing) {
@@ -453,6 +474,7 @@ async function ensureRelease(s3: S3Client, bucket: string, key: string, release:
     s3,
     bucket,
     key,
+    kmsKeyId,
     release,
     candidate =>
       (candidate as Partial<ReleaseDocument>).releaseId === release.releaseId &&
@@ -469,6 +491,7 @@ async function updateEnvironment(
     displayName: string;
     tier: EnvironmentDocument['tier'];
     releaseId: string;
+    kmsKeyId: string;
     now: string;
     mutate: (existing: EnvironmentDocument) => EnvironmentDocument;
   },
@@ -515,7 +538,7 @@ async function updateEnvironment(
           Body: objectBody(next),
           ContentType: 'application/json',
           CacheControl: 'no-cache, max-age=0, must-revalidate',
-          ServerSideEncryption: 'aws:kms',
+          ...manifestEncryption(opts.kmsKeyId),
           ...(stored?.etag ? { IfMatch: stored.etag } : { IfNoneMatch: '*' }),
         }),
       );
@@ -604,11 +627,12 @@ export async function publishManifestDocuments(opts: PublishDocumentsOptions): P
   const s3 = new S3Client({ region: opts.region, credentials });
   const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
 
-  const releaseCreated = await ensureRelease(s3, opts.bucket, keys.release, opts.release);
+  const releaseCreated = await ensureRelease(s3, opts.bucket, keys.release, opts.kmsKeyId, opts.release);
   const deploymentCreated = await putImmutable(
     s3,
     opts.bucket,
     keys.deployment,
+    opts.kmsKeyId,
     opts.deployment,
     candidate => canonicalJson(candidate) === canonicalJson(opts.deployment),
   );
@@ -619,6 +643,7 @@ export async function publishManifestDocuments(opts: PublishDocumentsOptions): P
     displayName: opts.displayName,
     tier: opts.tier,
     releaseId: opts.release.releaseId,
+    kmsKeyId: opts.kmsKeyId,
     now: opts.deployment.deployedAt,
     mutate: existing =>
       advanceEnvironment(existing, opts.release.releaseId, opts.deploymentId, opts.deployment.deployedAt),
@@ -654,6 +679,7 @@ export async function retirePublishedRelease(
     displayName: opts.displayName,
     tier: opts.tier,
     releaseId: opts.releaseId,
+    kmsKeyId: opts.kmsKeyId,
     now,
     mutate: existing => retireEnvironmentRelease(existing, opts.releaseId, now),
   });
