@@ -44,8 +44,9 @@ contract MockDepositPortal is IOxidePortalDeposit {
   }
 }
 
-/// @dev Thin stand-in for the unified DepositRouter's deposit side: pulls the swept balance from the SIPA and forwards it to the
-///      portal, mirroring `DepositRouter.relayedDeposit`. It records every `relayedDeposit` argument so the equivalence gate can
+/// @dev Thin stand-in for the unified DepositRouter's deposit side: pulls the swept balance from the SIPA and forwards
+/// it to the portal, mirroring `DepositRouter.relayedDeposit`. It records every `relayedDeposit` argument so the
+/// equivalence gate can
 ///      assert the deposit intent routes exactly as a plain sweep would. `rollupVersion` is fixed at construction so
 ///      the SIPA's version check can be exercised without standing up a real rollup.
 contract MockDepositRouter is IDepositRouter {
@@ -128,7 +129,7 @@ contract DepositSIPATest is Test {
   }
 
   function _sweep(DepositSIPA deposit) internal {
-    deposit.sweep(address(token), relayer, _intentData(RECIPIENT_HASH), "");
+    deposit.sweep(address(token), relayer, address(0), _intentData(RECIPIENT_HASH), "");
   }
 
   // ── equivalence gate: a deposit intent sweeps identically to the plain forward ──
@@ -160,7 +161,7 @@ contract DepositSIPATest is Test {
 
     // intentData that does not hash to the committed intentHash is rejected before any funds move.
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
-    deposit.sweep(address(token), relayer, _intentData(keccak256("other")), "");
+    deposit.sweep(address(token), relayer, address(0), _intentData(keccak256("other")), "");
   }
 
   function test_sweepRevertsOnEmptyBalance() public {
@@ -221,7 +222,7 @@ contract DepositSIPATest is Test {
   // The bare implementation has no immutable args and must stay inert.
   function test_implementationRevertsAsNotClone() public {
     vm.expectRevert(Errors.SIPA__NotClone.selector);
-    implementation.sweep(address(token), relayer, _intentData(RECIPIENT_HASH), "");
+    implementation.sweep(address(token), relayer, address(0), _intentData(RECIPIENT_HASH), "");
 
     vm.expectRevert(Errors.SIPA__NotClone.selector);
     implementation.intentHash();

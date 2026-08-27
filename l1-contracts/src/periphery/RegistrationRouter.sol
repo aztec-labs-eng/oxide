@@ -55,6 +55,7 @@ contract RegistrationRouter {
       );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
-    SIPABase(sipa).sweep(p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));
+    SIPABase(sipa)
+      .sweep(p.token, msg.sender, address(0), p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));
   }
 }

@@ -48,4 +48,15 @@ describe('resolveSubsidyManager', () => {
     });
     expect(resolved).toEqual(CLI_ADDRESS);
   });
+
+  it('accepts a zero manifest value when fee-only operation is allowed', () => {
+    const resolved = resolveSubsidyManager({
+      cliValue: undefined,
+      manifestValue: EthAddress.ZERO,
+      flag: '--deposit-subsidy-manager',
+      envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
+      allowZero: true,
+    });
+    expect(resolved).toEqual(EthAddress.ZERO);
+  });
 });

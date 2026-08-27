@@ -25,7 +25,7 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  * manifest hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
-  /** DepositSubsidyManager passed to `SIPA.sweep`. */
+  /** DepositSubsidyManager passed to `SIPA.sweep`; zero keeps fee-only sweeps. */
   depositSubsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;

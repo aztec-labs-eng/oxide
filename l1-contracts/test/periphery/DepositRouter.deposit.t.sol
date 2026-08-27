@@ -55,7 +55,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     // The whole fee ships to the relayer; the DepositRouter skims nothing.
@@ -71,7 +71,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
 
     assertEq(customRouter.DEPOSIT_FEE(), customFee);
     assertEq(underlying.balanceOf(relayer), customFee);
@@ -85,7 +85,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
 
     assertEq(underlying.balanceOf(relayer), 0);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
@@ -96,7 +96,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), fee - 1);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__DepositBelowFee.selector, fee - 1, fee));
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
   }
 
   function test_revertsWhenAmountEqualsFee() external {
@@ -104,7 +104,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), fee);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__DepositBelowFee.selector, fee, fee));
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
   }
 
   function test_relayedDepositRevertsForUnregisteredToken() external {
@@ -113,7 +113,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
     other.mint(address(sipa), DEPOSIT_AMOUNT);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__NoPortalForToken.selector, address(other)));
-    sipa.sweep(address(other), relayer, _depositIntent(), "");
+    sipa.sweep(address(other), relayer, address(0), _depositIntent(), "");
   }
 
   // ─── only a factory-deployed SIPA may deposit ───
@@ -145,7 +145,7 @@ contract DepositRouterDepositTest is OxidePortalBase {
 
     assertEq(address(impostor).code, address(_sipa()).code, "clone code must be identical");
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__CallerNotSIPA.selector, address(impostor)));
-    impostor.sweep(address(underlying), relayer, _depositIntent(), "");
+    impostor.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
   }
 
   function test_revertsForEOACaller() external {

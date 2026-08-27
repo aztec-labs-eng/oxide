@@ -13,6 +13,8 @@ export interface SweepArgs {
   proofs: Hex;
   /** Approved helper used to swap the SIPA-held token before executing the intent. */
   helper?: Address;
+  /** Subsidy manager called after deposit, or the zero address for a fee-only sweep. */
+  subsidyManager: Address;
 }
 
 /** `SIPA.sweep(...)` calldata: reveals the intent, runs its executor, and routes the swept balance into the depositRouter. */
@@ -21,13 +23,13 @@ export function encodeSweep(args: SweepArgs): Hex {
     return encodeFunctionData({
       abi: SIPAAbi,
       functionName: 'sweepWithHelper',
-      args: [args.token, args.relayer, args.helper, args.intentData, args.proofs],
+      args: [args.token, args.relayer, args.helper, args.subsidyManager, args.intentData, args.proofs],
     });
   }
   return encodeFunctionData({
     abi: SIPAAbi,
     functionName: 'sweep',
-    args: [args.token, args.relayer, args.intentData, args.proofs],
+    args: [args.token, args.relayer, args.subsidyManager, args.intentData, args.proofs],
   });
 }
 

@@ -13,9 +13,27 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {Errors} from "@periphery/Errors.sol";
+
+contract RecordingDepositSubsidyManager is IDepositSubsidyManager {
+  address public caller;
+  IERC20 public sentToken;
+  address public relayer;
+
+  function depositSubsidy(IERC20) external pure override returns (uint256) {
+    return 0;
+  }
+
+  function claimDepositSubsidy(IERC20 token, address receiver) external override returns (uint256) {
+    caller = msg.sender;
+    sentToken = token;
+    relayer = receiver;
+    return 0;
+  }
+}
 
 /// @notice Swap path of `DepositRouter.relayedDeposit` on a mainnet fork: USDC/USDT without a Portal of their own are
 ///         swapped into DAI in a single hop through the real Curve 3pool the DepositRouter hardcodes, then the
@@ -108,7 +126,7 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
     deal(address(USDC), address(sipa), 2e5);
 
     vm.expectPartialRevert(Errors.DepositRouter__DepositBelowFee.selector);
-    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), _depositIntent(), "");
+    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), address(0), _depositIntent(), "");
   }
 
   function test_GivenTokenOutsideRoute_WhenDeposited_ThenReverts() external {
@@ -117,7 +135,7 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
     other.mint(address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Curve3PoolDepositSwapHelper__InvalidInput.selector, address(other)));
-    sipa.sweepWithHelper(address(other), relayer, address(swapHelper), _depositIntent(), "");
+    sipa.sweepWithHelper(address(other), relayer, address(swapHelper), address(0), _depositIntent(), "");
   }
 
   function test_GivenNonMainnetChain_WhenUsdcDeposited_ThenReverts() external {
@@ -126,7 +144,7 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
     vm.chainId(31_337);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Curve3PoolDepositSwapHelper__InvalidInput.selector, address(USDC)));
-    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), _depositIntent(), "");
+    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), address(0), _depositIntent(), "");
   }
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
@@ -154,7 +172,7 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositRouter__NoPortalForToken.selector, address(DAI)));
-    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), _depositIntent(), "");
+    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), address(0), _depositIntent(), "");
   }
 
   function test_GivenUnapprovedHelper_WhenSwept_ThenReverts() external {
@@ -162,7 +180,7 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__InvalidSwapHelper.selector, address(0xBEEF)));
-    sipa.sweepWithHelper(address(USDC), relayer, address(0xBEEF), _depositIntent(), "");
+    sipa.sweepWithHelper(address(USDC), relayer, address(0xBEEF), address(0), _depositIntent(), "");
   }
 
   function test_GivenSwap_WhenCompleted_ThenAllowancesAreIsolated() external {
@@ -173,6 +191,18 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
     assertEq(USDC.allowance(address(sipa), address(swapHelper.THREE_POOL())), 0);
     assertEq(USDC.allowance(address(swapHelper), address(swapHelper.THREE_POOL())), type(uint256).max - AMOUNT_6DEC);
     assertEq(USDC.allowance(address(depositRouter), address(swapHelper.THREE_POOL())), 0);
+  }
+
+  function test_GivenHelperSweep_WhenSubsidyClaimed_ThenOriginalInputContextIsPassed() external {
+    DepositSIPA sipa = _sipa(address(depositRouter));
+    RecordingDepositSubsidyManager manager = new RecordingDepositSubsidyManager();
+    deal(address(USDC), address(sipa), AMOUNT_6DEC);
+
+    sipa.sweepWithHelper(address(USDC), relayer, address(swapHelper), address(manager), _depositIntent(), "");
+
+    assertEq(manager.caller(), address(sipa));
+    assertEq(address(manager.sentToken()), address(USDC));
+    assertEq(manager.relayer(), relayer);
   }
 
   function test_CurveHelperCoinIndicesMatchMainnetPool() external view {
@@ -202,14 +232,14 @@ contract SIPADepositSwapForkTest is MainnetForkFixture {
 
   function _sweepWithHelper(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount) internal returns (uint256) {
     deal(address(_token), address(_sipaContract), _amount);
-    _sipaContract.sweepWithHelper(address(_token), relayer, address(swapHelper), _depositIntent(), "");
+    _sipaContract.sweepWithHelper(address(_token), relayer, address(swapHelper), address(0), _depositIntent(), "");
     Vm.Gas memory g = vm.lastCallGas();
     return g.gasTotalUsed;
   }
 
   function _sweepDirect(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount) internal returns (uint256) {
     deal(address(_token), address(_sipaContract), _amount);
-    _sipaContract.sweep(address(_token), relayer, _depositIntent(), "");
+    _sipaContract.sweep(address(_token), relayer, address(0), _depositIntent(), "");
     Vm.Gas memory g = vm.lastCallGas();
     return g.gasTotalUsed;
   }

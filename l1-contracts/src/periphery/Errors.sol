@@ -94,9 +94,7 @@ library Errors {
   error SIPA__InvalidSwapHelper(address helper);
 
   // ── DepositSubsidyManager ──
-  error DepositSubsidyManager__UnauthorizedDepositRouter();
-  error DepositSubsidyManager__WrongPortal();
-  error DepositSubsidyManager__WrongToken();
+  error DepositSubsidyManager__UnauthorizedSIPA(address caller);
   error DepositSubsidyManager__FeedWithoutCode();
 
   // ── WithdrawalSubsidyManager ──

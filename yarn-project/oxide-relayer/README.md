@@ -40,9 +40,10 @@ The relayer:
 
 1. Reads the broadcast SIPA parameters from L2 public logs and predicts the L1 addresses,
 2. watches those addresses for incoming token balances,
-3. deploys the SIPA contract and calls `sweep(token, relayer, subsidyManager)` on it, which moves the deposit into the pool and credits the L2 recipient.
+3. deploys the SIPA and calls `sweep(token, relayer, subsidyManager, intentData, proofs)`, which deposits through the DepositRouter.
 
 The relayer keeps the deposit fee and the subsidy that the deposit subsidy manager pays for the sweep. It only sweeps for resolvers inside the configured scope (`--resolver-scope`, `--resolver-allowlist`), and, when sanctions screening is on, only when the SIPA and recovery addresses pass the Predicate policy.
+A zero deposit subsidy manager keeps the same sweep flow with only the sender-funded fee.
 
 See [SIPA design](../../engineering-design-docs/sipa.md).
 

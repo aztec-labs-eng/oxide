@@ -206,9 +206,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--deposit-subsidy-manager <address>',
-    description:
-      'DepositSubsidyManager for deposit sweeps (defaults from the env manifest; required if unpublished and ' +
-      'deposits submit)',
+    description: 'DepositSubsidyManager for deposit sweeps; zero keeps sender-funded fee-only sweeps',
     env: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'deposit subsidy manager'),
   },

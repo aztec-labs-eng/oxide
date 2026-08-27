@@ -11,8 +11,8 @@ import {FeeLib} from "@periphery/FeeLib.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice End-to-end registration-intent tests over the real DepositRouter + Portal rail. They prove the happy path and, above
-///         all, the security properties: the SIPA address commits to the full record (no routing-key swap), consent
+/// @notice End-to-end registration-intent tests over the real DepositRouter + Portal rail. They prove the happy path
+/// and, above all, the security properties: the SIPA address commits to the full record (no routing-key swap), consent
 ///         must recover to the owner's bootstrap key, a front-runner cannot brick the name, a deposit intent cannot
 ///         register, and the fee/floor/claim gates all hold — including under operator-signed terms.
 contract RegisterTest is RegistrationTestBase {
@@ -121,7 +121,7 @@ contract RegisterTest is RegistrationTestBase {
     underlying.mint(address(deposit), DEPOSIT);
 
     // Sweeping it forwards the funds as a plain deposit (no proofs consumed) and registers nothing.
-    deposit.sweep(address(underlying), relayer, registrationData, "");
+    deposit.sweep(address(underlying), relayer, address(0), registrationData, "");
     assertEq(accountRegistry.userByNameHash(NAME_HASH), address(0));
   }
 
@@ -215,7 +215,7 @@ contract RegisterTest is RegistrationTestBase {
         Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
       )
     );
-    sipa.sweep(address(other), relayer, registrationData, _regProofs(consent, auth, _noTerms()));
+    sipa.sweep(address(other), relayer, address(0), registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
   // ── name mismatch: a claim for one name cannot register another ──

@@ -10,6 +10,7 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 import {Errors} from "@periphery/Errors.sol";
 import {Curve3PoolDepositSwapHelper} from "@periphery/Curve3PoolDepositSwapHelper.sol";
 import {IDepositSwapHelper} from "@periphery/interfaces/IDepositSwapHelper.sol";
+import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 
 /// @notice A SIPA (Segregated Incoming Payment Address) is the counterfactual L1 address a sender pays into; the
 /// resolver predicts it and a relayer deploys a clone there. The clone holds the received funds until a relayer sweeps
@@ -50,6 +51,16 @@ abstract contract SIPABase {
     address token;
     address relayer;
     address helper;
+    address subsidyManager;
+  }
+
+  struct RouteContext {
+    Args args;
+    address depositToken;
+    address sentToken;
+    address relayer;
+    address subsidyManager;
+    uint256 balance;
   }
 
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
@@ -97,11 +108,28 @@ abstract contract SIPABase {
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
   ///         non-committed data the intent's `_execute` consumes (empty for a plain deposit).
-  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
+  function sweep(
+    address token,
+    address relayer,
+    address subsidyManager,
+    bytes calldata intentData,
+    bytes calldata proofs
+  ) external {
     Args memory args = _prepareSweep(intentData);
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
-    _executeAndRoute(args, token, relayer, balance, intentData, proofs);
+    _executeAndRoute(
+      RouteContext({
+        args: args,
+        depositToken: token,
+        sentToken: token,
+        relayer: relayer,
+        subsidyManager: subsidyManager,
+        balance: balance
+      }),
+      intentData,
+      proofs
+    );
   }
 
   /// @notice Swap the full token balance through the approved helper before executing and routing the intent.
@@ -109,17 +137,31 @@ abstract contract SIPABase {
     address token,
     address relayer,
     address helper,
+    address subsidyManager,
     bytes calldata intentData,
     bytes calldata proofs
   ) external {
     require(helper.codehash == DEPOSIT_SWAP_HELPER_CODEHASH, Errors.SIPA__InvalidSwapHelper(helper));
-    _sweepWithHelper(HelperSweep({token: token, relayer: relayer, helper: helper}), intentData, proofs);
+    _sweepWithHelper(
+      HelperSweep({token: token, relayer: relayer, helper: helper, subsidyManager: subsidyManager}), intentData, proofs
+    );
   }
 
   function _sweepWithHelper(HelperSweep memory sweepArgs, bytes calldata intentData, bytes calldata proofs) private {
     Args memory args = _prepareSweep(intentData);
     (address outputToken, uint256 amountOut) = _swap(sweepArgs.token, sweepArgs.helper);
-    _executeAndRoute(args, outputToken, sweepArgs.relayer, amountOut, intentData, proofs);
+    _executeAndRoute(
+      RouteContext({
+        args: args,
+        depositToken: outputToken,
+        sentToken: sweepArgs.token,
+        relayer: sweepArgs.relayer,
+        subsidyManager: sweepArgs.subsidyManager,
+        balance: amountOut
+      }),
+      intentData,
+      proofs
+    );
   }
 
   function _swap(address token, address helper) private returns (address outputTokenAddress, uint256 amountOut) {
@@ -148,29 +190,26 @@ abstract contract SIPABase {
     require(keccak256(intentData) == args.intentHash, Errors.SIPA__IntentDataMismatch());
   }
 
-  function _executeAndRoute(
-    Args memory args,
-    address token,
-    address relayer,
-    uint256 balance,
-    bytes calldata intentData,
-    bytes calldata proofs
-  ) private {
-    Routing memory routing = _execute(token, balance, intentData, proofs);
-    _route(args, token, relayer, balance, routing);
+  function _executeAndRoute(RouteContext memory context, bytes calldata intentData, bytes calldata proofs) private {
+    Routing memory routing = _execute(context.depositToken, context.balance, intentData, proofs);
+    _route(context, routing);
   }
 
   /// @dev Move the funds per `routing`: transfer the fee (when nonzero), then bridge the remainder to its L2 recipient
   ///      through the deposit router. A private frame keeps `sweep` off the stack-too-deep edge.
-  function _route(Args memory args, address token, address relayer, uint256 balance, Routing memory routing) private {
+  function _route(RouteContext memory context, Routing memory routing) private {
     if (routing.fee > 0) {
-      IERC20(token).safeTransfer(routing.feeRecipient, routing.fee);
+      IERC20(context.depositToken).safeTransfer(routing.feeRecipient, routing.fee);
     }
 
-    balance -= routing.fee;
-    IERC20(token).forceApprove(address(args.depositRouter), balance);
-    (, uint256 index, uint256 creditedAmount) =
-      args.depositRouter.relayedDeposit(token, relayer, balance, routing.remainderRecipient);
+    context.balance -= routing.fee;
+    IERC20(context.depositToken).forceApprove(address(context.args.depositRouter), context.balance);
+    (, uint256 index, uint256 creditedAmount) = context.args.depositRouter
+      .relayedDeposit(context.depositToken, context.relayer, context.balance, routing.remainderRecipient);
+
+    if (context.subsidyManager != address(0)) {
+      IDepositSubsidyManager(context.subsidyManager).claimDepositSubsidy(IERC20(context.sentToken), context.relayer);
+    }
 
     emit Sweep(index, creditedAmount);
   }

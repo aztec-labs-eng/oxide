@@ -224,6 +224,7 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: Deployment
       manifestValue: publicConfig.depositSubsidyManager,
       flag: '--deposit-subsidy-manager',
       envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
+      allowZero: true,
     }),
   };
   const needsWithdrawalSubsidyManager =

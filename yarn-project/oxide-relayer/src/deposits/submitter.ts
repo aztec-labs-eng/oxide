@@ -258,7 +258,6 @@ export class DepositSweepSubmitter {
         const reward = await estimateDepositReward(
           {
             publicClient: this.deps.publicClient,
-            portal: this.deps.portal,
             depositRouter: known.depositRouter,
             depositSubsidyManager: this.deps.depositSubsidyManager,
           },
@@ -440,6 +439,7 @@ export class DepositSweepSubmitter {
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
+        subsidyManager: this.deps.depositSubsidyManager.toString(),
         intentData,
         proofs,
         helper: target.token.equals(this.deps.portalToken) ? undefined : this.deps.depositSwapHelper.toString(),

@@ -26,7 +26,7 @@ export class DepositSubsidyManagerContract {
     return this.manager;
   }
 
-  async depositSubsidy(portal: EthAddress, token: EthAddress, fee: bigint): Promise<bigint> {
-    return await this.manager.read.depositSubsidy([portal.toString(), token.toString(), fee]);
+  async depositSubsidy(token: EthAddress): Promise<bigint> {
+    return await this.manager.read.depositSubsidy([token.toString()]);
   }
 }

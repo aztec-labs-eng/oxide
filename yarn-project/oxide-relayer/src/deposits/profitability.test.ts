@@ -8,7 +8,6 @@ import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit }
 
 const PORTAL_TOKEN = EthAddress.random();
 const SENT_TOKEN = EthAddress.random();
-const PORTAL = EthAddress.random();
 const DEPOSIT_ROUTER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
@@ -46,7 +45,6 @@ describe('estimateDepositReward', () => {
     const reward = await estimateDepositReward(
       {
         publicClient: client,
-        portal: PORTAL,
         depositRouter: DEPOSIT_ROUTER,
         depositSubsidyManager: SUBSIDY_MANAGER,
       },
@@ -63,14 +61,28 @@ describe('estimateDepositReward', () => {
     await estimateDepositReward(
       {
         publicClient: client,
-        portal: PORTAL,
         depositRouter: DEPOSIT_ROUTER,
         depositSubsidyManager: SUBSIDY_MANAGER,
       },
       TOKENS,
     );
 
-    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), DEPOSIT_FEE]);
+    expect(callArgs(client, 'depositSubsidy')).toEqual([SENT_TOKEN.toString()]);
+  });
+
+  it('uses only the fee when the subsidy manager is zero', async () => {
+    const client = fakeClient({ fee: 123n, subsidy: 400_000n });
+    const reward = await estimateDepositReward(
+      {
+        publicClient: client,
+        depositRouter: DEPOSIT_ROUTER,
+        depositSubsidyManager: EthAddress.ZERO,
+      },
+      TOKENS,
+    );
+
+    expect(reward).toBe(123n);
+    expect(client.reads.some((call: { functionName: string }) => call.functionName === 'depositSubsidy')).toBe(false);
   });
 });
 

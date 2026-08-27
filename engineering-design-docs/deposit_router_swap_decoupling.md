@@ -55,8 +55,9 @@ Its venue allowances are installed at deployment, and swap balances are held onl
 The deposit fee remains a public router immutable, with `FeeLib.DEPOSIT_FEE` as the deployment default.
 The relayer reads the router fee for profitability calculations.
 
-Subsidy-manager integration is not part of this change.
-Its swap gas model must be remeasured before subsidies are reintroduced.
+SIPA claims an optional deposit subsidy after the router accepts either a direct or helper-backed deposit.
+The helper path identifies its original input token so the manager can select the conservative route gas model.
+The manager authenticates the canonical SIPA and its pinned router before paying the relayer directly.
 
 `DeployOxide` deploys the Curve helper only for a mainnet DAI Portal and records it in the manifest.
 A zero helper means the relayer supports direct deposits only.

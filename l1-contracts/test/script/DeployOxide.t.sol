@@ -102,7 +102,7 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(address(depositRouter.PORTAL()), d.portal);
     assertEq(address(depositRouter.TOKEN()), address(underlying));
     assertEq(depositRouter.DEPOSIT_FEE(), FeeLib.DEPOSIT_FEE);
-    assertEq(DepositSubsidyManager(d.depositSubsidyManager).DEPOSIT_ROUTER(), d.depositRouter);
+    assertEq(address(DepositSubsidyManager(d.depositSubsidyManager).DEPOSIT_ROUTER()), d.depositRouter);
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

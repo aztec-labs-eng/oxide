@@ -161,7 +161,7 @@ contract DeployOxide is Script {
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IFirstProverCapture(d.portal)));
     {
       DepositSubsidyManager depositSubsidyManagerContract =
-        new DepositSubsidyManager(i.owner, d.depositRouter, d.portal, i.priceFeed);
+        new DepositSubsidyManager(i.owner, depositRouterContract, i.priceFeed);
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),

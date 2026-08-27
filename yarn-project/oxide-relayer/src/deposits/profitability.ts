@@ -7,7 +7,6 @@ import type { PendingSIPASweepReason } from '../state/types.js';
 
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
-  portal: EthAddress;
   depositRouter: EthAddress;
   depositSubsidyManager: EthAddress;
 }
@@ -24,8 +23,11 @@ export interface DepositRewardTokens {
  */
 export async function estimateDepositReward(deps: DepositRewardDeps, tokens: DepositRewardTokens): Promise<bigint> {
   const fee = await new DepositRouterContract(deps.publicClient, deps.depositRouter).depositFee();
-  const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
+  const subsidy = deps.depositSubsidyManager.isZero()
+    ? 0n
+    : await new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager).depositSubsidy(
+        tokens.sentToken,
+      );
 
   return fee + subsidy;
 }

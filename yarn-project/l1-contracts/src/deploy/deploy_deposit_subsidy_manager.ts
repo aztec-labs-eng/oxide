@@ -8,13 +8,11 @@ export async function deployDepositSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
   depositRouter: EthAddress,
-  portal: EthAddress,
   priceFeed: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode, [
     owner.toString(),
     depositRouter.toString(),
-    portal.toString(),
     priceFeed.toString(),
   ]);
   return address;
