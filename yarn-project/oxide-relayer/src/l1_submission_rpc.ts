@@ -22,6 +22,10 @@ const PROTECT_HOSTS = new Map<number, string>([
   [1, 'rpc.flashbots.net'],
   [11155111, 'rpc-sepolia.flashbots.net'],
 ]);
+const PROTECT_TX_STATUS_HOSTS = new Map<number, string>([
+  [1, 'protect.flashbots.net'],
+  [11155111, 'protect-sepolia.flashbots.net'],
+]);
 /** Sepolia and mainnet both run 12s slots, so one constant serves the expiry maths on either. */
 const SLOT_MS = 12_000;
 /** Relay drop window in blocks; 5 slots of 12s ≈ 1 minute. Overridable via `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE`. */
@@ -58,6 +62,8 @@ export interface SubmissionTimeouts {
 export interface ProtectSubmission extends SubmissionTimeouts {
   /** The URL that receives `eth_sendRawTransaction`, carrying the drop window (`?blockRange=N`). */
   submissionL1RpcUrl: string;
+  /** Base URL for Protect tx-status reads. */
+  protectTxStatusUrl: string;
 }
 
 /**
@@ -98,7 +104,8 @@ export function resolveProtectSubmission(
   flashbotsBlockRange: number,
 ): ProtectSubmission | undefined {
   const host = PROTECT_HOSTS.get(Number(chainId));
-  if (host === undefined) {
+  const txStatusHost = PROTECT_TX_STATUS_HOSTS.get(Number(chainId));
+  if (host === undefined || txStatusHost === undefined) {
     return undefined;
   }
 
@@ -112,5 +119,10 @@ export function resolveProtectSubmission(
   url.searchParams.set('blockRange', String(flashbotsBlockRange));
   url.searchParams.set('originId', SUBMISSION_ORIGIN_ID);
   const txTimeoutMs = flashbotsBlockRange * SLOT_MS + EXPIRY_MARGIN_MS;
-  return { submissionL1RpcUrl: url.toString(), txTimeoutMs, stallTimeMs: txTimeoutMs };
+  return {
+    submissionL1RpcUrl: url.toString(),
+    protectTxStatusUrl: `https://${txStatusHost}/tx/`,
+    txTimeoutMs,
+    stallTimeMs: txTimeoutMs,
+  };
 }

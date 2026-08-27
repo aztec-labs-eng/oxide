@@ -5,7 +5,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 import { initTelemetry } from '@oxide/telemetry';
 
-import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { ChainlinkPriceOracle, type RelayerL1TxUtils, createRelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { erc20Abi } from 'viem';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
@@ -52,7 +52,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
 
   let signer: LoadedSigner | undefined;
-  let l1TxUtils: QueuedL1TxUtils | undefined;
+  let l1TxUtils: RelayerL1TxUtils | undefined;
   // Unset on a chain with no Protect endpoint, where submission shares the read RPC and there is no split.
   let submissionHost: string | undefined;
   if (!config.disableSubmission) {
@@ -65,7 +65,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       chain: publicClient.chain,
     });
     submissionHost = submission.submissionHost;
-    l1TxUtils = createQueuedL1TxUtils(submission.client, submission.txUtilsConfig);
+    l1TxUtils = createRelayerL1TxUtils(submission.client, submission.txUtilsConfig, submission.protectTxStatusUrl);
   }
 
   const deployment = relayerDeploymentFromConfig(manifest.publicConfig, chainId, config.modes);
@@ -267,7 +267,7 @@ async function startDepositRelayer(
   node: AztecNode,
   publicClient: ViemPublicClient,
   chainId: bigint,
-  l1TxUtils: QueuedL1TxUtils | undefined,
+  l1TxUtils: RelayerL1TxUtils | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
 ): Promise<DepositRelayer> {
@@ -286,6 +286,7 @@ async function startDepositRelayer(
     rollupVersion: publicConfig.rollupVersion,
     priceOracle,
     chainId,
+    blockWindow: config.flashbotsBlockRange,
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
@@ -304,7 +305,7 @@ function startL1OperationRelayer(
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
-  l1TxUtils: QueuedL1TxUtils | undefined,
+  l1TxUtils: RelayerL1TxUtils | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
 ): L1OperationRelayer {
@@ -328,7 +329,7 @@ function startL1OperationRelayer(
 function startFpcFunderCaller(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
-  l1TxUtils: QueuedL1TxUtils,
+  l1TxUtils: RelayerL1TxUtils,
   priceOracle: ChainlinkPriceOracle,
 ): FpcFunderCaller {
   const caller = FpcFunderCaller.create({

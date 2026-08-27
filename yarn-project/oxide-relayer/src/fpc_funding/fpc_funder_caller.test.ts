@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData } from 'viem';
 
@@ -47,7 +47,7 @@ function buildCaller(
     getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n })),
     getSenderAddress: () => SENDER,
     client: { readContract, simulateContract },
-  } as unknown as QueuedL1TxUtils;
+  } as unknown as RelayerL1TxUtils;
 
   const caller = FpcFunderCaller.create({
     fpcFunder: FUNDER,

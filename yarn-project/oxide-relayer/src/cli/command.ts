@@ -172,6 +172,7 @@ function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmission
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,
+    batchSize: opts.depositBatchSize!,
   };
 }
 

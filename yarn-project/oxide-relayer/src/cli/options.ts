@@ -13,6 +13,7 @@ import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
+const DEFAULT_DEPOSIT_BATCH_SIZE = 10;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
@@ -60,6 +61,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
+  'OXIDE_RELAYER_DEPOSIT_BATCH_SIZE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
@@ -312,6 +314,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
     defaultValue: DEFAULT_SWEEP_RETRY_BACKOFF_MS,
     parseVal: value => parsePositiveInteger(value, 'sweep retry backoff'),
+  },
+  {
+    flags: '--deposit-batch-size <count>',
+    description: 'maximum deposit sweep transactions submitted in one Protect batch',
+    env: 'OXIDE_RELAYER_DEPOSIT_BATCH_SIZE',
+    defaultValue: DEFAULT_DEPOSIT_BATCH_SIZE,
+    parseVal: value => parsePositiveInteger(value, 'deposit batch size'),
   },
   {
     flags: '--predicate-api-key <key>',

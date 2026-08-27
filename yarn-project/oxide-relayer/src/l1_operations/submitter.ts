@@ -4,7 +4,7 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -14,7 +14,7 @@ import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '.
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
   /** Submit operations even when unprofitable; shared with the other submission policies. */
@@ -135,7 +135,7 @@ export class L1OperationSubmitter {
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    let sent: Awaited<ReturnType<QueuedL1TxUtils['sendTransactionWithGasPrice']>>;
+    let sent: Awaited<ReturnType<RelayerL1TxUtils['sendTransactionWithGasPrice']>>;
     try {
       sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
         { to: this.deps.executor.toString(), data },

@@ -8,7 +8,7 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
-import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { Binding } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
@@ -35,7 +35,7 @@ export interface ProverClaimRewardCollectorCreateOptions {
    * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
    * queue and nonces cannot race. Its sender must be `proverId`.
    */
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
   priceOracle: ChainlinkPriceOracle;

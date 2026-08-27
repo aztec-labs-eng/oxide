@@ -8,7 +8,7 @@ import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contract
 import { type Hex, encodeFunctionData } from 'viem';
 
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
-import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
@@ -16,7 +16,7 @@ export interface BatchPublisherOptions {
   pool: PoolContract;
   // Must sign with the prover's key: `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it
   // to be the address captured in `$firstProver`.
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
   // Block depth a claim tx must reach before its `confirmed` promise resolves. 0n confirms at the first mined receipt
   // (dev/e2e).
   confirmations: bigint;

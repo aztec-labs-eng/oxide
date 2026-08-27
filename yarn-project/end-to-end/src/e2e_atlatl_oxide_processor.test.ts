@@ -11,7 +11,7 @@ import { OxideTippedWithdrawalProcessor, OxideTippedWithdrawalProcessorConfig } 
 import { deployOperationExecutor } from '@oxide/l1-contracts';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
-import { type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js/queued_l1_tx_utils.js';
+import { type RelayerL1TxUtils, createRelayerL1TxUtils } from '@atlatl/atlatl-js/relayer_l1_tx_utils.js';
 import { InMemoryWithdrawalJobStore } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
 import type { Hex } from 'viem';
@@ -88,7 +88,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   // profit) and a single processor, sharing the same rollup as the tip test.
   let profitPortal: Portal;
   let profitProcessor: OxideTippedWithdrawalProcessor;
-  let profitL1TxUtils: QueuedL1TxUtils;
+  let profitL1TxUtils: RelayerL1TxUtils;
   let profitProcessorAddress: EthAddress;
   // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
@@ -101,7 +101,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
   const createProcessor = (
     portalUnderTest: Portal,
-    l1TxUtils: QueuedL1TxUtils,
+    l1TxUtils: RelayerL1TxUtils,
     overrides: Partial<OxideTippedWithdrawalProcessorConfig> = {},
   ): Promise<OxideTippedWithdrawalProcessor> =>
     OxideTippedWithdrawalProcessor.create({
@@ -154,7 +154,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       // Which of the two processors captures the tip is what this portal's test is about, not whether the tip
       // covers gas — these tips are a few base units against a real settlement cost. `allowUnprofitable` is the
       // production flag that says exactly that: it zeroes the selection price and the publisher's minPayout.
-      processors.push(await createProcessor(portal, createQueuedL1TxUtils(l1Signer), { allowUnprofitable: true }));
+      processors.push(await createProcessor(portal, createRelayerL1TxUtils(l1Signer), { allowUnprofitable: true }));
     }
     await Promise.all(processors.map(p => p.start()));
 
@@ -172,7 +172,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     );
     profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
     await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    profitL1TxUtils = createQueuedL1TxUtils(profitL1Signer, PROFIT_TX_UTILS_CONFIG);
+    profitL1TxUtils = createRelayerL1TxUtils(profitL1Signer, PROFIT_TX_UTILS_CONFIG);
     profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
     await profitProcessor.start();
 
@@ -370,7 +370,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const minPayoutProcessorAddress = EthAddress.fromString(minPayoutSigner.account.address);
       await rollupSetup.context.ethCheatCodes.setBalance(minPayoutProcessorAddress, 10n ** 20n);
       const minPayoutStore = new InMemoryWithdrawalJobStore();
-      const minPayoutTxUtils = createQueuedL1TxUtils(minPayoutSigner, MIN_PAYOUT_TX_UTILS_CONFIG);
+      const minPayoutTxUtils = createRelayerL1TxUtils(minPayoutSigner, MIN_PAYOUT_TX_UTILS_CONFIG);
       const minPayoutProcessor = await createProcessor(minPayoutPortal, minPayoutTxUtils, {
         createStore: () => minPayoutStore,
       });

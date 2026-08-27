@@ -10,7 +10,7 @@ import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
 
-import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
@@ -113,19 +113,15 @@ describe('BatchPublisher', () => {
 
   const makePublisher = (overrides: Partial<BatchPublisherOptions> = {}) => {
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
-    const l1TxUtils = new QueuedL1TxUtils(
-      {
+    const l1TxUtils = new RelayerL1TxUtils({
+      client: {
         simulateContract: (...args: any[]) => (simulateContract as any)(...args),
         estimateGas: (...args: any[]) => (estimateGas as any)(...args),
       } as any,
-      EthAddress.random(),
+      address: EthAddress.random(),
       signer,
-      undefined,
-      undefined,
-      { gasLimitBufferPercentage: GAS_LIMIT_BUFFER_PERCENTAGE },
-      false,
-      undefined,
-    );
+      config: { gasLimitBufferPercentage: GAS_LIMIT_BUFFER_PERCENTAGE },
+    });
     jest.spyOn(l1TxUtils, 'getGasPrice').mockImplementation((() => getGasPrice()) as any);
     jest
       .spyOn(l1TxUtils, 'sendTransactionWithGasPrice')
@@ -265,7 +261,7 @@ describe('BatchPublisher', () => {
   // An expiry surfaces through `settled`, not the send call: the broadcast succeeds and the tx times out later.
   const expiredSend = () => {
     const settled = Promise.reject(new TimeoutError('L1 transaction 0xdeadbeef timed out'));
-    settled.catch(() => undefined); // pre-handled branch, like the real QueuedL1TxUtils provides
+    settled.catch(() => undefined); // pre-handled branch, like the real RelayerL1TxUtils provides
     return Promise.resolve({ txHash: '0x1', state: {}, settled });
   };
 
