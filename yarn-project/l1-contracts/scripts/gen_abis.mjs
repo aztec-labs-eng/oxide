@@ -79,7 +79,12 @@ const TARGETS = {
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
   AccountRegistry: { root: FOUNDRY_OUT, rel: 'AccountRegistry.sol/AccountRegistry.json' },
-  SIPA: { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
+  // The registration payment policy (fee token, floor, fee, beneficiary allowlist, waiver). Plain deploy — not
+  // library-linked — so the deploy helper needs only its ABI + bytecode.
+  RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
+  // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
+  // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
+  SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
   // Test-only operation target — pays a fixed reward to its caller; e2e drives the executor with it.

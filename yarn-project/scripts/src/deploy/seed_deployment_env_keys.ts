@@ -32,13 +32,15 @@ import { runAsScript } from '../lib/entrypoint.js';
 const REGION = 'us-east-1';
 
 /** secp256k1 EOA keys: domain-owner (NameClaim signer), paymaster signer, resolver-record owner,
- * resolver circuit key, bundler. `generatePrivateKey` yields a valid secp256k1 scalar. */
+ * resolver circuit key, bundler, tee-fleet registrar (gas-only, pays each fleet-instance
+ * registration). `generatePrivateKey` yields a valid secp256k1 scalar. */
 const ECDSA_KEY_SLOTS = [
   'domain-owner-key',
   'paymaster-signer-key',
   'resolver-record-owner-key',
   'resolver-circuit-key',
   'bundler-key',
+  'tee-registrar-key',
 ] as const;
 
 export async function run(): Promise<void> {
@@ -53,7 +55,7 @@ export async function run(): Promise<void> {
   }
 
   console.log(
-    '\nFund the deployer and resolver record-owner EOAs. Fund the bundler and Paymaster stake only for self mode.',
+    '\nFund the deployer, resolver record-owner, and TEE registrar EOAs. Fund the bundler and Paymaster stake only for self mode.',
   );
 }
 

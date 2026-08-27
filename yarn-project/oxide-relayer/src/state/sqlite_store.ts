@@ -211,17 +211,19 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO known_sipas
           (
-            sipa, registry, sipa_broadcaster, l2_log_id, resolver, recipient_hash,
+            sipa, registry, sipa_broadcaster, l2_log_id, resolver, implementation, intent_hash, intent_payload,
             recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable, created_at, updated_at
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sipa) DO UPDATE SET
           registry = excluded.registry,
           sipa_broadcaster = excluded.sipa_broadcaster,
           l2_log_id = excluded.l2_log_id,
           resolver = excluded.resolver,
-          recipient_hash = excluded.recipient_hash,
+          implementation = excluded.implementation,
+          intent_hash = excluded.intent_hash,
+          intent_payload = excluded.intent_payload,
           recovery_address = excluded.recovery_address,
           rollup_version = excluded.rollup_version,
           deposit_pool = excluded.deposit_pool,
@@ -234,7 +236,9 @@ export class SqliteStateStore implements StateStore {
       normalizeL2Address(sipa.sipaBroadcaster),
       sipa.l2LogId,
       normalizeAddress(sipa.resolver),
-      normalizeHash(sipa.recipientCommitment),
+      normalizeAddress(sipa.implementation),
+      normalizeHash(sipa.intentHash),
+      `0x${sipa.intentPayload.toString('hex')}`,
       normalizeAddress(sipa.recoveryAddress),
       sipa.rollupVersion.toString(),
       normalizeAddress(sipa.depositPool),
@@ -646,7 +650,9 @@ export class SqliteStateStore implements StateStore {
         sipa_broadcaster TEXT NOT NULL,
         l2_log_id TEXT NOT NULL,
         resolver TEXT,
-        recipient_hash TEXT NOT NULL,
+        implementation TEXT NOT NULL,
+        intent_hash TEXT NOT NULL,
+        intent_payload TEXT NOT NULL,
         recovery_address TEXT NOT NULL,
         rollup_version TEXT NOT NULL,
         deposit_pool TEXT NOT NULL,
@@ -754,7 +760,9 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
-    recipientCommitment: Buffer32.fromString(stringField(row, 'recipient_hash')),
+    implementation: EthAddress.fromString(stringField(row, 'implementation')),
+    intentHash: Buffer32.fromString(stringField(row, 'intent_hash')),
+    intentPayload: Buffer.from(stringField(row, 'intent_payload').slice(2), 'hex'),
     recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),

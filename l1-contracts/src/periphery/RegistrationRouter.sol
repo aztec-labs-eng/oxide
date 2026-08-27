@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {AccountRegistry} from "./AccountRegistry.sol";
+import {SIPABase} from "./SIPABase.sol";
+import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
+import {SignedTerms} from "./interfaces/IRegistrationController.sol";
+import {Errors} from "@periphery/Errors.sol";
+
+/// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,
+///         deploys the registration SIPA clone, and sweeps it with the caller as relayer. It holds no authority — the
+///         registry re-verifies the SIPA, the consent, and the claim — so it is a convenience only. EIP-7702 batching
+///         can replace it.
+contract RegistrationRouter {
+  using SafeERC20 for IERC20;
+
+  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
+  ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
+  ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
+  ///      revealed proofs.
+  struct RegisterParams {
+    address recoveryAddress;
+    uint256 rollupVersion;
+    address depositPool;
+    address depositFeeStore;
+    bool resweepable;
+    address token;
+    uint256 amount;
+    address subsidyManager;
+    bytes registrationData;
+    bytes consentSig;
+    DomainAuth domainAuth;
+    SignedTerms signedTerms;
+  }
+
+  /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
+  ///         the sender both funds and is paid the relayer fee. The SIPA is deployed through the registry the deposit
+  ///         pool trusts, so `register` authenticates it as its own registration clone.
+  function register(RegisterParams calldata p) external returns (address sipa) {
+    require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
+
+    AccountRegistry registry = AccountRegistry(IPoolRegistry(p.depositPool).ACCOUNT_REGISTRY());
+    sipa = registry.deploySIPAContract(
+      registry.registrationSIPAImplementation(),
+      keccak256(p.registrationData),
+      p.recoveryAddress,
+      p.rollupVersion,
+      p.depositPool,
+      p.depositFeeStore,
+      p.resweepable
+    );
+
+    IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
+    SIPABase(sipa)
+      .sweep(
+        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms)
+      );
+  }
+}

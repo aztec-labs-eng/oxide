@@ -21,14 +21,21 @@
 #   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
 #                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
+#   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
+#                                waits on the account-concurrency quota increase (new accounts start at 10, which
+#                                admits no reservation at all). Set the cap by hand when the increase lands:
+#                                  aws lambda put-function-concurrency --function-name <fn> \
+#                                    --reserved-concurrent-executions <n>
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
 #   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
-#   MEMORY_SIZE_MB               default 5307 (3 vCPU; the proving budget)
+#   MEMORY_SIZE_MB               default 3008 (~1.7 vCPU; the proving budget). New AWS accounts cap Lambda
+#                                memory at 3008 MB until a quota increase, so the default must stay at or
+#                                below that mark or create-function fails on a fresh account
 #   TIMEOUT_S                    default 30 (the HTTP API ceiling)
-#   PROVER_THREADS               default 3 (one per vCPU at the memory above)
+#   PROVER_THREADS               default 2 (one per vCPU at the memory above, rounded up)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 
 set -euo pipefail
@@ -40,9 +47,9 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
-MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-5307}"
+MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
-PROVER_THREADS="${PROVER_THREADS:-3}"
+PROVER_THREADS="${PROVER_THREADS:-2}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
@@ -143,10 +150,14 @@ else
 fi
 
 # The spend cap. Set after the function exists so a create failure never leaves an unbounded function.
-oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
-aws lambda put-function-concurrency \
-  --function-name "$FUNCTION_NAME" \
-  --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+if [ "${SKIP_RESERVED_CONCURRENCY:-false}" = true ]; then
+  oxide::log "== SKIPPING reserved concurrency — the function has NO spend cap; set it by hand (see header) =="
+else
+  oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
+  aws lambda put-function-concurrency \
+    --function-name "$FUNCTION_NAME" \
+    --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+fi
 
 # Let the API invoke the function. Already-present is the normal case on a re-run — but Lambda rejects a duplicate
 # statement id whatever the rest of the statement says, so a statement left over from a replaced API (whose id matches
