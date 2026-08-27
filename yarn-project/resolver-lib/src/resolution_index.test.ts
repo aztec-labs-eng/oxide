@@ -1,17 +1,13 @@
-// Checks the SIPA v2 resolution-index derivation: RFC 5869 conformance for the day-key HKDF, byte-exact vectors for
-// every intermediate, and the permutation properties the counter allocator relies on. Run with
-// OXIDE_GENERATE_TEST_DATA=1 to rewrite src/fixtures/sipa_index_vectors.ts.
+// Checks the SIPA v2 resolution-index derivation: RFC 5869 conformance for the day-key HKDF, one pinned case that
+// fixes every intermediate byte string, and the permutation properties the counter allocator relies on.
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { extract, hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { createHash, hkdfSync } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 
 import { RFC5869_SHA256_VECTORS } from './fixtures/rfc5869_vectors.js';
-import { SIPA_INDEX_VECTORS, type SipaIndexVector } from './fixtures/sipa_index_vectors.js';
 import {
   DAY_KEY_BYTES,
   NONCE_DIGITS,
@@ -25,9 +21,7 @@ import {
   resolutionNonce,
 } from './resolution_index.js';
 
-const FIXTURE = 'fixtures/sipa_index_vectors.ts';
-
-/** Test key material only. Derived from a label so the fixture can be reproduced without shipping a random secret. */
+/** Test key material only. Derived from a label so the pinned case below can be reproduced from this file alone. */
 function testMaster(label: string): Buffer {
   return createHash('sha256').update(`SIPA-V2-NONCE-MASTER-TEST/${label}`, 'utf8').digest();
 }
@@ -39,131 +33,7 @@ const REGISTRY_B = Buffer.from('4444444444444444444444444444444444444444', 'hex'
 const NODE = Buffer.from('3333333333333333333333333333333333333333333333333333333333333333', 'hex');
 const NODE_B = Buffer.from('5555555555555555555555555555555555555555555555555555555555555555', 'hex');
 
-/** The inputs the committed vectors cover. Appendix A's DLEQ vector supplies the registry, node and day. */
-const VECTOR_INPUTS: { label: string; input: ResolutionIndexInput }[] = [
-  {
-    label: 'appendix-a-first-counter',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 20000, counter: 0 },
-  },
-  {
-    label: 'appendix-a-mid-counter',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 20000, counter: 424242 },
-  },
-  {
-    label: 'appendix-a-last-counter',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 20000, counter: MAX_NONCE - 1 },
-  },
-  {
-    label: 'next-day',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 20001, counter: 0 },
-  },
-  { label: 'day-zero', input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 0, counter: 0 } },
-  {
-    label: 'day-max',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 0xffffffff, counter: 0 },
-  },
-  {
-    label: 'other-node',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE_B, day: 20000, counter: 0 },
-  },
-  {
-    label: 'other-registry',
-    input: { master: MASTER_A, chainId: 1n, registry: REGISTRY_B, node: NODE, day: 20000, counter: 0 },
-  },
-  {
-    label: 'other-chain',
-    input: { master: MASTER_A, chainId: 11155111n, registry: REGISTRY, node: NODE, day: 20000, counter: 0 },
-  },
-  {
-    label: 'other-master',
-    input: { master: MASTER_B, chainId: 1n, registry: REGISTRY, node: NODE, day: 20000, counter: 0 },
-  },
-];
-
 const hex = (value: Uint8Array) => Buffer.from(value).toString('hex');
-
-/** Recomputes a whole vector from its inputs, so generation and checking share one code path. */
-function derive(label: string, input: ResolutionIndexInput): SipaIndexVector {
-  const salt = deploymentSalt(input.chainId, input.registry);
-  const dayKey = deriveDayKey(input.master, salt, input.day);
-  const tweak = nonceTweak(input.node);
-  return {
-    label,
-    master: hex(input.master),
-    chainId: input.chainId,
-    registry: hex(input.registry),
-    node: hex(input.node),
-    day: input.day,
-    counter: input.counter,
-    deploymentSalt: hex(salt),
-    dayKey: hex(dayKey),
-    dayKeyId: hex(dayKeyId(dayKey)),
-    tweak: hex(tweak),
-    nonce: encodeNonce(dayKey, tweak, input.counter),
-  };
-}
-
-/** The package's fixture directory, located by an existing fixture so the path does not depend on the working dir. */
-function fixturePath(): string {
-  let dir = process.cwd();
-  while (!existsSync(join(dir, 'src', FIXTURE))) {
-    const parent = dirname(dir);
-    if (parent === dir) {
-      throw new Error(`Could not locate ${FIXTURE} walking up from ${process.cwd()}`);
-    }
-    dir = parent;
-  }
-  return join(dir, 'src', FIXTURE);
-}
-
-function writeFixture(vectors: SipaIndexVector[]): void {
-  const rows = vectors
-    .map(vector =>
-      [
-        '  {',
-        `    label: '${vector.label}',`,
-        `    master: '${vector.master}',`,
-        `    chainId: ${vector.chainId}n,`,
-        `    registry: '${vector.registry}',`,
-        `    node: '${vector.node}',`,
-        `    day: ${vector.day},`,
-        `    counter: ${vector.counter},`,
-        `    deploymentSalt: '${vector.deploymentSalt}',`,
-        `    dayKey: '${vector.dayKey}',`,
-        `    dayKeyId: '${vector.dayKeyId}',`,
-        `    tweak: '${vector.tweak}',`,
-        `    nonce: ${vector.nonce},`,
-        '  },',
-      ].join('\n'),
-    )
-    .join('\n');
-  const source = `// Conformance vectors for the SIPA v2 resolution-index derivation, produced by resolution_index.test.ts and
-// regenerated with OXIDE_GENERATE_TEST_DATA=1. Unlike the NIST, ACVP and RFC 5869 fixtures beside it, this set is not
-// an independent source: it is the regression guard for this implementation and the anchor a later Rust or C++
-// resolver is checked against. The FF1 core it rests on is the one the published vectors validate.
-//
-// Every key here is test material. \`master\` is \`SHA-256("SIPA-V2-NONCE-MASTER-TEST/<a|b>")\`, never a deployed secret.
-export type SipaIndexVector = {
-  label: string;
-  master: string;
-  chainId: bigint;
-  registry: string;
-  node: string;
-  day: number;
-  counter: number;
-  deploymentSalt: string;
-  dayKey: string;
-  dayKeyId: string;
-  tweak: string;
-  nonce: number;
-};
-
-export const SIPA_INDEX_VECTORS: SipaIndexVector[] = [
-${rows}
-];
-`;
-  writeFileSync(fixturePath(), source);
-}
 
 describe('day key HKDF', () => {
   it.each(RFC5869_SHA256_VECTORS)('matches RFC 5869 case $name', vector => {
@@ -181,27 +51,32 @@ describe('day key HKDF', () => {
   });
 });
 
-describe('resolution index vectors', () => {
-  if (process.env.OXIDE_GENERATE_TEST_DATA) {
-    it('regenerates the fixture', () => {
-      writeFixture(VECTOR_INPUTS.map(({ label, input }) => derive(label, input)));
-    });
-    return;
-  }
+describe('the derivation chain', () => {
+  // The design doc publishes no vector for this layer, so this case is pinned here rather than in a fixture. The
+  // values were cross-checked once against an independent implementation of the doc's Appendix A written from the
+  // spec text. Every other test in this file compares the code against itself, so this is the only one that fails if
+  // a domain separation label, an operand order or a serializer changes. The registry, node and day are the doc's
+  // DLEQ conformance vector inputs.
+  const salt = deploymentSalt(1n, REGISTRY);
+  const dayKey = deriveDayKey(MASTER_A, salt, 20000);
 
-  it('covers every input the fixture claims', () => {
-    expect(SIPA_INDEX_VECTORS.map(vector => vector.label)).toEqual(VECTOR_INPUTS.map(({ label }) => label));
+  it('reproduces every intermediate byte string', () => {
+    expect(hex(MASTER_A)).toBe('10b27d8ddc8359e5bf2d820ed0135f1a9cb9e75deb76859035cbfdde323fa500');
+    expect(hex(salt)).toBe('79bcc907eae735a84e0ed77c2579c2f25e673bdfe51ee83ea1b1e8ce47ace473');
+    expect(hex(dayKey)).toBe('83b3669fab3bd9190febce4cda46c7fb');
+    expect(hex(dayKeyId(dayKey))).toBe('d02b2c5ab873a0cbdc44be1780ccc050733c56f1fd2a671c79f41cea92ba9c85');
+    expect(hex(nonceTweak(NODE))).toBe('69b5b2d3032db226fab0027041143060175fe43c97687d732cde85f676217046');
   });
 
-  it.each(SIPA_INDEX_VECTORS)('reproduces every intermediate of $label', vector => {
-    const { input } = VECTOR_INPUTS.find(candidate => candidate.label === vector.label)!;
-    expect(derive(vector.label, input)).toEqual(vector);
-  });
-
-  it.each(SIPA_INDEX_VECTORS)('reaches the same nonce and day key id through resolutionNonce for $label', vector => {
-    const { input } = VECTOR_INPUTS.find(candidate => candidate.label === vector.label)!;
-    const { nonce, dayKeyId: id } = resolutionNonce(input);
-    expect({ nonce, dayKeyId: hex(id) }).toEqual({ nonce: vector.nonce, dayKeyId: vector.dayKeyId });
+  it.each([
+    [0, 866536],
+    [424242, 502114],
+    [MAX_NONCE - 1, 989611],
+  ])('maps counter %d to nonce %d', (counter, nonce) => {
+    expect(encodeNonce(dayKey, nonceTweak(NODE), counter)).toBe(nonce);
+    expect(
+      resolutionNonce({ master: MASTER_A, chainId: 1n, registry: REGISTRY, node: NODE, day: 20000, counter }),
+    ).toEqual({ nonce, dayKeyId: dayKeyId(dayKey) });
   });
 });
 

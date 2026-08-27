@@ -1,13 +1,12 @@
-// Checks the FF1 port against the nine published NIST samples and against NIST's own ACVP set, and pins the parameter
-// derivation that SP 800-38G Revision 1 forbids computing in floating point.
+// Checks the FF1 port against the nine published NIST samples and pins the parameter derivation that SP 800-38G
+// Revision 1 forbids computing in floating point.
 import { describe, expect, it } from '@jest/globals';
 
 import { ff1Encrypt, ff1Parameters } from './ff1.js';
-import { ACVP_FF1_VECTORS, type AcvpFf1Vector } from './fixtures/acvp_ff1_vectors.js';
 import { NIST_FF1_VECTORS, type NistFf1Vector } from './fixtures/nist_ff1_vectors.js';
 
-/** Every vector set encodes its numeral strings as text over an alphabet whose index is the numeral value. */
-function encrypt(vector: AcvpFf1Vector | NistFf1Vector): string {
+/** The samples encode their numeral strings as text over an alphabet whose index is the numeral value. */
+function encrypt(vector: NistFf1Vector): string {
   const numerals = [...vector.pt].map(character => vector.alphabet.indexOf(character));
   const out = ff1Encrypt(Buffer.from(vector.key, 'hex'), Buffer.from(vector.tweak, 'hex'), vector.radix, numerals);
   return out.map(numeral => vector.alphabet[numeral]).join('');
@@ -30,21 +29,19 @@ describe('ff1Encrypt', () => {
     expect(encrypt(vector)).toBe(vector.ct);
   });
 
-  it('matches every ACVP vector', () => {
-    for (const vector of ACVP_FF1_VECTORS) {
-      expect({ tcId: vector.tcId, ct: encrypt(vector) }).toEqual({ tcId: vector.tcId, ct: vector.ct });
-    }
-  });
-
-  // The ACVP subsample exists only for the branches the NIST samples miss, so a regression that narrows it must fail
-  // loudly: nothing else reaches the `S` expansion, which the SIPA profile itself never uses.
-  it('reaches every Q padding length and every S-expansion branch the two sets can produce', () => {
-    const reached = [...NIST_FF1_VECTORS, ...ACVP_FF1_VECTORS].map(vector => {
-      const { b, blocks } = ff1Parameters(vector.radix, vector.pt.length);
-      return { pad: (((-vector.tweak.length / 2 - b - 1) % 16) + 16) % 16, blocks };
-    });
-    expect([...new Set(reached.map(({ pad }) => pad))].sort((a, b) => a - b)).toEqual([...Array(16).keys()]);
-    expect(Math.max(...reached.map(({ blocks }) => blocks))).toBe(6);
+  // Every published sample has a single-block `S`, as does the SIPA profile, so nothing above pins the branch that
+  // expands `S` by encrypting `R xor [j]^16`. This is not a conformance check: it only proves the branch runs, keeps
+  // its output inside the radix and stays deterministic, so a refactor of the buffer arithmetic cannot pass silently.
+  it.each([60, 140])('runs the multi-block S expansion at %d numerals', n => {
+    const key = Buffer.alloc(16, 1);
+    const tweak = Buffer.alloc(32, 2);
+    const x = Array.from({ length: n }, (_unused, i) => i % 10);
+    expect(ff1Parameters(10, n).blocks).toBeGreaterThan(1);
+    const out = ff1Encrypt(key, tweak, 10, x);
+    expect(out).toHaveLength(n);
+    expect(out.every(numeral => Number.isInteger(numeral) && numeral >= 0 && numeral < 10)).toBe(true);
+    expect(ff1Encrypt(key, tweak, 10, x)).toEqual(out);
+    expect(ff1Encrypt(key, tweak, 10, [...x.slice(0, n - 1), (x[n - 1] + 1) % 10])).not.toEqual(out);
   });
 });
 

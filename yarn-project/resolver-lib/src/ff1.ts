@@ -1,7 +1,7 @@
 // FF1 format-preserving encryption, as specified by NIST SP 800-38G and its Revision 1 second public draft. This is
 // the permutation the SIPA v2 resolution index is sampled from. It stays general over radix, numeral count and AES key
-// size so the published NIST and ACVP conformance vectors exercise the same code the resolver calls; the SIPA profile
-// in resolution_index.ts pins radix 10, six numerals and AES-128.
+// size so the nine published NIST samples exercise the same code the resolver calls; the SIPA profile in
+// resolution_index.ts pins radix 10, six numerals and AES-128.
 import { createCipheriv } from 'node:crypto';
 
 /** The Feistel round count FF1 fixes. */
@@ -17,7 +17,7 @@ export const FF1_MIN_DOMAIN = 1_000_000n;
  */
 export const FF1_MAX_NUMERALS = 4096;
 
-/** The `b`, `d` and `S`-block count of a profile. Exported so tests can assert which branches their vectors reach. */
+/** The `b`, `d` and `S`-block count of a profile. Exported so tests can pin the derivation and the branch it picks. */
 export function ff1Parameters(radix: number, n: number): { b: number; d: number; blocks: number } {
   const v = n - (n >> 1);
   // `b = ceil(ceil(v * log2(radix)) / 8)`. The inner ceiling is the bit length of `radix^v - 1`, evaluated in BigInt:
