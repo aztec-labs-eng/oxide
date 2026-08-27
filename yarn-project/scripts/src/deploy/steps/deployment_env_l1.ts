@@ -2,9 +2,13 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
-  AccountRegistryAbi,
+  CANONICAL_ENTRY_POINT_V08,
+  type DeploymentEnvContracts,
+  DeploymentEnvContractsOutdatedError,
+  DeploymentEnvState,
+} from '@oxide/deploy-lib/deployment_env_state.js';
+import {
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
   deployAccountRegistryStack,
@@ -13,12 +17,22 @@ import {
   deployOxidePaymaster,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
+  updateRegistrationController,
 } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, createPublicClient, createWalletClient, encodeAbiParameters, http } from 'viem';
+import {
+  type Address,
+  type Hex,
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  getAddress,
+  http,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
@@ -40,21 +54,26 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
  *
- * Idempotent: a no-op once all six addresses are recorded, unless --force.
+ * Idempotent: a no-op once the full address set is recorded. Redeploying over a recorded set is destructive, so it
+ * takes `--force-contracts` (not the plain `--force` the service steps use) plus a typed confirmation.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
-  const force = opts?.force ?? process.argv.includes('--force');
+  const force = opts?.force ?? process.argv.includes('--force-contracts');
   const verify = process.argv.includes('--verify');
   const profile = profileFor(deploymentEnv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
-  if (!force && (await state.hasContracts())) {
-    console.log('Env contracts already deployed (use --force to redeploy):', await state.getContracts());
+  const recorded = await readRecordedContracts(state, force);
+  if (recorded.present && !force) {
+    console.log('Env contracts already deployed (use --force-contracts to redeploy):', recorded.contracts);
     if (verify) {
       await verifyDeploymentEnvContracts(state, profile);
     }
     return;
+  }
+  if (recorded.present) {
+    await confirmContractRedeploy(deploymentEnv);
   }
 
   const [chainId, l1RpcUrl, deployerKey, domainOwnerKey] = await Promise.all([
@@ -74,13 +93,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`deployment-env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationController contract. The stack deploy
-  // writes it straight into the registry constructor (the initial resolver is a constructor arg too, so no
-  // domain-owner tx is needed at deploy time and the hot key can hold no ETH). Its hot key sends the
-  // `updateRegistrationController` tx below (the same key the resolver-signup step later uses to hand ownership to the
-  // multisig).
-  const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
-  const domainOwner = domainOwnerAccount.address;
+  // domainOwner signs AccountRegistry NameClaims. The stack deploy writes it straight into the registry
+  // constructor (the initial resolver is a constructor arg too), so this step sends no tx from the hot key and
+  // it can hold no ETH. Blessing the RegistrationController below is `onlyOwner`, so the deployer signs that.
+  const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
 
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
@@ -104,12 +120,18 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Registration-fee wiring. Payment policy lives in a separate RegistrationController contract the registry blesses, so
   // the fee schedule can roll without redeploying the registry or re-pinning names. The fee is paid in the shared
-  // bridge underlying (the funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and
-  // the operator adds the real FPC funder via `addBeneficiary` once the per-version funder exists. Floor/fee amounts
-  // come from flags (default 0).
+  // bridge underlying (the funder's input token). Floor, fee and the id-0 beneficiary all come from flags.
   const feeToken = (await state.token()) as Address;
   const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
   const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
+  const beneficiary = resolveRegistrationBeneficiary(process.argv, domainOwner, registrationMin, registrationFee);
+  if (beneficiary === domainOwner) {
+    console.error(
+      'WARNING: no --registration-beneficiary, so beneficiary id 0 is the domain-owner signing key. A registration ' +
+        'presenting signed terms can still route a fee there, whatever the fee flags say. Seed a real funder before ' +
+        'this deployment env takes paid registrations.',
+    );
+  }
   const registrationController = await deployRegistrationController(
     wallet,
     publicClient,
@@ -119,17 +141,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     feeToken,
     registrationMin,
     registrationFee,
-    domainOwner,
+    beneficiary,
   );
-  // Bless the terms contract as the registry's sole registration writer (domain-owner gated).
-  const domainOwnerWallet = createWalletClient({ account: domainOwnerAccount, chain, transport: http(l1RpcUrl) });
-  const setTermsHash = await domainOwnerWallet.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'updateRegistrationController',
-    args: [registrationController],
-  });
-  await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
+  // Bless the controller as the registry's sole registration writer. `onlyOwner`, and the registry's Ownable
+  // owner is the deployer this step broadcasts as.
+  await updateRegistrationController(wallet, publicClient, accountRegistry, registrationController);
 
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
@@ -181,6 +197,99 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (verify) {
     await verifyDeploymentEnvContracts(state, profile);
+  }
+}
+
+/**
+ * The address registration fees route to, seeded as the controller's beneficiary id 0. The wallet commits a
+ * `beneficiaryId` inside the SIPA record and commits 0, so whatever lands here is what every paying registration
+ * pays; `addBeneficiary` only ever appends, and cannot move id 0 afterwards. Pass the FPC funder.
+ *
+ * Required once either fee flag is set, since that is an operator configuring the env to charge. `REGISTRATION_FEE`
+ * is the only immutable the controller actually routes on, but a non-zero floor says the same thing about intent
+ * and demanding the funder there costs nothing.
+ *
+ * A fee can also arrive through signed terms, whose amount is signed at runtime and is invisible to these flags. So
+ * the zero-fee fallback is a convenience for unpriced environments, not a guarantee that nothing ever routes — the
+ * caller warns when it takes it.
+ */
+export function resolveRegistrationBeneficiary(
+  args: readonly string[],
+  domainOwner: Address,
+  registrationMin: bigint,
+  registrationFee: bigint,
+): Address {
+  const flag = parseStringFlag(args, 'registration-beneficiary');
+  if (!flag) {
+    if (registrationMin > 0n || registrationFee > 0n) {
+      throw new Error(
+        '--registration-beneficiary is required once --registration-min or --registration-fee is set: name the FPC ' +
+          'funder registration fees should reach, since the wallet commits beneficiary id 0.',
+      );
+    }
+    return domainOwner;
+  }
+  let beneficiary: Address;
+  try {
+    beneficiary = getAddress(flag);
+  } catch {
+    throw new Error(`--registration-beneficiary '${flag}' is not a valid address.`);
+  }
+  if (beneficiary === ZERO_ADDRESS) {
+    throw new Error('--registration-beneficiary must not be the zero address.');
+  }
+  return beneficiary;
+}
+
+/**
+ * What this env already has recorded. An outdated set (recorded against an older contract topology) counts as
+ * present, but only once the operator has asked for a redeploy — without `--force-contracts` the read's own error
+ * is the right answer, since it names the missing params and the migration they imply.
+ */
+async function readRecordedContracts(
+  state: DeploymentEnvState,
+  force: boolean,
+): Promise<{ present: boolean; contracts?: DeploymentEnvContracts }> {
+  try {
+    const contracts = await state.getContracts();
+    return { present: Boolean(contracts), contracts };
+  } catch (err) {
+    if (force && err instanceof DeploymentEnvContractsOutdatedError) {
+      return { present: true };
+    }
+    throw err;
+  }
+}
+
+/**
+ * Redeploying over a recorded set is not a retry, it is a replacement: the contract deploys are plain nonce-CREATE,
+ * so the whole stack lands at fresh addresses and `writeContracts` overwrites what the env is published as. Every
+ * funded-but-unswept SIPA, every name record and every ERC-4337 account address stays bound to the contracts
+ * nothing names any more. Make the operator type the env name back before broadcasting.
+ */
+async function confirmContractRedeploy(deploymentEnv: string): Promise<void> {
+  console.error(
+    `\n!! '${deploymentEnv}' already has deployment-env contracts recorded. A redeploy lands a fresh SIPAFactory, ` +
+      'AccountRegistry, Resolver, RegistrationController and OxideAccountFactory at new addresses and overwrites ' +
+      'the recorded ones, abandoning every existing SIPA deposit address, name record and 4337 account address.',
+  );
+  // Fail closed off a TTY: unlike the service restage this has no safe default, and CI must opt in explicitly.
+  if (!process.stdin.isTTY) {
+    if (!process.argv.includes('--yes')) {
+      throw new Error(
+        `refusing to redeploy '${deploymentEnv}' contracts non-interactively — re-run on a TTY, or add --yes.`,
+      );
+    }
+    return;
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const reply = await rl.question(`Redeploy '${deploymentEnv}' contracts? Type '${deploymentEnv}' to proceed: `);
+    if (reply !== deploymentEnv) {
+      throw new Error(`aborted (got '${reply}').`);
+    }
+  } finally {
+    rl.close();
   }
 }
 
@@ -277,7 +386,8 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
           feeToken,
           registrationMin,
           registrationFee,
-          domainOwner,
+          // Must be the address the deploy passed, so re-run --verify with the same registration flags.
+          resolveRegistrationBeneficiary(process.argv, domainOwner, registrationMin, registrationFee),
         ),
       },
     );

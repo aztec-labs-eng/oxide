@@ -214,7 +214,9 @@ export async function transferDomainOwnership(
 }
 
 /// Bless `controller` as the registry's `registrationController` — the only caller `registerUser` accepts;
-/// `walletClient` must sign as the registry's `Ownable` owner.
+/// `walletClient` must sign as the registry's `Ownable` owner. A revert here leaves `registrationController` at
+/// `address(0)` and every later `registerUser` failing, so the receipt status is checked rather than discarded:
+/// an RPC that skips estimation would otherwise mine the reverted tx and report success.
 export async function updateRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -227,7 +229,10 @@ export async function updateRegistrationController(
     functionName: 'updateRegistrationController',
     args: [controller],
   } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') {
+    throw new Error(`updateRegistrationController tx ${hash} reverted in block ${receipt.blockNumber}`);
+  }
 }
 
 /// Create `owner`'s user record through the registry's single record-creation path. Production registrations are
