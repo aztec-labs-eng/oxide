@@ -21,8 +21,15 @@ use aztec::{
         },
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
-    oracle::{capsules, get_membership_witness::are_block_hashes_in_archive, message_processing::get_tx_effects},
-    protocol::{address::AztecAddress, hash::sha256_to_field, traits::{Deserialize, Hash, Packable, Serialize}},
+    oracle::{
+        capsules, get_membership_witness::are_block_hashes_in_archive,
+        message_processing::get_tx_effects,
+    },
+    protocol::{
+        address::AztecAddress,
+        hash::sha256_to_field,
+        traits::{Deserialize, Hash, Packable, Serialize},
+    },
     utils::array::subarray,
 };
 
@@ -79,7 +86,8 @@ unconstrained fn compute_asserted_note_hash(
     _contract_address: AztecAddress,
     randomness: Field,
 ) -> Option<Field> {
-    if (note_type_id == AssertedNote::get_id()) & (packed_note.len() == <AssertedNote as Packable>::N) {
+    if (note_type_id == AssertedNote::get_id())
+        & (packed_note.len() == <AssertedNote as Packable>::N) {
         let note = AssertedNote::unpack(subarray(packed_note.storage(), 0));
         Option::some(note.compute_note_hash(owner, storage_slot, randomness))
     } else {
@@ -96,7 +104,8 @@ unconstrained fn compute_asserted_note_nullifier(
     _contract_address: AztecAddress,
     _randomness: Field,
 ) -> Option<Field> {
-    if (note_type_id == AssertedNote::get_id()) & (packed_note.len() == <AssertedNote as Packable>::N) {
+    if (note_type_id == AssertedNote::get_id())
+        & (packed_note.len() == <AssertedNote as Packable>::N) {
         let note = AssertedNote::unpack(subarray(packed_note.storage(), 0));
         note.compute_nullifier_unconstrained(owner, unique_note_hash)
     } else {
@@ -109,7 +118,8 @@ global NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT: Field = sha256_to_field(
 );
 
 /// Candidates parked by `note_handler` for the batched validation pass in `sync_state_batched`.
-global PENDING_NOTE_VALIDATIONS_SLOT: Field = sha256_to_field("OXIDE_TOKEN::PENDING_NOTE_VALIDATIONS".as_bytes());
+global PENDING_NOTE_VALIDATIONS_SLOT: Field =
+    sha256_to_field("OXIDE_TOKEN::PENDING_NOTE_VALIDATIONS".as_bytes());
 
 /// A candidate that passed every delivery-time check except anchor-ancestry, which is settled for
 /// all candidates in one batched oracle call.
@@ -159,7 +169,8 @@ pub unconstrained fn note_handler(
         } else if notes_discovered == 1 {
             // Park the request; `sync_state_batched` validates all parked candidates at once.
             let note_validation_request = discovered_notes.pop();
-            let pending: EphemeralArray<NoteValidationRequest> = EphemeralArray::at(PENDING_NOTE_VALIDATIONS_SLOT);
+            let pending: EphemeralArray<NoteValidationRequest> =
+                EphemeralArray::at(PENDING_NOTE_VALIDATIONS_SLOT);
             pending.push(note_validation_request);
         }
     } else {
@@ -179,7 +190,8 @@ pub unconstrained fn sync_state_batched(
     offchain_inbox_sync: Option<OffchainInboxSync>,
     scope: AztecAddress,
 ) {
-    let pending: EphemeralArray<NoteValidationRequest> = EphemeralArray::empty_at(PENDING_NOTE_VALIDATIONS_SLOT);
+    let pending: EphemeralArray<NoteValidationRequest> =
+        EphemeralArray::empty_at(PENDING_NOTE_VALIDATIONS_SLOT);
     do_sync_state(
         contract_address,
         compute_note_hash,
@@ -210,7 +222,12 @@ pub unconstrained fn sync_state_batched(
             if maybe_validated.is_some() {
                 let (unique_note_hash, anchor_block_hash) = maybe_validated.unwrap_unchecked();
                 passers.push(
-                    ValidatedNote { request, tx_hash: discovered.tx_hash, unique_note_hash, anchor_block_hash },
+                    ValidatedNote {
+                        request,
+                        tx_hash: discovered.tx_hash,
+                        unique_note_hash,
+                        anchor_block_hash,
+                    },
                 );
             }
         }
@@ -238,7 +255,9 @@ pub unconstrained fn sync_state_batched(
                         AztecAddress::zero(),
                     );
                 } else {
-                    aztec::protocol::logging::debug_log("Dropping note whose anchor block hash is not in the chain");
+                    aztec::protocol::logging::debug_log(
+                        "Dropping note whose anchor block hash is not in the chain",
+                    );
                 }
             }
             validate_and_store_enqueued_notes_and_events(scope);

@@ -15,7 +15,9 @@ use aztec::{
         traits::{Deserialize, Serialize},
     },
 };
-use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
+use oxide_token_lib::deposit_message_hashing::{
+    compute_deposit_message_hash, compute_deposit_message_nullifier,
+};
 
 pub global DEPOSITS_CAPSULE_SLOT: Field = sha256_to_field("OXIDE_TOKEN::DEPOSITS".as_bytes());
 
@@ -32,7 +34,10 @@ pub struct Deposit {
     pub nullifier: Field,
 }
 
-pub unconstrained fn deposits(contract_address: AztecAddress, recipient: AztecAddress) -> CapsuleArray<Deposit> {
+pub unconstrained fn deposits(
+    contract_address: AztecAddress,
+    recipient: AztecAddress,
+) -> CapsuleArray<Deposit> {
     CapsuleArray::at(contract_address, DEPOSITS_CAPSULE_SLOT, recipient)
 }
 
@@ -67,7 +72,10 @@ pub unconstrained fn store_deposit(
     let nhk_app = get_nhk_app(get_public_keys(recipient).npk_m_hash);
     let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
     assert(!check_nullifier_exists(inner_nullifier), "deposit already spent");
-    assert(!contains_inbox_index(contract_address, recipient, inbox_index), "deposit already stored");
+    assert(
+        !contains_inbox_index(contract_address, recipient, inbox_index),
+        "deposit already stored",
+    );
 
     let (_witness_index, sibling_path) = get_l1_to_l2_membership_witness(
         message_hash,
@@ -76,10 +84,19 @@ pub unconstrained fn store_deposit(
         ),
     );
     let root = root_from_sibling_path(message_hash, inbox_index, sibling_path);
-    assert(root == context.block_header().state.l1_to_l2_message_tree.root, "deposit message does not exist");
+    assert(
+        root == context.block_header().state.l1_to_l2_message_tree.root,
+        "deposit message does not exist",
+    );
 
     deposits(contract_address, recipient).push(
-        Deposit { inbox_index, amount, shared_secret_salt, message_hash, nullifier: inner_nullifier },
+        Deposit {
+            inbox_index,
+            amount,
+            shared_secret_salt,
+            message_hash,
+            nullifier: inner_nullifier,
+        },
     );
 }
 

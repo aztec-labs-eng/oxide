@@ -2,7 +2,9 @@
 
 mod tests;
 
-use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key};
+use std::embedded_curve_ops::{
+    EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
+};
 
 use schnorr::assert_valid_signature;
 
@@ -11,15 +13,20 @@ use aztec::protocol::{
     address::{AztecAddress, EthAddress, PartialAddress},
     constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, NOTE_HASH_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
     hash::{
-        compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier, compute_unique_note_hash,
-        poseidon2_hash_with_separator,
+        compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier,
+        compute_unique_note_hash, poseidon2_hash_with_separator,
     },
-    merkle_tree::{check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash},
+    merkle_tree::{
+        check_membership, check_non_membership_with_hasher, MembershipWitness,
+        nullifier_merkle_hash,
+    },
     public_keys::{hash_public_key, PublicKeys},
     scalar::Scalar,
     traits::ToField,
 };
-use oxide_lib::constants::{BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND};
+use oxide_lib::constants::{
+    BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND,
+};
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use refund_lib::assert_is_frozen_tip;
 
@@ -83,7 +90,8 @@ fn main(
         let derived_npk_m = derive_public_key(n.nhk_m);
         let nhk_app = compute_app_siloed_secret_key(n.nhk_m, l2_token, DOM_SEP__NHK_M as Field);
 
-        let inner_note_hash = compute_inner_note_hash(n.amount, n.owner, BALANCES_STORAGE_SLOT, n.randomness);
+        let inner_note_hash =
+            compute_inner_note_hash(n.amount, n.owner, BALANCES_STORAGE_SLOT, n.randomness);
         let siloed_note_hash = compute_siloed_note_hash(l2_token, inner_note_hash);
         let unique_note_hash = compute_unique_note_hash(n.note_nonce, siloed_note_hash);
 
@@ -117,7 +125,11 @@ fn main(
         let is_not_padding_note = n.amount != 0;
         if is_not_padding_note {
             assert_eq(n.owner, derived_owner, "public keys do not match owner");
-            assert_eq(hash_public_key(derived_npk_m), n.public_keys.npk_m_hash, "nhk_m does not match owner's npk_m");
+            assert_eq(
+                hash_public_key(derived_npk_m),
+                n.public_keys.npk_m_hash,
+                "nhk_m does not match owner's npk_m",
+            );
             assert_eq(
                 hash_public_key(n.owner_fbpk_m),
                 n.public_keys.fbpk_m_hash,

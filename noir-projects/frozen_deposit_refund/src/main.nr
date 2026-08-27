@@ -2,7 +2,9 @@
 
 mod tests;
 
-use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key};
+use std::embedded_curve_ops::{
+    EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
+};
 
 use schnorr::assert_valid_signature;
 
@@ -11,12 +13,17 @@ use aztec::protocol::{
     address::{AztecAddress, EthAddress, PartialAddress},
     constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
     hash::{compute_app_siloed_secret_key, compute_siloed_nullifier, poseidon2_hash_with_separator},
-    merkle_tree::{check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash},
+    merkle_tree::{
+        check_membership, check_non_membership_with_hasher, MembershipWitness,
+        nullifier_merkle_hash,
+    },
     public_keys::{hash_public_key, PublicKeys},
     scalar::Scalar,
     traits::ToField,
 };
-use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
+use oxide_token_lib::deposit_message_hashing::{
+    compute_deposit_message_hash, compute_deposit_message_nullifier,
+};
 use refund_lib::assert_is_frozen_tip;
 
 use oxide_lib::constants::DOM_SEP__FROZEN_DEPOSIT_AUTH;
@@ -78,7 +85,10 @@ fn main(
     assert(
         check_membership(
             message_hash,
-            MembershipWitness { leaf_index: message_leaf_index, sibling_path: message_membership_sibling_path },
+            MembershipWitness {
+                leaf_index: message_leaf_index,
+                sibling_path: message_membership_sibling_path,
+            },
             l1_to_l2_root,
         ),
         "deposit message not in l1_to_l2_message_tree at archive",
@@ -95,7 +105,8 @@ fn main(
     );
 
     // Now we derive the nhk_app that goes into the nullifier preimage
-    let nhk_app = compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
+    let nhk_app =
+        compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
     let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
     let siloed_nullifier = compute_siloed_nullifier(l2_token, inner_nullifier);
 
@@ -109,12 +120,16 @@ fn main(
         nullifier_tree_root,
         nullifier_merkle_hash,
     );
-    assert(nullifier_not_in_tree, "deposit has already been spent (nullifier exists in nullifier tree)");
+    assert(
+        nullifier_not_in_tree,
+        "deposit has already been spent (nullifier exists in nullifier tree)",
+    );
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
 
     // 2.1 Constrain that the provided public keys correspond to the `l2_recipient`.
-    let derived_recipient = AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
+    let derived_recipient =
+        AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
     // 2.2 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to

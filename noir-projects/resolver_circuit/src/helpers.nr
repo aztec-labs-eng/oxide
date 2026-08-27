@@ -19,7 +19,8 @@ impl K1Scalar {
     /// Convert to a noir_bigcurve `Secp256k1Scalar`. Asserts the scalar is in the field.
     pub fn to_scalar(self) -> Secp256k1Scalar {
         assert(lt_u256(self.scalar_hi, self.scalar_lo, K1_N_HI, K1_N_LO), "scalar not in field");
-        let scalar_fr: Secp256k1_Fr = Secp256k1_Fr::from_be_bytes(u256_to_be_bytes(self.scalar_hi, self.scalar_lo));
+        let scalar_fr: Secp256k1_Fr =
+            Secp256k1_Fr::from_be_bytes(u256_to_be_bytes(self.scalar_hi, self.scalar_lo));
         let scalar: Secp256k1Scalar = Secp256k1Scalar::from_bignum(scalar_fr);
         scalar
     }

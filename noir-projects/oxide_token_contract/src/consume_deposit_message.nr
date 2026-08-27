@@ -3,7 +3,9 @@ use aztec::{
     oracle::get_l1_to_l2_membership_witness::{get_l1_to_l2_membership_witness, UnsiloedNullifier},
     protocol::{address::{AztecAddress, EthAddress}, merkle_tree::root::root_from_sibling_path},
 };
-use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
+use oxide_token_lib::deposit_message_hashing::{
+    compute_deposit_message_hash, compute_deposit_message_nullifier,
+};
 
 /// Consumes an L1 -> L2 deposit message like `PrivateContext::consume_l1_to_l2_message`, but uses a custom nullifier
 /// scheme.
@@ -41,7 +43,11 @@ pub fn consume_deposit_message(
         )
     };
     let root = root_from_sibling_path(message_hash, leaf_index, sibling_path);
-    assert_eq(root, context.get_anchor_block_header().state.l1_to_l2_message_tree.root, "Message not in state");
+    assert_eq(
+        root,
+        context.get_anchor_block_header().state.l1_to_l2_message_tree.root,
+        "Message not in state",
+    );
 
     context.push_nullifier_unsafe(nullifier);
 }

@@ -19,8 +19,9 @@ pub contract SIPABroadcaster {
         state_vars::{Owned, PrivateSet},
     };
     use oxide_lib::constants::{
-        L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_32K,
-        L1_OPERATION_CALLDATA_FIELDS_64K, L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS,
+        L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K,
+        L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_64K,
+        L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS,
     };
 
     #[event]
@@ -58,7 +59,9 @@ pub contract SIPABroadcaster {
         // Unconstrained delivery is sufficient: the resolver is trusted to broadcast honestly - see the trust model
         // in engineering-design-docs/sipa.md#resolver.
         let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
-        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
+        self.storage.notes.at(recipient).insert(note).deliver(
+            MessageDelivery::onchain_unconstrained(),
+        );
 
         let metadata = crate::sipa_broadcast::build_metadata(
             implementation,
@@ -77,7 +80,10 @@ pub contract SIPABroadcaster {
     }
 
     #[external("utility")]
-    unconstrained fn get_sipa_notes(recipient: AztecAddress, offset: u32) -> BoundedVec<SIPANote, MAX_NOTES_PER_PAGE> {
+    unconstrained fn get_sipa_notes(
+        recipient: AztecAddress,
+        offset: u32,
+    ) -> BoundedVec<SIPANote, MAX_NOTES_PER_PAGE> {
         let options = NoteViewerOptions::new().set_offset(offset);
         self.storage.notes.at(recipient).view_notes(options)
     }

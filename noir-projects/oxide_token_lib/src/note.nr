@@ -12,7 +12,12 @@ use aztec::protocol::{
 /// Inner note hash the L2 contract emits via `AssertedNote::compute_note_hash` and the refund
 /// circuit recomputes when proving membership. The protocol siloes + uniquifies this further before
 /// it lands in the note-hash tree - both call sites apply the same protocol-side post-processing.
-pub fn compute_inner_note_hash(amount: u128, owner: AztecAddress, storage_slot: Field, randomness: Field) -> Field {
+pub fn compute_inner_note_hash(
+    amount: u128,
+    owner: AztecAddress,
+    storage_slot: Field,
+    randomness: Field,
+) -> Field {
     poseidon2_hash_with_separator(
         [amount as Field, owner.to_field(), storage_slot, randomness],
         DOM_SEP__NOTE_HASH,

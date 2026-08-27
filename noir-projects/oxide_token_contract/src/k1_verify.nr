@@ -55,10 +55,10 @@ pub fn safe_verify_signature(
     signature: Signature,
     message_hash: Field,
 ) -> bool {
-    let r_valid =
-        (!is_zero_u256(signature.r_hi, signature.r_lo)) & lt_u256(signature.r_hi, signature.r_lo, K1_N_HI, K1_N_LO);
-    let s_valid =
-        (!is_zero_u256(signature.s_hi, signature.s_lo)) & lt_u256(signature.s_hi, signature.s_lo, K1_N_HI, K1_N_LO);
+    let r_valid = (!is_zero_u256(signature.r_hi, signature.r_lo))
+        & lt_u256(signature.r_hi, signature.r_lo, K1_N_HI, K1_N_LO);
+    let s_valid = (!is_zero_u256(signature.s_hi, signature.s_lo))
+        & lt_u256(signature.s_hi, signature.s_lo, K1_N_HI, K1_N_LO);
 
     if r_valid & s_valid {
         let pubkey_x_bytes = u256_to_be_bytes(public_key_x[0], public_key_x[1]);
@@ -120,8 +120,10 @@ fn test_is_zero_u256() {
 // secp256k1 ECDSA test vector (deterministic; generated with Python `cryptography`
 // from sk = 0xDEADBEEFCAFEBABE..., signing the 32-byte big-endian encoding of
 // TEST_MESSAGE_HASH directly).
-global TEST_PUBKEY_X: [u128; 2] = [0x66947711568329f30fa0c292d4fda6d6, 0xfe86264111c6b36f05dc52fcb00e25ec];
-global TEST_PUBKEY_Y: [u128; 2] = [0xbf011ab7be48029aee05a54d98c02772, 0x4a1e3d7df35c73465ce0e9c2462d9b65];
+global TEST_PUBKEY_X: [u128; 2] =
+    [0x66947711568329f30fa0c292d4fda6d6, 0xfe86264111c6b36f05dc52fcb00e25ec];
+global TEST_PUBKEY_Y: [u128; 2] =
+    [0xbf011ab7be48029aee05a54d98c02772, 0x4a1e3d7df35c73465ce0e9c2462d9b65];
 
 global TEST_SIGNATURE: Signature = Signature {
     s_lo: 0xb5392e12ad229dea2ceff365f3a4eb77,
@@ -130,7 +132,8 @@ global TEST_SIGNATURE: Signature = Signature {
     r_hi: 0x8cfdcf27d6c06e4c28f29ebfc840e280,
 };
 
-global TEST_MESSAGE_HASH: Field = 0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef;
+global TEST_MESSAGE_HASH: Field =
+    0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef;
 
 #[test]
 fn test_valid_signature_returns_true() {
@@ -172,14 +175,24 @@ fn test_zero_s_does_not_panic_and_returns_false() {
 fn test_r_equals_n_does_not_panic_and_returns_false() {
     // r = n exactly: the smallest out-of-range value. The blackbox solver
     // would normally abort here; our wrapper substitutes the fallback.
-    let sig = Signature { r_hi: K1_N_HI, r_lo: K1_N_LO, s_hi: TEST_SIGNATURE.s_hi, s_lo: TEST_SIGNATURE.s_lo };
+    let sig = Signature {
+        r_hi: K1_N_HI,
+        r_lo: K1_N_LO,
+        s_hi: TEST_SIGNATURE.s_hi,
+        s_lo: TEST_SIGNATURE.s_lo,
+    };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
     assert(ok == false);
 }
 
 #[test]
 fn test_s_equals_n_does_not_panic_and_returns_false() {
-    let sig = Signature { r_hi: TEST_SIGNATURE.r_hi, r_lo: TEST_SIGNATURE.r_lo, s_hi: K1_N_HI, s_lo: K1_N_LO };
+    let sig = Signature {
+        r_hi: TEST_SIGNATURE.r_hi,
+        r_lo: TEST_SIGNATURE.r_lo,
+        s_hi: K1_N_HI,
+        s_lo: K1_N_LO,
+    };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
     assert(ok == false);
 }
@@ -188,7 +201,8 @@ fn test_s_equals_n_does_not_panic_and_returns_false() {
 fn test_r_max_u256_does_not_panic_and_returns_false() {
     // r = 2^256 - 1, well above n.
     let max: u128 = 0xffffffffffffffffffffffffffffffff;
-    let sig = Signature { r_hi: max, r_lo: max, s_hi: TEST_SIGNATURE.s_hi, s_lo: TEST_SIGNATURE.s_lo };
+    let sig =
+        Signature { r_hi: max, r_lo: max, s_hi: TEST_SIGNATURE.s_hi, s_lo: TEST_SIGNATURE.s_lo };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
     assert(ok == false);
 }
@@ -209,7 +223,12 @@ fn test_r_one_below_n_is_treated_as_in_range() {
     // the test would diverge from test_r_equals_n if r=n-1 were treated as
     // out-of-range, since the underlying parse would succeed either way.
     // This is a smoke test that the boundary is correct.)
-    let sig = Signature { r_hi: K1_N_HI, r_lo: K1_N_LO - 1, s_hi: TEST_SIGNATURE.s_hi, s_lo: TEST_SIGNATURE.s_lo };
+    let sig = Signature {
+        r_hi: K1_N_HI,
+        r_lo: K1_N_LO - 1,
+        s_hi: TEST_SIGNATURE.s_hi,
+        s_lo: TEST_SIGNATURE.s_lo,
+    };
     let ok = safe_verify_signature(TEST_PUBKEY_X, TEST_PUBKEY_Y, sig, TEST_MESSAGE_HASH);
     assert(ok == false);
 }

@@ -80,10 +80,12 @@ pub unconstrained fn note_creation_tx_hash_slot(unique_note_hash: Field) -> Fiel
     )
 }
 
-pub global OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field = sha256_to_field("OXIDE_TOKEN::NOTE_SIGNATURE".as_bytes());
+pub global OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field =
+    sha256_to_field("OXIDE_TOKEN::NOTE_SIGNATURE".as_bytes());
 
 unconstrained fn load_signature(contract_address: AztecAddress, randomness: Field) -> Signature {
-    let signature_capsule_slot = poseidon2_hash([OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT, randomness]);
+    let signature_capsule_slot =
+        poseidon2_hash([OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT, randomness]);
 
     let signature: Option<Signature> = capsules::load::<Signature>(
         contract_address,

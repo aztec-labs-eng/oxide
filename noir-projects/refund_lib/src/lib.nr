@@ -37,7 +37,8 @@ pub fn assert_is_frozen_tip(
     sibling_path: [Field; ARCHIVE_HEIGHT],
     frozen_archive_root: Field,
 ) {
-    let archive_witness = MembershipWitness { leaf_index: frozen_tip.block_number() as Field, sibling_path };
+    let archive_witness =
+        MembershipWitness { leaf_index: frozen_tip.block_number() as Field, sibling_path };
     assert(
         check_membership(frozen_tip.hash(), archive_witness, frozen_archive_root),
         "frozen tip is not in the archive",
@@ -91,7 +92,8 @@ mod tests {
         let mut header = BlockHeader::empty();
         header.global_variables.block_number = TEST_HEADER_IDX;
         header.last_archive.root = root_from_sibling_path(0, TEST_HEADER_IDX as Field, sp);
-        let frozen_archive_root = root_from_sibling_path(header.hash(), TEST_HEADER_IDX as Field, sp);
+        let frozen_archive_root =
+            root_from_sibling_path(header.hash(), TEST_HEADER_IDX as Field, sp);
 
         assert_is_frozen_tip(header, sp, frozen_archive_root);
     }
@@ -116,8 +118,10 @@ mod tests {
 
         let mut header = BlockHeader::empty();
         header.global_variables.block_number = TEST_HEADER_IDX;
-        header.last_archive.root = root_from_sibling_path(0, TEST_HEADER_IDX as Field, sp_last_archive);
-        let frozen_archive_root = root_from_sibling_path(header.hash(), TEST_HEADER_IDX as Field, sp_frozen);
+        header.last_archive.root =
+            root_from_sibling_path(0, TEST_HEADER_IDX as Field, sp_last_archive);
+        let frozen_archive_root =
+            root_from_sibling_path(header.hash(), TEST_HEADER_IDX as Field, sp_frozen);
 
         assert_is_frozen_tip(header, sp_frozen, frozen_archive_root);
     }

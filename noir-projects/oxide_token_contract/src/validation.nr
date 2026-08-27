@@ -1,7 +1,8 @@
 use super::{
     asserted_note::AssertedNote,
     da::{
-        extract_metadata_da_component, extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component,
+        extract_metadata_da_component, extract_tee_notes_da_component,
+        extract_tee_required_nullifiers_da_component,
         extract_tee_withdrawal_message_hashes_da_component, TEEMetadata,
     },
     k1_verify::Signature,
@@ -13,7 +14,10 @@ use aztec::{
         address::AztecAddress,
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
-        hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash, poseidon2_hash},
+        hash::{
+            compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash,
+            poseidon2_hash,
+        },
         traits::{Deserialize, Serialize},
     },
     state_vars::{Map, PublicMutable, StateVariable},
@@ -40,11 +44,16 @@ struct DAComponents {
 }
 
 impl DAComponents {
-    unconstrained fn from_effect(effect: TxEffect, contract_address: AztecAddress) -> Option<DAComponents> {
+    unconstrained fn from_effect(
+        effect: TxEffect,
+        contract_address: AztecAddress,
+    ) -> Option<DAComponents> {
         let tee_notes = extract_tee_notes_da_component(effect, contract_address);
         let metadata = extract_metadata_da_component(effect, contract_address);
-        let required_nullifiers = extract_tee_required_nullifiers_da_component(effect, contract_address);
-        let withdrawal_message_hashes = extract_tee_withdrawal_message_hashes_da_component(effect, contract_address);
+        let required_nullifiers =
+            extract_tee_required_nullifiers_da_component(effect, contract_address);
+        let withdrawal_message_hashes =
+            extract_tee_withdrawal_message_hashes_da_component(effect, contract_address);
 
         if metadata.is_none() {
             Option::none()
@@ -149,7 +158,10 @@ fn validate_required_nullifiers(
     valid
 }
 
-fn validate_siloed_note_hash_in_tee_notes<let N: u32>(siloed_note_hash: Field, tee_notes: [Field; N]) -> bool {
+fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
+    siloed_note_hash: Field,
+    tee_notes: [Field; N],
+) -> bool {
     count_appearances_in_array(tee_notes, siloed_note_hash) == 1
 }
 
@@ -164,7 +176,8 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     let mut valid = true;
     for i in 0..withdrawal_message_hashes.len() {
         let withdrawal_message_hash = withdrawal_message_hashes.get_unchecked(i);
-        valid = valid & (count_appearances_in_array(effect.l2_to_l1_msgs, withdrawal_message_hash) == 1);
+        valid = valid
+            & (count_appearances_in_array(effect.l2_to_l1_msgs, withdrawal_message_hash) == 1);
     }
     valid
 }
@@ -220,8 +233,14 @@ pub unconstrained fn validate_note(
             // Validate everything but the signature
             let valid_conditions = validate_siloed_vs_unique_note_hash(siloed_note_hash, effect)
                 & validate_required_nullifiers(da_components.required_nullifiers, effect)
-                & validate_siloed_note_hash_in_tee_notes(siloed_note_hash, da_components.tee_notes.storage())
-                & validate_withdrawal_message_hashes_in_l2_to_l1_msgs(da_components.withdrawal_message_hashes, effect)
+                & validate_siloed_note_hash_in_tee_notes(
+                    siloed_note_hash,
+                    da_components.tee_notes.storage(),
+                )
+                & validate_withdrawal_message_hashes_in_l2_to_l1_msgs(
+                    da_components.withdrawal_message_hashes,
+                    effect,
+                )
                 & validate_signer_registration(da_components.metadata);
 
             if valid_conditions {
