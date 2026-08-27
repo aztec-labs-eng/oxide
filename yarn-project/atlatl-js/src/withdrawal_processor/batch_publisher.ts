@@ -10,6 +10,12 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 import { type Hex, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
+import {
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  enqueueL1Submission,
+} from '../l1_submission_batcher.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { CandidateWithdrawalJob, ProvenWithdrawalJob, WithdrawalJob } from './types.js';
@@ -34,6 +40,7 @@ export interface BatchPublisherOptions {
   operationExecutor: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   maxRetries: number;
   allowUnprofitable: boolean;
   onError?: (error: unknown) => void | Promise<void>;
@@ -45,6 +52,7 @@ export interface BatchPublisherOptions {
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
   private readonly log: Logger;
+  private readonly retryJobIds = new Set<string>();
 
   constructor(private readonly options: BatchPublisherOptions) {
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
@@ -71,50 +79,21 @@ export class BatchPublisher {
       return;
     }
 
-    // A job dropped from candidates (e.g. by a re-org) makes the batch stale: return the survivors to the proven pool.
-    if (await this.#isBatchStale(batch)) {
-      this.log.warn('Skipping batch: some jobs are no longer candidates');
-      await this.#deferBatch(batch);
-      return;
-    }
-
-    const { l1Portal, subsidyManager, token } = batch[0].portal;
-    const withdrawals = batch.map(toWithdrawalRequest);
-    const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals] as const;
-    const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
-
     let chargeRetry = true;
     let receipt: TransactionReceipt | undefined;
     try {
-      const gasPrice = await this.options.l1TxUtils.getGasPrice();
-      // The subsidy is a function of `tx.gasprice`, so quote and estimate at the max fee the tx carries - the price
-      // the `minPayout` floor below is denominated in. At the default zero price the subsidy quotes to 0.
-      const [quotedPayout, estimatedGas] = await Promise.all([
-        this.#quotePayout(data, token, gasPrice.maxFeePerGas),
-        this.#estimateGas(data, token, gasPrice.maxFeePerGas),
-      ]);
-      // Non-zero `minPayout` costs extra gas so we need to manually add it here.
-      const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-
-      // Break-even for the exact tx being sent: it can never pay more than the gas limit times the max fee it
-      // carries, so a payout of at least that value keeps the tx from landing at a loss.
-      const minPayout = this.options.allowUnprofitable
-        ? 0n
-        : await this.options.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
-
-      if (quotedPayout < minPayout) {
-        this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);
-        await this.#deferBatch(batch);
+      const sent = await enqueueL1Submission(this.options.l1SubmissionBatcher, this.options.l1TxUtils, {
+        kind: L1SubmissionType.Withdrawal,
+        retry: batch.some(job => this.retryJobIds.has(job.id)),
+        submit: sender => this.#prepareAndSubmit(batch, sender),
+      });
+      if (!sent) {
         return;
       }
-
-      const { settled } = await this.options.l1TxUtils.sendTransactionWithGasPrice(
-        { to: this.options.operationExecutor.toString(), data: this.#executeCalldata(data, token, minPayout) },
-        { gasLimit },
-        gasPrice,
-      );
-      receipt = await settled;
+      batch.forEach(job => this.retryJobIds.delete(job.id));
+      receipt = await sent.settled;
     } catch (error) {
+      batch.forEach(job => this.retryJobIds.add(job.id));
       // An expired tx costs nothing: the private relay drops it rather than landing it at a loss. So this is a price
       // event, like a quote below the floor, and not a submission failure - the batch keeps its full retry budget.
       chargeRetry = !(error instanceof TimeoutError);
@@ -127,6 +106,47 @@ export class BatchPublisher {
     }
 
     await this.#reconcileAttemptedBatch(batch, chargeRetry, receipt);
+  }
+
+  async #prepareAndSubmit(batch: CandidateWithdrawalJob[], sender: L1SubmissionBatchSender) {
+    // A job dropped from candidates (e.g. by a re-org) makes the batch stale: return the survivors to the proven pool.
+    if (await this.#isBatchStale(batch)) {
+      this.log.warn('Skipping batch: some jobs are no longer candidates');
+      await this.#deferBatch(batch);
+      return;
+    }
+
+    const { l1Portal, subsidyManager, token } = batch[0].portal;
+    const withdrawals = batch.map(toWithdrawalRequest);
+    const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals] as const;
+    const data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
+    const gasPrice = await this.options.l1TxUtils.getGasPrice();
+    // The subsidy is a function of `tx.gasprice`, so quote and estimate at the max fee the tx carries - the price
+    // the `minPayout` floor below is denominated in. At the default zero price the subsidy quotes to 0.
+    const [quotedPayout, estimatedGas] = await Promise.all([
+      this.#quotePayout(data, token, gasPrice.maxFeePerGas),
+      this.#estimateGas(data, token, gasPrice.maxFeePerGas),
+    ]);
+    // Non-zero `minPayout` costs extra gas so we need to manually add it here.
+    const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
+
+    // Break-even for the exact tx being sent: it can never pay more than the gas limit times the max fee it
+    // carries, so a payout of at least that value keeps the tx from landing at a loss.
+    const minPayout = this.options.allowUnprofitable
+      ? 0n
+      : await this.options.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+
+    if (quotedPayout < minPayout) {
+      this.log.info(`Deferring batch: quoted payout ${quotedPayout} is below the accepted min payout ${minPayout}`);
+      await this.#deferBatch(batch);
+      return;
+    }
+
+    return await sender.sendTransactionWithGasPrice(
+      { to: this.options.operationExecutor.toString(), data: this.#executeCalldata(data, token, minPayout) },
+      { gasLimit },
+      gasPrice,
+    );
   }
 
   /**

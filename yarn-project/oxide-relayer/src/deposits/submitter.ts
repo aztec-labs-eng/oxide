@@ -7,7 +7,15 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, ProtectTxStatus, RelayerL1TxUtils } from '@atlatl/atlatl-js';
+import {
+  type ChainlinkPriceOracle,
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  type RelayerL1TxUtils,
+  type SentL1Tx,
+  enqueueL1Submission,
+} from '@atlatl/atlatl-js';
 import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
@@ -20,7 +28,7 @@ import {
   estimateDepositReward,
   evaluateProfit,
 } from './profitability.js';
-import type { ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
 /** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
@@ -40,6 +48,7 @@ const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
   l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
@@ -51,8 +60,6 @@ export interface DepositSweepSubmitterDeps {
   depositSubsidyManager: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   chainId: bigint;
-  /** Protect inclusion window. The submitter can open a new batch after this many blocks. */
-  blockWindow: number;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
   config: DepositSubmissionConfig;
@@ -82,7 +89,6 @@ interface PreparedSweep {
 }
 
 interface BroadcastSweep {
-  txHash: Hex;
   monitor: Promise<void>;
   pending: boolean;
 }
@@ -95,7 +101,7 @@ export class DepositSweepSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
   private readonly backgroundSummary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
-  private activeBatch: { expiresAfterBlock?: bigint; txHashes: Hex[] } | undefined;
+  private retryNextBatch = false;
 
   constructor(private readonly deps: DepositSweepSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:deposit-submitter');
@@ -103,106 +109,47 @@ export class DepositSweepSubmitter {
   }
 
   async runOnce(): Promise<SweepRunSummary> {
-    const summary = this.drainBackgroundSummary();
-    const activeBatch = this.activeBatch;
-    if (activeBatch) {
-      if (activeBatch.expiresAfterBlock === undefined) {
-        return summary;
-      }
-      const protectTxState = await this.protectTxState(activeBatch);
-      if (protectTxState === 'unavailable') {
-        return summary;
-      }
-      if (protectTxState !== 'terminal') {
-        const blockNumber = await this.deps.publicClient.getBlockNumber();
-        if (this.activeBatch !== activeBatch || blockNumber <= activeBatch.expiresAfterBlock) {
-          return summary;
-        }
-      } else if (this.activeBatch !== activeBatch) {
-        return summary;
-      }
-      this.deps.l1TxUtils.resetNonce();
-    }
-
-    const batch: { expiresAfterBlock?: bigint; txHashes: Hex[] } = { txHashes: [] };
-    this.activeBatch = batch;
-    const releaseBatch = () => {
-      if (this.activeBatch === batch) {
-        this.activeBatch = undefined;
-      }
-    };
-    try {
-      const due = await this.deps.store.listPendingSIPASweeps({ dueAt: this.now() });
-      if (due.length === 0) {
-        releaseBatch();
-        return summary;
-      }
-
-      this.log.info('Processing due deposit sweeps', {
-        event: 'deposit_sweep_poll',
-        dueCount: due.length,
-      });
-
-      const pools = await this.deps.resolverReader.inScopePools();
-      const prepared: PreparedSweep[] = [];
-      const batchSize = this.deps.config.batchSize;
-      for (const target of due) {
-        if (prepared.length >= batchSize) {
-          break;
-        }
-        const sweep = await this.prepareTarget(target, pools, summary);
-        if (sweep) {
-          prepared.push(sweep);
-        }
-      }
-      if (prepared.length === 0) {
-        releaseBatch();
-        return summary;
-      }
-
-      const broadcasts = prepared.map(sweep => this.broadcast(sweep, summary));
-      const results = (await Promise.all(broadcasts)).filter(
-        (result): result is BroadcastSweep => result !== undefined,
-      );
-      const monitors = results.map(result => result.monitor);
-      if (monitors.length === 0) {
-        releaseBatch();
-      } else {
-        batch.txHashes = results.map(result => result.txHash);
-        const latestL1Block = await this.deps.publicClient.getBlockNumber();
-        batch.expiresAfterBlock = latestL1Block + BigInt(this.deps.blockWindow);
-        const settled = Promise.all(monitors);
-        void settled.then(releaseBatch, releaseBatch);
-        await Promise.all(results.filter(result => !result.pending).map(result => result.monitor));
-      }
-      return summary;
-    } catch (err) {
-      releaseBatch();
-      throw err;
-    }
+    const retry = this.retryNextBatch;
+    this.retryNextBatch = false;
+    return await enqueueL1Submission(this.deps.l1SubmissionBatcher, this.deps.l1TxUtils, {
+      kind: L1SubmissionType.SipaSweep,
+      retry,
+      submit: sender => this.runBatch(sender),
+    });
   }
 
-  private async protectTxState(batch: { txHashes: Hex[] }): Promise<'terminal' | 'active' | 'unavailable' | 'error'> {
-    if (!this.deps.l1TxUtils.hasProtectTxStatusEndpoint()) {
-      return 'unavailable';
+  private async runBatch(sender: L1SubmissionBatchSender): Promise<SweepRunSummary> {
+    const summary = this.drainBackgroundSummary();
+    const due = await this.deps.store.listPendingSIPASweeps({ dueAt: this.now() });
+    if (due.length === 0) {
+      return summary;
     }
-    if (batch.txHashes.length === 0) {
-      return 'active';
-    }
-    try {
-      const statuses = await Promise.all(batch.txHashes.map(txHash => this.deps.l1TxUtils.getProtectTxStatus(txHash)));
-      const availableStatuses = statuses.filter((status): status is ProtectTxStatus => status !== undefined);
-      if (availableStatuses.length !== statuses.length) {
-        return 'unavailable';
+
+    this.log.info('Processing due deposit sweeps', {
+      event: 'deposit_sweep_poll',
+      dueCount: due.length,
+    });
+
+    const pools = await this.deps.resolverReader.inScopePools();
+    const prepared: PreparedSweep[] = [];
+    const batchSize = this.deps.config.batchSize;
+    for (const target of due) {
+      if (prepared.length >= batchSize) {
+        break;
       }
-      return availableStatuses.every(status => isTerminalProtectTxStatus(status)) ? 'terminal' : 'active';
-    } catch (err) {
-      this.log.warn('Failed to read Protect transaction status; keeping deposit batch active', {
-        event: 'deposit_sweep_status_failed',
-        error: errMessage(err),
-      });
-      return 'error';
+      const sweep = await this.prepareTarget(target, pools, summary);
+      if (sweep) {
+        prepared.push(sweep);
+      }
     }
+    if (prepared.length === 0) {
+      return summary;
+    }
+
+    const broadcasts = prepared.map(sweep => this.broadcast(sender, sweep, summary));
+    const results = (await Promise.all(broadcasts)).filter((result): result is BroadcastSweep => result !== undefined);
+    await Promise.all(results.filter(result => !result.pending).map(result => result.monitor));
+    return summary;
   }
 
   private drainBackgroundSummary(): SweepRunSummary {
@@ -216,7 +163,7 @@ export class DepositSweepSubmitter {
 
   private async prepareTarget(
     target: PendingSIPASweep,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    pools: ResolverPoolSet,
     summary: SweepRunSummary,
   ): Promise<PreparedSweep | undefined> {
     const known = await this.deps.store.getKnownSIPA(target.sipa);
@@ -414,15 +361,15 @@ export class DepositSweepSubmitter {
     return { target, known, call, gasLimit, gasPrice, balance, deployed };
   }
 
-  private async broadcast(prepared: PreparedSweep, summary: SweepRunSummary): Promise<BroadcastSweep | undefined> {
+  private async broadcast(
+    sender: L1SubmissionBatchSender,
+    prepared: PreparedSweep,
+    summary: SweepRunSummary,
+  ): Promise<BroadcastSweep | undefined> {
     const { target, call, gasLimit, gasPrice, balance, deployed } = prepared;
-    let sent: Awaited<ReturnType<RelayerL1TxUtils['sendTransactionWithGasPrice']>>;
+    let sent: SentL1Tx;
     try {
-      sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
-        { to: call.to, data: call.data },
-        { gasLimit },
-        gasPrice,
-      );
+      sent = await sender.sendTransactionWithGasPrice({ to: call.to, data: call.data }, { gasLimit }, gasPrice);
     } catch (err) {
       this.log.warn('Sweep broadcast failed; deferring', {
         event: 'deposit_sweep_deferred',
@@ -456,17 +403,13 @@ export class DepositSweepSubmitter {
       // An already rejected monitor is terminal and must be processed before this run returns.
     }
     const monitor = this.monitorBroadcast(sent, prepared, pending ? this.backgroundSummary : summary);
-    return { txHash, monitor, pending };
+    return { monitor, pending };
   }
 
-  private async monitorBroadcast(
-    sent: Awaited<ReturnType<RelayerL1TxUtils['sendTransactionWithGasPrice']>>,
-    prepared: PreparedSweep,
-    summary: SweepRunSummary,
-  ): Promise<void> {
+  private async monitorBroadcast(sent: SentL1Tx, prepared: PreparedSweep, summary: SweepRunSummary): Promise<void> {
     const { target, known } = prepared;
     const { txHash, state, settled } = sent;
-    let receipt: Awaited<typeof settled>;
+    let receipt: TransactionReceipt;
     try {
       receipt = await settled;
     } catch (err) {
@@ -481,6 +424,7 @@ export class DepositSweepSubmitter {
       });
       // An expired tx died for free in the private relay, so no gas is spent to record here.
       this.deps.telemetry?.sweepOutcome('failed');
+      this.retryNextBatch = true;
       await this.defer(target, undefined, summary, {
         countDeferred: false,
         backoffMs: err instanceof TimeoutError ? 0 : undefined,
@@ -672,16 +616,6 @@ function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' 
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function isTerminalProtectTxStatus(status: ProtectTxStatus): boolean {
-  return (
-    status.status === 'INCLUDED' ||
-    status.status === 'FAILED' ||
-    status.status === 'CANCELLED' ||
-    status.isRevert === true ||
-    status.simError === 'ExecutionReverted'
-  );
 }
 
 function sweepLogFields(target: { sipa: EthAddress; token: EthAddress }): { sipa: string; token: string } {

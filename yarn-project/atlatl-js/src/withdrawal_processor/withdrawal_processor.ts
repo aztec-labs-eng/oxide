@@ -8,6 +8,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
+import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { BatchPublisher, type BatchPublisherOptions } from './batch_publisher.js';
 import * as config from './config.js';
@@ -31,6 +32,7 @@ export interface WithdrawalProcessorCreateOptions {
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
   l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
@@ -86,6 +88,7 @@ export class WithdrawalProcessor {
       operationExecutor: options.operationExecutor,
       priceOracle: options.priceOracle,
       l1TxUtils: options.l1TxUtils,
+      l1SubmissionBatcher: options.l1SubmissionBatcher,
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,
       onError: options.onError,

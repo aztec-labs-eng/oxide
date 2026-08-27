@@ -2,12 +2,11 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { TimeoutError } from '@aztec/foundation/error';
-import { RunningPromise } from '@aztec/foundation/running-promise';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, ProtectTxStatus, RelayerL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -134,10 +133,6 @@ interface FakeL1TxUtilsOpts {
   settled?: Promise<TransactionReceipt>[];
   /** Per-send gates that delay RPC acceptance. */
   sendDelays?: Promise<void>[];
-  protectTxStatuses?: ProtectTxStatus[];
-  protectTxStatusError?: Error;
-  hasProtectTxStatusEndpoint?: boolean;
-  nonceAfterReset?: number;
 }
 
 function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
@@ -190,31 +185,11 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
   });
 
   const getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
-  let protectTxStatusIndex = 0;
-  const getProtectTxStatus = jest.fn((_txHash: Hex) => {
-    if (opts.protectTxStatusError) {
-      return Promise.reject(opts.protectTxStatusError);
-    }
-    return Promise.resolve(
-      opts.protectTxStatuses?.[protectTxStatusIndex++] ??
-        (opts.hasProtectTxStatusEndpoint === false ? undefined : { status: 'PENDING' }),
-    );
-  });
-  const hasProtectTxStatusEndpoint = jest.fn(() => opts.hasProtectTxStatusEndpoint ?? true);
-  const resetNonce = jest.fn(() => {
-    if (opts.nonceAfterReset !== undefined) {
-      nextNonce = opts.nonceAfterReset;
-    }
-  });
-
   const l1TxUtils = {
     sendTransaction: sendTransactionWithGasPrice,
     sendTransactionWithGasPrice,
     estimateGas,
     getGasPrice,
-    getProtectTxStatus,
-    hasProtectTxStatusEndpoint,
-    resetNonce,
     getSenderAddress: () => SENDER,
   } as unknown as RelayerL1TxUtils;
 
@@ -222,9 +197,6 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
     l1TxUtils,
     sendTransaction: sendTransactionWithGasPrice,
     estimateGas,
-    getProtectTxStatus,
-    hasProtectTxStatusEndpoint,
-    resetNonce,
     states,
   };
 }
@@ -279,7 +251,6 @@ function makeSubmitter(
     dateProvider?: ManualDateProvider;
     priceOracle?: ChainlinkPriceOracle;
     isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
-    blockWindow?: number;
   } = {},
 ): DepositSweepSubmitter {
   const l1 = opts.l1 ?? fakeL1TxUtils();
@@ -294,7 +265,6 @@ function makeSubmitter(
     depositSubsidyManager: SUBSIDY_MANAGER,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
-    blockWindow: opts.blockWindow ?? 5,
     allowUnprofitable: opts.allowUnprofitable ?? true,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
@@ -724,6 +694,7 @@ describe('DepositSweepSubmitter', () => {
       } finally {
         receipt.resolve({ status: 'success' } as TransactionReceipt);
         await run;
+        await waitForAsync(async () => (await store.getPendingSIPASweep(SWEEP_TARGET))?.lastCheckedAt !== undefined);
       }
     });
   });
@@ -745,333 +716,6 @@ describe('DepositSweepSubmitter', () => {
 
       expect(first).toMatchObject({ submitted: 1, confirmed: 0, deleted: 0 });
       expect(second).toMatchObject({ submitted: 0, confirmed: 1, deleted: 1 });
-    });
-  });
-
-  it('collects new targets while a batch is active without broadcasting a second batch', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const firstReceipt = createDeferred<TransactionReceipt>();
-      const successReceipt = Promise.resolve({ status: 'success' } as TransactionReceipt);
-      const l1 = fakeL1TxUtils({ settled: [firstReceipt.promise, successReceipt, successReceipt] });
-      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { l1, config });
-
-      const firstRun = submitter.runOnce();
-      await waitFor(() => l1.sendTransaction.mock.calls.length === 1);
-
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '8:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-      const secondRun = submitter.runOnce();
-
-      try {
-        await secondRun;
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-      } finally {
-        firstReceipt.resolve({ status: 'success' } as TransactionReceipt);
-        await firstRun;
-      }
-    });
-  });
-
-  it('scheduled polling opens the next batch after the block window expires', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ blockNumber: 100n });
-      const firstReceipt = createDeferred<TransactionReceipt>();
-      const successReceipt = Promise.resolve({ status: 'success' } as TransactionReceipt);
-      const l1 = fakeL1TxUtils({ settled: [firstReceipt.promise, successReceipt, successReceipt] });
-      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { client, l1, config, blockWindow: 5 });
-      const poller = new RunningPromise(async () => {
-        await submitter.runOnce();
-      });
-      poller.setPollingIntervalMS(1);
-
-      poller.start();
-      await waitFor(() => l1.sendTransaction.mock.calls.length === 1);
-
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-
-      try {
-        client.setBlockNumber(106n);
-        await waitFor(() => l1.sendTransaction.mock.calls.length === 3);
-      } finally {
-        firstReceipt.resolve({ status: 'success' } as TransactionReceipt);
-        await poller.stop();
-      }
-    });
-  });
-
-  it('starts the block window from the latest L1 block after the last broadcast', async () => {
-    await withStore(async store => {
-      const first = EthAddress.fromString('0x0000000000000000000000000000000000000001');
-      const second = EthAddress.fromString('0x0000000000000000000000000000000000000002');
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: first });
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: second });
-      await store.upsertPendingSIPASweep({ sipa: first, token: TOKEN });
-      await store.upsertPendingSIPASweep({ sipa: second, token: TOKEN });
-      const client = fakeClient({ blockNumber: 103n });
-      const firstReceipt = createDeferred<TransactionReceipt>();
-      const secondReceipt = createDeferred<TransactionReceipt>();
-      const lastBroadcast = createDeferred<void>();
-      const successReceipt = Promise.resolve({ status: 'success' } as TransactionReceipt);
-      const l1 = fakeL1TxUtils({
-        sendDelays: [Promise.resolve(), lastBroadcast.promise],
-        settled: [firstReceipt.promise, secondReceipt.promise, successReceipt, successReceipt],
-      });
-      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { client, l1, config, blockWindow: 5 });
-
-      const firstRun = submitter.runOnce();
-      await waitFor(() => l1.sendTransaction.mock.calls.length === 2 && l1.states.length === 1);
-      client.setBlockNumber(104n);
-      lastBroadcast.resolve();
-      await waitFor(() => l1.states.length === 2);
-      await firstRun;
-
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '8:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-
-      try {
-        client.setBlockNumber(109n);
-        await submitter.runOnce();
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
-
-        client.setBlockNumber(110n);
-        await submitter.runOnce();
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(4);
-      } finally {
-        firstReceipt.resolve({ status: 'success' } as TransactionReceipt);
-        secondReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('opens the next batch before window expiry when every previous transaction is terminal', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ blockNumber: 100n });
-      const firstReceipt = createDeferred<TransactionReceipt>();
-      const l1 = fakeL1TxUtils({ settled: [firstReceipt.promise] });
-      const config = { ...makeConfig(), batchSize: 1 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { client, l1, config, blockWindow: 5 });
-
-      const firstRun = submitter.runOnce();
-      await waitFor(() => l1.sendTransaction.mock.calls.length === 1);
-      firstReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      await firstRun;
-
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-
-      await submitter.runOnce();
-
-      expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  it.each([
-    ['FAILED', { status: 'FAILED' }],
-    ['CANCELLED', { status: 'CANCELLED' }],
-    ['INCLUDED', { status: 'INCLUDED' }],
-    ['isRevert', { status: 'PENDING', isRevert: true }],
-    ['ExecutionReverted', { status: 'PENDING', simError: 'ExecutionReverted' }],
-  ] as const)('opens the next batch before window expiry for final Protect state %s', async (_name, status) => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const pendingReceipt = createDeferred<TransactionReceipt>();
-      const successReceipt = Promise.resolve({ status: 'success' } as TransactionReceipt);
-      const l1 = fakeL1TxUtils({
-        settled: [pendingReceipt.promise, successReceipt, successReceipt],
-        protectTxStatuses: [status],
-      });
-      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { l1, config });
-
-      await submitter.runOnce();
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-
-      try {
-        await submitter.runOnce();
-        expect(l1.getProtectTxStatus).toHaveBeenCalledWith(l1.states[0].txHashes[0]);
-        expect(l1.resetNonce).toHaveBeenCalledTimes(1);
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(3);
-      } finally {
-        pendingReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('does not treat an early Protect NonceTooHigh simulation as finalized', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const pendingReceipt = createDeferred<TransactionReceipt>();
-      const l1 = fakeL1TxUtils({
-        settled: [pendingReceipt.promise],
-        protectTxStatuses: [{ status: 'PENDING', simError: 'NonceTooHigh' }],
-      });
-      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { l1, config });
-
-      await submitter.runOnce();
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-
-      try {
-        await submitter.runOnce();
-        expect(l1.getProtectTxStatus).toHaveBeenCalledWith(l1.states[0].txHashes[0]);
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-      } finally {
-        pendingReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('opens early when every transaction in a mixed Protect batch is final', async () => {
-    await withStore(async store => {
-      const first = EthAddress.fromString('0x0000000000000000000000000000000000000001');
-      const second = EthAddress.fromString('0x0000000000000000000000000000000000000002');
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: first });
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: second });
-      await store.upsertPendingSIPASweep({ sipa: first, token: TOKEN });
-      await store.upsertPendingSIPASweep({ sipa: second, token: TOKEN });
-      const firstReceipt = createDeferred<TransactionReceipt>();
-      const secondReceipt = createDeferred<TransactionReceipt>();
-      const l1 = fakeL1TxUtils({
-        settled: [firstReceipt.promise, secondReceipt.promise],
-        protectTxStatuses: [{ status: 'FAILED' }, { status: 'CANCELLED' }],
-      });
-      const submitter = makeSubmitter(store, { l1, config: makeConfig({ batchSize: 2 }) });
-
-      await submitter.runOnce();
-      try {
-        await submitter.runOnce();
-        expect(l1.getProtectTxStatus).toHaveBeenCalledTimes(2);
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(4);
-      } finally {
-        firstReceipt.resolve({ status: 'success' } as TransactionReceipt);
-        secondReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('keeps a mixed Protect batch active while one transaction is not final', async () => {
-    await withStore(async store => {
-      const first = EthAddress.fromString('0x0000000000000000000000000000000000000001');
-      const second = EthAddress.fromString('0x0000000000000000000000000000000000000002');
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: first });
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: second });
-      await store.upsertPendingSIPASweep({ sipa: first, token: TOKEN });
-      await store.upsertPendingSIPASweep({ sipa: second, token: TOKEN });
-      const firstReceipt = createDeferred<TransactionReceipt>();
-      const secondReceipt = createDeferred<TransactionReceipt>();
-      const l1 = fakeL1TxUtils({
-        settled: [firstReceipt.promise, secondReceipt.promise],
-        protectTxStatuses: [{ status: 'FAILED' }, { status: 'PENDING', simError: 'NonceTooHigh' }],
-      });
-      const submitter = makeSubmitter(store, { l1, config: makeConfig({ batchSize: 2 }) });
-
-      await submitter.runOnce();
-      try {
-        await submitter.runOnce();
-        expect(l1.getProtectTxStatus).toHaveBeenCalledTimes(2);
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
-      } finally {
-        firstReceipt.resolve({ status: 'success' } as TransactionReceipt);
-        secondReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('falls back to latest-L1-block expiry when Protect status reads fail', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ blockNumber: 100n });
-      const pendingReceipt = createDeferred<TransactionReceipt>();
-      const successReceipt = Promise.resolve({ status: 'success' } as TransactionReceipt);
-      const l1 = fakeL1TxUtils({
-        protectTxStatusError: new Error('status unavailable'),
-        settled: [pendingReceipt.promise, successReceipt, successReceipt],
-      });
-      const submitter = makeSubmitter(store, { client, l1, config: makeConfig({ batchSize: 2 }), blockWindow: 5 });
-
-      await submitter.runOnce();
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-
-      try {
-        await submitter.runOnce();
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-        client.setBlockNumber(106n);
-        await submitter.runOnce();
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(3);
-      } finally {
-        pendingReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('does not apply Protect block-window expiry without a Protect endpoint', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ blockNumber: 100n });
-      const pendingReceipt = createDeferred<TransactionReceipt>();
-      const l1 = fakeL1TxUtils({ hasProtectTxStatusEndpoint: false, settled: [pendingReceipt.promise] });
-      const submitter = makeSubmitter(store, { client, l1, config: makeConfig({ batchSize: 1 }), blockWindow: 5 });
-
-      await submitter.runOnce();
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-      client.setBlockNumber(106n);
-      try {
-        await submitter.runOnce();
-        expect(l1.getProtectTxStatus).not.toHaveBeenCalled();
-        expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
-        expect(l1.resetNonce).not.toHaveBeenCalled();
-      } finally {
-        pendingReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
-    });
-  });
-
-  it('resets the cached nonce before retrying an expired batch', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient({ blockNumber: 100n });
-      const pendingReceipt = createDeferred<TransactionReceipt>();
-      const successReceipt = Promise.resolve({ status: 'success' } as TransactionReceipt);
-      const l1 = fakeL1TxUtils({
-        nonceAfterReset: 0,
-        settled: [pendingReceipt.promise, successReceipt, successReceipt],
-      });
-      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { client, l1, config, blockWindow: 5 });
-
-      await submitter.runOnce();
-      const other = EthAddress.random();
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
-      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-      client.setBlockNumber(106n);
-
-      try {
-        await submitter.runOnce();
-        expect(l1.resetNonce).toHaveBeenCalledTimes(1);
-        expect(l1.states.map(state => state.nonce)).toEqual([0, 0, 1]);
-        expect(l1.resetNonce.mock.invocationCallOrder[0]).toBeLessThan(l1.sendTransaction.mock.invocationCallOrder[1]);
-      } finally {
-        pendingReceipt.resolve({ status: 'success' } as TransactionReceipt);
-      }
     });
   });
 

@@ -4,7 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { l2NetworkName } from '../deposits/l1_utils.js';
@@ -28,6 +28,7 @@ export interface L1OperationRelayerConfig {
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
   executor?: EthAddress;
   l1TxUtils?: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
   allowUnprofitable: boolean;
   telemetry?: RelayerTelemetry;
@@ -72,6 +73,7 @@ export class L1OperationRelayer {
       submitter = new L1OperationSubmitter({
         executor: config.executor,
         l1TxUtils: config.l1TxUtils,
+        l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         priceOracle: config.priceOracle,
         allowUnprofitable: config.allowUnprofitable,

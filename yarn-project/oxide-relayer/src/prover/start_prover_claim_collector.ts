@@ -2,7 +2,7 @@ import { OxideProverClaimRewardCollector } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
-import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -18,6 +18,7 @@ export async function startProverClaimCollector(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
   l1TxUtils: RelayerL1TxUtils,
+  l1SubmissionBatcher: L1SubmissionBatcher,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
@@ -43,6 +44,7 @@ export async function startProverClaimCollector(
     subsidyManagerAddresses: [subsidyManager],
     // Share the relayer's queued utils so claim sends take their turn on the one nonce with every other mode.
     l1TxUtils,
+    l1SubmissionBatcher,
     nodeUrl: config.aztecNodeUrl,
     signer: teeSigner,
     priceOracle,

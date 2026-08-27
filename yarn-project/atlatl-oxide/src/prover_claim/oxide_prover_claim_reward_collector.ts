@@ -8,6 +8,7 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
+import type { L1SubmissionBatcher } from '@atlatl/atlatl-js/l1_submission_batcher.js';
 import {
   ClaimBatchSubmitterOptions,
   ProverClaimRewardCollector,
@@ -30,6 +31,7 @@ export interface OxideProverClaimRewardCollectorConfig {
    * queue and nonces cannot race. Its sender must be `proverId`.
    */
   l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   nodeUrl: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
@@ -73,6 +75,7 @@ export class OxideProverClaimRewardCollector {
       pool,
       rollup,
       l1TxUtils: config.l1TxUtils,
+      l1SubmissionBatcher: config.l1SubmissionBatcher,
       node,
       portals,
       priceOracle: config.priceOracle,

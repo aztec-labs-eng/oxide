@@ -4,8 +4,17 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
-import { type Hex, encodeFunctionData } from 'viem';
+import {
+  type ChainlinkPriceOracle,
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  type RelayerL1TxUtils,
+  type SentL1Tx,
+  enqueueL1Submission,
+} from '@atlatl/atlatl-js';
+import { type Hex, type TransactionReceipt, encodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -15,6 +24,7 @@ export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
   executor: EthAddress;
   l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
   /** Submit operations even when unprofitable; shared with the other submission policies. */
@@ -43,10 +53,9 @@ export interface L1OperationRunSummary {
  * when raced or when the payout shrinks. Those reverts are free on a chain with a Flashbots Protect endpoint,
  * because submission routes through it on its own (`relayer_submission.ts`).
  *
- * A submitted operation is awaited to a terminal state before the poll continues, which can block the poll for
- * up to the tx expiry window. Nothing is lost to that: the send queue serializes txs globally, so no other tx
- * could go on the wire sooner. There is no persisted tx state; an operation whose process dies between mine and
- * status write is later marked `dropped` (its re-quote reverts through the retry budget) instead of `executed`.
+ * A poll broadcasts all prepared operations in its application batch before their monitors settle. Monitor results
+ * update the store in the background. There is no persisted tx state; an operation whose process dies between mine
+ * and status write is later marked `dropped` (its re-quote reverts through the retry budget) instead of `executed`.
  *
  * TODO(benesjan): the min profit check assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
  * which is a payout-token amount only because DAI is USD-pegged with 18 decimals.
@@ -54,6 +63,8 @@ export interface L1OperationRunSummary {
 export class L1OperationSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
+  private readonly backgroundSummary: L1OperationRunSummary = { confirmed: 0, submitted: 0, dropped: 0, deferred: 0 };
+  private retryNextBatch = false;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-submitter');
@@ -61,7 +72,17 @@ export class L1OperationSubmitter {
   }
 
   async runOnce(): Promise<L1OperationRunSummary> {
-    const summary: L1OperationRunSummary = { confirmed: 0, submitted: 0, dropped: 0, deferred: 0 };
+    const retry = this.retryNextBatch;
+    this.retryNextBatch = false;
+    return await enqueueL1Submission(this.deps.l1SubmissionBatcher, this.deps.l1TxUtils, {
+      kind: L1SubmissionType.L1Operation,
+      retry,
+      submit: sender => this.runBatch(sender),
+    });
+  }
+
+  private async runBatch(sender: L1SubmissionBatchSender): Promise<L1OperationRunSummary> {
+    const summary = this.drainBackgroundSummary();
     const due = await this.deps.store.listPendingL1Operations({ dueAt: this.now() });
     if (due.length === 0) {
       return summary;
@@ -69,12 +90,16 @@ export class L1OperationSubmitter {
 
     this.log.info('Processing due L1 operations', { event: 'l1_operation_poll', dueCount: due.length });
     for (const operation of due) {
-      await this.processOperation(operation, summary);
+      await this.processOperation(sender, operation, summary);
     }
     return summary;
   }
 
-  private async processOperation(operation: PendingL1Operation, summary: L1OperationRunSummary): Promise<void> {
+  private async processOperation(
+    sender: L1SubmissionBatchSender,
+    operation: PendingL1Operation,
+    summary: L1OperationRunSummary,
+  ): Promise<void> {
     let payout: bigint;
     try {
       payout = await this.quotePayout(operation);
@@ -124,10 +149,19 @@ export class L1OperationSubmitter {
       return;
     }
 
-    await this.broadcast(operation, this.executeCalldata(operation, minPayout), payout, gasLimit, gasPrice, summary);
+    await this.broadcast(
+      sender,
+      operation,
+      this.executeCalldata(operation, minPayout),
+      payout,
+      gasLimit,
+      gasPrice,
+      summary,
+    );
   }
 
   private async broadcast(
+    sender: L1SubmissionBatchSender,
     operation: PendingL1Operation,
     data: Hex,
     payout: bigint,
@@ -135,9 +169,9 @@ export class L1OperationSubmitter {
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    let sent: Awaited<ReturnType<RelayerL1TxUtils['sendTransactionWithGasPrice']>>;
+    let sent: SentL1Tx;
     try {
-      sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
+      sent = await sender.sendTransactionWithGasPrice(
         { to: this.deps.executor.toString(), data },
         { gasLimit },
         gasPrice,
@@ -164,7 +198,26 @@ export class L1OperationSubmitter {
     summary.submitted++;
     this.deps.telemetry?.l1OperationOutcome('submitted');
 
-    let receipt: Awaited<typeof settled>;
+    const pendingMarker = Symbol('pending');
+    let pending = false;
+    try {
+      pending = (await Promise.race([settled, Promise.resolve(pendingMarker)])) === pendingMarker;
+    } catch {
+      // An already rejected monitor is terminal and must be processed before this run returns.
+    }
+    const monitor = this.monitorBroadcast(sent, operation, pending ? this.backgroundSummary : summary);
+    if (!pending) {
+      await monitor;
+    }
+  }
+
+  private async monitorBroadcast(
+    sent: SentL1Tx,
+    operation: PendingL1Operation,
+    summary: L1OperationRunSummary,
+  ): Promise<void> {
+    const { txHash, state, settled } = sent;
+    let receipt: TransactionReceipt;
     try {
       receipt = await settled;
     } catch (err) {
@@ -179,6 +232,7 @@ export class L1OperationSubmitter {
       });
       // An expired tx died for free in the private relay, so no gas is spent to record here.
       this.deps.telemetry?.l1OperationOutcome('failed');
+      this.retryNextBatch = true;
       await this.defer(operation, undefined, summary, { countDeferred: false });
       return;
     }
@@ -207,6 +261,15 @@ export class L1OperationSubmitter {
       nonce: state.nonce,
       ...operationLogFields(operation),
     });
+  }
+
+  private drainBackgroundSummary(): L1OperationRunSummary {
+    const summary = { ...this.backgroundSummary };
+    this.backgroundSummary.confirmed = 0;
+    this.backgroundSummary.submitted = 0;
+    this.backgroundSummary.dropped = 0;
+    this.backgroundSummary.deferred = 0;
+    return summary;
   }
 
   /**
