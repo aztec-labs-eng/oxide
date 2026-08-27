@@ -13,8 +13,8 @@ import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,
 ///         deploys the registration SIPA clone, and sweeps it with the caller as relayer. It holds no authority — the
-///         registry re-verifies the SIPA, the consent, and the claim — so it is a convenience only. EIP-7702 batching
-///         can replace it.
+///         controller re-verifies the SIPA and the consent, and the registry the claim — so it is a convenience only.
+///         EIP-7702 batching can replace it.
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 

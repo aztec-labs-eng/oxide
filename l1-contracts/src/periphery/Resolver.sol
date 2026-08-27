@@ -2,11 +2,12 @@
 pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
-import {ISIPAResolver} from "./interfaces/ISIPAResolver.sol";
+import {IResolver} from "./interfaces/IResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountRegistry} from "./AccountRegistry.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -14,10 +15,10 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice The swappable, stateless CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the
 /// resolver circuit or to resolution policy lives here, reading records off the permanent `AccountRegistry` and
 /// deriving SIPA addresses through the permanent `SIPAFactory`. A circuit change is: deploy a new verifier + a new
-/// `SIPAResolver`, then one `AccountRegistry.setSIPAResolver` call from the domain owner. Named `SIPAResolver` to
-/// keep it distinct from the registry's `ResolverOperator` record, the term for the entity operating a resolver
-/// service.
-contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
+/// `Resolver`, then one `AccountRegistry.updateResolver` call from the owner. This is the on-chain resolver
+/// contract in ENS terms; the registry's `ResolverOperator` record names the entity that operates the off-chain
+/// resolver service (the CCIP gateway).
+contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -83,7 +84,7 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
   // SIPA authentication
   // ---------------------------------------------------------------------------
 
-  /// @inheritdoc ISIPAResolver
+  /// @inheritdoc IResolver
   /// @dev Re-derives the caller's address from its own code and args against the implementations this module
   ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
   ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, added to the
@@ -117,16 +118,16 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
     returns (AccountRegistry.User memory user, AccountRegistry.ResolverOperator memory resolverOperator)
   {
     (, user) = REGISTRY.getUserByNameHash(nameHash);
-    if (user.nameHash == bytes32(0)) revert Errors.SIPAResolver__UserNotFound();
+    if (user.nameHash == bytes32(0)) revert Errors.Resolver__UserNotFound();
 
     resolverOperator = REGISTRY.getResolverOperator(user.resolverOperator);
     if (bytes(resolverOperator.url).length == 0) {
-      revert Errors.SIPAResolver__ResolverOperatorNotFound(user.resolverOperator);
+      revert Errors.Resolver__ResolverOperatorNotFound(user.resolverOperator);
     }
 
-    uint256 resolverOperatorVersion = resolverOperator.depositPool.rollupVersion();
+    uint256 resolverOperatorVersion = IDepositPool(resolverOperator.oxidePortal).rollupVersion();
     if (resolverOperatorVersion != user.rollupVersion) {
-      revert Errors.SIPAResolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
+      revert Errors.Resolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
     }
   }
 
@@ -141,7 +142,7 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
 
-    bytes memory callData = abi.encodeWithSelector(SIPAResolver.resolve.selector, name, data);
+    bytes memory callData = abi.encodeWithSelector(Resolver.resolve.selector, name, data);
     revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
   }
 
@@ -150,12 +151,12 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
   ///      argument: `selector (4 bytes) ++ abi.encode(bytes32 node, ...)`. We only answer
   ///      `addr(bytes32)`, so any other selector reverts.
   function _extractNameHash(bytes calldata data) internal pure returns (bytes32) {
-    if (data.length != 36) revert Errors.SIPAResolver__MalformedResolveData();
+    if (data.length != 36) revert Errors.Resolver__MalformedResolveData();
     // casting to 'bytes4' is safe because we only want the leading function selector and the
     // length check above guarantees at least 4 bytes are present.
     // forge-lint: disable-next-line(unsafe-typecast)
     bytes4 selector = bytes4(data);
-    if (selector != ADDR_SELECTOR) revert Errors.SIPAResolver__UnsupportedResolverFunction(selector);
+    if (selector != ADDR_SELECTOR) revert Errors.Resolver__UnsupportedResolverFunction(selector);
     return bytes32(data[4:36]);
   }
 
@@ -167,7 +168,7 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
 
     (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
       abi.decode(response, (bytes, bytes32[], address));
-    if (!VERIFIER.verify(proof, publicInputs)) revert Errors.SIPAResolver__InvalidProof();
+    if (!VERIFIER.verify(proof, publicInputs)) revert Errors.Resolver__InvalidProof();
 
     ResolutionPublicInputs memory resolution = _deserializePublicInputs(publicInputs);
 
@@ -177,15 +178,15 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
     uint256 latestDay = (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
     if (resolution.day < earliestDay || resolution.day > latestDay) {
       // forge-lint: disable-next-line(unsafe-typecast)
-      revert Errors.SIPAResolver__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
+      revert Errors.Resolver__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
     }
 
     // Values used as public inputs must match the ones stored in the registry.
     if (!_samePoint(resolution.userPublicKey, user.publicKey) || resolution.userL2Address != user.l2Address) {
-      revert Errors.SIPAResolver__UserRecordMismatch();
+      revert Errors.Resolver__UserRecordMismatch();
     }
     if (!_samePoint(resolution.resolverPublicKey, resolverOperator.publicKey)) {
-      revert Errors.SIPAResolver__ResolverOperatorRecordMismatch();
+      revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
     address sipa = SIPA_FACTORY.predictSIPA(
@@ -194,7 +195,7 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
       keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
-      address(resolverOperator.depositPool),
+      resolverOperator.oxidePortal,
       address(resolverOperator.depositFeeStore),
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
@@ -202,9 +203,9 @@ contract SIPAResolver is IExtendedResolver, ISIPAResolver, SupportsInterface {
     );
 
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the deposit pool or deposit fee store were updated in the
+    // resolver isn't watching. This could happen if the oxide portal or deposit fee store were updated in the
     // AccountRegistry between the resolver's response and this resolution.
-    if (sipa != expectedSIPA) revert Errors.SIPAResolver__SIPAMismatch(expectedSIPA, sipa);
+    if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
     return abi.encode(sipa);
   }

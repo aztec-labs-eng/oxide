@@ -61,7 +61,6 @@ describe('resolver service e2e', () => {
 
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
-  let userWallet: WalletClient;
   let registryAddress: Address;
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
@@ -81,7 +80,6 @@ describe('resolver service e2e', () => {
     }
     publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-    userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
     // The resolver pays for every broadcast from its own L2 account, so that account needs fee juice before it can
     // send anything. On a real chain the deploy bridges it from L1; here genesis credits it directly, which needs its
@@ -166,7 +164,6 @@ describe('resolver service e2e', () => {
       deployer,
       domainOwner,
       user,
-      userWallet,
       registryAddress,
       depositPoolAddress,
       depositFeeStoreAddress,

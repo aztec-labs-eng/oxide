@@ -189,13 +189,12 @@ export class RollupSetup {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
+    // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
+    // deployed or blessed.
     const { accountRegistry, sipaFactory } = await deployAccountRegistryStack(
       l1Client,
       publicClient,
       verifier,
-      l1Client.account.address,
-      // These e2e paths exercise resolution/deposit, not registration-by-deposit, so the 4337 factory is a
-      // placeholder (deployer address) and no RegistrationController is deployed or blessed.
       l1Client.account.address,
     );
     return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };

@@ -75,9 +75,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationController contract. The stack deploy
-  // hands `AccountRegistry.domainOwner` to it after wiring the first `SIPAResolver` module (`addSIPAResolver` is
-  // domain-owner-gated, and this hot key holds no ETH at deploy time). Its hot key sends the
-  // `setRegistrationController` tx below (the same key the resolver-signup step later uses to hand ownership to the
+  // writes it straight into the registry constructor (the initial resolver is a constructor arg too, so no
+  // domain-owner tx is needed at deploy time and the hot key can hold no ETH). Its hot key sends the
+  // `updateRegistrationController` tx below (the same key the resolver-signup step later uses to hand ownership to the
   // multisig).
   const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
   const domainOwner = domainOwnerAccount.address;
@@ -90,7 +90,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     publicClient,
   );
 
-  // The AccountRegistry's registration path deploys each owner's 4337 account through this factory and its
+  // The registration path deploys each owner's 4337 account through this factory and the RegistrationController's
   // constructor binds to it, so the factory is deployed first and on every profile — even where account abstraction
   // is otherwise not provisioned. The paymaster below reuses this same factory.
   const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
@@ -100,7 +100,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     publicClient,
     resolverProofVerifier,
     domainOwner,
-    accountFactory,
   );
 
   // Registration-fee wiring. Payment policy lives in a separate RegistrationController contract the registry blesses, so
@@ -116,6 +115,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     publicClient,
     accountRegistry,
     sipaFactory,
+    accountFactory,
     feeToken,
     registrationMin,
     registrationFee,
@@ -126,7 +126,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const setTermsHash = await domainOwnerWallet.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'setRegistrationController',
+    functionName: 'updateRegistrationController',
     args: [registrationController],
   });
   await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
@@ -235,8 +235,6 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
       ],
       [registry, factory, token, min, fee, beneficiary],
     );
-  // The registry is constructed with the deployer as its initial domainOwner (the role moves to the hot signing
-  // key after the `addSIPAResolver` wiring), so the deployer is the recorded constructor arg.
   const deployer = privateKeyToAccount(deployerKey as Hex).address;
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
   const feeToken = (await state.token()) as Address;
@@ -288,13 +286,10 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   // The SIPA resolution stack: factory, registry, and the current resolution module.
   forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory');
   forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
-    // AccountRegistry ctor: (domainOwner, accountFactory), with the deployer as the initial domainOwner.
-    ctorArgs: encodeAbiParameters(
-      [{ type: 'address' }, { type: 'address' }],
-      [deployer, contracts.accountFactory as Address],
-    ),
+    // AccountRegistry ctor: (owner, domainOwner, initialResolver), with the deployer as the owner.
+    ctorArgs: threeAddr(deployer, domainOwner, contracts.sipaResolver as Address),
   });
-  forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/SIPAResolver.sol:SIPAResolver', {
+  forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/Resolver.sol:Resolver', {
     ctorArgs: threeAddr(
       contracts.accountRegistry as Address,
       contracts.sipaFactory as Address,

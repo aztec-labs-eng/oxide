@@ -26,7 +26,8 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 /**
  * How the reader sources resolvers:
  * - `allowlist`: serve a fixed set, configured by the operator.
- * - `all`: discover ALL resolvers from the L1 registry's `getResolverOperators`, cached for `resolverRefreshMs`.
+ * - `all`: discover ALL resolvers from the registry's `ResolverOperatorUpdated` events (the registry keeps no
+ *   on-chain enumeration), cached for `resolverRefreshMs`.
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
@@ -82,12 +83,16 @@ export class ResolverRegistryReader {
       return this.resolverCache.resolvers;
     }
 
-    const resolvers = await deps.publicClient.readContract({
+    const logs = await deps.publicClient.getContractEvents({
       address: deps.registry.toString(),
       abi: AccountRegistryAbi,
-      functionName: 'getResolverOperators',
+      eventName: 'ResolverOperatorUpdated',
+      fromBlock: 'earliest',
+      toBlock: 'latest',
     });
-    const normalized = resolvers.map(resolver => resolver.toLowerCase());
+    const normalized = [...new Set(logs.map(log => log.args.resolverOperatorAddress).filter(a => !!a) as string[])].map(
+      resolver => resolver.toLowerCase(),
+    );
     this.resolverCache = {
       resolvers: normalized,
       expiresAtMs: now + Math.max(0, deps.resolverRefreshMs ?? DEFAULT_RESOLVER_REFRESH_MS),
@@ -108,8 +113,9 @@ export class ResolverRegistryReader {
     if (entry.url.length === 0) {
       return undefined;
     }
+    // TODO(benesjan): the record field is now `oxidePortal`; the relayer-side "depositPool" naming is stale.
     return {
-      depositPool: EthAddress.fromString(entry.depositPool),
+      depositPool: EthAddress.fromString(entry.oxidePortal),
       depositFeeStore: EthAddress.fromString(entry.depositFeeStore),
     };
   }

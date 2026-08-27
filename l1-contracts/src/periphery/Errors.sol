@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 /**
  * @title Errors
  * @notice Custom errors for the periphery contracts, prefixed by the contract that raises them.
- * @dev `SIPAResolver.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
- *      exact name and selector, so it stays declared inline in `SIPAResolver`.
+ * @dev `Resolver.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
+ *      exact name and selector, so it stays declared inline in `Resolver`.
  */
 library Errors {
   // ── OperationExecutor ──
@@ -57,17 +57,17 @@ library Errors {
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
 
-  // ── SIPAResolver ──
-  error SIPAResolver__UnsupportedResolverFunction(bytes4 selector);
-  error SIPAResolver__MalformedResolveData();
-  error SIPAResolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
-  error SIPAResolver__InvalidProof();
-  error SIPAResolver__StaleProof(uint32 proofDay, uint32 currentDay);
-  error SIPAResolver__UserRecordMismatch();
-  error SIPAResolver__ResolverOperatorRecordMismatch();
-  error SIPAResolver__SIPAMismatch(address expected, address actual);
-  error SIPAResolver__UserNotFound();
-  error SIPAResolver__ResolverOperatorNotFound(address resolverOperator);
+  // ── Resolver ──
+  error Resolver__UnsupportedResolverFunction(bytes4 selector);
+  error Resolver__MalformedResolveData();
+  error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
+  error Resolver__InvalidProof();
+  error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
+  error Resolver__UserRecordMismatch();
+  error Resolver__ResolverOperatorRecordMismatch();
+  error Resolver__SIPAMismatch(address expected, address actual);
+  error Resolver__UserNotFound();
+  error Resolver__ResolverOperatorNotFound(address resolverOperator);
 
   // ── AccountRegistry ──
   error AccountRegistry__InvalidPublicKey();
@@ -75,28 +75,23 @@ library Errors {
   error AccountRegistry__UserAlreadyExists();
   error AccountRegistry__NameHashAlreadyRegistered();
   error AccountRegistry__EmptyResolverOperatorURL();
-  error AccountRegistry__EmptyDepositPool();
+  error AccountRegistry__EmptyOxidePortal();
   error AccountRegistry__EmptyDepositFeeStore();
   error AccountRegistry__EmptyResolverOperatorL2Address();
-  error AccountRegistry__ResolverOperatorAlreadyExists(address resolverOperator);
-  error AccountRegistry__ResolverOperatorNotFound(address resolverOperator);
   error AccountRegistry__UserNotFound();
   error AccountRegistry__DomainAuthExpired();
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
-  error AccountRegistry__NotDomainOwner();
-  error AccountRegistry__ZeroFactory();
-  error AccountRegistry__InvalidConsent(address recovered, address owner);
   error AccountRegistry__CallerNotRegistrationController(address caller);
   error AccountRegistry__ZeroRegistrationController();
-  error AccountRegistry__SIPAResolverAlreadyAdded(address sipaResolver);
-  error AccountRegistry__UnknownSIPAResolver(address sipaResolver);
-  error AccountRegistry__ZeroSIPAResolver();
+  error AccountRegistry__ZeroResolver();
 
   // ── RegistrationController ──
   error RegistrationController__ZeroRegistry();
   error RegistrationController__ZeroSIPAFactory();
+  error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
+  error RegistrationController__InvalidConsent(address recovered, address owner);
   error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotDomainOwner();
   error RegistrationController__CallerNotSIPA(address caller);

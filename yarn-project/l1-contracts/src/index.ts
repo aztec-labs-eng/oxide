@@ -113,34 +113,30 @@ export {
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
-  addSipaResolver,
   buildNameClaimTypedData,
   encodeUpdateUserL2Address,
   encodeUpdateUserNameHash,
   encodeUpdateUserPublicKey,
   encodeUpdateUserResolverOperator,
   encodeUpdateUserSIPAResolver,
-  encodeUserSignup,
+  registerUser,
   getUser,
   readDefaultSipaResolver,
   readDomainOwner,
   readIsSipaResolver,
   readResolverOperator,
   readUserAddress,
-  resolverOperatorSignup,
   setDefaultSipaResolver,
   transferDomainOwnership,
-  updateResolverOperatorDepositPool,
-  updateResolverOperatorL2Address,
-  updateResolverOperatorUrl,
-  userSignup,
+  updateResolverOperator,
+  updateRegistrationController,
 } from './account_registry.js';
 export type {
   DomainAuthArg,
   K1PointArg,
   NameClaimTypedData,
   NameClaimTypedDataArgs,
-  ResolverOperatorSignupArg,
+  ResolverOperatorArg,
   UserArg,
 } from './account_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
@@ -202,12 +198,14 @@ export {
   encodeIntentPayload,
   decodeIntentPayload,
   encodeDepositIntentData,
-  encodeRegistrationRecord,
-  decodeRegistrationRecord,
+  encodeUserRecord,
+  decodeUserRecord,
+  encodeRegistrationIntentData,
+  decodeRegistrationIntentData,
   encodeRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { RegistrationRecord, RegistrationProofs, SignedTermsArg } from './intent.js';
+export type { RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,

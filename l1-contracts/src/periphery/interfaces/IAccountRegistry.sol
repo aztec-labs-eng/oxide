@@ -11,20 +11,18 @@ struct DomainAuth {
 
 /// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract. A
 ///         registration SIPA reads `registrationController` from the registry its deposit pool trusts;
-/// `RegistrationController` reads `domainOwner` and drives the gated `writeRegistration`.
+/// `RegistrationController` reads `domainOwner` and drives the gated `registerUser`.
 interface IAccountRegistry {
-  /// @notice The blessed `RegistrationController` — the only caller `writeRegistration` accepts.
+  /// @notice The blessed `RegistrationController` — the only caller `registerUser` accepts.
   function registrationController() external view returns (address);
 
   /// @notice The secp256k1 key that signs NameClaims (and, off this contract, registration terms).
   function domainOwner() external view returns (address);
 
-  /// @notice Persist a registration: verify consent, consume the NameClaim, write the record, and deploy the owner's
-  ///         4337 account. Payment policy (fee token, floor, beneficiary, signed terms) lives in
-  /// `RegistrationController`, which is the only permitted caller. Moves no tokens.
-  function writeRegistration(
-    bytes calldata registrationData,
-    bytes calldata consentSig,
-    DomainAuth calldata domainAuth
-  ) external;
+  /// @notice Persist a registration: consume the NameClaim and write the identity record (`recordData` decodes to
+  ///         `(address owner, AccountRegistry.User user)`; the `resolver` field is ignored and stamped with the
+  ///         latest module). This is the only path that creates a user record. SIPA authentication, owner consent,
+  ///         the payment policy, and the owner-account deploy live in `RegistrationController`, the only permitted
+  ///         caller. Moves no tokens.
+  function registerUser(bytes calldata recordData, DomainAuth calldata domainAuth) external;
 }

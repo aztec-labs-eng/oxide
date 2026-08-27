@@ -456,13 +456,12 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
+  // Deposit-relayer e2e: registration-by-deposit is not exercised, so no RegistrationController is deployed or
+  // blessed.
   const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryStack(
     l1Client,
     publicClient,
     verifier,
-    l1Client.account.address,
-    // Deposit-relayer e2e: registration-by-deposit is not exercised, so the 4337 factory is a placeholder (deployer
-    // address) and no RegistrationController is deployed or blessed.
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
@@ -516,13 +515,13 @@ async function deployDepositL1(
     await l1Client.writeContract({
       address: registry,
       abi: AccountRegistryAbi,
-      functionName: 'resolverOperatorSignup',
+      functionName: 'updateResolverOperator',
       args: [
         {
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          depositPool: depositPoolAddress,
+          oxidePortal: portalAddress,
           depositFeeStore: depositFeeStoreAddress,
         },
       ],

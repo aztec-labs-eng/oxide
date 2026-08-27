@@ -4,8 +4,9 @@ import {
   encodeResolve,
   predictSIPA,
   readDepositSIPAImplementation,
+  readResolverOperator,
   resolveWithProof,
-  updateResolverOperatorDepositPool,
+  updateResolverOperator,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
@@ -68,7 +69,6 @@ describe('name resolution', () => {
     const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-    const userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
     const { depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
       await deployResolverStack({
@@ -83,7 +83,6 @@ describe('name resolution', () => {
       deployer,
       domainOwner,
       user,
-      userWallet,
       registryAddress,
       depositPoolAddress,
       depositFeeStoreAddress,
@@ -148,7 +147,11 @@ describe('name resolution', () => {
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
     const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
-    await updateResolverOperatorDepositPool(deployerWallet, publicClient, registryAddress, rotatedPool);
+    const operatorRecord = await readResolverOperator(publicClient, registryAddress, deployer.address);
+    await updateResolverOperator(deployerWallet, publicClient, registryAddress, {
+      ...operatorRecord,
+      oxidePortal: rotatedPool,
+    });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),
     ).rejects.toThrow('SIPAResolver__SIPAMismatch');

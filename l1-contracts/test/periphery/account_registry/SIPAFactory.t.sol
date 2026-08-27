@@ -64,7 +64,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
       address(depositFeeStore),
       true
     );
-    assertFalse(sipaResolver.isSIPA(clone));
+    assertFalse(resolver.isSIPA(clone));
 
     address blessed = sipaFactory.deploySIPA(
       sipaFactory.depositSIPAImplementation(),
@@ -75,7 +75,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
       address(depositFeeStore),
       true
     );
-    assertTrue(sipaResolver.isSIPA(blessed));
+    assertTrue(resolver.isSIPA(blessed));
   }
 
   // Every immutable arg — the implementation included — feeds the init-code hash, so changing any one moves the

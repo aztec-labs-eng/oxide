@@ -9,7 +9,7 @@ import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {SIPAResolver} from "@periphery/SIPAResolver.sol";
+import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
@@ -46,7 +46,7 @@ abstract contract OxidePortalBase is Test {
   RegistrationController internal registrationController;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
-  SIPAResolver internal sipaResolver;
+  Resolver internal resolver;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -158,24 +158,29 @@ abstract contract OxidePortalBase is Test {
 
     accountFactory = _deployAccountFactory();
     sipaFactory = new SIPAFactory();
-    accountRegistry = new AccountRegistry(OWNER, accountFactory);
-    // A default resolution module must exist before any user record is written — new records are stamped with it,
-    // and the Pool asks it to authenticate SIPA callers. These suites never resolve, so the verifier is a mock.
-    sipaResolver = new SIPAResolver(accountRegistry, sipaFactory, IVerifier(address(new MockProofVerifier())));
-    vm.prank(OWNER);
-    accountRegistry.addSIPAResolver(address(sipaResolver));
-    // Payment policy lives in a separate terms contract the registry's domain owner (OWNER) blesses. The terms
-    // contract holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
+    // A default resolution module exists from construction — new records are stamped with it, and the Pool asks it
+    // to authenticate SIPA callers. These suites never resolve, so the verifier is a mock. The registry ctor takes
+    // the resolver and the resolver ctor takes the registry, so the resolver is built against the registry's
+    // precomputed CREATE address.
+    IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
+    AccountRegistry predictedRegistry =
+      AccountRegistry(vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1));
+    resolver = new Resolver(predictedRegistry, sipaFactory, mockResolverVerifier);
+    accountRegistry = new AccountRegistry(OWNER, OWNER, address(resolver));
+    assertEq(address(accountRegistry), address(predictedRegistry));
+    // Payment policy lives in a separate controller the registry's owner (OWNER) blesses. The controller
+    // holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
     registrationController = new RegistrationController(
       IAccountRegistry(address(accountRegistry)),
       sipaFactory,
+      accountFactory,
       IERC20OZ(address(underlying)),
       REGISTRATION_MIN,
       REGISTRATION_FEE,
       FEE_BENEFICIARY
     );
     vm.prank(OWNER);
-    accountRegistry.setRegistrationController(address(registrationController));
+    accountRegistry.updateRegistrationController(address(registrationController));
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,

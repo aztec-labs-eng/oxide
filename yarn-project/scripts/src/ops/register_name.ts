@@ -5,14 +5,9 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
   DUMMY_K1_SIGNATURE,
-  type DomainAuthArg,
-  type UserArg,
-  dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeR1UserOpSignature,
-  encodeUserSignup,
   getAuthKeys,
   predictAccountAddressLocally,
   readUserAddress,
@@ -20,15 +15,13 @@ import {
 } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import { type Address, type Hex, createPublicClient, getAddress, http, zeroAddress } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { type Address, createPublicClient, getAddress, http, zeroAddress } from 'viem';
 import { namehash } from 'viem/ens';
 
-import { deriveBootstrapKey, deriveR1Key, deriveUserKey } from '../lib/account_keys.js';
+import { deriveBootstrapKey, deriveR1Key } from '../lib/account_keys.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { retryUntilConsistent } from '../lib/poll_consistency.js';
-import { getJson, postJson, requireRollupVersion, sponsorSignAndBundle } from '../lib/user_op.js';
-import { webAuthnSign } from '../lib/webauthn.js';
+import { getJson, sponsorSignAndBundle } from '../lib/user_op.js';
 
 /**
  * Register `<alias>.<envDomain>` for an existing account:
@@ -36,8 +29,9 @@ import { webAuthnSign } from '../lib/webauthn.js';
  *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single sponsored UserOp —
  *      ERC-4337 `initCode` deploys the account, the batch installs the key, and the bootstrap k1 key
  *      signs (which retires that key),
- *   3. get the domain owner's NameClaim, build the AccountRegistry `userSignup` as an `account.execute`
- *      UserOp, have the paymaster sponsor it, r1/WebAuthn-sign it, and submit via the bundler.
+ *   3. register the name. The free `userSignup` path was removed — the AccountRegistry only creates records through
+ *      `registerUser`, driven by the RegistrationController on a funded registration SIPA — so this step currently
+ *      fails with a pointer to that flow. TODO(benesjan): rewire this script to registration-by-deposit.
  *
  * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
  * if the name already resolves to this account).
@@ -65,13 +59,7 @@ export async function run(): Promise<void> {
   if (!accountServiceUrl) {
     throw new Error('no account-service URL recorded — run the deployment-env 04-services step first.');
   }
-  const [ensDomain, chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
-    state.ensDomain(),
-    state.chainId(),
-    state.l1RpcUrl(),
-    state.resolverRecordOwnerKey(),
-  ]);
-  const rollupVersion = requireRollupVersion();
+  const [ensDomain, chainId, l1RpcUrl] = await Promise.all([state.ensDomain(), state.chainId(), state.l1RpcUrl()]);
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
@@ -79,8 +67,7 @@ export async function run(): Promise<void> {
 
   // 1. Derive the account's keys from its master secret.
   const bootstrap = deriveBootstrapKey(stored.secret);
-  const { scalar: r1Scalar, key: r1Key } = deriveR1Key(stored.secret);
-  const userKey = deriveUserKey(stored.secret);
+  const { key: r1Key } = deriveR1Key(stored.secret);
   log(`account '${alias}': L2=${stored.address.toString()} bootstrap-k1=${bootstrap.address}`);
 
   // 2. Predict the smart-account address.
@@ -133,45 +120,13 @@ export async function run(): Promise<void> {
     throw new Error(`'${name}' is already registered to a different account (${existing}).`);
   }
 
-  // 5. Domain owner authorizes the account to claim the name.
-  log(`registering '${name}' (nameHash=${nameHash})...`);
-  const claim = (await postJson(`${base}/domain/sign`, { nameHash, userAddress: account })) as {
-    signature: Hex;
-    nonce: string;
-    deadline: string;
-  };
-  const domainAuth: DomainAuthArg = {
-    nonce: BigInt(claim.nonce),
-    deadline: BigInt(claim.deadline),
-    signature: claim.signature,
-  };
-  log(`  domain owner authorized the claim (deadline=${claim.deadline}).`);
-
-  // 6. Build the AccountRegistry userSignup as a UserOp the account executes, r1/WebAuthn-sign it, submit it.
-  const userArg: UserArg = {
-    nameHash,
-    l2Address: stored.address.toString() as Hex,
-    rollupVersion,
-    publicKey: userKey.publicKey,
-    resolverOperator: privateKeyToAccount(recordOwnerKey as Hex).address,
-    sipaResolver: zeroAddress, // unset: signup stamps the registry's current default module
-  };
-  const txHash = await sponsorSignAndBundle(
-    base,
-    publicClient,
-    entryPoint,
-    account,
-    encodeExecuteBatch([{ target: registry, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
-    dummyR1Signature(0n),
-    hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
+  // TODO(benesjan): the free `userSignup` path was removed; names are now registered only through
+  // `RegistrationController.register`, driven by a funded registration SIPA. Rewire this step to the
+  // registration-by-deposit flow (see e2e_deposit_relayer_submission.test.ts for a driver of that rail).
+  throw new Error(
+    `cannot register '${name}': direct signup was removed from AccountRegistry — registration goes through the ` +
+      `RegistrationController on a funded registration SIPA, which this script does not drive yet.`,
   );
-  await retryUntilConsistent(async () => {
-    const owner = await readUserAddress(publicClient, registry, nameHash);
-    if (owner.toLowerCase() !== account.toLowerCase()) {
-      throw new Error(`tx ${txHash} landed but '${name}' did not register — the userSignup reverted.`);
-    }
-  });
-  log(`registered '${name}' → ${account} (tx ${txHash}).`);
 }
 
 function log(msg: string): void {

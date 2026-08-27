@@ -57,7 +57,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);
-    accountRegistry.transferDomainOwnership(regDomainOwner);
+    accountRegistry.updateDomainOwner(regDomainOwner);
 
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
     defaultOwner = accountFactory.predictAccountAddress(bootstrap);
@@ -74,17 +74,26 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return accountFactory.predictAccountAddress(vm.addr(_bootstrapKey));
   }
 
-  function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
+  /// @dev The identity record the registry stores — `abi.encode(owner, User)`, the slice of the intent the owner's
+  ///      consent signature covers. The record's `resolver` is left zero: the registry stamps the latest module.
+  function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
     return abi.encode(
-      nameHash,
       owner,
-      AccountRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID,
-      RECIPIENT_COMMITMENT
+      AccountRegistry.User({
+        nameHash: nameHash,
+        l2Address: L2_ADDRESS,
+        rollupVersion: ROLLUP_VERSION,
+        publicKey: AccountRegistry.K1Point(G_X, G_Y),
+        resolverOperator: resolverOperatorAddr,
+        resolver: address(0)
+      })
     );
+  }
+
+  /// @dev The full registration intent the SIPA commits to: the identity record plus the payment routing only the
+  ///      controller reads.
+  function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
+    return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT);
   }
 
   function _registrationDataFull(
@@ -92,18 +101,29 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     address owner,
     AccountRegistry.K1Point memory publicKey,
     bytes32 l2Address,
-    address resolver,
+    address resolverOperator,
     uint256 rollupVersion,
     uint256 beneficiaryId
   ) internal pure returns (bytes memory) {
-    return abi.encode(
-      nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId, RECIPIENT_COMMITMENT
+    bytes memory recordData = abi.encode(
+      owner,
+      AccountRegistry.User({
+        nameHash: nameHash,
+        l2Address: l2Address,
+        rollupVersion: rollupVersion,
+        publicKey: publicKey,
+        resolverOperator: resolverOperator,
+        resolver: address(0)
+      })
     );
+    return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT);
   }
 
-  /// @dev consentSig: a raw-ECDSA signature by the bootstrap key over keccak256(registrationData, chainId, registry).
+  /// @dev consentSig: a raw-ECDSA signature by the bootstrap key over keccak256(recordData, chainId, registry) —
+  ///      the identity slice of `registrationData`, not the whole intent (the payment routing is the payer's alone).
   function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
-    bytes32 digest = keccak256(abi.encode(registrationData, block.chainid, address(accountRegistry)));
+    (bytes memory recordData,,) = abi.decode(registrationData, (bytes, uint256, bytes32));
+    bytes32 digest = keccak256(abi.encode(recordData, block.chainid, address(accountRegistry)));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
     return abi.encodePacked(r, s, v);
   }

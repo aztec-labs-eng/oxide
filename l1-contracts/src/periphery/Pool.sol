@@ -19,7 +19,7 @@ import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {ISIPAResolver} from "./interfaces/ISIPAResolver.sol";
+import {IResolver} from "./interfaces/IResolver.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,7 +53,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose current default resolution module authenticates SIPA clones; the Pool asks that
+  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
   ///         module whether a `relayedDeposit` caller is one.
   address public immutable ACCOUNT_REGISTRY;
 
@@ -175,12 +175,12 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /**
    * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * current default resolution module owns the re-derivation over its blessed set, so a new intent is a new module
+   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
    * plus a registry re-point — no Pool change.
    */
   function _requireSIPACaller() private view {
-    ISIPAResolver sipaResolver = ISIPAResolver(AccountRegistry(ACCOUNT_REGISTRY).defaultSIPAResolver());
-    require(sipaResolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
+    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
   /**

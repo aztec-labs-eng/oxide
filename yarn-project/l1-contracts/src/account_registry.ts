@@ -8,6 +8,8 @@ import {
 } from 'viem';
 
 import { AccountRegistryAbi } from './artifacts.js';
+// `intent.js` imports only types from this module, so this value import does not create a runtime cycle.
+import { encodeUserRecord } from './intent.js';
 
 export type K1PointArg = { x: bigint; y: bigint };
 export type UserArg = {
@@ -17,19 +19,20 @@ export type UserArg = {
   publicKey: K1PointArg;
   /** Which gateway operator serves this user (keys the ResolverOperator record). */
   resolverOperator: Address;
-  /** Which resolution module resolves this user; leave zero at signup to stamp the current default. */
-  sipaResolver: Address;
+  /** Which resolution module resolves this user; ignored at registration (leave zero) — the registry stamps the
+   *  latest module. */
+  resolver: Address;
 };
 export type DomainAuthArg = {
   nonce: bigint;
   deadline: bigint;
   signature: Hex;
 };
-export type ResolverOperatorSignupArg = {
+export type ResolverOperatorArg = {
   publicKey: K1PointArg;
   l2Address: Hex;
   url: string;
-  depositPool: Address;
+  oxidePortal: Address;
   depositFeeStore: Address;
 };
 export type NameClaimTypedDataArgs = {
@@ -73,10 +76,6 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
 
 // Calldata builders for the `msg.sender`-gated user functions. The caller is the user's account, so
 // these are meant to be wrapped in an account `execute` / UserOp rather than sent directly.
-export function encodeUserSignup(user: UserArg, domainAuth: DomainAuthArg): Hex {
-  return encodeFunctionData({ abi: AccountRegistryAbi as any, functionName: 'userSignup', args: [user, domainAuth] });
-}
-
 export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint): Hex {
   return encodeFunctionData({
     abi: AccountRegistryAbi as any,
@@ -148,75 +147,29 @@ export async function readResolverOperator(
   publicClient: PublicClient,
   accountRegistry: Address,
   resolverOperator: Address,
-): Promise<ResolverOperatorSignupArg> {
-  const [publicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
+): Promise<ResolverOperatorArg> {
+  const [publicKey, l2Address, url, oxidePortal, depositFeeStore] = (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'resolverOperators',
     args: [resolverOperator],
   } as any)) as [K1PointArg, Hex, string, Address, Address];
-  return { publicKey, l2Address, url, depositPool, depositFeeStore };
+  return { publicKey, l2Address, url, oxidePortal, depositFeeStore };
 }
 
-export async function resolverOperatorSignup(
+/// Create or replace the caller's resolver-operator record — an upsert keyed by msg.sender. Discovery is via
+/// `ResolverOperatorUpdated` events; the registry keeps no operator enumeration.
+export async function updateResolverOperator(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
-  resolverOperator: ResolverOperatorSignupArg,
+  resolverOperator: ResolverOperatorArg,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'resolverOperatorSignup',
+    functionName: 'updateResolverOperator',
     args: [resolverOperator],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
-}
-
-/// Set the caller's resolver-operator record `l2Address`
-export async function updateResolverOperatorL2Address(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  l2Address: Hex,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'updateResolverOperatorL2Address',
-    args: [l2Address],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
-}
-
-/// Set the caller's resolver-operator record `url` — the EIP-3668 CCIP gateway template senders are sent to.
-export async function updateResolverOperatorUrl(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  url: string,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'updateResolverOperatorURL',
-    args: [url],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
-}
-
-/// Re-point the caller's resolver-operator record at `depositPool`.
-export async function updateResolverOperatorDepositPool(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  depositPool: Address,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'updateResolverOperatorDepositPool',
-    args: [depositPool],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
@@ -258,23 +211,6 @@ export async function readIsSipaResolver(
   } as any)) as boolean;
 }
 
-/// Append `sipaResolver` to the registry's module list and make it the default; `walletClient` must sign as the
-/// domain owner.
-export async function addSipaResolver(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  sipaResolver: Address,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'addSIPAResolver',
-    args: [sipaResolver],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
-}
-
 /// Move the default to an already-listed module (rollback without delisting); `walletClient` must sign as the
 /// domain owner.
 export async function setDefaultSipaResolver(
@@ -308,21 +244,39 @@ export async function transferDomainOwnership(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Direct (non-account) signup. The AccountRegistry keys the record by `msg.sender`, so this registers
-/// whatever address `walletClient` signs with. Production users sign up through their account via a
-/// UserOp; this convenience path is for a wallet that is itself the identity.
-export async function userSignup(
+/// Bless `controller` as the registry's `registrationController` — the only caller `registerUser` accepts;
+/// `walletClient` must sign as the registry's `Ownable` owner.
+export async function updateRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
+  controller: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'updateRegistrationController',
+    args: [controller],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// Create `owner`'s user record through the registry's single record-creation path. Production registrations are
+/// driven by the RegistrationController on a funded registration SIPA; this direct call only works when
+/// `walletClient` signs as the blessed `registrationController` (e.g. a test stand-in).
+export async function registerUser(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  owner: Address,
   user: UserArg,
   domainAuth: DomainAuthArg,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'userSignup',
-    args: [user, domainAuth],
+    functionName: 'registerUser',
+    args: [encodeUserRecord(owner, user), domainAuth],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
