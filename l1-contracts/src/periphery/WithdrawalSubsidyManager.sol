@@ -155,7 +155,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
       return (refundStart, _numRefunds * $maxSubsidyPerRefund);
     }
 
-    // If one operation type in the batch has a start gas price above the current gas price, the entire batch is 
+    // If one operation type in the batch has a start gas price above the current gas price, the entire batch is
     // not subsidized. We do not average out the difference with the other operation type.
     if (withdrawalStart >= _gasPrice || refundStart >= _gasPrice) {
       return (type(uint256).max, 0);
