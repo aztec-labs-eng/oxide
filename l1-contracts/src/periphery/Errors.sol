@@ -54,6 +54,9 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
+  // ── RegistrationRouter ──
+  error RegistrationRouter__ZeroAmount();
+
   // ── AccountRegistry ──
   error AccountRegistry__UnsupportedResolverFunction(bytes4 selector);
   error AccountRegistry__MalformedResolveData();
@@ -78,6 +81,15 @@ library Errors {
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
+  error AccountRegistry__ZeroFactory();
+  error AccountRegistry__ZeroSIPAImplementation();
+  error AccountRegistry__NotSIPAImplementation(address implementation);
+  error AccountRegistry__InvalidConsent(address recovered, address owner);
+  error AccountRegistry__CallerNotRegistrationController(address caller);
+  error AccountRegistry__ZeroRegistrationController();
+
+  // ── RegistrationController ──
+  error RegistrationController__ZeroRegistry();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
@@ -87,6 +99,7 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
+  error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();
