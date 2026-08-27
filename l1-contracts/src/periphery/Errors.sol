@@ -124,6 +124,7 @@ library Errors {
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
+  error DepositSubsidyManager__NotTopLevel();
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();
