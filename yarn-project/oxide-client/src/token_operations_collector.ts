@@ -3,6 +3,7 @@ import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { createLogger } from '@aztec/foundation/log';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
@@ -28,6 +29,8 @@ import { PermanentError } from './errors.js';
 import { type AnchoredNodeReads, memoizeNodeReads } from './node_read_memo.js';
 import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
+
+const logger = createLogger('oxide-client:token_operations_collector');
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -68,6 +71,31 @@ const WITHDRAWAL_EFFECT_LEN = 6;
 //   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
 //   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
 const DEPOSIT_EFFECT_LEN = 6;
+
+/** The serialized length of each accounting effect parsed by this module, keyed by its `typ` (`data[0]`). */
+const ACCOUNTING_EFFECT_LENGTHS = new Map<bigint, number>([
+  [BigInt(NULLIFICATION_EFFECT_TYPE), NULLIFICATION_EFFECT_LEN],
+  [BigInt(INSERTION_EFFECT_TYPE), INSERTION_EFFECT_LEN],
+  [BigInt(WITHDRAWAL_EFFECT_TYPE), WITHDRAWAL_EFFECT_LEN],
+  [BigInt(DEPOSIT_EFFECT_TYPE), DEPOSIT_EFFECT_LEN],
+]);
+
+/**
+ * True when the effect's `(typ, serialized length)` matches one of the accounting shapes above. The token
+ * can emit other private events through the same oracle (`self.emit(...).deliver_to(_, OFFCHAIN)`); those
+ * carry no accounting data, so the collector skips them instead of failing to parse them.
+ */
+function isAccountingEffect(effect: OffchainEffect): boolean {
+  const expectedLen = effect.data.length === 0 ? undefined : ACCOUNTING_EFFECT_LENGTHS.get(effect.data[0].toBigInt());
+  if (expectedLen !== effect.data.length) {
+    logger.debug(
+      `Skipping non-accounting offchain effect from ${effect.contractAddress} ` +
+        `(typ=${effect.data[0] ?? 'none'}, length=${effect.data.length})`,
+    );
+    return false;
+  }
+  return true;
+}
 
 export interface NullificationEffectData {
   amount: Fr;
@@ -152,14 +180,16 @@ export async function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
 ): Promise<CollectedTokenEffects> {
-  // Offchain messages or call authorization requests go through the same `emit_offchain_effect` oracle as
-  // the token-effect serializations parsed here so we need to filter them out.
+  // Offchain messages, call authorization requests, and any other private events the token emits go
+  // through the same `emit_offchain_effect` oracle as the token-effect serializations parsed here, so
+  // keep only the effects that match an accounting shape and skip everything else.
   const callAuthwitSelector = (await CallAuthorizationRequest.getSelector()).toField();
   const tokenOffchainEffects = offchainEffects.filter(
     e =>
       e.contractAddress.equals(tokenAddress) &&
       !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER) &&
-      !e.data[0]?.equals(callAuthwitSelector),
+      !e.data[0]?.equals(callAuthwitSelector) &&
+      isAccountingEffect(e),
   );
   if (tokenOffchainEffects.length === 0) {
     throw new PermanentError(`No offchain effects found for contract ${tokenAddress}`);
