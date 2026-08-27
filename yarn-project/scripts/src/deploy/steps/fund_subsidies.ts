@@ -24,17 +24,9 @@ const FPC_SWAP_TIMEOUT_MS = 10 * 60_000;
 const FPC_SWAP_POLL_MS = 10_000;
 
 /**
- * Mint the test token to the version's subsidy managers so they can pay out. Both managers settle
- * subsidies from their token balance: the DepositSubsidyManager tops up sweep rewards, the
- * WithdrawalSubsidyManager pays withdrawal + prover batch profits. Tops each up to
- * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Also tops the FPCFunder up to
- * {@link FPC_FUNDER_TOKENS} tokens, waits until a relayer swaps them into fee juice, and claims the
- * resulting deposit on L2 for the funder's beneficiary (the operator account sends the claim) — this part
- * runs on every invocation, since a swapped funder is empty again. Set OXIDE_SKIP_FPC_CLAIM=true to stop
- * after the swap; the deposit stays claimable and a later claim takes it. Test deployment envs only — the
- * profile excludes this step where the underlying is a seeded real ERC20 nobody can mint.
- *
- *   --deployment-env dev --version v4 [--plan]
+ * Top up test subsidy managers and FPCFunder, then claim the resulting fee-juice deposit.
+ * Details:
+ * Test profiles may set OXIDE_SKIP_FPC_CLAIM to leave the deposit claimable.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);

@@ -215,7 +215,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--withdrawal-subsidy-manager <address>',
     description:
-      'WithdrawalSubsidyManager reserved for withdrawal subsidies (defaults from the env manifest; required if ' +
+      'WithdrawalSubsidyManager used by PlainWithdrawalExecutor (defaults from the env manifest; required if ' +
       'unpublished and withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),

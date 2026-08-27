@@ -56,7 +56,7 @@ The relayer:
 2. groups the profitable ones into a batch (at most 100 items by default),
 3. submits the batch through the `OperationExecutor`, which finalizes the withdrawals on the Portal and checks on-chain that the realized reward is not below the `minPayout` the relayer supplied.
 
-The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
+The relayer keeps each processor tip plus the subsidy claimed atomically by `PlainWithdrawalExecutor`. Withdrawals that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before submission.
 
 ### 3. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 

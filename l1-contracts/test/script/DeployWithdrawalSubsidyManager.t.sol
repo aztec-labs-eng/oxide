@@ -21,7 +21,8 @@ contract DeployHarness is DeployWithdrawalSubsidyManager {
 contract DeployWithdrawalSubsidyManagerTest is Test {
   function setUp() public {
     vm.setEnv("OXIDE_PORTAL", vm.toString(address(0xdead)));
-    vm.setEnv("OXIDE_DEPOSIT_ROUTER", vm.toString(address(0xcafe)));
+    vm.setEnv("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR", vm.toString(address(0xcafe)));
+    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(0xfeed)));
   }
 
   /// @dev One test for both halves: `vm.setEnv` writes the forge process's environment, which every test in

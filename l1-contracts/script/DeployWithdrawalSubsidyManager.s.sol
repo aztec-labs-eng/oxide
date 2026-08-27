@@ -6,27 +6,19 @@ import {console} from "forge-std/console.sol";
 
 import {Ownable} from "@oz/access/Ownable.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 /**
- * @title DeployWithdrawalSubsidyManager
- * @notice Deploy a `WithdrawalSubsidyManager` for a Portal and configure prover-claim pricing.
- *
- *         The manager is deployed owned by the deployer so the pricing call passes, then moved to
- *         `OXIDE_POST_DEPLOY_OWNER` (falling back to `OXIDE_OWNER`, then the deployer).
- *
- * @dev    Deploy:
- *        OXIDE_POST_DEPLOY_OWNER=0x.. OXIDE_PORTAL=0x.. \
- *        OXIDE_SUBSIDY_PER_PROVER_CLAIM=.. \
- *        forge script script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager \
- *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
- *
- *      An unset per-claim subsidy leaves prover subsidies switched off.
+ * @notice Deploy and configure a manager bound to one Portal and PlainWithdrawalExecutor.
+ * @dev Details:
+ * Ownership transfers after pricing; unset caps leave the corresponding subsidy disabled.
  */
 contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
     address postDeployOwner;
     address portal;
-    address depositRouter;
+    address plainWithdrawalExecutor;
+    address priceFeed;
     WithdrawalSubsidyManager.Pricing pricing;
   }
 
@@ -36,7 +28,8 @@ contract DeployWithdrawalSubsidyManager is Script {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    manager = new WithdrawalSubsidyManager(deployer, p.portal, p.depositRouter);
+    manager =
+      new WithdrawalSubsidyManager(deployer, p.portal, p.plainWithdrawalExecutor, AggregatorV3Interface(p.priceFeed));
     manager.setPricing(p.pricing);
 
     // Pricing first: `setPricing` is owner-only, so the manager can only move after it is configured.
@@ -48,6 +41,7 @@ contract DeployWithdrawalSubsidyManager is Script {
 
     console.log("WithdrawalSubsidyManager ", address(manager));
     console.log("  portal                           ", p.portal);
+    console.log("  executor                         ", p.plainWithdrawalExecutor);
     console.log("  owner                            ", p.postDeployOwner);
 
     _writeManifest(address(manager));
@@ -69,9 +63,15 @@ contract DeployWithdrawalSubsidyManager is Script {
     // var set the manager stays where the deploy left it.
     p.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", vm.envOr("OXIDE_OWNER", _deployer));
     p.portal = vm.envAddress("OXIDE_PORTAL");
-    p.depositRouter = vm.envAddress("OXIDE_DEPOSIT_ROUTER");
+    p.plainWithdrawalExecutor = vm.envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
+    p.priceFeed = vm.envAddress("OXIDE_PRICE_FEED");
 
-    p.pricing =
-      WithdrawalSubsidyManager.Pricing({subsidyPerProverClaim: vm.envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0))});
+    p.pricing = WithdrawalSubsidyManager.Pricing({
+      withdrawalSubsidyStartPriceWei: vm.envOr("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", uint256(0)),
+      refundSubsidyStartPriceWei: vm.envOr("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", uint256(0)),
+      maxSubsidyPerWithdrawal: vm.envOr("OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL", uint256(0)),
+      maxSubsidyPerRefund: vm.envOr("OXIDE_MAX_SUBSIDY_PER_REFUND", uint256(0)),
+      subsidyPerProverClaim: vm.envOr("OXIDE_SUBSIDY_PER_PROVER_CLAIM", uint256(0))
+    });
   }
 }

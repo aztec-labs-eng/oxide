@@ -204,7 +204,12 @@ export class ProfitableJobSubmitter {
     const profitable: ProvenWithdrawalJob[] = [];
     const portalFailedJobs: ProvenWithdrawalJob[] = [];
     for (const job of screened) {
-      const args = [context.l1Portal.toString(), toWithdrawalRequest(job), 0n] as const;
+      const args = [
+        context.l1Portal.toString(),
+        toWithdrawalRequest(job),
+        context.subsidyManager.toString(),
+        0n,
+      ] as const;
       // Simulate first so a job whose Portal call reverts goes to the retry pool. A failure past this point (e.g.
       // a transient RPC error on the gas estimate) fails the whole evaluation instead of burning the job's budget.
       let reward: bigint;

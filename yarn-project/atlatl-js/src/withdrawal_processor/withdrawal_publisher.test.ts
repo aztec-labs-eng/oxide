@@ -166,7 +166,8 @@ describe('WithdrawalPublisher', () => {
     return {
       portal: args![0] as Hex,
       processData: args![1] as Hex,
-      minPayout: args![2] as bigint,
+      subsidyManager: args![2] as Hex,
+      minPayout: args![3] as bigint,
     };
   };
 
@@ -201,6 +202,7 @@ describe('WithdrawalPublisher', () => {
     expect(request.to.toLowerCase()).toBe(plainWithdrawalExecutor.toString());
     const decoded = decodeExecute(request.data);
     expect(decoded.portal.toLowerCase()).toBe(context.l1Portal.toString());
+    expect(decoded.subsidyManager.toLowerCase()).toBe(context.subsidyManager.toString());
     expect(decoded.minPayout).toBe(123n);
     const inner = decodeFunctionData({ abi: OxidePortalAbi, data: decoded.processData });
     expect(inner.functionName).toBe('processWithdrawal');
@@ -217,7 +219,8 @@ describe('WithdrawalPublisher', () => {
     const [call] = simulateContract.mock.calls[0] as [any];
     expect(call.address.toLowerCase()).toBe(plainWithdrawalExecutor.toString());
     expect(call.functionName).toBe('execute');
-    expect(call.args[2]).toBe(0n);
+    expect(call.args[2].toLowerCase()).toBe(context.subsidyManager.toString());
+    expect(call.args[3]).toBe(0n);
   });
 
   it('quotes and estimates with the sender balance overridden', async () => {
@@ -264,6 +267,8 @@ describe('WithdrawalPublisher', () => {
     await publish(job);
 
     expect(weiToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
+    expect(simulateContract.mock.calls[0][0].gasPrice).toBe(42n);
+    expect(estimateGas.mock.calls[0][0].gasPrice).toBe(42n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
   });
 

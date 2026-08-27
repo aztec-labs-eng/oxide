@@ -78,6 +78,10 @@ async function deployTestToken(
 }
 
 export interface SubsidyPricing {
+  withdrawalSubsidyStartPriceWei?: bigint;
+  refundSubsidyStartPriceWei?: bigint;
+  maxSubsidyPerWithdrawal?: bigint;
+  maxSubsidyPerRefund?: bigint;
   subsidyPerProverClaim?: bigint;
 }
 
@@ -101,6 +105,10 @@ async function configureWithdrawalSubsidyManager(
   await send(
     manager.write.setPricing([
       {
+        withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
+        refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
+        maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
+        maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
         subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
       },
     ]),
@@ -293,7 +301,8 @@ export class PortalFactory {
       l1Client,
       owner,
       portal.address,
-      depositRouter.address,
+      plainWithdrawalExecutorAddress,
+      this.rollupSetup.priceFeed,
     );
 
     if (subsidyPricing) {

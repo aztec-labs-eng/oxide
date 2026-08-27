@@ -12,6 +12,9 @@ library Errors {
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__TipMismatch();
+  error PlainWithdrawalExecutor__SubsidyMismatch();
+  error PlainWithdrawalExecutor__InvalidSubsidyManager();
+  error PlainWithdrawalExecutor__UnsupportedProcess(bytes4 selector);
   error PlainWithdrawalExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   // ── OxideAccount ──
@@ -97,8 +100,8 @@ library Errors {
   error DepositSubsidyManager__FeedWithoutCode();
 
   // ── WithdrawalSubsidyManager ──
-  error WithdrawalSubsidyManager__UnauthorizedDepositRouter();
-  error WithdrawalSubsidyManager__WrongToken();
+  error WithdrawalSubsidyManager__UnauthorizedExecutor();
+  error WithdrawalSubsidyManager__FeedWithoutCode();
 
   // ── FPCFunder ──
   error FPCFunder__ZeroBeneficiary();

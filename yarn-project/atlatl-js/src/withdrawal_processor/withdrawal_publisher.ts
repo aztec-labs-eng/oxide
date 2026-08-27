@@ -80,8 +80,8 @@ export class WithdrawalPublisher {
     try {
       const gasPrice = await this.options.l1TxUtils.getGasPrice();
       const [quotedPayout, estimatedGas] = await Promise.all([
-        this.#quotePayout(job, data),
-        this.#estimateGas(job, data),
+        this.#quotePayout(job, data, gasPrice.maxFeePerGas),
+        this.#estimateGas(job, data, gasPrice.maxFeePerGas),
       ]);
       // Non-zero `minPayout` costs extra gas so we need to manually add it here.
       const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
@@ -184,14 +184,19 @@ export class WithdrawalPublisher {
    * `eth_call` the exact execution with `minPayout = 0`; returns the payout the job yields now. The balance
    * override keeps the call from being capped by what the sender can fund.
    */
-  async #quotePayout(job: CandidateWithdrawalJob, request: ReturnType<typeof toWithdrawalRequest>): Promise<bigint> {
+  async #quotePayout(
+    job: CandidateWithdrawalJob,
+    request: ReturnType<typeof toWithdrawalRequest>,
+    gasPrice: bigint,
+  ): Promise<bigint> {
     const account = this.options.l1TxUtils.getSenderAddress().toString();
     const { result } = await this.options.l1TxUtils.client.simulateContract({
       address: this.options.plainWithdrawalExecutor.toString(),
       abi: PlainWithdrawalExecutorAbi,
       functionName: 'execute',
-      args: [job.portal.l1Portal.toString(), request, 0n],
+      args: [job.portal.l1Portal.toString(), request, job.portal.subsidyManager.toString(), 0n],
       account,
+      gasPrice,
       stateOverride: [{ address: account, balance: maxUint256 }],
     });
     return result;
@@ -200,12 +205,17 @@ export class WithdrawalPublisher {
   /**
    * Gas for the `minPayout = 0` execute. The estimate is padded by the configured gas limit buffer (20% by default).
    */
-  async #estimateGas(job: CandidateWithdrawalJob, request: ReturnType<typeof toWithdrawalRequest>): Promise<bigint> {
+  async #estimateGas(
+    job: CandidateWithdrawalJob,
+    request: ReturnType<typeof toWithdrawalRequest>,
+    gasPrice: bigint,
+  ): Promise<bigint> {
     const account = this.options.l1TxUtils.getSenderAddress().toString();
     const estimate = await this.options.l1TxUtils.client.estimateGas({
       account,
       to: this.options.plainWithdrawalExecutor.toString(),
       data: this.#executeCalldata(job, request, 0n),
+      gasPrice,
       stateOverride: [{ address: account, balance: maxUint256 }],
     });
     return this.options.l1TxUtils.bumpGasLimit(estimate);
@@ -219,7 +229,7 @@ export class WithdrawalPublisher {
     return encodeFunctionData({
       abi: PlainWithdrawalExecutorAbi,
       functionName: 'execute',
-      args: [job.portal.l1Portal.toString(), request, minPayout],
+      args: [job.portal.l1Portal.toString(), request, job.portal.subsidyManager.toString(), minPayout],
     });
   }
 

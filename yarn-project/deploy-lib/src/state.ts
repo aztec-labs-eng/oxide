@@ -838,7 +838,7 @@ export class VersionState {
   setDepositSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('deposit-subsidy-manager'), address);
   }
-  /** The WithdrawalSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
+  /** The WithdrawalSubsidyManager that PlainWithdrawalExecutor claims processor subsidies from. */
   getWithdrawalSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('withdrawal-subsidy-manager'));
   }

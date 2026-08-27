@@ -439,7 +439,7 @@ export class Portal {
       client: this.portal.client as ExtendedViemWalletClient,
     });
     const hash = await executor.write.execute(
-      [this.portal.address.toString(), request, 0n],
+      [this.portal.address.toString(), request, this.withdrawalSubsidyManagerAddress.toString(), 0n],
       { gas: REFUND_DISPATCH_GAS_LIMIT },
     );
     const receipt = await (this.portal.client as ExtendedViemWalletClient).waitForTransactionReceipt({ hash });
