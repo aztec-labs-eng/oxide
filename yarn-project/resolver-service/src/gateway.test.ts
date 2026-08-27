@@ -19,6 +19,7 @@ import type { ResolverStore } from './resolver_store.js';
 const SIPA_RESOLVER = '0x00000000000000000000000000000000000000aa';
 const OLD_SIPA_RESOLVER = '0x00000000000000000000000000000000000000ab';
 const REGISTRY_ADDRESS = '0x00000000000000000000000000000000000000cc';
+const USER_ADDRESS = '0x00000000000000000000000000000000000000dd';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
@@ -113,8 +114,10 @@ async function startStubbedGateway(opts: {
   cursor?: { block: bigint; hash: Hex };
   cursorReads?: { count: number };
   resolve?: GatewayDeps['resolve'];
-  /** Senders the stubbed registry lists as SIPAResolver modules; defaults to just SIPA_RESOLVER. */
-  listedSenders?: string[];
+  /** What the stubbed registry's `latestResolver` returns; defaults to SIPA_RESOLVER. */
+  latestResolver?: string;
+  /** The resolver module stamped on the resolved user's record; defaults to SIPA_RESOLVER. */
+  userResolver?: string;
 }): Promise<RoundTrip> {
   const limiterCalls: RoundTrip['limiterCalls'] = [];
   const rateLimiter: RateLimiter = {
@@ -139,10 +142,20 @@ async function startStubbedGateway(opts: {
     httpPort: 0,
   } as ResolverConfig;
 
-  // The sender check reads `isSIPAResolver` off the registry; the stub lists `listedSenders`.
-  const listed = (opts.listedSenders ?? [SIPA_RESOLVER]).map(a => a.toLowerCase());
+  // The sender check reads `latestResolver`, then falls back to the resolved user's stamped `resolver`.
   const publicClient = {
-    readContract: ({ args }: { args: [string] }) => Promise.resolve(listed.includes(args[0].toLowerCase())),
+    readContract: ({ functionName }: { functionName: string }) => {
+      switch (functionName) {
+        case 'latestResolver':
+          return Promise.resolve(opts.latestResolver ?? SIPA_RESOLVER);
+        case 'userByNameHash':
+          return Promise.resolve(USER_ADDRESS);
+        case 'getUser':
+          return Promise.resolve({ resolver: opts.userResolver ?? SIPA_RESOLVER });
+        default:
+          return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
+      }
+    },
   } as unknown as PublicClient;
 
   const gateway = await startGateway(config, store, rateLimiter, publicClient, {
@@ -185,8 +198,8 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('accepts any sender in the registry module list, so clients pinned to an old module keep resolving', async () => {
-    const t = await startStubbedGateway({ cursor: CURSOR, listedSenders: [SIPA_RESOLVER, OLD_SIPA_RESOLVER] });
+  it('accepts the module stamped on the resolved record, so records pinned to an old module keep resolving', async () => {
+    const t = await startStubbedGateway({ cursor: CURSOR, userResolver: OLD_SIPA_RESOLVER });
     try {
       const res = await fetch(`${t.url}/${OLD_SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(res.status).toBe(200);

@@ -1,7 +1,7 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as env from '@oxide/deploy-lib/env.js';
-import { readDefaultSipaResolver, resolveName } from '@oxide/l1-contracts';
+import { readLatestResolver, resolveName } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
 import { createPublicClient, http } from 'viem';
@@ -24,7 +24,7 @@ async function main() {
   const client = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
 
   const fromBlock = await client.getBlockNumber();
-  const sipaResolver = await readDefaultSipaResolver(client, env.accountRegistryAddress());
+  const sipaResolver = await readLatestResolver(client, env.accountRegistryAddress());
   console.log(`Resolving ${name} via CCIP-Read on SIPAResolver ${sipaResolver}...`);
   const sipa = await resolveName(client, sipaResolver, name);
   console.log(`SIPA=${sipa}`);

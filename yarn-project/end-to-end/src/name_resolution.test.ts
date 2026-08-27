@@ -154,6 +154,6 @@ describe('name resolution', () => {
     });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),
-    ).rejects.toThrow('SIPAResolver__SIPAMismatch');
+    ).rejects.toThrow('Resolver__SIPAMismatch');
   });
 });

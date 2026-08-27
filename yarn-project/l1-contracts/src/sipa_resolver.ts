@@ -12,8 +12,8 @@ import { namehash, packetToBytes } from 'viem/ens';
 
 import { SIPAResolverAbi } from './artifacts.js';
 
-// CCIP resolution targets a SIPAResolver module, not the AccountRegistry. Discover the module with
-// `readDefaultSipaResolver` or per user via `getUser(...).sipaResolver` (account_registry.ts) — the SDK follows
+// CCIP resolution targets a Resolver module, not the AccountRegistry. Discover the module with
+// `readLatestResolver` or per user via `getUser(...).resolver` (account_registry.ts) — the SDK follows
 // the registry.
 
 export function encodeResolve(name: Hex, data: Hex): Hex {

@@ -5,9 +5,11 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
   encodeDepositIntentData,
+  getUser,
   predictSIPA,
   readDepositSIPAImplementation,
-  readIsSipaResolver,
+  readLatestResolver,
+  readUserAddress,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
@@ -26,6 +28,7 @@ import {
   keccak256,
   parseAbi,
   parseAbiParameters,
+  zeroAddress,
 } from 'viem';
 
 import type { ProxyKind, ResolverConfig } from './config.js';
@@ -53,9 +56,10 @@ export type GatewayDeps = {
    */
   cursorSeen: boolean;
   /**
-   * Senders confirmed to be in the registry's append-only SIPAResolver list. Membership is never revoked
-   * on-chain, so a positive result is cached forever; misses re-check the chain (and sit behind the rate
-   * limiter, so unknown-sender spam cannot farm RPC calls).
+   * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
+   * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
+   * the life of the instance. Misses re-check the chain (and sit behind the rate limiter, so unknown-sender spam
+   * cannot farm RPC calls).
    */
   knownSenders: Set<string>;
   telemetry?: ResolverTelemetry;
@@ -327,18 +331,26 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
 }
 
 /**
- * Accepts any sender in the registry's append-only SIPAResolver list, so a module swap never strands clients
- * still calling back an older module: an operator upgrade appends, it cannot delist. The list is append-only
- * on-chain, so positive results are cached for the life of the instance; a miss costs one `eth_call`.
+ * Accepts the registry's `latestResolver` or the module stamped on the record of the name being resolved, so a
+ * module swap never strands anyone: ENS points fresh lookups at the latest module while records still pinned to an
+ * older module keep resolving through it. Records are only ever stamped from `latestResolver`, so the reachable
+ * set of senders is owner-blessed; a miss costs at most three `eth_call`s.
  */
-async function checkSender(deps: GatewayDeps, sender: Hex): Promise<void> {
+async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promise<void> {
   const key = sender.toLowerCase();
   if (deps.knownSenders.has(key)) {
     return;
   }
   let listed: boolean;
   try {
-    listed = await readIsSipaResolver(deps.publicClient, deps.config.accountRegistryAddress.toString(), sender);
+    const registry = deps.config.accountRegistryAddress.toString();
+    listed = (await readLatestResolver(deps.publicClient, registry)).toLowerCase() === key;
+    if (!listed) {
+      const userAddress = await readUserAddress(deps.publicClient, registry, nameHash);
+      listed =
+        userAddress !== zeroAddress &&
+        (await getUser(deps.publicClient, registry, userAddress)).resolver.toLowerCase() === key;
+    }
   } catch (err) {
     deps.log.error(`sender membership check failed: ${(err as Error).message}`);
     // Fail closed: an unreachable registry must never become a sender-check bypass.
@@ -379,7 +391,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
     // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
-    await checkSender(deps, sender);
+    await checkSender(deps, sender, nameHash);
     await checkWatcherInitialized(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;

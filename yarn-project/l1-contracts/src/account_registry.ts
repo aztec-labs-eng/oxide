@@ -108,11 +108,12 @@ export function encodeUpdateUserResolverOperator(resolverOperator: Address): Hex
   });
 }
 
-export function encodeUpdateUserSIPAResolver(sipaResolver: Address): Hex {
+/// `updateUserResolver` takes no module argument — the registry always refreshes the caller to `latestResolver`.
+export function encodeUpdateUserResolver(): Hex {
   return encodeFunctionData({
     abi: AccountRegistryAbi as any,
-    functionName: 'updateUserSIPAResolver',
-    args: [sipaResolver],
+    functionName: 'updateUserResolver',
+    args: [],
   });
 }
 
@@ -184,48 +185,16 @@ export async function readDomainOwner(publicClient: PublicClient, accountRegistr
   } as any)) as Address;
 }
 
-/// Current `AccountRegistry.defaultSIPAResolver` — the resolution module stamped into new user records. The SDK's
+/// Current `AccountRegistry.latestResolver` — the resolution module stamped into new user records. The SDK's
 /// resolution helpers (sipa_resolver.ts) take a module address, discovered here (or per user via
-/// `getUser(...).sipaResolver`) with one extra `eth_call`.
-export async function readDefaultSipaResolver(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+/// `getUser(...).resolver`) with one extra `eth_call`.
+export async function readLatestResolver(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'defaultSIPAResolver',
+    functionName: 'latestResolver',
     args: [],
   } as any)) as Address;
-}
-
-/// Whether `sipaResolver` is in the registry's append-only module list. Membership is never revoked, so a
-/// positive result may be cached indefinitely.
-export async function readIsSipaResolver(
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  sipaResolver: Address,
-): Promise<boolean> {
-  return (await publicClient.readContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'isSIPAResolver',
-    args: [sipaResolver],
-  } as any)) as boolean;
-}
-
-/// Move the default to an already-listed module (rollback without delisting); `walletClient` must sign as the
-/// domain owner.
-export async function setDefaultSipaResolver(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  sipaResolver: Address,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'setDefaultSIPAResolver',
-    args: [sipaResolver],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
 }
 
 /// Hand `AccountRegistry.domainOwner` to `newDomainOwner`; `walletClient` must sign as the current one.

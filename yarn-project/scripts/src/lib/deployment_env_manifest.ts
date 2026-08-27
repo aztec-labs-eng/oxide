@@ -40,7 +40,7 @@ export interface SharedConfig {
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
-  /** Default CCIP resolution module (`AccountRegistry.defaultSIPAResolver`); the on-chain list is append-only. */
+  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
   sipaResolver: string;
   /** Linked library the resolver-proof verifier was deployed against (for source verification). */
   zkTranscriptLib: string;
