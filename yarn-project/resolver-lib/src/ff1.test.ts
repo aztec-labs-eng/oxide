@@ -36,14 +36,15 @@ describe('ff1Encrypt', () => {
     }
   });
 
-  // The subsample is what makes the ACVP set affordable to commit, so a regression that narrows it must fail loudly:
-  // without the long radix-2 cases nothing would reach the `S` expansion, which the SIPA profile itself never uses.
-  it('keeps the ACVP subsample spanning every group, tweak length and S-expansion branch', () => {
-    expect(new Set(ACVP_FF1_VECTORS.map(vector => vector.tgId)).size).toBe(30);
-    const tweakLengths = [...new Set(ACVP_FF1_VECTORS.map(vector => vector.tweak.length / 2))];
-    expect(tweakLengths.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16]);
-    const blocks = ACVP_FF1_VECTORS.map(vector => ff1Parameters(vector.radix, vector.pt.length).blocks);
-    expect(Math.max(...blocks)).toBe(6);
+  // The ACVP subsample exists only for the branches the NIST samples miss, so a regression that narrows it must fail
+  // loudly: nothing else reaches the `S` expansion, which the SIPA profile itself never uses.
+  it('reaches every Q padding length and every S-expansion branch the two sets can produce', () => {
+    const reached = [...NIST_FF1_VECTORS, ...ACVP_FF1_VECTORS].map(vector => {
+      const { b, blocks } = ff1Parameters(vector.radix, vector.pt.length);
+      return { pad: (((-vector.tweak.length / 2 - b - 1) % 16) + 16) % 16, blocks };
+    });
+    expect([...new Set(reached.map(({ pad }) => pad))].sort((a, b) => a - b)).toEqual([...Array(16).keys()]);
+    expect(Math.max(...reached.map(({ blocks }) => blocks))).toBe(6);
   });
 });
 
