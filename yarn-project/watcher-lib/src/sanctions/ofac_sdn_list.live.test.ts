@@ -16,9 +16,8 @@ const LAZARUS_GROUP = EthAddress.fromString('0x098B716B8Aaf21512996dC57EB0615e23
       const response = await fetch(OFAC_SDN_LIST_URL);
       expect(response.ok).toBe(true);
 
-      const { publishDate, addresses } = parseSdnList(await response.text());
+      const { addresses } = parseSdnList(await response.text());
 
-      expect(publishDate).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
       expect(addresses.size).toBeGreaterThanOrEqual(100);
       for (const address of addresses) {
         expect(address).toMatch(/^0x[0-9a-f]{40}$/);

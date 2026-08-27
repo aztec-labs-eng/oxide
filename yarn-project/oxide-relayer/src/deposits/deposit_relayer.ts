@@ -124,13 +124,15 @@ export class DepositRelayer {
       logger: log.createChild('sipa-syncer'),
     });
 
+    const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
+
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
       tokens,
       chainId: config.chainId,
       networkName: l1Net,
-      logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
+      logWindow: logScanWindow,
       logger: log.createChild('deposit-syncer'),
     });
 
@@ -160,7 +162,7 @@ export class DepositRelayer {
           store: config.store,
           tokens,
           lookbackBlocks: config.funderLookbackBlocks ?? DEFAULT_FUNDER_LOOKBACK_BLOCKS,
-          logScanWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
+          logScanWindow,
           predicate: config.predicate,
         }),
         telemetry: config.telemetry,

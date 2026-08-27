@@ -1,0 +1,26 @@
+id: 2026-08-26-006
+session: oxide-sanctions-stack-review-integration-2026-08-26
+found_in:
+  repo: oxide
+  pr: 502
+  ref: yarn-project/oxide-relayer/src/deposits/sipa_screening.ts:88
+summary: A deposit that lands between the funder screen reading the chain tip and the sweep transaction being mined is swept without being screened.
+caught_by: ai-review
+disposition: defer
+disposition_evidence: "TOCTOU is real, not theoretical. `SIPA.sweep(token, ...)` drains the full balance at execution time, with no pinned amount"
+owner: mitchell
+owner_confirmed: false
+severity: causes-rework
+generation:
+  root_cause: capability
+  evidence: The screen reads a block height off chain, and `sweep(token, relayer, subsidyManager)` takes no amount, so the transaction moves whatever balance exists when it is mined rather than the balance that was screened.
+review:
+  ai_caught: true
+  root_cause: process
+  evidence: Closing it needs either an amount pinned into the sweep call or an on-chain gate, both of which are L1 contract changes outside this PR.
+remedy:
+  - type: gate
+    action: Pin the screened amount into the sweep call, or gate the sweep on chain, so a deposit that arrives after the screen cannot ride along.
+    enforceable_by: a case in yarn-project/end-to-end/src/e2e_deposit_relayer_submission.test.ts that funds the SIPA between the screen and the sweep and asserts the late deposit is not moved
+    status: open
+eval_case: false

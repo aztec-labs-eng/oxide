@@ -1,0 +1,26 @@
+id: 2026-08-26-002
+session: oxide-sanctions-stack-review-integration-2026-08-26
+found_in:
+  repo: oxide
+  pr: 502
+  ref: yarn-project/oxide-relayer/src/deposits/sipa_screening.ts:82
+summary: A SIPA funded by a listed address before the scan window, then topped up by a clean address inside it, still passes the funder screen.
+caught_by: ai-review
+disposition: defer
+disposition_evidence: "Scan to the tip, defer on empty (Recommended) ... Residual: dirty at A-8d + clean top-up at A+1 -> non-empty -> passes"
+owner: mitchell
+owner_confirmed: false
+severity: causes-rework
+generation:
+  root_cause: capability
+  evidence: The screen tests whether any found funder is listed. It does not test whether the found funders account for the balance, so one clean inflow satisfies it.
+review:
+  ai_caught: true
+  root_cause: process
+  evidence: The full fix needs the token and balance on SipaAddresses, an interface PR #509 also refactors, so it was deferred rather than landed here.
+remedy:
+  - type: gate
+    action: Return the summed inflow from scanFundersInRange and defer the sweep when that total is below the balance being swept.
+    enforceable_by: a case in yarn-project/oxide-relayer/src/deposits/sipa_screening.test.ts that funds from a listed address outside the window and a clean address inside it, and asserts the sweep defers
+    status: open
+eval_case: false

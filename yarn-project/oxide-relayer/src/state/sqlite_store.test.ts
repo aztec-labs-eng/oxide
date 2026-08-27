@@ -207,6 +207,72 @@ describe('SqliteStateStore', () => {
     });
   });
 
+  it('keeps a set of funders per SIPA and ignores repeats', async () => {
+    await withStore(async store => {
+      const funderA = EthAddress.random();
+      const funderB = EthAddress.random();
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+
+      await store.recordSIPAFunders(KNOWN_SIPA.sipa, [funderA, funderB]);
+      await store.recordSIPAFunders(KNOWN_SIPA.sipa, [funderA]);
+
+      const funders = await store.listSIPAFunders(KNOWN_SIPA.sipa);
+      expect(funders).toHaveLength(2);
+      expect(funders.map(f => f.toString().toLowerCase()).sort()).toEqual(
+        [funderA, funderB].map(f => f.toString().toLowerCase()).sort(),
+      );
+    });
+  });
+
+  it('keeps the funders of one SIPA separate from another', async () => {
+    await withStore(async store => {
+      const other = EthAddress.random();
+      const funder = EthAddress.random();
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+
+      await store.recordSIPAFunders(KNOWN_SIPA.sipa, [funder]);
+
+      await expect(store.listSIPAFunders(other)).resolves.toEqual([]);
+    });
+  });
+
+  it('records how far the funder screen has read, and never moves that mark backwards', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+
+      await store.markSIPAScreenedThrough(KNOWN_SIPA.sipa, 500n);
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ screenedThroughL1Block: 500n });
+
+      await store.markSIPAScreenedThrough(KNOWN_SIPA.sipa, 400n);
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ screenedThroughL1Block: 500n });
+
+      await store.markSIPAScreenedThrough(KNOWN_SIPA.sipa, 900n);
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ screenedThroughL1Block: 900n });
+    });
+  });
+
+  it('keeps the screened mark when the SIPA is re-observed', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 900n });
+      await store.markSIPAScreenedThrough(KNOWN_SIPA.sipa, 950n);
+
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 900n });
+
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ screenedThroughL1Block: 950n });
+    });
+  });
+
+  it('never gives a SIPA recorded without a discovery block a later one', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      // A re-observation must not supply the missing anchor: a late anchor reads a window that can miss the
+      // funding, which turns an unscreenable SIPA into one that passes.
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 1_500n });
+
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: undefined });
+    });
+  });
+
   it('retires a known SIPA: marks it, deletes its pending sweeps, and rejects new ones', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);

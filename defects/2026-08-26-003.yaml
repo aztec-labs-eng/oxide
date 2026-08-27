@@ -1,0 +1,26 @@
+id: 2026-08-26-003
+session: oxide-sanctions-stack-review-integration-2026-08-26
+found_in:
+  repo: oxide
+  pr: 502
+  ref: yarn-project/oxide-relayer/src/state/sqlite_store.ts:232
+summary: A known SIPA row with no discovery block defers its sweep forever and has no operator path back to a screenable state.
+caught_by: ai-review
+disposition: defer
+disposition_evidence: "a cursor replay fills a NULL anchor via COALESCE: fix this one"
+owner: mitchell
+owner_confirmed: false
+severity: causes-rework
+generation:
+  root_cause: process
+  evidence: The migration adds the column but does not backfill it, and no command exists to set an anchor on a row that predates the column.
+review:
+  ai_caught: true
+  root_cause: human
+  evidence: The author scoped the fix to the COALESCE fail-open and did not ask for the remediation path.
+remedy:
+  - type: gate
+    action: Backfill the discovery block at migration, or block rows that have none so they are visibly blocked rather than silently deferred forever.
+    enforceable_by: a case in yarn-project/oxide-relayer/src/state/sqlite_store.test.ts asserting a pre-column row reaches a terminal state after migration
+    status: open
+eval_case: false

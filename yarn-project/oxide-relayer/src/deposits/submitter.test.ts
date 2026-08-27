@@ -918,7 +918,9 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
       const sweepOutcome = jest.fn();
-      const sipaScreener: SipaScreener = { isSanctioned: () => Promise.reject(new UnscreenableSipaError(SIPA)) };
+      const sipaScreener: SipaScreener = {
+        isSanctioned: () => Promise.reject(new UnscreenableSipaError(SIPA, 'no funder was found')),
+      };
 
       const summary = await makeSubmitter(store, {
         l1,

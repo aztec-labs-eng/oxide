@@ -91,10 +91,17 @@ export interface KnownSIPA {
   retiredAt?: Date;
   sipa: EthAddress;
   /**
-   * L1 block observed when this SIPA was first discovered. Funding a SIPA precedes broadcasting it, so this is an
-   * upper bound on the block that funded it, and the fixed anchor for the funder screen's scan range.
+   * L1 block observed when this SIPA was first discovered. It is the fixed start, less the configured lookback, of
+   * the range the funder screen reads. A later observation never supplies it: a late anchor reads a range that can
+   * miss the funding.
    */
   discoveryL1Block?: bigint;
+  /**
+   * Highest L1 block whose transfers into this SIPA the funder screen has read, held back below the tip so a reorg
+   * cannot strand a transfer above it. It is a scan cursor and nothing more: whether a funder is listed is decided
+   * from the sanctions list on each screen, never from this mark.
+   */
+  screenedThroughL1Block?: bigint;
   createdAt?: Date;
   updatedAt?: Date;
   lastBalanceCheckedAt?: Date;
@@ -219,6 +226,12 @@ export interface StateStore {
   findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
   listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;
   markSIPABalanceChecked(sipa: EthAddress, at?: Date): Promise<void>;
+  /** Records how far the funder screen has read this SIPA's transfers. Never moves backwards. */
+  markSIPAScreenedThrough(sipa: EthAddress, block: bigint): Promise<void>;
+  /** Adds funders of a SIPA to the set the screen re-checks against the sanctions list. Repeats are ignored. */
+  recordSIPAFunders(sipa: EthAddress, funders: EthAddress[]): Promise<void>;
+  /** Every address known to have funded a SIPA. */
+  listSIPAFunders(sipa: EthAddress): Promise<EthAddress[]>;
   retireKnownSIPA(sipa: EthAddress): Promise<boolean>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;

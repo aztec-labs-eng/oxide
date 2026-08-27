@@ -1,7 +1,6 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 export interface SdnList {
-  publishDate: string;
   addresses: ReadonlySet<string>;
 }
 
@@ -9,7 +8,6 @@ const EVM_ADDRESS = /^0x[0-9a-f]{40}$/i;
 
 interface SdnDocument {
   sdnList?: {
-    publshInformation?: { Publish_Date?: unknown };
     sdnEntry?: Array<{
       idList?: {
         id?: Array<{ idType?: unknown; idNumber?: unknown }>;
@@ -31,11 +29,6 @@ export function parseSdnList(xml: string): SdnList {
     isArray: (_name, path) => typeof path === 'string' && (path === 'sdnList.sdnEntry' || path.endsWith('.idList.id')),
   }).parse(xml) as SdnDocument;
 
-  const publishDate = document.sdnList?.publshInformation?.Publish_Date;
-  if (typeof publishDate !== 'string' || publishDate.length === 0) {
-    throw new Error('SDN list has no <Publish_Date>');
-  }
-
   const addresses = new Set<string>();
   for (const entry of document.sdnList?.sdnEntry ?? []) {
     for (const id of entry.idList?.id ?? []) {
@@ -50,7 +43,7 @@ export function parseSdnList(xml: string): SdnList {
     }
   }
   if (addresses.size === 0) {
-    throw new Error('SDN list published ' + publishDate + ' has no EVM addresses');
+    throw new Error('SDN list has no EVM addresses');
   }
-  return { publishDate, addresses };
+  return { addresses };
 }
