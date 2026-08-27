@@ -6,7 +6,6 @@ pragma solidity >=0.8.27;
 ///         implementations lives behind this interface, never in `AccountRegistry`: the registry only lists module
 ///         addresses.
 interface ISIPAResolver {
-  /// @notice True when `caller` is a SIPA clone the factory deployed of an implementation this module blesses. The
-  ///         Pool gates `relayedDeposit` on this so only a genuine SIPA can trigger a deposit subsidy.
+  /// @notice True when `caller` is a SIPA clone the factory deployed of an implementation this module blesses.
   function isSIPA(address caller) external view returns (bool);
 }

@@ -18,8 +18,6 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {ISIPAResolver} from "./interfaces/ISIPAResolver.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,8 +51,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose current default resolution module authenticates SIPA clones; the Pool asks that
-  ///         module whether a `relayedDeposit` caller is one.
+  /// @notice The `AccountRegistry` this Pool anchors (`IPoolRegistry`): an intent SIPA reads it off its pinned
+  ///         deposit pool to find the registry's blessed controllers, so a registration only ever reaches the
+  ///         registry the pool binds.
   address public immutable ACCOUNT_REGISTRY;
 
   // ##### SWAP RELATED CONSTANTS #####
@@ -151,9 +150,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
-    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
-    // for more details).
-    _requireSIPACaller();
+    // Open to any caller. The subsidy is a measured, capped gas refund, so no caller is ever paid more than it
+    // burned and there is no farm to gate against (see DepositSubsidyManager.sol).
+    uint256 startGas = gasleft();
     require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
@@ -170,17 +169,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
     }
 
-    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
-  }
-
-  /**
-   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * current default resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
-   */
-  function _requireSIPACaller() private view {
-    ISIPAResolver sipaResolver = ISIPAResolver(AccountRegistry(ACCOUNT_REGISTRY).defaultSIPAResolver());
-    require(sipaResolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer, startGas - gasleft());
   }
 
   /**
@@ -228,18 +217,19 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * @notice Pay the relayer the sender-funded fee plus the manager's subsidy, both in the portal token. The subsidy
-   *         is quoted on the sent token so the manager can price the swap gas a route carries.
+   * @notice Pay the relayer the sender-funded fee plus the manager's subsidy, both in the portal token. `_gasUsed`
+   *         is the gas this deposit measurably consumed, swap included; the manager prices the refund off it.
    */
   function _rewardRelayer(
     address _subsidyManager,
     IERC20 _sentToken,
     IERC20 _depositToken,
     uint256 _fee,
-    address _relayer
+    address _relayer,
+    uint256 _gasUsed
   ) internal {
     uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
-      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
+      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee, _gasUsed);
     if (_fee > 0) {
       _depositToken.safeTransfer(_relayer, _fee);
     }

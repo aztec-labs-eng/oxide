@@ -12,7 +12,6 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 /// @dev DepositSubsidyManager's constructor only reads POOL() and UNDERLYING(); this stands in for a portal whose
 ///      underlying has different decimals than the fixture token.
@@ -44,10 +43,14 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   uint128 internal constant FEE = 1e17; // 0.1 of the 18-dec test token
   int256 internal constant ETH_USD = 2500e8; // Chainlink 8-dec answer
     // At 0.4 gwei basefee, the 8-dec 2500e8 feed and an 18-dec token make the gas leg equal
-    // CHEAPEST_SIPA_SWEEP_GAS * 1e12 exactly.
+    // CREDITED_GAS * 1e12 exactly.
   uint256 internal constant GAS_LEG_UNIT_FEE = 4e8;
-  uint256 internal constant SWEEP_GAS = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS);
-  uint256 internal constant GAS_LEG = SWEEP_GAS * 1e12;
+  /// @dev Measured gas passed into every quote (a plausible Pool measurement for a direct sweep).
+  uint256 internal constant MEASURED_GAS = 149_000;
+  /// @dev Mirrors the manager's credit formula: four fifths of the measurement (EIP-3529 refund discount) plus
+  ///      `MEASURED_GAS_OVERHEAD`.
+  uint256 internal constant CREDITED_GAS = (MEASURED_GAS * 4) / 5 + 25_000;
+  uint256 internal constant GAS_LEG = CREDITED_GAS * 1e12;
 
   function setUp() public virtual override {
     super.setUp();
@@ -193,10 +196,10 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)));
     vm.prank(OWNER);
     sm.setDepositConfig(1e5, type(uint128).max, 1e5); // 0.1 of the 6-dec token
-    token6.mint(address(sm), SWEEP_GAS + 10e6);
+    token6.mint(address(sm), CREDITED_GAS + 10e6);
 
     // Same gas leg as the 18-dec case, scaled to the 6-dec token.
-    assertEq(sm.depositSubsidy(address(portal6), IERC20(address(token6)), 1e5), SWEEP_GAS);
+    assertEq(sm.depositSubsidy(address(portal6), IERC20(address(token6)), 1e5, MEASURED_GAS), CREDITED_GAS);
   }
 
   // ─── depositSubsidy: budget rule (capped at balance) ───
@@ -256,30 +259,28 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenWrongPortal_WhenDepositSubsidyQueried_ThenReverts() external {
     vm.expectRevert(Errors.DepositSubsidyManager__WrongPortal.selector);
-    sm.depositSubsidy(address(0xDEAD), IERC20(address(underlying)), FEE);
+    sm.depositSubsidy(address(0xDEAD), IERC20(address(underlying)), FEE, MEASURED_GAS);
   }
 
-  function test_GivenTokenWithoutSweepGas_WhenDepositSubsidyQueried_ThenZero() external {
+  function test_GivenZeroMeasuredGas_WhenDepositSubsidyQueried_ThenOverheadAloneCredited() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    // The constant allowance is always credited; with fee == approximateMinProfit it is the whole quote.
+    assertEq(sm.depositSubsidy(address(portal), IERC20(address(underlying)), FEE, 0), 25_000 * 1e12);
+  }
+
+  function test_GivenAnySentToken_WhenDepositSubsidyQueried_ThenSameMeasuredQuote() external {
+    // Measurement prices the route, so the sent token does not change the quote.
     vm.fee(GAS_LEG_UNIT_FEE);
     _newSm(address(feed));
     _setDeposit(FEE, type(uint128).max);
     _fund(GAS_LEG + 10e18);
     TestERC20 other = new TestERC20("Other", "OT", address(this));
 
-    assertEq(sm.depositSubsidy(address(portal), IERC20(address(other)), FEE), 0);
-  }
-
-  function test_GivenMainnetSwapRouteToken_WhenDepositSubsidyQueried_ThenHardcodedRouteGasPriced() external {
-    // USDC/USDT match the hardcoded mainnet route gas by address alone — no code needs to live there.
-    vm.fee(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(10e18);
-    IERC20 usdcAddr = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
-    IERC20 usdtAddr = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
-
-    assertEq(sm.depositSubsidy(address(portal), usdcAddr, FEE), 224_000 * 1e12);
-    assertEq(sm.depositSubsidy(address(portal), usdtAddr, FEE), 223_000 * 1e12);
+    assertEq(sm.depositSubsidy(address(portal), IERC20(address(other)), FEE, MEASURED_GAS), GAS_LEG);
   }
 
   // ─── depositSubsidy: price-feed validation (GK-840) ───
@@ -365,6 +366,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {
-    return sm.depositSubsidy(address(portal), IERC20(address(underlying)), _fee);
+    return sm.depositSubsidy(address(portal), IERC20(address(underlying)), _fee, MEASURED_GAS);
   }
 }

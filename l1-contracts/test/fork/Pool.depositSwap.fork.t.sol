@@ -15,6 +15,8 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
+import {Vm} from "forge-std/Vm.sol";
+
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
@@ -23,7 +25,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// @dev Quotes nothing so swap tests against a Portal the base subsidy manager is not pinned to stay independent
 ///      of subsidy configuration.
 contract ZeroSubsidyManager is IDepositSubsidyManager {
-  function depositSubsidy(address, IERC20, uint256) external pure returns (uint256) {
+  function depositSubsidy(address, IERC20, uint256, uint256) external pure returns (uint256) {
     return 0;
   }
 
@@ -108,20 +110,25 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     assertEq(DAI.balanceOf(address(pool)), donation);
   }
 
-  function test_GivenUsdc_WhenDeposited_ThenGasPricedSubsidyPaidInDai() external {
-    // Same pricing setup as the direct-path gas test; USDC draws the manager's hardcoded swap-route gas.
+  function test_GivenUsdc_WhenDeposited_ThenMeasuredSubsidyCoversSwapGas() external {
+    // Same pricing setup as the direct-path gas test: 1 credited gas prices at exactly 1e12 DAI wei, and
+    // fee == approximateMinProfit cancels, so the subsidy is the credited gas cost itself.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = 224_000 * 1e12;
-    deal(address(DAI), address(sm), subsidy);
+    deal(address(DAI), address(sm), 10_000e18);
 
     _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));
+    Vm.Gas memory g = vm.lastCallGas();
+    uint256 burned = uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
 
-    assertEq(DAI.balanceOf(relayer), fee + subsidy);
-    assertEq(DAI.balanceOf(address(sm)), 0);
+    // The measured window includes the 3pool hop (a swap-route sweep costs well over 100k gas), and the refund
+    // still undershoots the sweep's own burn: measured plus the constant allowance never overpays the caller.
+    uint256 subsidy = DAI.balanceOf(relayer) - fee;
+    assertGt(subsidy, 100_000 * 1e12, "swap gas not in the measured window");
+    assertLe(subsidy, burned * 1e12, "refund exceeds the caller's burn");
     assertEq(USDC.balanceOf(relayer), 0);
   }
 
@@ -188,9 +195,8 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     return abi.encode(RECIPIENT);
   }
 
-  /// @dev A factory-deployed deposit SIPA — the only depositor the Pool admits — bound to `_pool` and `_feeStore`.
-  /// A
-  ///      per-SIPA recovery address keeps clone addresses distinct across calls.
+  /// @dev A factory-deployed deposit SIPA bound to `_pool` and `_feeStore`. A per-SIPA recovery address keeps
+  ///      clone addresses distinct across calls.
   function _sipa(address _pool, address _feeStore) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(

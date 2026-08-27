@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {Vm} from "forge-std/Vm.sol";
+
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
@@ -9,13 +11,10 @@ import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
-import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @dev Deposit subsidy manager that grants a fixed top-up and actually pays it out, so the subsidy path can
@@ -27,7 +26,7 @@ contract FundedSubsidyManager is IDepositSubsidyManager {
     SUBSIDY = _subsidy;
   }
 
-  function depositSubsidy(address, IERC20, uint256) external view returns (uint256) {
+  function depositSubsidy(address, IERC20, uint256, uint256) external view returns (uint256) {
     return SUBSIDY;
   }
 
@@ -44,9 +43,8 @@ contract ZeroFeeStore is IDepositFeeStore {
   }
 }
 
-/// @dev Stand-in for a hypothetical second create2 target embedded in the SIPAFactory: right deployer, but not
-///      a clone of the SIPA implementation.
-contract FactoryDeployedNonSIPA {
+/// @dev An arbitrary contract sweeping through the pool: not a SIPA, just approve + deposit in one call.
+contract NonSIPADepositor {
   function deposit(
     IDepositPool _pool,
     IERC20 _token,
@@ -61,14 +59,21 @@ contract FactoryDeployedNonSIPA {
   }
 }
 
-/// @notice Pool's deposit entrypoint: admits only SIPAs the SIPAFactory deployed, deducts the flat fee,
-///         forwards the remainder into the registered Portal, and pays the relayer the sender-funded fee plus a
-///         subsidy-manager-decided top-up — the Pool keeps nothing. Exercises the real `OxidePortal.deposit`
-///         rail end to end.
+/// @notice Pool's deposit entrypoint: permissionless, deducts the flat fee, forwards the remainder into the
+///         registered Portal, and pays the relayer the sender-funded fee plus a subsidy-manager-decided top-up —
+///         the Pool keeps nothing. The subsidy is a measured, capped gas refund, so no caller identity is needed:
+///         whoever calls, the refund stays at or below what the call verifiably burned. Exercises the real
+///         `OxidePortal.deposit` rail end to end.
 contract PoolDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
+  /// @dev Mirrors `DepositSubsidyManager.MEASURED_GAS_OVERHEAD`; the credited refund is four fifths of the
+  ///      measured gas plus this.
+  uint256 internal constant MEASURED_GAS_OVERHEAD = 25_000;
+  /// @dev At 0.4 gwei basefee with the 8-dec 2500e8 feed and an 18-dec token, one credited gas unit prices at
+  ///      exactly 1e12 token units, so gas quantities convert to token amounts by this factor.
+  uint256 internal constant TOKEN_PER_GAS = 1e12;
   DepositFeeStore internal feeStore;
   uint256 internal fee;
 
@@ -127,26 +132,96 @@ contract PoolDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(funded)), 0);
   }
 
-  function test_realSubsidyManagerPaysGasPricedSubsidy() external {
+  // ─── measured, capped subsidy: no caller is refunded more than it burned ───
+
+  function test_realSubsidyManagerRefundsMeasuredGas() external {
     DepositSIPA sipa = _sipa(address(feeStore));
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
-    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 18-dec token makes the gas leg exactly
-    // CHEAPEST_SIPA_SWEEP_GAS * 1e12; +approximateMinProfit − fee cancels at equal values.
-    vm.fee(4e8);
-    MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
-    vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
-    underlying.mint(address(sm), subsidy);
+    DepositSubsidyManager sm = _realManager();
+    underlying.mint(address(sm), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     sipa.sweep(address(underlying), relayer, address(sm), _depositIntent(), "");
+    uint256 burned = _lastCallBurn();
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(relayer), fee + subsidy);
-    assertEq(underlying.balanceOf(address(sm)), 0);
-    assertEq(underlying.balanceOf(address(pool)), 0);
+    // fee == approximateMinProfit cancels, so the subsidy is exactly the credited gas cost: nonzero beyond the
+    // constant allowance (the measured leg fired) and below the sweep's own burn.
+    uint256 subsidy = underlying.balanceOf(relayer) - fee;
+    assertGt(subsidy, MEASURED_GAS_OVERHEAD * TOKEN_PER_GAS, "measured gas leg missing");
+    assertLe(subsidy, burned * TOKEN_PER_GAS, "refund exceeds the caller's burn");
+  }
+
+  function test_subsidyCappedPerDeposit() external {
+    DepositSIPA sipa = _sipa(address(feeStore));
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    // 1000x the unit basefee: the measured cost dwarfs the cap, so the cap is what pays out.
+    vm.fee(4e11);
+    MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
+    uint128 cap = 5e16;
+    vm.prank(OWNER);
+    sm.setDepositConfig(uint128(fee), cap, uint128(fee));
+    underlying.mint(address(sm), DEPOSIT_AMOUNT);
+
+    sipa.sweep(address(underlying), relayer, address(sm), _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(relayer), fee + cap);
+  }
+
+  function test_directCallerGetsRefundBelowItsBurn() external {
+    DepositSubsidyManager sm = _realManager();
+    underlying.mint(address(sm), DEPOSIT_AMOUNT);
+    underlying.mint(address(this), DEPOSIT_AMOUNT);
+    underlying.approve(address(pool), type(uint256).max);
+
+    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(sm), address(feeStore));
+    uint256 burned = _lastCallBurn();
+
+    // The deposit landed and the direct caller's relayer was refunded strictly less than the call burned: the
+    // measurement window plus the constant allowance undershoots the full frame, so sweeping cannot profit.
+    uint256 subsidy = underlying.balanceOf(relayer) - fee;
+    assertGt(subsidy, 0);
+    assertLe(subsidy, burned * TOKEN_PER_GAS, "refund exceeds the caller's burn");
+  }
+
+  function test_contractCallerNeverRefundedMoreThanItSpends() external {
+    NonSIPADepositor depositor = new NonSIPADepositor();
+    DepositSubsidyManager sm = _realManager();
+    underlying.mint(address(sm), DEPOSIT_AMOUNT);
+    underlying.mint(address(depositor), DEPOSIT_AMOUNT);
+
+    depositor.deposit(
+      IDepositPool(address(pool)),
+      IERC20(address(underlying)),
+      relayer,
+      DEPOSIT_AMOUNT,
+      RECIPIENT_HASH,
+      address(sm),
+      address(feeStore)
+    );
+    uint256 burned = _lastCallBurn();
+
+    uint256 subsidy = underlying.balanceOf(relayer) - fee;
+    assertGt(subsidy, 0);
+    assertLe(subsidy, burned * TOKEN_PER_GAS, "refund exceeds the caller's burn");
+  }
+
+  function test_EOACallerCanDeposit() external {
+    address eoa = makeAddr("eoa");
+    underlying.mint(eoa, DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    vm.startPrank(eoa);
+    underlying.approve(address(pool), type(uint256).max);
+
+    pool.relayedDeposit(
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+    );
+    vm.stopPrank();
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
+    // The unconfigured fixture manager grants no subsidy; the sender-funded fee still pays the relayer.
+    assertEq(underlying.balanceOf(relayer), fee);
   }
 
   function test_revertsWithoutSubsidyManager() external {
@@ -190,76 +265,6 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(other), relayer, address(depositSubsidyManager), _depositIntent(), "");
   }
 
-  // ─── only a factory-deployed SIPA may deposit ───
-
-  function test_revertsForCallerThatIsNotASIPA() external {
-    underlying.mint(address(this), DEPOSIT_AMOUNT);
-    underlying.approve(address(pool), type(uint256).max);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
-    pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
-    );
-  }
-
-  /// @dev An impostor picks its own code but not its own address: a byte-identical clone from another deployer
-  ///      lands somewhere else, which is why re-deriving the address from the caller's code cannot be faked.
-  function test_revertsForIdenticalCloneNotDeployedByTheFactory() external {
-    bytes memory args = abi.encode(
-      SIPABase.Args({
-        intentHash: keccak256(_depositIntent()),
-        recoveryAddress: makeAddr("recovery"),
-        rollupVersion: ROLLUP_VERSION,
-        depositPool: IDepositPool(address(pool)),
-        depositFeeStore: address(feeStore),
-        resweepable: true
-      })
-    );
-    DepositSIPA impostor = DepositSIPA(
-      Clones.cloneDeterministicWithImmutableArgs(sipaFactory.depositSIPAImplementation(), args, bytes32(0))
-    );
-    underlying.mint(address(impostor), DEPOSIT_AMOUNT);
-
-    assertEq(address(impostor).code, address(_sipa(address(feeStore))).code, "clone code must be identical");
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(impostor)));
-    impostor.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
-  }
-
-  function test_revertsForEOACaller() external {
-    address eoa = makeAddr("eoa");
-    underlying.mint(eoa, DEPOSIT_AMOUNT);
-    vm.startPrank(eoa);
-    underlying.approve(address(pool), type(uint256).max);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
-    pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
-    );
-    vm.stopPrank();
-  }
-
-  /// @dev The factory as deployer is not enough: the caller's address is re-derived from the SIPA implementation
-  ///      and the args in the caller's own code, so a factory create2 deployment of any other code is rejected.
-  function test_revertsForFactoryDeployedNonSIPAContract() external {
-    bytes memory code = type(FactoryDeployedNonSIPA).runtimeCode;
-    bytes memory initCode = abi.encodePacked(hex"61", uint16(code.length), hex"3d81600a3d39f3", code);
-    address caller = Create2.computeAddress(bytes32(0), keccak256(initCode), address(sipaFactory));
-    vm.etch(caller, code);
-    underlying.mint(caller, DEPOSIT_AMOUNT);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, caller));
-    FactoryDeployedNonSIPA(caller)
-      .deposit(
-        IDepositPool(address(pool)),
-        IERC20(address(underlying)),
-        relayer,
-        DEPOSIT_AMOUNT,
-        RECIPIENT_HASH,
-        address(depositSubsidyManager),
-        address(feeStore)
-      );
-  }
-
   function test_rollupVersionMatchesPinnedRollup() external view {
     assertEq(pool.rollupVersion(), ROLLUP_VERSION);
   }
@@ -267,6 +272,24 @@ contract PoolDepositTest is OxidePortalBase {
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
   function _depositIntent() internal pure returns (bytes memory) {
     return abi.encode(RECIPIENT_HASH);
+  }
+
+  /// @dev Production manager at the unit-price setup (see `TOKEN_PER_GAS`), configured with
+  ///      fee == approximateMinProfit == minFee so the quote is exactly the credited gas cost.
+  function _realManager() internal returns (DepositSubsidyManager) {
+    vm.fee(4e8);
+    MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
+    vm.prank(OWNER);
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
+    return sm;
+  }
+
+  /// @dev Net gas the test's last external call burned (frame gas minus realized refunds); the caller's real spend
+  ///      also includes intrinsic and calldata gas on top, so this is a strict bound for refund checks.
+  function _lastCallBurn() internal view returns (uint256) {
+    Vm.Gas memory g = vm.lastCallGas();
+    return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }
 
   /// @dev A factory-deployed deposit SIPA bound to `_feeStore`. Distinct fee stores yield distinct clone addresses,
