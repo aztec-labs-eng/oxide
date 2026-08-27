@@ -110,7 +110,7 @@ The factory pins portal bytecode, so a portal code change is a new **PortalFacto
 
 **Portal deployment.** Is `deployPortal` permissioned? Can anyone deploy new portals? Just us?
 
-**Revocation and notes.** Wallets check the signer of every note against the allow-list, so revoking a PCR0 makes every note that image ever signed unspendable, across all tokens. Do we want revocation at all, and how do we bound it?
+**Revocation and notes.** Wallets check the signer of every note against the allow-list, so revoking a PCR0 makes every note that image ever signed unspendable, across all tokens. Do we want revocation at all, and how do we bound it? One option: notes created before the revocation stay valid, only notes created after it are rejected.
 
 **Freeze.** Today the owner can force a freeze, even though we renounce ownership immediately. Do we want portals to have an owner at all? Should freeze only happen on a rollup migration?
 
