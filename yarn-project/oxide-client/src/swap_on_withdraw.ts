@@ -9,15 +9,15 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
-import type { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import type { L1OperationBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 
-import { broadcastL1Operation } from './broadcaster.js';
+import { broadcastL1Operation } from './broadcaster_calls.js';
 import type { Operation } from './l2_operations.js';
 
 export interface SwapOnWithdrawArgs {
-  broadcaster: SIPABroadcasterContract;
+  broadcaster: L1OperationBroadcaster;
   swapEscrowFactory: EthAddress;
   /** The withdrawn L1 token — the escrow's swap input and the relayer's payout token. */
   dai: EthAddress;

@@ -1,4 +1,6 @@
+import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
   L1_OPERATION_CALLDATA_FIELDS_16K,
@@ -22,6 +24,23 @@ export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_128k', fields: L1_OPERATION_CALLDATA_FIELDS_128K },
 ] as const;
 export type L1OperationBroadcastTier = (typeof L1_OPERATION_BROADCAST_TIERS)[number];
+
+/**
+ * The slice of the SIPABroadcaster bindings that broadcasting an L1 operation uses: one method per size
+ * tier above. Structural, so clients that do not load the generated `@oxide/noir-contracts.js` bindings
+ * can supply their own. The generated contract satisfies this type — asserted at compile time in
+ * oxide-client's `broadcaster.ts`.
+ */
+export interface L1OperationBroadcaster {
+  methods: {
+    [M in L1OperationBroadcastTier['method']]: (
+      target: EthAddress,
+      payoutToken: EthAddress,
+      bytesLen: number,
+      fields: Fr[],
+    ) => ContractFunctionInteraction;
+  };
+}
 
 /** An Ethereum tx's maximum calldata; the 128k tier is sized to carry exactly this. */
 export const MAX_L1_OPERATION_CALLDATA_BYTES = 128 * 1024;
