@@ -46,7 +46,7 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(u.rollupVersion, ROLLUP_VERSION);
     assertEq(u.publicKey.x, G_X);
     assertEq(u.publicKey.y, G_Y);
-    assertEq(u.resolver, nameResolver);
+    assertEq(u.resolverOperator, resolverOperatorAddr);
 
     // Fee went to the beneficiary; the remainder bridged; the relayer got the deposit fee; nothing lingered in SIPA.
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
@@ -137,7 +137,7 @@ contract RegisterTest is RegistrationTestBase {
       defaultOwner,
       AccountRegistry.K1Point(G_X, G_Y),
       keccak256("attacker-l2"),
-      nameResolver,
+      resolverOperatorAddr,
       ROLLUP_VERSION,
       DEFAULT_BENEFICIARY_ID
     );
@@ -157,7 +157,7 @@ contract RegisterTest is RegistrationTestBase {
       defaultOwner,
       AccountRegistry.K1Point(G_X, G_Y),
       keccak256("attacker-l2"),
-      nameResolver,
+      resolverOperatorAddr,
       ROLLUP_VERSION,
       DEFAULT_BENEFICIARY_ID
     );
@@ -484,7 +484,7 @@ contract RegisterTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -544,7 +544,7 @@ contract RegisterTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -559,7 +559,13 @@ contract RegisterTest is RegistrationTestBase {
   function test_unallowlistedBeneficiaryReverts() external {
     uint256 badId = 999; // never added to the allowlist
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, badId
+      NAME_HASH,
+      defaultOwner,
+      AccountRegistry.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      badId
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -577,7 +583,7 @@ contract RegisterTest is RegistrationTestBase {
     vm.prank(regDomainOwner);
     uint256 id2 = registrationController.addBeneficiary(makeAddr("funder2"));
     bytes memory swapped = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id2
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id2
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());

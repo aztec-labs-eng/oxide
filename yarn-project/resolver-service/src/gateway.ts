@@ -90,7 +90,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolver }, block] = await Promise.all([
+  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
     readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
@@ -128,8 +128,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
         intentHash,
         recoveryAddress.toString(),
         user.rollupVersion,
-        resolver.depositPool,
-        resolver.depositFeeStore,
+        resolverOperator.depositPool,
+        resolverOperator.depositFeeStore,
         true, // CCIP resolutions always produce resweepable SIPAs.
       ),
     ),
@@ -141,8 +141,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     recoveryAddress,
     recipientL2Address: user.l2Address,
     rollupVersion: user.rollupVersion,
-    depositPool: EthAddress.fromString(resolver.depositPool),
-    depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
+    depositPool: EthAddress.fromString(resolverOperator.depositPool),
+    depositFeeStore: EthAddress.fromString(resolverOperator.depositFeeStore),
     sipa: EthAddress.fromString(sipa),
     day,
     nonce,

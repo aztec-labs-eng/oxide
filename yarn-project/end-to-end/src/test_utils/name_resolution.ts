@@ -11,7 +11,7 @@ import {
   deployContract,
   deployMockDepositPool,
   deployResolverVerifierAndZkTranscriptLib,
-  resolverSignup,
+  resolverOperatorSignup,
   userSignup,
 } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
@@ -52,10 +52,10 @@ export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
   0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn,
   32,
 );
-export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
+export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
-export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
+export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
@@ -96,10 +96,10 @@ export async function deployResolverStack(params: {
 }
 
 /**
- * Registers the resolver (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. The user is keyed by
+ * Registers the resolver operator (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. The user is keyed by
  * its own address; the domain owner authorizes that address to claim the name.
  */
-export async function registerResolverAndUser(params: {
+export async function registerResolverOperatorAndUser(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
@@ -113,9 +113,9 @@ export async function registerResolverAndUser(params: {
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, userWallet, registryAddress } = params;
 
-  await resolverSignup(deployerWallet, publicClient, registryAddress, {
-    publicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
-    l2Address: RESOLVER_L2_ADDRESS.toString() as Hex,
+  await resolverOperatorSignup(deployerWallet, publicClient, registryAddress, {
+    publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+    l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     depositPool: params.depositPoolAddress,
     depositFeeStore: params.depositFeeStoreAddress,
@@ -126,7 +126,7 @@ export async function registerResolverAndUser(params: {
     l2Address: USER_L2_ADDRESS.toString() as Hex,
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
-    resolver: deployer.address,
+    resolverOperator: deployer.address,
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
   const domainNonce = 1n;

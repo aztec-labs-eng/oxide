@@ -81,7 +81,7 @@ interface DeployedDepositL1 {
   depositPool: Address;
   depositFeeStore: Address;
   portal: Address;
-  resolver: Address;
+  resolverOperator: Address;
   depositSubsidyManager: Address;
 }
 
@@ -159,7 +159,7 @@ describe('e2e_deposit_relayer_submission', () => {
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: statePath },
           resolverScope: 'allowlist',
-          resolverAllowlist: [EthAddress.fromString(l1.resolver)],
+          resolverAllowlist: [EthAddress.fromString(l1.resolverOperator)],
           workerId: 'e2e-deposit-relayer',
           leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
@@ -511,7 +511,7 @@ async function deployDepositL1(
     await l1Client.writeContract({
       address: registry,
       abi: AccountRegistryAbi,
-      functionName: 'resolverSignup',
+      functionName: 'resolverOperatorSignup',
       args: [
         {
           publicKey: SECP256K1_G,
@@ -531,7 +531,7 @@ async function deployDepositL1(
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
-    resolver: l1Client.account.address,
+    resolverOperator: l1Client.account.address,
     depositSubsidyManager,
   };
 }

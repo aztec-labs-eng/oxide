@@ -20,14 +20,14 @@ export type UserArg = {
   l2Address: Hex;
   rollupVersion: bigint;
   publicKey: K1PointArg;
-  resolver: Address;
+  resolverOperator: Address;
 };
 export type DomainAuthArg = {
   nonce: bigint;
   deadline: bigint;
   signature: Hex;
 };
-export type ResolverSignupArg = {
+export type ResolverOperatorSignupArg = {
   publicKey: K1PointArg;
   l2Address: Hex;
   url: string;
@@ -103,8 +103,12 @@ export function encodeUpdateUserPublicKey(publicKey: K1PointArg): Hex {
   });
 }
 
-export function encodeUpdateUserResolver(resolver: Address): Hex {
-  return encodeFunctionData({ abi: AccountRegistryAbi as any, functionName: 'updateUserResolver', args: [resolver] });
+export function encodeUpdateUserResolverOperator(resolverOperator: Address): Hex {
+  return encodeFunctionData({
+    abi: AccountRegistryAbi as any,
+    functionName: 'updateUserResolverOperator',
+    args: [resolverOperator],
+  });
 }
 
 export function encodeResolve(name: Hex, data: Hex): Hex {
@@ -242,37 +246,37 @@ export async function readUserAddress(
   } as any)) as Address;
 }
 
-export async function readResolver(
+export async function readResolverOperator(
   publicClient: PublicClient,
   accountRegistry: Address,
-  resolver: Address,
-): Promise<ResolverSignupArg> {
+  resolverOperator: Address,
+): Promise<ResolverOperatorSignupArg> {
   const [publicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'resolvers',
-    args: [resolver],
+    functionName: 'resolverOperators',
+    args: [resolverOperator],
   } as any)) as [K1PointArg, Hex, string, Address, Address];
   return { publicKey, l2Address, url, depositPool, depositFeeStore };
 }
 
-export async function resolverSignup(
+export async function resolverOperatorSignup(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
-  resolver: ResolverSignupArg,
+  resolverOperator: ResolverOperatorSignupArg,
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'resolverSignup',
-    args: [resolver],
+    functionName: 'resolverOperatorSignup',
+    args: [resolverOperator],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Set the caller's resolver record `l2Address`
-export async function updateResolverL2Address(
+/// Set the caller's resolver-operator record `l2Address`
+export async function updateResolverOperatorL2Address(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
@@ -281,14 +285,14 @@ export async function updateResolverL2Address(
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'updateResolverL2Address',
+    functionName: 'updateResolverOperatorL2Address',
     args: [l2Address],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Set the caller's resolver record `url` — the EIP-3668 CCIP gateway template senders are sent to.
-export async function updateResolverUrl(
+/// Set the caller's resolver-operator record `url` — the EIP-3668 CCIP gateway template senders are sent to.
+export async function updateResolverOperatorUrl(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
@@ -297,14 +301,14 @@ export async function updateResolverUrl(
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'updateResolverURL',
+    functionName: 'updateResolverOperatorURL',
     args: [url],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Re-point the caller's resolver record at `depositPool`.
-export async function updateResolverDepositPool(
+/// Re-point the caller's resolver-operator record at `depositPool`.
+export async function updateResolverOperatorDepositPool(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
@@ -313,7 +317,7 @@ export async function updateResolverDepositPool(
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'updateResolverDepositPool',
+    functionName: 'updateResolverOperatorDepositPool',
     args: [depositPool],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });

@@ -20,7 +20,7 @@ contract UserSignupTest is AccountRegistryTestBase {
     assertEq(stored.rollupVersion, ROLLUP_VERSION);
     assertEq(stored.publicKey.x, USER_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, USER_PUBLIC_KEY_Y);
-    assertEq(stored.resolver, resolverAddr);
+    assertEq(stored.resolverOperator, resolverOperatorAddr);
 
     assertEq(registry.userByNameHash(NAME_HASH), userAddr);
   }
@@ -42,7 +42,7 @@ contract UserSignupTest is AccountRegistryTestBase {
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserPublicKeyChange(userAddr, AccountRegistry.K1Point(0, 0), user.publicKey);
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserResolverChange(userAddr, address(0), resolverAddr);
+    emit AccountRegistry.UserResolverOperatorChange(userAddr, address(0), resolverOperatorAddr);
 
     vm.prank(userAddr);
     registry.userSignup(user, domainAuth);

@@ -4,10 +4,10 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import {
-  readResolver,
-  updateResolverDepositPool,
-  updateResolverL2Address,
-  updateResolverUrl,
+  readResolverOperator,
+  updateResolverOperatorDepositPool,
+  updateResolverOperatorL2Address,
+  updateResolverOperatorUrl,
 } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
@@ -78,7 +78,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
 
-  const record = await readResolver(publicClient, registry as Address, owner.address);
+  const record = await readResolverOperator(publicClient, registry as Address, owner.address);
   if (!record.url) {
     throw new Error(`no resolver record for ${owner.address} — run the deployment-env 03-resolver-signup step first.`);
   }
@@ -87,7 +87,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(`Resolver record already points at pool ${pool}.`);
   } else {
     console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${pool}`);
-    await updateResolverDepositPool(wallet, publicClient, registry as Address, pool as Address);
+    await updateResolverOperatorDepositPool(wallet, publicClient, registry as Address, pool as Address);
     console.error('Re-point confirmed.');
   }
 
@@ -96,7 +96,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(`Resolver record already points at L2 address ${l2Account.address}.`);
   } else {
     console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${l2Account.address}`);
-    await updateResolverL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
+    await updateResolverOperatorL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
     console.error('L2 address update confirmed.');
   }
 
@@ -133,7 +133,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(`Resolver record already points at ${url}.`);
   } else {
     console.error(`Setting resolver ${owner.address} URL ${record.url} -> ${url}`);
-    await updateResolverUrl(wallet, publicClient, registry as Address, url);
+    await updateResolverOperatorUrl(wallet, publicClient, registry as Address, url);
     console.error('URL update confirmed.');
   }
 

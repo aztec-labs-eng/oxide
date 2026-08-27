@@ -22,13 +22,14 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   // Errors
   // ---------------------------------------------------------------------------
 
-  /// @notice EIP-3668: directs the client to the user's resolver URL, then back to `resolveWithProof`.
+  /// @notice EIP-3668: directs the client to the CCIP gateway URL stored in the user's resolver-operator record, then
+  ///         back to `resolveWithProof`.
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
   // ---------------------------------------------------------------------------
   // Events
   // ---------------------------------------------------------------------------
-  // Granular, field-level change events: every mutation to a user/resolver record emits the
+  // Granular, field-level change events: every mutation to a user/resolver-operator record emits the
   // affected field's old and new value, so the full record can be reconstructed from
   // logs alone. At creation the "old" value is the zero value for that field.
 
@@ -46,19 +47,23 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   );
 
   event UserPublicKeyChange(address indexed userAddress, K1Point oldPublicKey, K1Point newPublicKey);
-  event UserResolverChange(address indexed userAddress, address oldResolver, address newResolver);
+  event UserResolverOperatorChange(
+    address indexed userAddress, address oldResolverOperator, address newResolverOperator
+  );
 
-  // Resolver records are keyed by the resolver's own address (`msg.sender`); same granular,
+  // Resolver-operator records are keyed by the operator's own address (`msg.sender`); same granular,
   // field-level change convention as the user events above.
 
-  event ResolverSignup(address indexed resolver);
-  event ResolverL2AddressChange(address indexed resolver, bytes32 oldL2Address, bytes32 newL2Address);
-  event ResolverURLChange(address indexed resolver, string oldUrl, string newUrl);
-  event ResolverDepositPoolChange(address indexed resolver, IDepositPool oldDepositPool, IDepositPool newDepositPool);
-  event ResolverDepositFeeStoreChange(
-    address indexed resolver, IDepositFeeStore oldDepositFeeStore, IDepositFeeStore newDepositFeeStore
+  event ResolverOperatorSignup(address indexed resolverOperator);
+  event ResolverOperatorL2AddressChange(address indexed resolverOperator, bytes32 oldL2Address, bytes32 newL2Address);
+  event ResolverOperatorURLChange(address indexed resolverOperator, string oldUrl, string newUrl);
+  event ResolverOperatorDepositPoolChange(
+    address indexed resolverOperator, IDepositPool oldDepositPool, IDepositPool newDepositPool
   );
-  event ResolverPublicKeyChange(address indexed resolver, K1Point oldPublicKey, K1Point newPublicKey);
+  event ResolverOperatorDepositFeeStoreChange(
+    address indexed resolverOperator, IDepositFeeStore oldDepositFeeStore, IDepositFeeStore newDepositFeeStore
+  );
+  event ResolverOperatorPublicKeyChange(address indexed resolverOperator, K1Point oldPublicKey, K1Point newPublicKey);
 
   // ---------------------------------------------------------------------------
   // Types and constants
@@ -92,13 +97,13 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     bytes32 l2Address;
     uint256 rollupVersion; // updated in tandem with l2Address
     K1Point publicKey;
-    address resolver;
+    address resolverOperator;
   }
 
-  struct Resolver {
+  struct ResolverOperator {
     K1Point publicKey;
-    bytes32 l2Address; // L2 account the resolver broadcasts SIPA notes from
-    string url;
+    bytes32 l2Address; // L2 account the resolver operator broadcasts SIPA notes from
+    string url; // CCIP gateway URL of the operator's resolver service
     IDepositPool depositPool;
     IDepositFeeStore depositFeeStore;
   }
@@ -122,8 +127,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
 
   mapping(address => User) public users; // account address => User
   mapping(bytes32 => address) public userByNameHash; // nameHash => account address
-  mapping(address => Resolver) public resolvers;
-  address[] private resolverAddresses;
+  mapping(address => ResolverOperator) public resolverOperators;
+  address[] private resolverOperatorAddresses;
   // Domain-owner authorization nonces
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
@@ -234,33 +239,35 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   // CCIP resolution (ENSIP-10 + EIP-3668)
   // ---------------------------------------------------------------------------
 
-  /// @dev Loads the user and resolver records backing `nameHash`, reverting if the name is not
-  ///      registered, the user's resolver has no record, or the resolver's deposit pool serves a
+  /// @dev Loads the user and resolver-operator records backing `nameHash`, reverting if the name is not
+  ///      registered, the user's resolver operator has no record, or the operator's deposit pool serves a
   ///      different rollup version than the user.
   function _loadResolutionRecords(bytes32 nameHash)
     internal
     view
-    returns (User storage user, Resolver storage resolver)
+    returns (User storage user, ResolverOperator storage resolverOperator)
   {
     user = users[userByNameHash[nameHash]];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
 
-    resolver = resolvers[user.resolver];
-    if (bytes(resolver.url).length == 0) revert Errors.AccountRegistry__ResolverNotFound(user.resolver);
+    resolverOperator = resolverOperators[user.resolverOperator];
+    if (bytes(resolverOperator.url).length == 0) {
+      revert Errors.AccountRegistry__ResolverOperatorNotFound(user.resolverOperator);
+    }
 
-    uint256 resolverVersion = resolver.depositPool.rollupVersion();
-    if (resolverVersion != user.rollupVersion) {
-      revert Errors.AccountRegistry__RollupVersionMismatch(resolverVersion, user.rollupVersion);
+    uint256 resolverOperatorVersion = resolverOperator.depositPool.rollupVersion();
+    if (resolverOperatorVersion != user.rollupVersion) {
+      revert Errors.AccountRegistry__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
     }
   }
 
   /// @inheritdoc IExtendedResolver
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     bytes32 nameHash = _extractNameHash(data);
-    (, Resolver storage resolver) = _loadResolutionRecords(nameHash);
+    (, ResolverOperator storage resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
-    urls[0] = resolver.url;
+    urls[0] = resolverOperator.url;
 
     bytes memory callData = abi.encodeWithSelector(AccountRegistry.resolve.selector, name, data);
     revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
@@ -283,7 +290,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   /// @notice EIP-3668 callback: verify the resolver's proof and return the SIPA.
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     bytes32 nameHash = abi.decode(extraData, (bytes32));
-    (User storage user, Resolver storage resolver) = _loadResolutionRecords(nameHash);
+    (User storage user, ResolverOperator storage resolverOperator) = _loadResolutionRecords(nameHash);
 
     (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
       abi.decode(response, (bytes, bytes32[], address));
@@ -304,8 +311,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     if (!_samePoint(resolution.userPublicKey, user.publicKey) || resolution.userL2Address != user.l2Address) {
       revert Errors.AccountRegistry__UserRecordMismatch();
     }
-    if (!_samePoint(resolution.resolverPublicKey, resolver.publicKey)) {
-      revert Errors.AccountRegistry__ResolverRecordMismatch();
+    if (!_samePoint(resolution.resolverPublicKey, resolverOperator.publicKey)) {
+      revert Errors.AccountRegistry__ResolverOperatorRecordMismatch();
     }
 
     address sipa = SIPAFactory.computeSIPA(
@@ -314,8 +321,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
       keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
-      address(resolver.depositPool),
-      address(resolver.depositFeeStore),
+      address(resolverOperator.depositPool),
+      address(resolverOperator.depositFeeStore),
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
       true
@@ -448,8 +455,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   // ---------------------------------------------------------------------------
 
   /// @dev The full record a registration SIPA commits to as its `intentHash`, ABI-encoded as `registrationData` in
-  ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolver`) lets the name
-  ///      resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
+  ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolverOperator`) lets the
+  /// name resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
   ///      `recipientCommitment` are payment-routing fields `RegistrationController` reads (the fee beneficiary and the
   /// L2 remainder recipient); the registry decodes the whole record for one shared layout but writes only the
   ///      routing keys.
@@ -458,7 +465,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     address owner;
     K1Point publicKey;
     bytes32 l2Address;
-    address resolver;
+    address resolverOperator;
     uint256 rollupVersion;
     uint256 beneficiaryId;
     bytes32 recipientCommitment;
@@ -520,7 +527,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
       l2Address: r.l2Address,
       rollupVersion: r.rollupVersion,
       publicKey: r.publicKey,
-      resolver: r.resolver
+      resolverOperator: r.resolverOperator
     });
     userByNameHash[r.nameHash] = r.owner;
 
@@ -528,7 +535,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     emit UserNameHashChange(r.owner, 0, r.nameHash);
     emit UserL2AddressChange(r.owner, 0, r.l2Address, 0, r.rollupVersion);
     emit UserPublicKeyChange(r.owner, K1Point(0, 0), r.publicKey);
-    emit UserResolverChange(r.owner, address(0), r.resolver);
+    emit UserResolverOperatorChange(r.owner, address(0), r.resolverOperator);
   }
 
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the
@@ -548,7 +555,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     emit UserNameHashChange(msg.sender, 0, user.nameHash);
     emit UserL2AddressChange(msg.sender, 0, user.l2Address, 0, user.rollupVersion);
     emit UserPublicKeyChange(msg.sender, K1Point(0, 0), user.publicKey);
-    emit UserResolverChange(msg.sender, address(0), user.resolver);
+    emit UserResolverOperatorChange(msg.sender, address(0), user.resolverOperator);
   }
 
   function getUser(address userAddress) external view returns (User memory) {
@@ -591,118 +598,123 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     user.publicKey = publicKey;
   }
 
-  /// @notice Updates the caller's resolver.
-  function updateUserResolver(address resolver) external {
+  /// @notice Updates the caller's resolver operator.
+  function updateUserResolverOperator(address resolverOperator) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
-    emit UserResolverChange(msg.sender, user.resolver, resolver);
-    user.resolver = resolver;
+    emit UserResolverOperatorChange(msg.sender, user.resolverOperator, resolverOperator);
+    user.resolverOperator = resolverOperator;
   }
 
   // ---------------------------------------------------------------------------
-  // Resolver entry management
+  // Resolver-operator entry management
   // ---------------------------------------------------------------------------
 
-  function resolverSignup(Resolver calldata resolver) external {
-    if (bytes(resolver.url).length == 0) {
-      revert Errors.AccountRegistry__EmptyResolverURL();
+  function resolverOperatorSignup(ResolverOperator calldata resolverOperator) external {
+    if (bytes(resolverOperator.url).length == 0) {
+      revert Errors.AccountRegistry__EmptyResolverOperatorURL();
     }
 
-    if (bytes(resolvers[msg.sender].url).length != 0) {
-      revert Errors.AccountRegistry__ResolverAlreadyExists(msg.sender);
+    if (bytes(resolverOperators[msg.sender].url).length != 0) {
+      revert Errors.AccountRegistry__ResolverOperatorAlreadyExists(msg.sender);
     }
 
-    if (address(resolver.depositPool) == address(0)) {
+    if (address(resolverOperator.depositPool) == address(0)) {
       revert Errors.AccountRegistry__EmptyDepositPool();
     }
 
-    if (address(resolver.depositFeeStore) == address(0)) {
+    if (address(resolverOperator.depositFeeStore) == address(0)) {
       revert Errors.AccountRegistry__EmptyDepositFeeStore();
     }
 
-    if (resolver.l2Address == bytes32(0)) {
-      revert Errors.AccountRegistry__EmptyResolverL2Address();
+    if (resolverOperator.l2Address == bytes32(0)) {
+      revert Errors.AccountRegistry__EmptyResolverOperatorL2Address();
     }
 
-    _isValidPublicKey(resolver.publicKey);
+    _isValidPublicKey(resolverOperator.publicKey);
 
-    resolvers[msg.sender] = resolver;
-    resolverAddresses.push(msg.sender);
+    resolverOperators[msg.sender] = resolverOperator;
+    resolverOperatorAddresses.push(msg.sender);
 
-    emit ResolverSignup(msg.sender);
-    emit ResolverL2AddressChange(msg.sender, 0, resolver.l2Address);
-    emit ResolverURLChange(msg.sender, "", resolver.url);
-    emit ResolverDepositPoolChange(msg.sender, IDepositPool(address(0)), resolver.depositPool);
-    emit ResolverDepositFeeStoreChange(msg.sender, IDepositFeeStore(address(0)), resolver.depositFeeStore);
-    emit ResolverPublicKeyChange(msg.sender, K1Point(0, 0), resolver.publicKey);
+    emit ResolverOperatorSignup(msg.sender);
+    emit ResolverOperatorL2AddressChange(msg.sender, 0, resolverOperator.l2Address);
+    emit ResolverOperatorURLChange(msg.sender, "", resolverOperator.url);
+    emit ResolverOperatorDepositPoolChange(msg.sender, IDepositPool(address(0)), resolverOperator.depositPool);
+    emit ResolverOperatorDepositFeeStoreChange(
+      msg.sender, IDepositFeeStore(address(0)), resolverOperator.depositFeeStore
+    );
+    emit ResolverOperatorPublicKeyChange(msg.sender, K1Point(0, 0), resolverOperator.publicKey);
   }
 
-  function getResolver(address resolver) external view returns (Resolver memory) {
-    return resolvers[resolver];
+  function getResolverOperator(address resolverOperator) external view returns (ResolverOperator memory) {
+    return resolverOperators[resolverOperator];
   }
 
-  function getResolvers() external view returns (address[] memory) {
-    return resolverAddresses;
+  function getResolverOperators() external view returns (address[] memory) {
+    return resolverOperatorAddresses;
   }
 
-  /// @dev Resolver records are keyed by `msg.sender`; a non-empty URL marks an existing record
+  /// @dev Resolver-operator records are keyed by `msg.sender`; a non-empty URL marks an existing record
   ///      (every signup sets one). Reverts if the caller has not signed up.
-  modifier onlyRegisteredResolver() {
-    if (bytes(resolvers[msg.sender].url).length == 0) {
-      revert Errors.AccountRegistry__ResolverNotFound(msg.sender);
+  modifier onlyRegisteredResolverOperator() {
+    if (bytes(resolverOperators[msg.sender].url).length == 0) {
+      revert Errors.AccountRegistry__ResolverOperatorNotFound(msg.sender);
     }
     _;
   }
 
-  /// @notice Updates the calling resolver's gateway URL.
-  function updateResolverURL(string calldata url) external onlyRegisteredResolver {
+  /// @notice Updates the calling resolver operator's gateway URL.
+  function updateResolverOperatorURL(string calldata url) external onlyRegisteredResolverOperator {
     if (bytes(url).length == 0) {
-      revert Errors.AccountRegistry__EmptyResolverURL();
+      revert Errors.AccountRegistry__EmptyResolverOperatorURL();
     }
 
-    Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverURLChange(msg.sender, resolver.url, url);
-    resolver.url = url;
+    ResolverOperator storage resolverOperator = resolverOperators[msg.sender];
+    emit ResolverOperatorURLChange(msg.sender, resolverOperator.url, url);
+    resolverOperator.url = url;
   }
 
-  /// @notice Updates the calling resolver's L2 broadcasting account.
-  function updateResolverL2Address(bytes32 l2Address) external onlyRegisteredResolver {
+  /// @notice Updates the calling resolver operator's L2 broadcasting account.
+  function updateResolverOperatorL2Address(bytes32 l2Address) external onlyRegisteredResolverOperator {
     if (l2Address == bytes32(0)) {
-      revert Errors.AccountRegistry__EmptyResolverL2Address();
+      revert Errors.AccountRegistry__EmptyResolverOperatorL2Address();
     }
 
-    Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverL2AddressChange(msg.sender, resolver.l2Address, l2Address);
-    resolver.l2Address = l2Address;
+    ResolverOperator storage resolverOperator = resolverOperators[msg.sender];
+    emit ResolverOperatorL2AddressChange(msg.sender, resolverOperator.l2Address, l2Address);
+    resolverOperator.l2Address = l2Address;
   }
 
-  /// @notice Updates the calling resolver's deposit pool.
-  function updateResolverDepositPool(IDepositPool depositPool) external onlyRegisteredResolver {
+  /// @notice Updates the calling resolver operator's deposit pool.
+  function updateResolverOperatorDepositPool(IDepositPool depositPool) external onlyRegisteredResolverOperator {
     if (address(depositPool) == address(0)) {
       revert Errors.AccountRegistry__EmptyDepositPool();
     }
 
-    Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverDepositPoolChange(msg.sender, resolver.depositPool, depositPool);
-    resolver.depositPool = depositPool;
+    ResolverOperator storage resolverOperator = resolverOperators[msg.sender];
+    emit ResolverOperatorDepositPoolChange(msg.sender, resolverOperator.depositPool, depositPool);
+    resolverOperator.depositPool = depositPool;
   }
 
-  /// @notice Updates the calling resolver's deposit fee store.
-  function updateResolverDepositFeeStore(IDepositFeeStore depositFeeStore) external onlyRegisteredResolver {
+  /// @notice Updates the calling resolver operator's deposit fee store.
+  function updateResolverOperatorDepositFeeStore(IDepositFeeStore depositFeeStore)
+    external
+    onlyRegisteredResolverOperator
+  {
     if (address(depositFeeStore) == address(0)) {
       revert Errors.AccountRegistry__EmptyDepositFeeStore();
     }
 
-    Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverDepositFeeStoreChange(msg.sender, resolver.depositFeeStore, depositFeeStore);
-    resolver.depositFeeStore = depositFeeStore;
+    ResolverOperator storage resolverOperator = resolverOperators[msg.sender];
+    emit ResolverOperatorDepositFeeStoreChange(msg.sender, resolverOperator.depositFeeStore, depositFeeStore);
+    resolverOperator.depositFeeStore = depositFeeStore;
   }
 
-  /// @notice Updates the calling resolver's public key.
-  function updateResolverPublicKey(K1Point calldata publicKey) external onlyRegisteredResolver {
+  /// @notice Updates the calling resolver operator's public key.
+  function updateResolverOperatorPublicKey(K1Point calldata publicKey) external onlyRegisteredResolverOperator {
     _isValidPublicKey(publicKey);
-    Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverPublicKeyChange(msg.sender, resolver.publicKey, publicKey);
-    resolver.publicKey = publicKey;
+    ResolverOperator storage resolverOperator = resolverOperators[msg.sender];
+    emit ResolverOperatorPublicKeyChange(msg.sender, resolverOperator.publicKey, publicKey);
+    resolverOperator.publicKey = publicKey;
   }
 }

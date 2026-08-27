@@ -40,9 +40,11 @@ A relayer looking to deposit funds for the recipient needs to construct the SIPA
 
 ## Entities
 
+Terminology: a *resolver* is the off-chain resolution service (ENS "resolver service" sense); a *resolver operator* is the entity that operates a resolver, and its registry record (`ResolverOperator`) carries the operator's CCIP gateway URL, keys, and deposit contracts.
+
 ### AccountRegistry
 
-For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
+For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolverOperators`.
 
 A user is identified by an Ethereum address.
 
@@ -52,20 +54,20 @@ struct User {
     l2Address: L2Address,
     rollupVersion: uint256, // To be updated in tandem with l2Address
     publicKey: K1Point,
-    resolver: address,
+    resolverOperator: address,
 }
 
-struct Resolver {
+struct ResolverOperator {
     publicKey: K1Point,
-    l2Address: bytes32, // L2 account the resolver broadcasts SIPA notes from
-    url: string,
+    l2Address: bytes32, // L2 account the resolver operator broadcasts SIPA notes from
+    url: string, // CCIP gateway URL of the operator's resolver service
     depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
     depositFeeStore: address, // Store serving the flat protocol deposit fee
 }
 
 mapping(address => User) public users; // account address => User
 mapping(NameHash => address) public userByNameHash; // nameHash => account address
-mapping(address => Resolver) public resolvers;
+mapping(address => ResolverOperator) public resolverOperators;
 
 ```
 
@@ -77,11 +79,11 @@ The registry contract performs CCIP name resolution:
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
     User storage user = this.users[this.userByNameHash[nameHash]];
-    Resolver storage resolver = this.resolvers[user.resolver];
+    ResolverOperator storage resolverOperator = this.resolverOperators[user.resolverOperator];
 
     bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
     string[] memory urls = new string[](1);
-    urls[0] = resolver.url;
+    urls[0] = resolverOperator.url;
     revert OffchainLookup(
         address(this),
         urls,
@@ -93,16 +95,16 @@ function resolve(bytes calldata name, bytes calldata data) returns(bytes memory)
 
 ```
 
-Which triggers the sender to call the resolver url, and the sender comes back with resolution + proof
+Which triggers the sender to call the resolver's CCIP gateway URL, and the sender comes back with resolution + proof
 
 ```solidity
 function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
     User storage user = this.users[this.userByNameHash[nameHash]];
-    Resolver storage resolver = this.resolvers[user.resolver];
+    ResolverOperator storage resolverOperator = this.resolverOperators[user.resolverOperator];
 
     // The user has not yet migrated to the version that the portals support
-    assert(resolver.depositPool.rollupVersion() == user.rollupVersion);
+    assert(resolverOperator.depositPool.rollupVersion() == user.rollupVersion);
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
@@ -116,7 +118,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
             && day <= (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY
     );
     assert(userPublicKey == user.publicKey);
-    assert(resolverPublicKey == resolver.publicKey);
+    assert(resolverPublicKey == resolverOperator.publicKey);
     assert(userL2Address == user.l2Address);
     address recoveryAddress = ecrecoverStealthAdd(user.publicKey, sharedSecretSalt);
 
@@ -125,8 +127,8 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
         recipientCommitment,
         recoveryAddress,
         user.rollupVersion,
-        resolver.depositPool,
-        resolver.depositFeeStore,
+        resolverOperator.depositPool,
+        resolverOperator.depositFeeStore,
         true // resweepable
     );
 
@@ -151,7 +153,7 @@ The L1 node being aware of this link is not ideal but it's not a big deal anyway
 
 The resolver is also not trusted with funds.
 The create2 address (referred to as SIPA) commits to the SIPA contract's full configuration, so the sender sees every parameter — deposit pool, fee store, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing.
-A resolver changing its registry entry affects only future resolutions, never funds already sent.
+A resolver operator changing its registry record affects only future resolutions, never funds already sent.
 
 It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
 
@@ -401,7 +403,7 @@ The recipient recomputes the SIPA contract's create2 address from `(implementati
 - `implementation` — the intent type. A payment discovered through this note is the deposit intent, so the recipient uses the deployment-constant `DepositSIPA` implementation; the note therefore carries no implementation word. Self-initiated intents (registration, migration) are tracked locally by the initiating wallet, which already knows the implementation it built the intent with.
 - `recovery_address = to_address(recipient_public_key + shared_secret_salt * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
-- `deposit_pool`, `deposit_fee_store` — deployment-constant, known to the recipient's wallet from config (the resolver's L1 registry entry for the deployment).
+- `deposit_pool`, `deposit_fee_store` — deployment-constant, known to the recipient's wallet from config (the resolver operator's L1 registry entry for the deployment).
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
 These values, embedded as immutable args in the clone init code together with the fixed deployer and the intent `implementation`, determine the create2 address (the same computation the registry's `predictSIPA` performs during resolution).
@@ -463,7 +465,7 @@ contract Token {
 
 #### Recovery kit
 
-The recovery kit lets the recipient find and spend SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
+The recovery kit lets the recipient find and spend SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver operator's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
 
 Recovery starts from whatever the recipient knows:
 
