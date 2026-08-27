@@ -169,6 +169,7 @@ describe('e2e_deposit_relayer_submission', () => {
             depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),
             minProfit: 0n,
             retryBackoffMs: 0,
+            batchSize: 10,
           },
         };
 
