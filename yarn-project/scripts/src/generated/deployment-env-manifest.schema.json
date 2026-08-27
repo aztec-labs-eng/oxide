@@ -249,6 +249,11 @@
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{64}$"
         },
+        "fpcBeneficiarySalt": {
+          "description": "ClaimFPC deploy salt `fpcBeneficiary` was derived with. The wallet team deploys ClaimFPC at this salt and rederives the address from it, so the pair must be read together. Not required, so entries that predate it stay valid; every new publish carries it.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+        },
         "frozenNotesRefundVkSha256": {
           "description": "SHA-256 of the frozen-notes refund circuit VK the on-chain verifier was generated from.",
           "type": "string",

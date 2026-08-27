@@ -118,6 +118,8 @@ export const L1_L2_OUTPUT_KEYS = [
   'operation-executor',
   'first-prover-proof-submitter',
   'fpc-funder',
+  'fpc-beneficiary',
+  'fpc-beneficiary-salt',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -129,8 +131,10 @@ export const L1_L2_OUTPUT_KEYS = [
  * deploy can't discover for itself. `feeJuiceBridgeAmount` sizes the L1→L2 fee-juice bridge (optional;
  * defaults apply); `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer
  * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest).
- * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to. Keyed by role
- * so callers name an input rather than re-typing its SSM suffix.
+ * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 01-l1
+ * from the deployment env's ClaimFPC inputs (see {@link CLAIM_FPC_KEYS}), not seeded by hand; `fpcBeneficiarySalt`
+ * is the salt that derivation landed on. Keyed by role so callers name an input rather than re-typing its SSM
+ * suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
@@ -139,7 +143,42 @@ export const SEED_INPUT_KEYS = {
   relayerAddress: 'relayer-address',
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
   fpcBeneficiary: 'fpc-beneficiary',
+  fpcBeneficiarySalt: 'fpc-beneficiary-salt',
 } as const;
+
+/** Deployment-env-shared inputs the ClaimFPC counterfactual (the FPC beneficiary) is derived from: the contract
+ *  class id, the poseidon hash of the claim password, and the salt. 01-l1 refuses a salt whose address was
+ *  already baked against retired eligibility constants; re-seed a new one to move on. */
+export const CLAIM_FPC_KEYS = {
+  classId: 'claim-fpc/class-id',
+  passwordHash: 'claim-fpc/password-hash',
+  salt: 'claim-fpc/salt',
+} as const;
+
+export interface ClaimFpcInputs {
+  classId: string;
+  passwordHash: string;
+  salt: string;
+}
+
+/** One `(beneficiary, portal)` pair a 01-l1 broadcast baked in. Env-scoped, not version-scoped:
+ *  teardown clears version params, and this log has to outlive the bringup it records. */
+export interface FpcBeneficiaryBurn {
+  beneficiary: string;
+  /** ClaimFPC salt the beneficiary was derived with. Absent on bakes that predate derivation. */
+  salt?: string;
+  portal: string;
+  fpcFunder: string;
+  version: string;
+  /** AccountRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
+  accountRegistry?: string;
+  /** `AccountRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
+  domainOwner?: string;
+}
+
+/** Shared key holding the JSON `FpcBeneficiaryBurn[]`. A String param caps at 4096 chars, so this
+ *  log holds roughly twenty bringups per deployment env before it needs an Advanced tier. */
+export const FPC_BENEFICIARY_BURNS_KEY = 'fpc-beneficiary-burns';
 
 /** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
  *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
@@ -182,6 +221,8 @@ export interface VersionDeployment {
   fpcFunder?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
   fpcBeneficiary?: string;
+  /** ClaimFPC salt `fpcBeneficiary` was derived with; zkmoney deploys ClaimFPC at it. Absent before derivation. */
+  fpcBeneficiarySalt?: string;
 }
 
 /**
@@ -505,19 +546,76 @@ export class VersionState {
     }
     return value || undefined;
   }
-  /** The version's FPC beneficiary; pointed error until seeded. */
+  /** The version's FPC beneficiary; pointed error until 01-l1 has derived it. */
   async fpcBeneficiary(): Promise<string> {
     const value = await this.getFpcBeneficiary();
     if (!value) {
-      throw new Error(
-        `no FPC beneficiary for '${this.version}' — seed one: deploy/deploy seed --deployment-env ` +
-          `${this.deploymentEnv} --version ${this.version} --fpc-beneficiary 0x…`,
-      );
+      throw new Error(`no FPC beneficiary for '${this.version}' — 01-l1 derives it; run the L1 step first.`);
     }
     return value;
   }
-  writeFpcBeneficiary(value: string): Promise<void> {
-    return this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary), value);
+  getFpcBeneficiarySalt(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiarySalt));
+  }
+  async writeFpcBeneficiary(beneficiary: string, salt: string): Promise<void> {
+    await this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiary), beneficiary);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.fpcBeneficiarySalt), salt);
+  }
+
+  /** The deployment env's ClaimFPC inputs, or undefined until all three are seeded. */
+  async getClaimFpcInputs(): Promise<ClaimFpcInputs | undefined> {
+    const [classId, passwordHash, salt] = await Promise.all([
+      this.getOptional(this.sharedParam(CLAIM_FPC_KEYS.classId)),
+      this.getOptional(this.sharedParam(CLAIM_FPC_KEYS.passwordHash)),
+      this.getOptional(this.sharedParam(CLAIM_FPC_KEYS.salt)),
+    ]);
+    return classId && passwordHash && salt ? { classId, passwordHash, salt } : undefined;
+  }
+  /** The ClaimFPC inputs; pointed error until seeded. */
+  async claimFpcInputs(): Promise<ClaimFpcInputs> {
+    const inputs = await this.getClaimFpcInputs();
+    if (!inputs) {
+      throw new Error(
+        `no ClaimFPC inputs for '${this.deploymentEnv}' — seed them: deploy/deploy seed --deployment-env ` +
+          `${this.deploymentEnv} --version ${this.version} --claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… ` +
+          `--claim-fpc-salt 0x…`,
+      );
+    }
+    return inputs;
+  }
+  /** The password hash is a SecureString: a 31-byte ASCII claim password is a feasible offline preimage
+   *  search, and the plaintext is what gates ClaimFPC's one-shot `configure`. */
+  async writeClaimFpcInputs(inputs: ClaimFpcInputs): Promise<void> {
+    await this.put(this.sharedParam(CLAIM_FPC_KEYS.classId), inputs.classId);
+    await this.put(this.sharedParam(CLAIM_FPC_KEYS.passwordHash), inputs.passwordHash, true);
+    await this.put(this.sharedParam(CLAIM_FPC_KEYS.salt), inputs.salt);
+  }
+
+  /** Every beneficiary this deployment env has already baked into a portal; empty before the first 01-l1. */
+  async getFpcBeneficiaryBurns(): Promise<FpcBeneficiaryBurn[]> {
+    const raw = (await this.getOptional(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)))?.trim();
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      throw new Error(`SSM ${this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)} is not a JSON array.`);
+    }
+    return parsed as FpcBeneficiaryBurn[];
+  }
+
+  /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 01-l1 --verify never duplicates. */
+  async recordFpcBeneficiaryBurn(burn: FpcBeneficiaryBurn): Promise<void> {
+    const burns = await this.getFpcBeneficiaryBurns();
+    const already = burns.some(
+      b =>
+        b.beneficiary?.toLowerCase() === burn.beneficiary.toLowerCase() &&
+        b.portal?.toLowerCase() === burn.portal.toLowerCase(),
+    );
+    if (already) {
+      return;
+    }
+    await this.put(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY), JSON.stringify([...burns, burn]));
   }
   async writeSeedInputs(input: {
     aztecNodeUrl: string;
@@ -874,6 +972,7 @@ export class VersionState {
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const fpcFunder = await this.getFpcFunder();
     const fpcBeneficiary = await this.getFpcBeneficiary();
+    const fpcBeneficiarySalt = await this.getFpcBeneficiarySalt();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -894,6 +993,7 @@ export class VersionState {
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
       ...(fpcFunder ? { fpcFunder } : {}),
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
+      ...(fpcBeneficiarySalt ? { fpcBeneficiarySalt } : {}),
     };
   }
 }
