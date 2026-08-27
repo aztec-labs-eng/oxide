@@ -11,6 +11,18 @@ Treat `AGENTS.md` as the canonical guidance file. Update it instead of `CLAUDE.m
 Keep the documentation in engineering-design-docs in sync with code.
 This applies only to conceptual changes - don't modify the docs because of implementation details.
 
+## Development commands
+
+Use the narrowest command that covers the changed layer. Run full `./bootstrap.sh` only when cross-layer generated outputs are required.
+
+- All dependencies: `./bootstrap.sh deps`.
+- L1 dependencies: `./l1-contracts/bootstrap.sh deps`.
+- L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
+- Noir build: `./noir-projects/bootstrap.sh <package>...`.
+- TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
+
+Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
+
 ## Documentation style
 
 Use ASD-STE100 (Simplified Technical English).

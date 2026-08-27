@@ -34,6 +34,12 @@ build() {
   (cd yarn-project && ./bootstrap.sh)
 }
 
+deps() {
+  git submodule update --init --recursive l1-contracts/lib/nitro-validator
+  (cd l1-contracts && corepack enable && yarn install)
+  (cd yarn-project && corepack enable && yarn install)
+}
+
 # Hard reset to a state equivalent to a fresh `git clone`. Removes every untracked path,
 # including ignored ones (`-x`), directories (`-d`), nested git repos / submodules (`-ff`).
 # Re-running `./bootstrap.sh` afterwards is the only way back.
@@ -93,13 +99,14 @@ shift || true
 
 case "$cmd" in
   "")         build ;;
+  deps)       deps ;;
   format)     format "$@" ;;
   test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [deps|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
