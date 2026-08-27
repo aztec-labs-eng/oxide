@@ -111,10 +111,8 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
 
   // ─── refunds ───
 
-  // A frozen portal models every operation with `REFUND_OP_BASE_GAS`, so these cases pin that constant under
-  // the calldata a real refund ships, exactly as the cases above pin the withdrawal-sized constants. There is
-  // deliberately no post-freeze plain-withdrawal case: that population is overmodeled by design — see the security
-  // note on `WithdrawalSubsidyManager` for why the invariant carves it out.
+  // A refund is modeled with `REFUND_OP_BASE_GAS`, so these cases pin that constant under the calldata a real
+  // refund ships, exactly as the cases above pin the withdrawal-sized constants.
 
   function test_GivenOneFrozenNotesRefund_ThenModelStaysUnderTheRealCost()
     external
@@ -134,7 +132,65 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
     _assertRefundModelUnderRealCost(3);
   }
 
+  // ─── post-freeze plain withdrawals ───
+
+  function test_GivenOneWithdrawalOnAFrozenPortal_ThenModelStaysUnderTheRealCost()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-farm-frozen-1-17")
+    givenPortalIsFrozenPastTheBatchEpoch
+  {
+    _assertModelUnderRealCost(1, 17);
+  }
+
+  function test_GivenThreeWithdrawalsOnAFrozenPortal_ThenModelStaysUnderTheRealCost()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-farm-frozen-3-17")
+    givenPortalIsFrozenPastTheBatchEpoch
+  {
+    _assertModelUnderRealCost(3, 17);
+  }
+
+  // ─── mixed batches ───
+
+  function test_GivenAWithdrawalAndARefundInOneBatch_ThenModelStaysUnderTheRealCost()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-farm-mixed")
+    givenPortalIsFrozenPastTheBatchEpoch
+  {
+    // The mix is the case the split introduces: each type must be modeled by its own per-operation gas, and the
+    // blended kick-in price must not let the total climb over what the transaction really cost.
+    Pool.ProcessWithdrawalRequest[] memory withdrawals = _batch(2, 17);
+    Pool.ProcessWithdrawalRequest[] memory refunds = _refundBatch(1);
+    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](3);
+    batch[0] = withdrawals[0];
+    batch[1] = refunds[0];
+    batch[2] = withdrawals[1];
+    underlying.mint(address(portal), 300 ether);
+
+    bytes memory callData =
+      abi.encodeCall(Pool.processWithdrawals, (address(portal), IWithdrawalSubsidyManager(address(fm)), batch));
+
+    (bytes memory ret, uint256 usedByCall) = _submit(callData, PROCESSOR);
+    (Pool.ProcessResult[] memory results, uint256 modeledGas) = abi.decode(ret, (Pool.ProcessResult[], uint256));
+    for (uint256 i = 0; i < results.length; i++) {
+      assertTrue(results[i].success, "every entry in the mixed batch should finalise");
+    }
+    _assertUnder(modeledGas, callData, usedByCall);
+  }
+
   // ─── helpers ───
+
+  /// @dev Freeze one epoch past the epoch `_batch` withdraws from. That is the population this split is about:
+  ///      their messages reached the Outbox before the freeze, so the freeze gate still lets them finalise, and
+  ///      the manager must keep pricing them as the plain withdrawals they are.
+  modifier givenPortalIsFrozenPastTheBatchEpoch() {
+    _setCheckpoint(_defaultWithdrawParams().epochNumber + 1);
+    _freezeAsOwner();
+    _;
+  }
 
   function _assertModelUnderRealCost(uint256 _n, uint256 _pathLength) internal {
     Pool.ProcessWithdrawalRequest[] memory batch = _batch(_n, _pathLength);

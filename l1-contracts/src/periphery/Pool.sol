@@ -257,6 +257,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     results = new ProcessResult[](_withdrawals.length);
+    bytes4[] memory operationSelectors = new bytes4[](_withdrawals.length);
 
     for (uint256 i = 0; i < _withdrawals.length; i++) {
       uint256 before = gasleft();
@@ -264,6 +265,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
         .processWithdrawal(_withdrawals[i].processData) returns (ITippedPortal.RewardContext memory portalContext) {
         _assertContextsMatch(portalContext, _withdrawals[i].subsidyContext);
         results[i].success = true;
+        operationSelectors[t.successCount] = portalContext.operationSelector;
         t.successCount++;
         t.tip += portalContext.tip;
         t.totalPathLength += portalContext.pathLength;
@@ -273,9 +275,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       }
     }
 
-    if (t.successCount > 0) {
+    uint256 successCount = t.successCount;
+    if (successCount > 0) {
+      // Shorten the array to the correct length: the number of finalised operations.
+      assembly {
+        mstore(operationSelectors, successCount)
+      }
       t.subsidy = _subsidyManager.batchWithdrawalSubsidy(
-        _portal, t.successCount, t.totalPathLength, (t.startGas - gasleft()) - t.failedAttemptGas
+        _portal, operationSelectors, t.totalPathLength, (t.startGas - gasleft()) - t.failedAttemptGas
       );
     }
 

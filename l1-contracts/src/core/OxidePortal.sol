@@ -77,7 +77,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
-  bool public override $frozen;
+  bool public $frozen;
   uint256 public $freezeCheckpointNumber;
   uint256 public $freezeEpochNumber;
   bytes32 public $freezeArchive;

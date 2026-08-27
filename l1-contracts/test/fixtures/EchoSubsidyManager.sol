@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 /// @notice `IWithdrawalSubsidyManager` that returns one of its own inputs as the quote, so a test can read what
 ///         the Pool passed it.
@@ -20,7 +21,8 @@ contract EchoSubsidyManager is IWithdrawalSubsidyManager {
     /// @dev Quote the `_measuredGasUsed` the Pool measured.
     MeasuredGas,
     /// @dev Quote the number of non-reverted operations the Pool reported.
-    Count
+    Count,
+    RefundCount
   }
 
   Mode public immutable MODE;
@@ -29,13 +31,22 @@ contract EchoSubsidyManager is IWithdrawalSubsidyManager {
     MODE = _mode;
   }
 
-  function batchWithdrawalSubsidy(address, uint256 _numNonRevertedOperations, uint256, uint256 _measuredGasUsed)
+  function batchWithdrawalSubsidy(address, bytes4[] calldata _operationSelectors, uint256, uint256 _measuredGasUsed)
     external
     view
     override
     returns (uint256)
   {
-    return _echo(_numNonRevertedOperations, _measuredGasUsed);
+    if (MODE == Mode.RefundCount) {
+      uint256 refunds;
+      for (uint256 i = 0; i < _operationSelectors.length; i++) {
+        if (_operationSelectors[i] != IOxidePortal.withdraw.selector) {
+          refunds++;
+        }
+      }
+      return refunds;
+    }
+    return _echo(_operationSelectors.length, _measuredGasUsed);
   }
 
   function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {

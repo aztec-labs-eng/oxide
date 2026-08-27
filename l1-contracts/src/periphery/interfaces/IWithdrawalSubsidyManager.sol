@@ -7,7 +7,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 interface IWithdrawalSubsidyManager {
   function batchWithdrawalSubsidy(
     address _portal,
-    uint256 _numNonRevertedOperations,
+    bytes4[] calldata _operationSelectors,
     uint256 _totalPathLength,
     uint256 _measuredGasUsed
   ) external view returns (uint256);

@@ -40,9 +40,6 @@ interface ITippedPortal {
   ///         The Pool reads it when rebuilding the `L2ToL1Msg` envelope a prover claim is against.
   function L2_PORTAL() external view returns (bytes32);
 
-  /// @dev TODO(benesjan): Exposed just because of a hacky withdrawal subsidy
-  function $frozen() external view returns (bool);
-
   /// @notice Pool-only entrypoint for finalising a withdrawal-shaped operation. The Portal
   ///         validates the operation described by `_processData` and returns a Portal-confirmed
   ///         `RewardContext` whose `tip` is the processor tip the message commits to.

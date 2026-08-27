@@ -10,6 +10,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Subsidy manager exists to soften the gas cost of withdrawal processing and is incentivizing early epoch
@@ -85,43 +86,84 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   /// of 0.1 USD no longer covers the gas cost. Anything above that minimum tip is relayer profit.
   function batchWithdrawalSubsidy(
     address _portal,
-    uint256 _numNonRevertedOperations,
+    bytes4[] calldata _operationSelectors,
     uint256 _totalPathLength,
     uint256 _measuredGasUsed
   ) external view override returns (uint256) {
     require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
-    if (_numNonRevertedOperations == 0) {
+    if (_operationSelectors.length == 0) {
       return 0;
     }
 
-    uint256 startPriceWei;
-    uint256 maxSubsidyPerOperation;
-    uint256 perOpBaseGas;
-    if (ITippedPortal(PORTAL).$frozen()) {
-      // Here can be plain withdrawals that got into the Outbox before the rollup got frozen and they will be priced
-      // as refunds - this is a farm vector but we don't care as there shouldn't be many of these withdrawals and
-      // threading that info here individually would clutter it all.
-      (startPriceWei, maxSubsidyPerOperation, perOpBaseGas) =
-        ($refundSubsidyStartPriceWei, $maxSubsidyPerRefund, REFUND_OP_BASE_GAS);
-    } else {
-      (startPriceWei, maxSubsidyPerOperation, perOpBaseGas) =
-        ($withdrawalSubsidyStartPriceWei, $maxSubsidyPerWithdrawal, WITHDRAWAL_OP_BASE_GAS);
-    }
+    (uint256 numWithdrawals, uint256 numRefunds) = _classify(_operationSelectors);
+    uint256 withdrawalGas = numWithdrawals * WITHDRAWAL_OP_BASE_GAS;
+    uint256 refundGas = numRefunds * REFUND_OP_BASE_GAS;
 
     uint256 gasPrice = Math.min(tx.gasprice, block.basefee + MAX_PRIORITY_FEE_WEI);
+    (uint256 startPriceWei, uint256 maxSubsidy) =
+      _kickInAndCap(numWithdrawals, numRefunds, withdrawalGas, refundGas, gasPrice);
+
     if (gasPrice <= startPriceWei) {
       // Gas price is below the need of subsidy. The 0.1 USD min tip covers the cost.
       return 0;
     }
 
     uint256 totalGas =
-      _measuredGasUsed + TX_OVERHEAD_GAS + _numNonRevertedOperations * perOpBaseGas + PER_PATH_STEP_GAS
-      * _totalPathLength;
+      _measuredGasUsed + TX_OVERHEAD_GAS + withdrawalGas + refundGas + PER_PATH_STEP_GAS * _totalPathLength;
 
     // A bad feed reading prices the rate at zero, which zeroes the quote rather than reverting the batch.
     uint256 quoted = Math.mulDiv(totalGas * (gasPrice - startPriceWei), _tokenWeiPerEth(), 1e18);
-    quoted = Math.min(quoted, _numNonRevertedOperations * maxSubsidyPerOperation);
+    quoted = Math.min(quoted, maxSubsidy);
     return Math.min(TOKEN.balanceOf(address(this)), quoted);
+  }
+
+  /// @notice Split the batch into the two operation types - plain withdrawal and refund - the gas model prices
+  ///         them differently.
+  function _classify(bytes4[] calldata _operationSelectors)
+    internal
+    pure
+    returns (uint256 numWithdrawals, uint256 numRefunds)
+  {
+    for (uint256 i = 0; i < _operationSelectors.length; i++) {
+      bytes4 selector = _operationSelectors[i];
+      if (
+        selector == IOxidePortal.refundFrozenNotes.selector || selector == IOxidePortal.refundFrozenDeposit.selector
+          || selector == IOxidePortal.refundUnprocessedDeposit.selector
+      ) {
+        numRefunds++;
+      } else {
+        numWithdrawals++;
+      }
+    }
+  }
+
+  /// @notice Returns the gas price at which the subsidy starts to apply, and the maximum token amount that can be
+  ///         paid for the batch.
+  function _kickInAndCap(
+    uint256 _numWithdrawals,
+    uint256 _numRefunds,
+    uint256 _withdrawalGas,
+    uint256 _refundGas,
+    uint256 _gasPrice
+  ) internal view returns (uint256 startPriceWei, uint256 maxSubsidy) {
+    uint256 withdrawalStart = $withdrawalSubsidyStartPriceWei;
+    if (_numRefunds == 0) {
+      return (withdrawalStart, _numWithdrawals * $maxSubsidyPerWithdrawal);
+    }
+    uint256 refundStart = $refundSubsidyStartPriceWei;
+    if (_numWithdrawals == 0) {
+      return (refundStart, _numRefunds * $maxSubsidyPerRefund);
+    }
+
+    // If one operation type in the batch has a start gas price above the current gas price, the entire batch is 
+    // not subsidized. We do not average out the difference with the other operation type.
+    if (withdrawalStart >= _gasPrice || refundStart >= _gasPrice) {
+      return (type(uint256).max, 0);
+    }
+
+    startPriceWei =
+      Math.ceilDiv(_withdrawalGas * withdrawalStart + _refundGas * refundStart, _withdrawalGas + _refundGas);
+    maxSubsidy = _numWithdrawals * $maxSubsidyPerWithdrawal + _numRefunds * $maxSubsidyPerRefund;
   }
 
   /// @notice Quote the subsidy for a batch of prover claims: a flat configured amount per claim.
