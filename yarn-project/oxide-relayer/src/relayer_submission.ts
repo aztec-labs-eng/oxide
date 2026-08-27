@@ -69,6 +69,8 @@ export interface RelayerSubmission {
   txUtilsConfig: Partial<L1TxUtilsConfig>;
   /** For the startup log. Unset where submission shares the read RPC, which is to say there is no split. */
   submissionHost?: string;
+  /** Protect tx-status endpoint. Unset on chains without Protect. */
+  protectTxStatusUrl?: string;
 }
 
 /**
@@ -83,5 +85,6 @@ export function createRelayerSubmission(opts: RelayerSubmissionOptions): Relayer
     client: createRelayerL1Client(opts.readL1RpcUrl, protect?.submissionL1RpcUrl, opts.account, opts.chain),
     txUtilsConfig: { ...RELAYER_V1_L1_TX_UTILS_CONFIG, txTimeoutMs, stallTimeMs },
     submissionHost: protect && new URL(protect.submissionL1RpcUrl).hostname,
+    protectTxStatusUrl: protect?.protectTxStatusUrl,
   };
 }

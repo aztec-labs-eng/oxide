@@ -13,7 +13,7 @@ import {
   ProverClaimRewardCollector,
   TrackerOptions,
 } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
-import type { QueuedL1TxUtils } from '@atlatl/atlatl-js/queued_l1_tx_utils.js';
+import type { RelayerL1TxUtils } from '@atlatl/atlatl-js/relayer_l1_tx_utils.js';
 
 import { ProverClaimAdaptor } from './adaptor.js';
 import { createClaimPortalConfig } from './portal_config.js';
@@ -29,7 +29,7 @@ export interface OxideProverClaimRewardCollectorConfig {
    * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
    * queue and nonces cannot race. Its sender must be `proverId`.
    */
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
   nodeUrl: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;

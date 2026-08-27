@@ -2,7 +2,7 @@ import { OxideProverClaimRewardCollector } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -17,7 +17,7 @@ import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env
 export async function startProverClaimCollector(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
-  l1TxUtils: QueuedL1TxUtils,
+  l1TxUtils: RelayerL1TxUtils,
   priceOracle: ChainlinkPriceOracle,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;

@@ -10,6 +10,7 @@ describe('resolveProtectSubmission', () => {
   it('submits through Flashbots fast mode with the default 5-block window and derives the timeouts from it', () => {
     expect(resolveProtectSubmission(MAINNET, DEFAULT_FLASHBOTS_BLOCK_RANGE)).toEqual({
       submissionL1RpcUrl: 'https://rpc.flashbots.net/fast?blockRange=5&originId=zk_money_relayer',
+      protectTxStatusUrl: 'https://protect.flashbots.net/tx/',
       txTimeoutMs: 108_000,
       stallTimeMs: 108_000,
     });
@@ -18,6 +19,7 @@ describe('resolveProtectSubmission', () => {
   it('applies an explicit block range', () => {
     expect(resolveProtectSubmission(MAINNET, 2)).toEqual({
       submissionL1RpcUrl: 'https://rpc.flashbots.net/fast?blockRange=2&originId=zk_money_relayer',
+      protectTxStatusUrl: 'https://protect.flashbots.net/tx/',
       txTimeoutMs: 72_000,
       stallTimeMs: 72_000,
     });
@@ -33,6 +35,7 @@ describe('resolveProtectSubmission', () => {
   it('submits Sepolia through its own Protect host on the same terms as mainnet', () => {
     expect(resolveProtectSubmission(SEPOLIA, DEFAULT_FLASHBOTS_BLOCK_RANGE)).toEqual({
       submissionL1RpcUrl: 'https://rpc-sepolia.flashbots.net/fast?blockRange=5&originId=zk_money_relayer',
+      protectTxStatusUrl: 'https://protect-sepolia.flashbots.net/tx/',
       txTimeoutMs: 108_000,
       stallTimeMs: 108_000,
     });

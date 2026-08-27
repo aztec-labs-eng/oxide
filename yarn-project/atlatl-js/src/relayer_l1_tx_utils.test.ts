@@ -6,21 +6,27 @@ import { sleep } from '@aztec/foundation/sleep';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex, TransactionReceipt } from 'viem';
 
-import { QueuedL1TxUtils } from './queued_l1_tx_utils.js';
+import { RelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 
-describe('QueuedL1TxUtils enqueueSend', () => {
+describe('RelayerL1TxUtils sendInOrder', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
   const receipt = { status: 'success' } as unknown as TransactionReceipt;
 
-  function makeWrapper(): QueuedL1TxUtils {
+  function makeWrapper(protectTxStatusUrl?: string): RelayerL1TxUtils {
     const signer = jest.fn(() => Promise.resolve({ r: '0x0' as Hex, s: '0x0' as Hex, v: 27n })) as any;
-    return new QueuedL1TxUtils({} as any, EthAddress.random(), signer, undefined, undefined, {}, false);
+    return new RelayerL1TxUtils({
+      client: {} as any,
+      address: EthAddress.random(),
+      signer,
+      config: {},
+      protectTxStatusUrl,
+    });
   }
 
-  /** The queue advances only when the sent tx is terminal, so every send stub needs a monitor stub as well. */
+  /** sendInOrder starts a monitor after each broadcast, so send stubs need a monitor stub as well. */
   function stubBaseMonitorTransaction() {
     return jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any).mockResolvedValue(receipt as never);
   }
@@ -35,7 +41,7 @@ describe('QueuedL1TxUtils enqueueSend', () => {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       const nonce = chainNonce;
-      // Without a pause here, the test passes even if enqueueSend is removed.
+      // Without a pause here, the test passes even if sendInOrder is removed.
       await sleep(0);
       chainNonce = nonce + 1;
       nonces.push(nonce);
@@ -85,30 +91,32 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     expect(results.map(r => r.state.nonce)).toEqual([0, 1, 2, 3]);
   });
 
-  it('holds the next broadcast until the previous tx reaches a terminal state', async () => {
+  it('broadcasts the next transaction without waiting for the previous monitor', async () => {
     let releaseMonitor: (r: TransactionReceipt) => void;
     const monitorGate = new Promise<TransactionReceipt>(resolve => (releaseMonitor = resolve));
-    const sendSpy = jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() =>
-      Promise.resolve({
-        txHash: '0x1' as Hex,
-        state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState,
-      }),
-    );
-    jest.spyOn(L1TxUtils.prototype, 'monitorTransaction' as any).mockReturnValue(monitorGate as never);
+    const sendSpy = jest
+      .spyOn(L1TxUtils.prototype, 'sendTransaction')
+      .mockResolvedValueOnce({ txHash: '0x1' as Hex, state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState })
+      .mockResolvedValueOnce({ txHash: '0x2' as Hex, state: { nonce: 1, status: TxUtilsState.SENT } as L1TxState });
+    jest
+      .spyOn(L1TxUtils.prototype, 'monitorTransaction' as any)
+      .mockReturnValueOnce(monitorGate as never)
+      .mockResolvedValueOnce(receipt as never);
     const wrapper = makeWrapper();
 
-    // The first send resolves at broadcast while its tx is still in flight.
-    await wrapper.sendTransaction(request);
+    const first = await wrapper.sendTransaction(request);
     const second = wrapper.sendTransaction(request);
-    await sleep(0);
-    expect(sendSpy).toHaveBeenCalledTimes(1);
-
-    releaseMonitor!(receipt);
-    await second;
-    expect(sendSpy).toHaveBeenCalledTimes(2);
+    try {
+      await sleep(0);
+      expect(sendSpy).toHaveBeenCalledTimes(2);
+      await expect(second).resolves.toMatchObject({ state: { nonce: 1 } });
+    } finally {
+      releaseMonitor!(receipt);
+      await first.settled;
+    }
   });
 
-  it('advances the queue when monitoring rejects (an expired tx is the normal drop outcome)', async () => {
+  it('reports monitor expiry without blocking a later broadcast', async () => {
     let rejectMonitor: (err: Error) => void;
     const monitorGate = new Promise<TransactionReceipt>((_, reject) => (rejectMonitor = reject));
     const sendSpy = jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(() =>
@@ -126,13 +134,11 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     const first = await wrapper.sendTransaction(request);
     const second = wrapper.sendTransaction(request);
     await sleep(0);
-    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(sendSpy).toHaveBeenCalledTimes(2);
 
     rejectMonitor!(new TimeoutError('expired'));
-    // The caller observes the expiry through `settled`; the queue still advances.
     await expect(first.settled).rejects.toThrow(TimeoutError);
     await expect(second).resolves.toBeDefined();
-    expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
   it('starts exactly one monitor loop per send, shared with settled', async () => {
@@ -150,28 +156,49 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     const wrapper = makeWrapper();
 
     const { settled } = await wrapper.sendTransaction(request);
-    // One base loop total: the queue's advance and `settled` share it.
+    // One base loop total: internal observation and the caller's `settled` share it.
     expect(monitorSpy).toHaveBeenCalledTimes(1);
 
     releaseMonitor!(receipt);
     await expect(settled).resolves.toBe(receipt);
   });
 
-  it('never sends a cancellation; it only records the tx as not mined', async () => {
-    // The client is an empty object: any attempt to broadcast a cancellation would throw here.
-    const wrapper = makeWrapper();
-    const state = { nonce: 0, status: TxUtilsState.SENT, txHashes: ['0x1' as Hex] } as L1TxState;
+  it('reads transaction status from the configured Protect endpoint', async () => {
+    expect(makeWrapper().hasProtectTxStatusEndpoint()).toBe(false);
+    const wrapper = makeWrapper('https://protect.flashbots.net/tx/');
+    expect(wrapper.hasProtectTxStatusEndpoint()).toBe(true);
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'FAILED', simError: 'ExecutionReverted' }),
+    } as Response);
 
-    await (wrapper as any).attemptTxCancellation(state);
+    await expect(wrapper.getProtectTxStatus('0xabc')).resolves.toEqual({
+      status: 'FAILED',
+      simError: 'ExecutionReverted',
+    });
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://protect.flashbots.net/tx/0xabc');
+  });
 
-    expect(state.status).toBe(TxUtilsState.NOT_MINED);
+  it('bounds a Protect status request with an abort signal', async () => {
+    const wrapper = makeWrapper('https://protect.flashbots.net/tx/');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'PENDING' }),
+    } as Response);
+
+    await wrapper.getProtectTxStatus('0xabc');
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://protect.flashbots.net/tx/0xabc',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('scopes the gas-price override to a single sendTransactionWithGasPrice call', async () => {
     const basePrice: GasPrice = { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n };
     const observed: GasPrice[] = [];
 
-    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: QueuedL1TxUtils) {
+    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
       observed.push(await this.getGasPrice());
       return { txHash: '0x1' as Hex, state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState };
     });
@@ -199,7 +226,7 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     const sendGate = new Promise<void>(resolve => (releaseSend = resolve));
     const observedInSend: GasPrice[] = [];
 
-    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: QueuedL1TxUtils) {
+    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
       observedInSend.push(await this.getGasPrice());
       await sendGate;
       return { txHash: '0x1' as Hex, state: { nonce: 0, status: TxUtilsState.SENT } as L1TxState };
@@ -223,7 +250,7 @@ describe('QueuedL1TxUtils enqueueSend', () => {
     const monitorSpy = stubBaseMonitorTransaction();
     const observed: GasPrice[] = [];
     const state = { nonce: 0, status: TxUtilsState.SENT } as L1TxState;
-    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: QueuedL1TxUtils) {
+    jest.spyOn(L1TxUtils.prototype, 'sendTransaction').mockImplementation(async function (this: RelayerL1TxUtils) {
       observed.push(await this.getGasPrice());
       return { txHash: '0xabc' as Hex, state };
     });

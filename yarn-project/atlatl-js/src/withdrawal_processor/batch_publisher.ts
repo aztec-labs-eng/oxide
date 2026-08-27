@@ -10,7 +10,7 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 import { type Hex, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
 import { CandidateWithdrawalJob, ProvenWithdrawalJob, WithdrawalJob } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
@@ -33,7 +33,7 @@ export interface BatchPublisherOptions {
   outbox: OutboxContract;
   operationExecutor: EthAddress;
   priceOracle: ChainlinkPriceOracle;
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
   maxRetries: number;
   allowUnprofitable: boolean;
   onError?: (error: unknown) => void | Promise<void>;

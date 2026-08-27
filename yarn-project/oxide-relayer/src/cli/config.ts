@@ -33,6 +33,8 @@ export interface DepositSubmissionConfig {
   minProfit: bigint;
   /** Backoff before re-checking a deferred target. */
   retryBackoffMs: number;
+  /** Maximum number of sweep transactions in one Protect submission batch. */
+  batchSize: number;
 }
 
 /**
@@ -163,6 +165,7 @@ export interface CommanderRunOptions {
   minProfit?: string;
   allowUnprofitable?: boolean;
   sweepRetryBackoffMs?: number;
+  depositBatchSize?: number;
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;

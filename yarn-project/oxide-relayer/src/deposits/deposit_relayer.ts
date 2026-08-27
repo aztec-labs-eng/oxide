@@ -7,7 +7,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -24,13 +24,15 @@ export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
   /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
-  l1TxUtils?: QueuedL1TxUtils;
+  l1TxUtils?: RelayerL1TxUtils;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
   chainId: bigint;
+  /** Protect inclusion window used by the deposit batch barrier. */
+  blockWindow: number;
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   /**
@@ -134,6 +136,7 @@ export class DepositRelayer {
         depositSubsidyManager,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
+        blockWindow: config.blockWindow,
         allowUnprofitable: config.allowUnprofitable,
         config: config.depositSubmission,
         isCompliant: screener
