@@ -5,6 +5,9 @@ import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
@@ -24,6 +27,8 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+// The registry takes the OZ 5.6.1 IERC20, a distinct type from the Aztec-vendored `@oz` one above.
+import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
@@ -37,6 +42,8 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   AccountRegistry internal accountRegistry;
+  RegistrationController internal registrationController;
+  IOxideAccountFactory internal accountFactory;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -64,6 +71,13 @@ abstract contract OxidePortalBase is Test {
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
   address internal constant FPC_FUNDER = address(0xF9C);
+
+  // Registration parameters wired into `accountRegistry`. The fee token is the portal underlying so registration
+  // deposits flow through the real pool; the floor and fee sit above the pool's deposit fee. `FEE_BENEFICIARY` is the
+  // registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its fee to.
+  address internal constant FEE_BENEFICIARY = address(0xD819);
+  uint256 internal constant REGISTRATION_MIN = 10 ether;
+  uint256 internal constant REGISTRATION_FEE = 1 ether;
 
   /// @dev Zero by default so amount math in the broad suites stays flat; cut suites override it before setUp.
   uint256 internal fpcFundingCut;
@@ -139,7 +153,19 @@ abstract contract OxidePortalBase is Test {
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER);
+    accountFactory = _deployAccountFactory();
+    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER, accountFactory);
+    // Payment policy lives in a separate terms contract the registry's domain owner (OWNER) blesses. The terms
+    // contract holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
+    registrationController = new RegistrationController(
+      IAccountRegistry(address(accountRegistry)),
+      IERC20OZ(address(underlying)),
+      REGISTRATION_MIN,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY
+    );
+    vm.prank(OWNER);
+    accountRegistry.setRegistrationController(address(registrationController));
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
@@ -169,6 +195,13 @@ abstract contract OxidePortalBase is Test {
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  /// @dev The account factory the registry binds to. A placeholder here — the core suites never register, and a real
+  ///      `OxideAccountFactory` would pull its WebAuthn dependency into the coverage compile. `RegistrationTestBase`
+  ///      overrides this with a real factory (that suite is out of the coverage compile).
+  function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {
+    return IOxideAccountFactory(makeAddr("placeholderAccountFactory"));
   }
 
   function _setupOutbox() internal virtual {

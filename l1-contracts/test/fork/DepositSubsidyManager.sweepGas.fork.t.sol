@@ -10,7 +10,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {SIPA} from "@periphery/SIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -38,8 +38,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   /// @dev Mirrors of the internal constants under measurement (keep in sync with `DepositSubsidyManager`).
-  uint256 internal constant SWEEP_GAS_USDC = 211_000;
-  uint256 internal constant SWEEP_GAS_USDT = 210_000;
+  uint256 internal constant SWEEP_GAS_USDC = 224_000;
+  uint256 internal constant SWEEP_GAS_USDT = 223_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
@@ -49,7 +49,12 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   OxidePortal internal daiPortal;
   DepositSubsidyManager internal sm;
   DepositFeeStore internal feeStore;
-  SIPA internal sipa;
+  DepositSIPA internal sipa;
+
+  /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
+  function _depositIntent() internal pure returns (bytes memory) {
+    return abi.encode(keccak256("recipient"));
+  }
 
   function setUp() public override {
     _selectMainnetFork();
@@ -88,9 +93,15 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     // High basefee so every quote clears the fee and the subsidy `release` leg is part of each measured sweep.
     vm.fee(50 gwei);
 
-    sipa = SIPA(
+    sipa = DepositSIPA(
       accountRegistry.deploySIPAContract(
-        keccak256("recipient"), makeAddr("recovery"), ROLLUP_VERSION, address(pool), address(feeStore), true
+        accountRegistry.depositSIPAImplementation(),
+        keccak256(_depositIntent()),
+        makeAddr("recovery"),
+        ROLLUP_VERSION,
+        address(pool),
+        address(feeStore),
+        true
       )
     );
     // Fund in setUp (a separate tx) so the SIPA balance slots' EIP-2200 original values are non-zero in the test
@@ -140,7 +151,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
 
   function _sweepNet(IERC20 _token, uint256 _amount) internal returns (uint256) {
     deal(address(_token), address(sipa), _amount);
-    sipa.sweep(address(_token), relayer, address(sm));
+    sipa.sweep(address(_token), relayer, address(sm), _depositIntent(), "");
     Vm.Gas memory g = vm.lastCallGas();
     return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }

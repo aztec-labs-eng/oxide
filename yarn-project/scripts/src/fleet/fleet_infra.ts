@@ -743,8 +743,9 @@ export async function ensureRegistrarLambda(
       Code: { ImageUri: opts.image },
       Role: opts.roleArn,
       // Proving the L2 consume runs bb.js WASM in-process; give it real memory. Registration can
-      // outlive one invocation — the flow is resumable and EventBridge retries continue it.
-      MemorySize: 4096,
+      // outlive one invocation — the flow is resumable and EventBridge retries continue it. 3008 MB is the
+      // Lambda memory quota on a new AWS account, so this must stay at or below that mark or the create fails.
+      MemorySize: 3008,
       Timeout: 900,
       EphemeralStorage: { Size: 2048 },
       Environment: environment,

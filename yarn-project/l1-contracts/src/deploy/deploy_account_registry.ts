@@ -10,17 +10,20 @@ export async function deployAccountRegistryAndSIPAFactory(
   publicClient: PublicClient,
   verifier: Address,
   domainOwner: Address,
+  accountFactory: Address,
 ): Promise<{ accountRegistry: Address; sipaFactory: Address }> {
   const sipaFactory = await deploySIPAFactory(walletClient, publicClient);
   const accountRegistryBytecode = linkBytecode(AccountRegistryBytecode, AccountRegistryLinkReferences, {
     SIPAFactory: sipaFactory,
   });
+  // Payment policy (fee token, floor, fee, beneficiary allowlist) lives in a separate RegistrationController contract the
+  // caller deploys and blesses via `setRegistrationController`; the registry ctor is payment-agnostic.
   const accountRegistry = await deployContract(
     walletClient,
     publicClient,
     AccountRegistryAbi,
     accountRegistryBytecode,
-    [verifier, domainOwner],
+    [verifier, domainOwner, accountFactory],
   );
   return { accountRegistry, sipaFactory };
 }

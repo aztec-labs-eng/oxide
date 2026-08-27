@@ -124,9 +124,12 @@ export async function getUser(
   } as any)) as UserArg;
 }
 
-/** Creation args that fix a SIPA's deterministic create2 address. */
+/** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
+ *  plus the pool/version plumbing; `implementation` is the intent type (deposit, registration, ...). */
 export interface SipaDeployArgs {
-  recipientCommitment: Hex;
+  implementation: Address;
+  /** `keccak256(intentData)` — the single word the clone commits to. */
+  intentHash: Hex;
   recoveryAddress: Address;
   rollupVersion: bigint;
   depositPool: Address;
@@ -139,7 +142,8 @@ export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
     abi: AccountRegistryAbi,
     functionName: 'deploySIPAContract',
     args: [
-      args.recipientCommitment,
+      args.implementation,
+      args.intentHash,
       args.recoveryAddress,
       args.rollupVersion,
       args.depositPool,
@@ -196,7 +200,8 @@ export async function resolveWithProof(
 export async function predictSIPA(
   publicClient: PublicClient,
   accountRegistry: Address,
-  recipientCommitment: Hex,
+  implementation: Address,
+  intentHash: Hex,
   recoveryAddress: Address,
   rollupVersion: bigint,
   depositPool: Address,
@@ -207,7 +212,19 @@ export async function predictSIPA(
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'predictSIPA',
-    args: [recipientCommitment, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+  } as any)) as Address;
+}
+
+/** The deposit-intent SIPA implementation the AccountRegistry clones. Deployment-constant. */
+export async function readDepositSIPAImplementation(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'depositSIPAImplementation',
   } as any)) as Address;
 }
 

@@ -4,6 +4,8 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { TimeoutError } from '@aztec/foundation/error';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
+import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
+
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -27,11 +29,17 @@ const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
+// A deposit intent: intentData is the abi-encoded recipient commitment, proofs are empty.
+const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
+const INTENT_PAYLOAD = Buffer.from(encodeIntentPayload(INTENT_DATA, '0x').slice(2), 'hex');
+
 const KNOWN_SIPA: KnownSIPA = {
   registry: REGISTRY,
   sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
-  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  implementation: EthAddress.random(),
+  intentHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  intentPayload: INTENT_PAYLOAD,
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: POOL,
