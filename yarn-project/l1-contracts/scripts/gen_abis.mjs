@@ -109,8 +109,6 @@ const TARGETS = {
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
   // Chainlink feed stub — the subsidy managers require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
-  // Flashbots nonce-gap experiment target — first caller to run a job wins, later callers revert.
-  MockJobRace: { root: FOUNDRY_OUT, rel: 'MockJobRace.sol/MockJobRace.json' },
 };
 
 mkdirSync(OUT_DIR, { recursive: true });
