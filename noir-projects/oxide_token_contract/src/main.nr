@@ -17,9 +17,9 @@ mod test;
 
 /// A token that implements oxide-relevant functionality and that works only with private state (no public balances).
 #[aztec(
-    ::aztec::macros::AztecConfig::new()
-        .custom_message_handler(crate::delivery::note_handler)
-        .custom_sync_state(crate::delivery::sync_state_batched),
+    ::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler).custom_sync_state(
+        crate::delivery::sync_state_batched,
+    ),
 )]
 pub contract OxideToken {
     use crate::{
@@ -28,8 +28,7 @@ pub contract OxideToken {
         consume_deposit_message::consume_deposit_message,
         da::{
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
-            prepare_tee_required_nullifiers_da_component_logs,
-            prepare_tee_withdrawal_message_hashes_da_component_logs,
+            prepare_tee_required_nullifiers_da_component_logs, prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::deliver_note,
         deposits::next_deposits,
@@ -61,12 +60,10 @@ pub contract OxideToken {
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{
-        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
-        TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
+        PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG,
+        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
     };
-    use oxide_token_lib::content_hash::{
-        get_register_signer_content_hash, get_withdraw_content_hash,
-    };
+    use oxide_token_lib::content_hash::{get_register_signer_content_hash, get_withdraw_content_hash};
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -143,10 +140,7 @@ pub contract OxideToken {
         );
 
         // Emit an onchain event to the recipient for discovery
-        self.emit(Transfer { from, to, amount, meta }).deliver_to(
-            to,
-            MessageDelivery::onchain_unconstrained(),
-        );
+        self.emit(Transfer { from, to, amount, meta }).deliver_to(to, MessageDelivery::onchain_unconstrained());
     }
 
     // Withdraws `amount` from `from`'s private balance to L1.
@@ -187,8 +181,7 @@ pub contract OxideToken {
         // structurally guaranteed by `next_randomness` advancing its index counter each call.
         let randomness = unsafe { next_randomness(self.context.this_address()) };
 
-        let content_hash =
-            get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);
+        let content_hash = get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);
         self.context.message_portal(portal, content_hash);
         publish_withdrawal(
             self.context,
@@ -206,16 +199,13 @@ pub contract OxideToken {
     /// Includes locally nullified notes (they might be spent after freeze in case of soundness bug).
     #[external("private")]
     fn enumerate_owned_notes(owner: AztecAddress, offset: u32) {
-        let options =
-            NoteGetterOptions::new().set_status(NoteStatus.ACTIVE_OR_NULLIFIED).set_offset(offset);
+        let options = NoteGetterOptions::new().set_status(NoteStatus.ACTIVE_OR_NULLIFIED).set_offset(offset);
         let notes = self.storage.balances.at(owner).get_notes(options);
 
         for i in 0..options.limit {
             if i < notes.len() {
                 // Safety: Offchain effects are by definition unconstrained.
-                unsafe {
-                    emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i))
-                };
+                unsafe { emit_nullification_effect(self.context.this_address(), notes.get_unchecked(i)) };
             }
         }
     }
@@ -232,19 +222,9 @@ pub contract OxideToken {
     ) {
         let portal = self.storage.portal_address.read();
 
-        let content_hash = get_register_signer_content_hash(
-            pub_key_x_hi,
-            pub_key_x_lo,
-            pub_key_y_hi,
-            pub_key_y_lo,
-        );
+        let content_hash = get_register_signer_content_hash(pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo);
 
-        self.context.consume_l1_to_l2_message(
-            content_hash,
-            [PORTAL_CONSTANT_SECRET],
-            portal,
-            message_leaf_index,
-        );
+        self.context.consume_l1_to_l2_message(content_hash, [PORTAL_CONSTANT_SECRET], portal, message_leaf_index);
 
         self
             .storage
@@ -256,20 +236,15 @@ pub contract OxideToken {
     #[external("private")]
     fn publish_da() {
         // Safety: DA components are unconstrained.
-        let tee_notes_payloads =
-            unsafe { prepare_tee_notes_da_component_logs(self.context.this_address()) };
+        let tee_notes_payloads = unsafe { prepare_tee_notes_da_component_logs(self.context.this_address()) };
         for i in 0..tee_notes_payloads.max_len() {
             if i < tee_notes_payloads.len() {
-                self.context.emit_private_log_unsafe(
-                    TEE_NOTES_DA_TAG,
-                    tee_notes_payloads.get_unchecked(i),
-                );
+                self.context.emit_private_log_unsafe(TEE_NOTES_DA_TAG, tee_notes_payloads.get_unchecked(i));
             }
         }
         // Safety: DA components are unconstrained.
-        let required_nullifiers_payloads = unsafe {
-            prepare_tee_required_nullifiers_da_component_logs(self.context.this_address())
-        };
+        let required_nullifiers_payloads =
+            unsafe { prepare_tee_required_nullifiers_da_component_logs(self.context.this_address()) };
         for i in 0..required_nullifiers_payloads.max_len() {
             if i < required_nullifiers_payloads.len() {
                 self.context.emit_private_log_unsafe(
@@ -279,9 +254,8 @@ pub contract OxideToken {
             }
         }
         // Safety: DA components are unconstrained.
-        let withdrawal_message_payloads = unsafe {
-            prepare_tee_withdrawal_message_hashes_da_component_logs(self.context.this_address())
-        };
+        let withdrawal_message_payloads =
+            unsafe { prepare_tee_withdrawal_message_hashes_da_component_logs(self.context.this_address()) };
 
         for i in 0..withdrawal_message_payloads.max_len() {
             if i < withdrawal_message_payloads.len() {
@@ -318,12 +292,7 @@ pub contract OxideToken {
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
     /// `account` as a note by the calling function.
     #[internal("private")]
-    fn _subtract_balance(
-        account: AztecAddress,
-        amount: u128,
-        max_notes: u32,
-        max_deposits: u32,
-    ) -> u128 {
+    fn _subtract_balance(account: AztecAddress, amount: u128, max_notes: u32, max_deposits: u32) -> u128 {
         let mut subtracted: u128 = 0;
         // Select only enough notes to cover `amount` so change stays below the per-tx cap.
         let options = NoteGetterOptions::with_preprocessor(preprocess_notes_min_sum, amount)
@@ -354,8 +323,7 @@ pub contract OxideToken {
             0
         };
         // Safety: `Deposit`s serve only as an unconstrained hint.
-        let deposits =
-            unsafe { next_deposits(self.context.this_address(), account, missing, max_deposits) };
+        let deposits = unsafe { next_deposits(self.context.this_address(), account, missing, max_deposits) };
 
         let nhk_app = self.context.request_nhk_app(get_public_keys(account).npk_m_hash);
         for i in 0..max_deposits {
