@@ -17,6 +17,7 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 
 - All dependencies: `./bootstrap.sh deps`.
 - L1 dependencies: `./l1-contracts/bootstrap.sh deps`.
+- L1 generated verifiers: `./l1-contracts/bootstrap.sh generate`.
 - L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
 - Noir build: `./noir-projects/bootstrap.sh <package>...`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
