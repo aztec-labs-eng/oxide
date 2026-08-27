@@ -1,27 +1,36 @@
 import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
 
+import type { UserArg } from './account_registry.js';
 import {
+  type RegistrationIntent,
   type RegistrationProofs,
-  type RegistrationRecord,
   decodeIntentPayload,
+  decodeRegistrationIntentData,
   decodeRegistrationProofs,
-  decodeRegistrationRecord,
+  decodeUserRecord,
   encodeDepositIntentData,
   encodeIntentPayload,
+  encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  encodeRegistrationRecord,
+  encodeUserRecord,
 } from './intent.js';
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 
-const RECORD: RegistrationRecord = {
+const OWNER = '0x1111111111111111111111111111111111111111' as const;
+const USER: UserArg = {
   nameHash: `0x${'11'.repeat(32)}`,
-  owner: '0x1111111111111111111111111111111111111111',
-  publicKey: { x: 123n, y: 456n },
   l2Address: `0x${'22'.repeat(32)}`,
-  resolver: '0x2222222222222222222222222222222222222222',
   rollupVersion: 4n,
+  publicKey: { x: 123n, y: 456n },
+  resolverOperator: '0x2222222222222222222222222222222222222222',
+  resolver: '0x0000000000000000000000000000000000000000',
+};
+
+const INTENT: RegistrationIntent = {
+  owner: OWNER,
+  user: USER,
   beneficiaryId: 7n,
   recipientCommitment: RECIPIENT_COMMITMENT,
 };
@@ -46,9 +55,14 @@ describe('intent codec', () => {
     expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
   });
 
-  test('registration record round-trips', () => {
-    const intentData = encodeRegistrationRecord(RECORD);
-    expect(decodeRegistrationRecord(intentData)).toEqual(RECORD);
+  test('user record round-trips', () => {
+    const recordData = encodeUserRecord(OWNER, USER);
+    expect(decodeUserRecord(recordData)).toEqual({ owner: OWNER, user: USER });
+  });
+
+  test('registration intent round-trips', () => {
+    const intentData = encodeRegistrationIntentData(INTENT);
+    expect(decodeRegistrationIntentData(intentData)).toEqual(INTENT);
   });
 
   test('registration proofs round-trip', () => {
@@ -57,11 +71,11 @@ describe('intent codec', () => {
   });
 
   test('registration intent payload round-trips through the generic frame', () => {
-    const intentData = encodeRegistrationRecord(RECORD);
+    const intentData = encodeRegistrationIntentData(INTENT);
     const proofs = encodeRegistrationProofs(PROOFS);
     const payload = encodeIntentPayload(intentData, proofs);
     const decoded = decodeIntentPayload(payload);
-    expect(decodeRegistrationRecord(decoded.intentData)).toEqual(RECORD);
+    expect(decodeRegistrationIntentData(decoded.intentData)).toEqual(INTENT);
     expect(decodeRegistrationProofs(decoded.proofs)).toEqual(PROOFS);
   });
 });

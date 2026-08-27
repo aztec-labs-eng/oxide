@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
@@ -59,14 +61,20 @@ abstract contract AccountRegistryTestBase is Test {
   string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
 
   AccountRegistry internal registry;
+  SIPAFactory internal sipaFactory;
+  Resolver internal resolver;
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
   OxideAccountFactory internal accountFactory;
 
+  address internal registryOwner;
   address internal domainOwner;
   uint256 internal domainOwnerKey;
   address internal resolverOperatorAddr;
+  // Stand-in for the blessed RegistrationController: user records are only created through `registerUser`, gated on
+  // this address. The controller's own policy (payment, consent, SIPA authentication) is covered in Register.t.sol.
+  address internal registrationControllerAddr;
 
   // User account addresses (the stable identities).
   address internal userAddr;
@@ -80,8 +88,10 @@ abstract contract AccountRegistryTestBase is Test {
     // A fixed, deterministic "today" well past any deadline-zero edge cases.
     vm.warp(1_770_000_000);
 
+    registryOwner = makeAddr("registryOwner");
     (domainOwner, domainOwnerKey) = makeAddrAndKey("domainOwner");
     resolverOperatorAddr = makeAddr("resolverOperator");
+    registrationControllerAddr = makeAddr("registrationController");
     userAddr = makeAddr("alice");
     userAddr2 = makeAddr("bob");
 
@@ -89,7 +99,16 @@ abstract contract AccountRegistryTestBase is Test {
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
-    registry = new AccountRegistry(verifier, domainOwner, accountFactory);
+    sipaFactory = new SIPAFactory();
+    // The registry ctor takes the initial resolver and the resolver ctor takes the registry, so the resolver is
+    // built against the registry's precomputed CREATE address.
+    AccountRegistry predictedRegistry =
+      AccountRegistry(vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1));
+    resolver = new Resolver(predictedRegistry, sipaFactory, verifier);
+    registry = new AccountRegistry(registryOwner, domainOwner, address(resolver));
+    assertEq(address(registry), address(predictedRegistry));
+    vm.prank(registryOwner);
+    registry.updateRegistrationController(registrationControllerAddr);
   }
 
   // ---------------------------------------------------------------------------
@@ -152,27 +171,27 @@ abstract contract AccountRegistryTestBase is Test {
     user.l2Address = keccak256("bob-l2-address");
   }
 
-  function _signupUser(address account, AccountRegistry.User memory user) internal {
+  function _registerUser(address account, AccountRegistry.User memory user) internal {
     DomainAuth memory domainAuth = _domainAuth(user.nameHash, account, nextDomainNonce++, block.timestamp + 1 days);
-    vm.prank(account);
-    registry.userSignup(user, domainAuth);
+    vm.prank(registrationControllerAddr);
+    registry.registerUser(abi.encode(account, user), domainAuth);
   }
 
-  function _signupDefaultUser() internal {
-    _signupUser(userAddr, _userFixture());
+  function _registerDefaultUser() internal {
+    _registerUser(userAddr, _userFixture());
   }
 
   function _resolverOperatorFixture() internal view returns (AccountRegistry.ResolverOperator memory resolverOperator) {
     resolverOperator.publicKey = AccountRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
-    resolverOperator.depositPool = depositPool;
+    resolverOperator.oxidePortal = address(depositPool);
     resolverOperator.depositFeeStore = depositFeeStore;
   }
 
-  function _signupDefaultResolverOperator() internal {
+  function _registerDefaultResolverOperator() internal {
     vm.prank(resolverOperatorAddr);
-    registry.resolverOperatorSignup(_resolverOperatorFixture());
+    registry.updateResolverOperator(_resolverOperatorFixture());
   }
 
   function _emptyDomainAuth() internal view returns (DomainAuth memory domainAuth) {

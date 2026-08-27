@@ -47,6 +47,7 @@ export async function stageResolverGateway(state: DeploymentEnvState, opts: { fo
     SECRET_ID_DB_URL: secretIds.dbUrl,
     SECRET_ID_REDIS_URL: secretIds.redisUrl,
     OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
+    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: contracts.sipaFactory,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
   };

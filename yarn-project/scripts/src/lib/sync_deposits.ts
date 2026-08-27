@@ -44,6 +44,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const registry = env.accountRegistryAddress();
+  const sipaFactory = env.sipaFactoryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the AccountRegistry
   // record is keyed by it. A zero resolver operator means no record, so the account holds no SIPA deposits.
@@ -79,7 +80,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
   // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak.
-  const implementation = await readDepositSIPAImplementation(publicClient, registry);
+  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory);
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
@@ -87,12 +88,12 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,
-      registry,
+      sipaFactory,
       implementation,
       intentHash,
       recoveryAddress.toString() as Address,
       rollupVersion,
-      resolverOperator.depositPool,
+      resolverOperator.oxidePortal,
       resolverOperator.depositFeeStore,
       note.resweepable,
     );

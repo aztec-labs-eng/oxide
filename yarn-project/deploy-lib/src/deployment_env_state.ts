@@ -35,7 +35,7 @@ const DEFAULT_REGION = 'us-east-1';
 export interface DeploymentEnvContracts {
   accountRegistry: string;
   /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, signed terms) blessed by the
-   *  registry via `setRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
+   *  registry via `updateRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
    *  have it until re-deployed. */
   registrationController?: string;
   paymaster: string;
@@ -43,10 +43,13 @@ export interface DeploymentEnvContracts {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
-  /** Linked libraries (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
-   *  source verification can pass `--libraries`. Optional: deployment envs deployed before this was captured
-   *  won't have them until re-deployed (or backfilled). */
-  sipaFactory?: string;
+  /** Permanent CREATE2 deployer every SIPA address commits to. */
+  sipaFactory: string;
+  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  sipaResolver: string;
+  /** Linked library (resolver verifier → ZKTranscriptLib), recorded so source verification can pass
+   *  `--libraries`. Optional: deployment envs deployed before this was captured won't have it until re-deployed
+   *  (or backfilled). */
   zkTranscriptLib?: string;
 }
 
@@ -317,6 +320,7 @@ export class DeploymentEnvState {
       depositFeeStore,
       entryPoint,
       sipaFactory,
+      sipaResolver,
       zkTranscriptLib,
       registrationController,
     ] = await Promise.all([
@@ -327,16 +331,21 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('deposit-fee-store')),
       this.getOptional(this.sharedParam('entry-point')),
       this.getOptional(this.sharedParam('sipa-factory')),
+      this.getOptional(this.sharedParam('sipa-resolver')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
       this.getOptional(this.sharedParam('registration-terms')),
     ]);
+    // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
+    // contract topology and must re-run this step.
     if (
       !accountRegistry ||
       !paymaster ||
       !accountFactory ||
       !resolverProofVerifier ||
       !depositFeeStore ||
-      !entryPoint
+      !entryPoint ||
+      !sipaFactory ||
+      !sipaResolver
     ) {
       return undefined;
     }
@@ -348,6 +357,7 @@ export class DeploymentEnvState {
       depositFeeStore,
       entryPoint,
       sipaFactory,
+      sipaResolver,
       zkTranscriptLib,
       registrationController,
     };
@@ -360,9 +370,8 @@ export class DeploymentEnvState {
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
     await this.put(this.sharedParam('deposit-fee-store'), c.depositFeeStore);
     await this.put(this.sharedParam('entry-point'), c.entryPoint);
-    if (c.sipaFactory) {
-      await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
-    }
+    await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
+    await this.put(this.sharedParam('sipa-resolver'), c.sipaResolver);
     if (c.zkTranscriptLib) {
       await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
     }

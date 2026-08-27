@@ -108,8 +108,8 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     // A DepositSIPA whose intentHash happens to equal keccak256(registrationData).
     SIPABase deposit = SIPABase(
-      accountRegistry.deploySIPAContract(
-        accountRegistry.depositSIPAImplementation(),
+      sipaFactory.deploySIPA(
+        sipaFactory.depositSIPAImplementation(),
         keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,
@@ -264,16 +264,15 @@ contract RegisterTest is RegistrationTestBase {
 
   // ── caller authentication ──
 
-  function test_writeRegistrationRejectsNonTermsCaller() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+  function test_registerUserRejectsNonControllerCaller() external {
+    bytes memory recordData = _recordData(NAME_HASH, defaultOwner);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    // The registry's record-write only accepts the blessed terms contract; this test contract is not it.
+    // The registry's record-write only accepts the blessed controller; this test contract is not it.
     vm.expectRevert(
       abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationController.selector, address(this))
     );
-    accountRegistry.writeRegistration(registrationData, consent, auth);
+    accountRegistry.registerUser(recordData, auth);
   }
 
   // ── floor ──
