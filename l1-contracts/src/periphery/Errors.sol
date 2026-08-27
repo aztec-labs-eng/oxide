@@ -29,7 +29,6 @@ library Errors {
   error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
-  error Pool__MissingAccountRegistry();
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
@@ -106,6 +105,9 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+
+  // ── SIPAFactory ──
+  error SIPAFactory__MissingAccountRegistry();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

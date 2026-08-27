@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
+import {DomainAuth, IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPAResolver} from "@periphery/SIPAResolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -93,8 +93,8 @@ abstract contract AccountRegistryTestBase is Test {
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
-    sipaFactory = new SIPAFactory();
     registry = new AccountRegistry(domainOwner, accountFactory);
+    sipaFactory = new SIPAFactory(IAccountRegistry(address(registry)));
     sipaResolver = new SIPAResolver(registry, sipaFactory, verifier);
     vm.prank(domainOwner);
     registry.addSIPAResolver(address(sipaResolver));

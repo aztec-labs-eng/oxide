@@ -15,28 +15,21 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice Subsidy manager exists to ensure that deposit relaying stays profitable even in expensive network
 /// conditions (within limits).
 ///
-/// @dev Deposit-subsidy security model — an economic bound, no caller identity:
-///
-///      Anyone can call `relayedDeposit` and be both depositor and relayer, so the quote must make every sweep
-///      unprofitable in itself. The Pool passes the gas the deposit measurably consumed; the refund is
-///      `min(credited cost + approximateMinProfit - fee, max)` priced at basefee, where the credited gas is
-///      four fifths of the measurement plus `MEASURED_GAS_OVERHEAD`. Two conditions keep a self-sweeper's net
-///      non-positive:
-///        1. the credited gas never exceeds what the caller irrevocably paid — the measurement is gross gas
-///           consumed inside the caller's own tx, a tx's refunds are capped at a fifth of its gross gas
-///           (EIP-3529: the deposit flow's own transient slots refund on clearing), and the allowance stays below
-///           four fifths of the per-call burn the window cannot see;
+/// @dev Farm-safety is an economic bound, not a caller identity. Anyone can call `relayedDeposit` and be both
+///      depositor and relayer, so the quote must make every sweep unprofitable in itself. The Pool passes the gas
+///      the deposit measurably consumed; the refund is `min(cost(4/5 x measured + overhead) + approximateMinProfit
+///      - fee, max)` priced at basefee. A self-sweeper's net stays non-positive because:
+///        1. the credited gas never exceeds what the caller irrevocably paid — the measurement burned inside the
+///           caller's own tx, EIP-3529 caps a tx's refunds at a fifth of gross gas (the flow's transient slots
+///           refund on clearing), and the allowance stays below four fifths of the per-call burn outside the window;
 ///        2. `approximateMinProfit <= minFee` — the fee is a wash for a self-sweeper, so the margin must not
 ///           survive the wash.
-///      A caller who inflates the measured window burns that gas 1:1 and `max` caps the per-deposit payout, so the
-///      budget cannot drain faster than the attacker's own spend. Residual: the budget can still be burned at zero
-///      profit by sweeping genuine deposits at the floor.
+///      Inflating the measured window burns gas 1:1 and `max` caps the payout, so the budget drains slower than the
+///      attacker spends. Residual: zero-profit budget burn by sweeping genuine deposits at the floor.
 ///
-///      The window excludes most caller-side overhead of an honest sweep (intrinsic gas, the SIPA frame, priority
-///      fee); the allowance credits part of it and the fee is sized to cover the rest, deploy included, at typical
-///      basefees. When basefee spikes past what the fee covers, expensive sweeps go unprofitable and relayers defer
-///      them until fees calm down. Pricing policy is fixed per deployment: to change it, deploy a new manager and
-///      point relayers at it — nothing on-chain pins the manager address.
+///      The fee covers the honest caller-side overhead the window cannot credit (intrinsic gas, the SIPA frame,
+///      deploy) at typical basefees; above them relayers defer. Pricing is fixed per deployment: changing it is a
+///      new manager plus a relayer re-point — nothing on-chain pins the manager address.
 contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 

@@ -20,7 +20,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
   function setUp() public override {
     super.setUp();
-    router = new RegistrationRouter();
+    router = new RegistrationRouter(accountRegistry);
     underlying.mint(caller, DEPOSIT * 10);
     vm.prank(caller);
     underlying.approve(address(router), type(uint256).max);

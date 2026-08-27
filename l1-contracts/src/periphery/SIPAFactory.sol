@@ -3,16 +3,19 @@ pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IAccountRegistry} from "./interfaces/IAccountRegistry.sol";
 import {DepositSIPA} from "./DepositSIPA.sol";
 import {RegistrationSIPA} from "./RegistrationSIPA.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Permanent, permissionless CREATE2 deployer of SIPA contracts. Every SIPA address commits to this contract
 /// as its deployer and to the intent `implementation` it clones, so funds sent to a resolved-but-not-yet-deployed
-/// SIPA are only reachable through this exact contract. Deployed once per environment, never again — a new intent is
-/// a new implementation cloned through this same factory, never a factory migration. Deployment is ungated: the
-/// address commits to the implementation, so a clone of a non-blessed implementation simply never passes the
-/// resolution module's `isSIPA` gate.
+/// SIPA are only reachable through this exact contract. Deployed once per registry — the registration implementation
+/// bakes the `AccountRegistry` into its code, so a registry migration ships a new factory (the co-versioning the
+/// SIPA design already assumes) — and a new intent is a new implementation cloned through this same factory, never a
+/// factory migration. Deployment is ungated: the address commits to the implementation, so a clone of a non-blessed
+/// implementation simply never settles against a blessed controller.
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
 /// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy.
@@ -28,9 +31,10 @@ contract SIPAFactory {
   ///         authenticate it.
   address public immutable registrationSIPAImplementation;
 
-  constructor() {
+  constructor(IAccountRegistry _accountRegistry) {
+    require(address(_accountRegistry) != address(0), Errors.SIPAFactory__MissingAccountRegistry());
     depositSIPAImplementation = address(new DepositSIPA());
-    registrationSIPAImplementation = address(new RegistrationSIPA());
+    registrationSIPAImplementation = address(new RegistrationSIPA(_accountRegistry));
   }
 
   function predictSIPA(

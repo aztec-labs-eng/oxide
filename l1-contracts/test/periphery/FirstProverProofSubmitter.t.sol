@@ -5,7 +5,6 @@ import {Test} from "forge-std/Test.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 import {IRollup, PublicInputArgs, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.sol";
@@ -130,7 +129,7 @@ contract FirstProverProofSubmitterTest is Test {
     rollup = new MockSubmittingRollup();
     rollup.setVersion(7);
 
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(deployTestAccountRegistry(OWNER)));
+    pool = new Pool(IRollup(address(rollup)), OWNER);
     submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), pool);
 
     // Wire the rollup so a successful capture is reachable: END sits in EPOCH, its predecessor

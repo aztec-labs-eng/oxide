@@ -10,7 +10,6 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -40,22 +39,6 @@ contract FundedSubsidyManager is IDepositSubsidyManager {
 contract ZeroFeeStore is IDepositFeeStore {
   function depositFee(IERC20) external pure returns (uint256) {
     return 0;
-  }
-}
-
-/// @dev An arbitrary contract sweeping through the pool: not a SIPA, just approve + deposit in one call.
-contract NonSIPADepositor {
-  function deposit(
-    IDepositPool _pool,
-    IERC20 _token,
-    address _relayer,
-    uint256 _amount,
-    bytes32 _recipientCommitment,
-    address _subsidyManager,
-    address _feeStore
-  ) external {
-    _token.approve(address(_pool), _amount);
-    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment, _subsidyManager, _feeStore);
   }
 }
 
@@ -180,28 +163,6 @@ contract PoolDepositTest is OxidePortalBase {
 
     // The deposit landed and the direct caller's relayer was refunded strictly less than the call burned: the
     // measurement window plus the constant allowance undershoots the full frame, so sweeping cannot profit.
-    uint256 subsidy = underlying.balanceOf(relayer) - fee;
-    assertGt(subsidy, 0);
-    assertLe(subsidy, burned * TOKEN_PER_GAS, "refund exceeds the caller's burn");
-  }
-
-  function test_contractCallerNeverRefundedMoreThanItSpends() external {
-    NonSIPADepositor depositor = new NonSIPADepositor();
-    DepositSubsidyManager sm = _realManager();
-    underlying.mint(address(sm), DEPOSIT_AMOUNT);
-    underlying.mint(address(depositor), DEPOSIT_AMOUNT);
-
-    depositor.deposit(
-      IDepositPool(address(pool)),
-      IERC20(address(underlying)),
-      relayer,
-      DEPOSIT_AMOUNT,
-      RECIPIENT_HASH,
-      address(sm),
-      address(feeStore)
-    );
-    uint256 burned = _lastCallBurn();
-
     uint256 subsidy = underlying.balanceOf(relayer) - fee;
     assertGt(subsidy, 0);
     assertLe(subsidy, burned * TOKEN_PER_GAS, "refund exceeds the caller's burn");

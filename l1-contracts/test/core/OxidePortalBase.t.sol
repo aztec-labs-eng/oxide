@@ -157,8 +157,8 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    sipaFactory = new SIPAFactory();
     accountRegistry = new AccountRegistry(OWNER, accountFactory);
+    sipaFactory = new SIPAFactory(IAccountRegistry(address(accountRegistry)));
     // A default resolution module must exist before any user record is written — new records are stamped with it,
     // and the Pool asks it to authenticate SIPA callers. These suites never resolve, so the verifier is a mock.
     sipaResolver = new SIPAResolver(accountRegistry, sipaFactory, IVerifier(address(new MockProofVerifier())));
@@ -176,7 +176,7 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.setRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    pool = new Pool(IRollup(address(rollup)), OWNER);
     portal = new OxidePortal(
       OWNER,
       address(pool),

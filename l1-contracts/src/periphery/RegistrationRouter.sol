@@ -6,7 +6,6 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -17,6 +16,13 @@ import {Errors} from "@periphery/Errors.sol";
 ///         can replace it.
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
+
+  /// @notice The registry whose blessed controller this router registers against.
+  AccountRegistry public immutable ACCOUNT_REGISTRY;
+
+  constructor(AccountRegistry _accountRegistry) {
+    ACCOUNT_REGISTRY = _accountRegistry;
+  }
 
   /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
   ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
@@ -44,8 +50,7 @@ contract RegistrationRouter {
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
-    AccountRegistry registry = AccountRegistry(IPoolRegistry(p.depositPool).ACCOUNT_REGISTRY());
-    IRegistrationController controller = IRegistrationController(registry.registrationController());
+    IRegistrationController controller = IRegistrationController(ACCOUNT_REGISTRY.registrationController());
     sipa = SIPAFactory(controller.SIPA_FACTORY())
       .deploySIPA(
         controller.REGISTRATION_SIPA_IMPLEMENTATION(),

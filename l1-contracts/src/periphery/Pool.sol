@@ -51,11 +51,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The `AccountRegistry` this Pool anchors (`IPoolRegistry`): an intent SIPA reads it off its pinned
-  ///         deposit pool to find the registry's blessed controllers, so a registration only ever reaches the
-  ///         registry the pool binds.
-  address public immutable ACCOUNT_REGISTRY;
-
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
@@ -101,12 +96,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 failedAttemptGas;
   }
 
-  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
-    require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
+  constructor(IRollup _rollup, address _owner) Ownable(_owner) {
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
-    ACCOUNT_REGISTRY = _accountRegistry;
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
