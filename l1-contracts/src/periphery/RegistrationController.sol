@@ -36,8 +36,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice The registry this controller registers against and shares a domain owner with.
   IAccountRegistry public immutable REGISTRY;
   /// @notice The permanent CREATE2 deployer every SIPA address commits to; `register` re-derives its caller's clone
-  ///         address against it. Exposed through `IRegistrationController` so `RegistrationRouter` deploys its clone
-  ///         through the exact factory this contract authenticates against.
+  ///         address against it. Asserted equal to the registry's at construction, and exposed through
+  ///         `IRegistrationController` so `RegistrationRouter` deploys its clone through that same factory.
   address public immutable override SIPA_FACTORY;
   /// @notice The registration-intent logic contract (a factory deployment constant); only a clone of it passes
   ///         `register`'s caller authentication.
@@ -84,6 +84,13 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(address(sipaFactory) != address(0), Errors.RegistrationController__ZeroSIPAFactory());
     require(address(accountFactory) != address(0), Errors.RegistrationController__ZeroAccountFactory());
     require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
+    // This contract keeps its own factory pin so `register` re-derives its caller without a registry hop. Binding it
+    // to the registry's here is what keeps the two pins from ever naming different factories.
+    address registryFactory = registry.SIPA_FACTORY();
+    require(
+      address(sipaFactory) == registryFactory,
+      Errors.RegistrationController__SIPAFactoryMismatch(address(sipaFactory), registryFactory)
+    );
     REGISTRY = registry;
     SIPA_FACTORY = address(sipaFactory);
     REGISTRATION_SIPA_IMPLEMENTATION = sipaFactory.registrationSIPAImplementation();

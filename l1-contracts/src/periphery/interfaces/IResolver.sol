@@ -2,11 +2,13 @@
 pragma solidity >=0.8.27;
 
 /// @notice The slice of a resolution module (`Resolver`) its on-chain consumers reach without importing the
-///         concrete contract (which pulls in the verifier dependency). Everything coupled to concrete SIPA
-///         implementations lives behind this interface, never in `AccountRegistry`: the registry only lists module
-///         addresses.
+///         concrete contract (which pulls in the verifier dependency). A module is stateless and derives the SIPA
+///         address a payer sends to from these two pins, so `AccountRegistry.updateResolver` checks both before
+///         installing one.
 interface IResolver {
-  /// @notice True when `caller` is a SIPA clone the factory deployed of an implementation this module blesses. The
-  ///         Pool gates `relayedDeposit` on this so only a genuine SIPA can trigger a deposit subsidy.
-  function isSIPA(address caller) external view returns (bool);
+  /// @notice The permanent CREATE2 deployer this module derives SIPA addresses through.
+  function SIPA_FACTORY() external view returns (address);
+
+  /// @notice The registry whose user and resolver-operator records this module resolves against.
+  function REGISTRY() external view returns (address);
 }

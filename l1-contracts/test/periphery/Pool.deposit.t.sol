@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
+import {Resolver} from "@periphery/Resolver.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -258,6 +260,56 @@ contract PoolDepositTest is OxidePortalBase {
         address(depositSubsidyManager),
         address(feeStore)
       );
+  }
+
+  // ─── the gate follows the permanent factory, not the swappable module ───
+
+  /// @dev The registry's module pointer is one owner call away from moving, and a module built against another
+  ///      factory authenticates nothing this environment deployed. `updateResolver` now refuses to install one, so
+  ///      the pointer is mocked here to assert the other half: the sweep gate never reads it, so no module swap can
+  ///      strand a funded SIPA mid-flight.
+  function test_sweepIgnoresResolverPointer() external {
+    DepositSIPA sipa = _sipa(address(feeStore));
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    Resolver foreign = new Resolver(accountRegistry, new SIPAFactory(OWNER), resolverVerifier);
+    vm.mockCall(address(accountRegistry), abi.encodeWithSignature("latestResolver()"), abi.encode(foreign));
+
+    sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
+  }
+
+  /// @dev A later intent ships as a new implementation blessed on the permanent factory. Its clones sweep even
+  ///      though the registry's current module was built before that implementation existed and derives nothing
+  ///      against it — the append-only blessed set, not the module, decides.
+  function test_newIntentSweepsAfterResolverRotation() external {
+    address laterImpl = address(new DepositSIPA());
+    vm.prank(OWNER);
+    sipaFactory.addSIPAImplementation(laterImpl);
+
+    DepositSIPA sipa = DepositSIPA(
+      sipaFactory.deploySIPA(
+        laterImpl,
+        keccak256(_depositIntent()),
+        makeAddr("recovery"),
+        ROLLUP_VERSION,
+        address(pool),
+        address(feeStore),
+        true
+      )
+    );
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    Resolver newModule = new Resolver(accountRegistry, sipaFactory, resolverVerifier);
+    vm.prank(OWNER);
+    accountRegistry.updateResolver(address(newModule));
+
+    sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {

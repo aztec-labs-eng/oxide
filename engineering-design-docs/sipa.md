@@ -285,7 +285,7 @@ interface IDepositFeeStore {
 The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
 
 The portal escrows a single token (mainnet: DAI) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
-This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
+This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because a change to SIPA bytecode is a new implementation, and every SIPA address already handed out commits to the old one.
 
 ### SIPA contract
 
@@ -293,7 +293,9 @@ It's a counterfactual contract predicted by the resolver service and deployed an
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA logic is deployed once per intent as a shared implementation held by the `SIPAFactory`; each SIPA is an ERC-1167 clone of one of them with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+
+The factory is also the authority on what counts as a SIPA. It keeps an append-only set of blessed implementations, seeded with the deposit and registration intents it deploys at construction, and `isSIPA(caller)` answers true only for a clone the factory itself deployed of a blessed one. `Pool.relayedDeposit` gates on that, reaching the factory through the registry's immutable `SIPA_FACTORY` pin, so the whole chain from the gate to the authority is fixed for the life of the deployment and no governance action can strand a funded SIPA mid-flight. A later intent is a new implementation blessed on the same factory; nothing is redeployed and no earlier clone is invalidated, because the set is never cleared.
 
 SIPAs can be `resweepable` or not.
 A resweepable SIPA can be swept any number of times, while non-resweepable only once.

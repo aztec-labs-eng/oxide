@@ -85,12 +85,17 @@ library Errors {
   error AccountRegistry__CallerNotRegistrationController(address caller);
   error AccountRegistry__ZeroRegistrationController();
   error AccountRegistry__ZeroResolver();
+  error AccountRegistry__ZeroSIPAFactory();
+  error AccountRegistry__ResolverNotAContract(address resolver);
+  error AccountRegistry__ResolverFactoryMismatch(address resolverFactory, address expected);
+  error AccountRegistry__ResolverRegistryMismatch(address resolverRegistry, address expected);
 
   // ── RegistrationController ──
   error RegistrationController__ZeroRegistry();
   error RegistrationController__ZeroSIPAFactory();
   error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
+  error RegistrationController__SIPAFactoryMismatch(address sipaFactory, address registryFactory);
   error RegistrationController__InvalidConsent(address recovered, address owner);
   error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotDomainOwner();
@@ -102,6 +107,10 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+
+  // ── SIPAFactory ──
+  error SIPAFactory__ZeroImplementation();
+  error SIPAFactory__ImplementationAlreadyAdded(address implementation);
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {IResolver} from "./interfaces/IResolver.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
@@ -62,13 +63,19 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
   /// @notice A contract controlling user registration/name claiming
   address public override registrationController;
 
-  constructor(address _owner, address _domainOwner, address _initialResolver)
+  /// @notice The permanent CREATE2 deployer every SIPA address in this environment commits to. Named here so the
+  ///         Pool's sweep gate and every resolution module are anchored to one factory that cannot be repointed.
+  address public immutable override SIPA_FACTORY;
+
+  constructor(address _owner, address _domainOwner, address _initialResolver, address _sipaFactory)
     EIP712("Oxide AccountRegistry", "1")
     Ownable(_owner)
   {
     require(_initialResolver != address(0), Errors.AccountRegistry__ZeroResolver());
+    require(_sipaFactory != address(0), Errors.AccountRegistry__ZeroSIPAFactory());
     domainOwner = _domainOwner;
     latestResolver = _initialResolver;
+    SIPA_FACTORY = _sipaFactory;
   }
 
   function updateDomainOwner(address newDomainOwner) external onlyOwner {
@@ -82,8 +89,25 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
     registrationController = controller;
   }
 
+  /// @notice Point new registrations at `resolver`, the module CCIP resolution runs through.
+  /// @dev A module derives the address a payer sends to from its own pinned factory and registry records, so one
+  ///      built against either a different factory or a different registry would hand payers addresses no SIPA of
+  ///      this environment ever lives at. Both are checked here; a codeless address is rejected outright, since it
+  ///      answers every call with empty returndata rather than a classifiable revert.
   function updateResolver(address resolver) external onlyOwner {
     require(resolver != address(0), Errors.AccountRegistry__ZeroResolver());
+    require(resolver.code.length > 0, Errors.AccountRegistry__ResolverNotAContract(resolver));
+
+    address resolverFactory = IResolver(resolver).SIPA_FACTORY();
+    require(
+      resolverFactory == SIPA_FACTORY, Errors.AccountRegistry__ResolverFactoryMismatch(resolverFactory, SIPA_FACTORY)
+    );
+    address resolverRegistry = IResolver(resolver).REGISTRY();
+    require(
+      resolverRegistry == address(this),
+      Errors.AccountRegistry__ResolverRegistryMismatch(resolverRegistry, address(this))
+    );
+
     emit ResolverUpdated(latestResolver, resolver);
     latestResolver = resolver;
   }

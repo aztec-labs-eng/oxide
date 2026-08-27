@@ -19,6 +19,10 @@ interface IAccountRegistry {
   /// @notice The secp256k1 key that signs NameClaims (and, off this contract, registration terms).
   function domainOwner() external view returns (address);
 
+  /// @notice The permanent CREATE2 deployer every SIPA of this environment commits to, and the authority the Pool's
+  ///         sweep gate asks. One factory per registry; contracts pinning their own copy check it against this.
+  function SIPA_FACTORY() external view returns (address);
+
   /// @notice Persist a registration: consume the NameClaim and write the identity record (`recordData` decodes to
   ///         `(address owner, AccountRegistry.User user)`; the `resolver` field is ignored and stamped with the
   ///         latest module). This is the only path that creates a user record. SIPA authentication, owner consent,

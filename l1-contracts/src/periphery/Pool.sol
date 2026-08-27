@@ -18,8 +18,8 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
+import {IAccountRegistry} from "./interfaces/IAccountRegistry.sol";
+import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,8 +53,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
-  ///         module whether a `relayedDeposit` caller is one.
+  /// @notice The registry naming the SIPA factory this Pool authenticates sweep callers against.
   address public immutable ACCOUNT_REGISTRY;
 
   // ##### SWAP RELATED CONSTANTS #####
@@ -174,13 +173,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
+   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The factory owns
+   * the re-derivation, and the registry names it in an immutable, so the chain from here to the authority is fixed
+   * for the life of the deployment: a funded SIPA that authenticates today authenticates forever. A new intent is a
+   * new implementation blessed on that same factory — no Pool change, and no registry re-point.
    */
   function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
-    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    ISIPAFactory sipaFactory = ISIPAFactory(IAccountRegistry(ACCOUNT_REGISTRY).SIPA_FACTORY());
+    require(sipaFactory.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
   /**

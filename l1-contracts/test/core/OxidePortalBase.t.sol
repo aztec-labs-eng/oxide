@@ -47,6 +47,8 @@ abstract contract OxidePortalBase is Test {
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
+  /// @dev Mock, so suites that stand up a second resolution module can build one without a real circuit verifier.
+  IVerifier internal resolverVerifier;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -157,16 +159,15 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    sipaFactory = new SIPAFactory();
-    // A default resolution module exists from construction — new records are stamped with it, and the Pool asks it
-    // to authenticate SIPA callers. These suites never resolve, so the verifier is a mock. The registry ctor takes
-    // the resolver and the resolver ctor takes the registry, so the resolver is built against the registry's
-    // precomputed CREATE address.
-    IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
+    sipaFactory = new SIPAFactory(OWNER);
+    // A default resolution module exists from construction — new records are stamped with it. These suites never
+    // resolve, so the verifier is a mock. The registry ctor takes the resolver and the resolver ctor takes the
+    // registry, so the resolver is built against the registry's precomputed CREATE address.
+    resolverVerifier = IVerifier(address(new MockProofVerifier()));
     AccountRegistry predictedRegistry =
       AccountRegistry(vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1));
-    resolver = new Resolver(predictedRegistry, sipaFactory, mockResolverVerifier);
-    accountRegistry = new AccountRegistry(OWNER, OWNER, address(resolver));
+    resolver = new Resolver(predictedRegistry, sipaFactory, resolverVerifier);
+    accountRegistry = new AccountRegistry(OWNER, OWNER, address(resolver), address(sipaFactory));
     assertEq(address(accountRegistry), address(predictedRegistry));
     // Payment policy lives in a separate controller the registry's owner (OWNER) blesses. The controller
     // holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
