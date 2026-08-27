@@ -45,7 +45,7 @@ import {
   ROLLUP_VERSION,
   USER_PRIVATE_KEY,
   deployResolverStack,
-  registerResolverAndUser,
+  registerResolverOperatorAndUser,
 } from './test_utils/name_resolution.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -156,7 +156,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
 
-    await registerResolverAndUser({
+    await registerResolverOperatorAndUser({
       deployerWallet,
       publicClient,
       deployer,

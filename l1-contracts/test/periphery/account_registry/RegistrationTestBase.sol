@@ -38,7 +38,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   DepositFeeStore internal feeStore;
   address internal relayer = makeAddr("relayer");
-  address internal nameResolver = makeAddr("nameResolver");
+  address internal resolverOperatorAddr = makeAddr("resolverOperator");
 
   address internal regDomainOwner;
   uint256 internal regDomainOwnerKey;
@@ -80,7 +80,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
       owner,
       AccountRegistry.K1Point(G_X, G_Y),
       L2_ADDRESS,
-      nameResolver,
+      resolverOperatorAddr,
       ROLLUP_VERSION,
       DEFAULT_BENEFICIARY_ID,
       RECIPIENT_COMMITMENT

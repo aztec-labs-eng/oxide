@@ -31,7 +31,7 @@ contract ResolutionTest is AccountRegistryTestBase {
 
   function setUp() public override {
     super.setUp();
-    _signupDefaultResolver();
+    _signupDefaultResolverOperator();
     _signupDefaultUser();
     data = abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH);
   }
@@ -62,13 +62,14 @@ contract ResolutionTest is AccountRegistryTestBase {
     return inputs;
   }
 
-  /// @dev Public inputs matching the canonical user + resolver records, dated today.
+  /// @dev Public inputs matching the canonical user + resolver-operator records, dated today.
   function _validResolution() internal view returns (AccountRegistry.ResolutionPublicInputs memory resolution) {
     resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
     resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
     resolution.userPublicKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     resolution.userL2Address = USER_L2_ADDRESS;
-    resolution.resolverPublicKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
+    resolution.resolverPublicKey =
+      AccountRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     // The warped test timestamp keeps the day count well inside uint32.
     // forge-lint: disable-next-line(unsafe-typecast)
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
@@ -105,11 +106,11 @@ contract ResolutionTest is AccountRegistryTestBase {
   // resolve (EIP-3668 OffchainLookup)
   // ---------------------------------------------------------------------------
 
-  // The lookup must point the client at the user's resolver gateway and route the answer back to
+  // The lookup must point the client at the gateway of the user's resolver operator and route the answer back to
   // resolveWithProof with the nameHash as extraData.
   function test_resolve_revertsWithOffchainLookupPayload() public {
     string[] memory urls = new string[](1);
-    urls[0] = RESOLVER_URL;
+    urls[0] = RESOLVER_OPERATOR_URL;
     bytes memory callData = abi.encodeWithSelector(AccountRegistry.resolve.selector, name, data);
 
     vm.expectRevert(
@@ -130,15 +131,15 @@ contract ResolutionTest is AccountRegistryTestBase {
     registry.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, keccak256("namehash(unknown.oxide.eth)")));
   }
 
-  // Signup does not require the user's resolver to be registered; resolution is where that gap
+  // Signup does not require the user's resolver operator to be registered; resolution is where that gap
   // surfaces. Pinned intentionally; see audit notes.
-  function test_resolve_revertsOnUnregisteredResolver() public {
-    address ghost = makeAddr("ghostResolver");
+  function test_resolve_revertsOnUnregisteredResolverOperator() public {
+    address ghost = makeAddr("ghostResolverOperator");
     AccountRegistry.User memory user2 = _userFixture2();
-    user2.resolver = ghost;
+    user2.resolverOperator = ghost;
     _signupUser(userAddr2, user2);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverNotFound.selector, ghost));
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountRegistry__ResolverOperatorNotFound.selector, ghost));
     registry.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
   }
 
@@ -292,12 +293,12 @@ contract ResolutionTest is AccountRegistryTestBase {
     registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
-  function test_resolveWithProof_revertsOnResolverKeyMismatch() public {
+  function test_resolveWithProof_revertsOnResolverOperatorKeyMismatch() public {
     AccountRegistry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.resolverPublicKey.y ^= 1;
     bytes memory response = _response(resolution);
 
-    vm.expectRevert(Errors.AccountRegistry__ResolverRecordMismatch.selector);
+    vm.expectRevert(Errors.AccountRegistry__ResolverOperatorRecordMismatch.selector);
     registry.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
@@ -351,8 +352,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     bytes memory response = _response(resolution);
 
     MockDepositPool newPool = new MockDepositPool(ROLLUP_VERSION);
-    vm.prank(resolverAddr);
-    registry.updateResolverDepositPool(newPool);
+    vm.prank(resolverOperatorAddr);
+    registry.updateResolverOperatorDepositPool(newPool);
 
     address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
     address live = _sipaWith(ROLLUP_VERSION, address(newPool), address(depositFeeStore));
@@ -365,8 +366,8 @@ contract ResolutionTest is AccountRegistryTestBase {
     bytes memory response = _response(resolution);
 
     DepositFeeStore newFeeStore = new DepositFeeStore();
-    vm.prank(resolverAddr);
-    registry.updateResolverDepositFeeStore(newFeeStore);
+    vm.prank(resolverOperatorAddr);
+    registry.updateResolverOperatorDepositFeeStore(newFeeStore);
 
     address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
     address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(newFeeStore));

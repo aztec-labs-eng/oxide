@@ -153,7 +153,7 @@ export async function run(): Promise<void> {
     l2Address: stored.address.toString() as Hex,
     rollupVersion,
     publicKey: userKey.publicKey,
-    resolver: privateKeyToAccount(recordOwnerKey as Hex).address,
+    resolverOperator: privateKeyToAccount(recordOwnerKey as Hex).address,
   };
   const txHash = await sponsorSignAndBundle(
     base,

@@ -12,7 +12,7 @@ import {
   predictAccountAddressLocally,
   predictSIPA,
   readDepositSIPAImplementation,
-  readResolver,
+  readResolverOperator,
 } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -46,19 +46,19 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const registry = env.accountRegistryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the AccountRegistry
-  // record is keyed by it. A zero resolver means no record, so the account holds no SIPA deposits.
+  // record is keyed by it. A zero resolver operator means no record, so the account holds no SIPA deposits.
   const bootstrap = deriveBootstrapKey(secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
-  if (/^0x0+$/i.test(user.resolver)) {
+  if (/^0x0+$/i.test(user.resolverOperator)) {
     console.log(`  [sync] ${alias} has no AccountRegistry record; skipping SIPA discovery.`);
     return;
   }
-  const resolver = await readResolver(publicClient, registry, user.resolver);
+  const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
 
   // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's
   // L2 publishing account to discover them. Overridable by env variable, for the cases where the resolver has moved on.
-  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolver.l2Address);
+  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolverOperator.l2Address);
   await ctx.wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
 
   const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, env.sipaBroadcasterAddress());
@@ -92,8 +92,8 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       intentHash,
       recoveryAddress.toString() as Address,
       rollupVersion,
-      resolver.depositPool,
-      resolver.depositFeeStore,
+      resolverOperator.depositPool,
+      resolverOperator.depositFeeStore,
       note.resweepable,
     );
 

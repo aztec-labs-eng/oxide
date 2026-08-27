@@ -4,10 +4,15 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import {
   DeploymentEnvState,
   PLACEHOLDER_DEPOSIT_POOL,
-  PLACEHOLDER_RESOLVER_L2_ADDRESS,
+  PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS,
   ccipGatewayUrl,
 } from '@oxide/deploy-lib/deployment_env_state.js';
-import { readDomainOwner, readResolver, resolverSignup, transferDomainOwnership } from '@oxide/l1-contracts';
+import {
+  readDomainOwner,
+  readResolverOperator,
+  resolverOperatorSignup,
+  transferDomainOwnership,
+} from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
@@ -19,10 +24,10 @@ import type { StepOpts } from '../cli_args.js';
 
 /**
  * Creates the deployment env's single resolver record, owned by the resolver-record-owner key. The record's
- * `depositPool` and `l2Address` are sentinel placeholders — `resolverSignup` only requires them
+ * `depositPool` and `l2Address` are sentinel placeholders — `resolverOperatorSignup` only requires them
  * non-zero and never dereferences them before a version exists. Every version deploy re-points the
- * record to its real Pool and L2 publishing account at cutover (`updateResolverDepositPool` /
- * `updateResolverL2Address`); the publishing account is version-scoped, so it is not known here.
+ * record to its real Pool and L2 publishing account at cutover (`updateResolverOperatorDepositPool` /
+ * `updateResolverOperatorL2Address`); the publishing account is version-scoped, so it is not known here.
  *
  * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
  * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
@@ -54,7 +59,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
 
-  const existing = await readResolver(publicClient, registry as Address, owner.address);
+  const existing = await readResolverOperator(publicClient, registry as Address, owner.address);
   if (existing.url && existing.url.length > 0) {
     console.log(`Resolver record for ${owner.address} already exists (url=${existing.url}).`);
   } else {
@@ -64,9 +69,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
     console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
-    await resolverSignup(wallet, publicClient, registry as Address, {
+    await resolverOperatorSignup(wallet, publicClient, registry as Address, {
       publicKey: publicKey.toCoordinates(),
-      l2Address: PLACEHOLDER_RESOLVER_L2_ADDRESS as Hex,
+      l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
       depositPool: PLACEHOLDER_DEPOSIT_POOL as Address,
       depositFeeStore: depositFeeStore as Address,

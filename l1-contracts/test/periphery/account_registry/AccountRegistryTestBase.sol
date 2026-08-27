@@ -51,10 +51,12 @@ abstract contract AccountRegistryTestBase is Test {
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
   uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
 
-  uint256 internal constant RESOLVER_PUBLIC_KEY_X = 0xbb50e2d89a4ed70663d080659fe0ad4b9bc3e06c17a227433966cb59ceee020d;
-  uint256 internal constant RESOLVER_PUBLIC_KEY_Y = 0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4;
-  bytes32 internal constant RESOLVER_L2_ADDRESS = keccak256("resolver-l2-address");
-  string internal constant RESOLVER_URL = "https://gateway.example.com/resolve";
+  uint256 internal constant RESOLVER_OPERATOR_PUBLIC_KEY_X =
+    0xbb50e2d89a4ed70663d080659fe0ad4b9bc3e06c17a227433966cb59ceee020d;
+  uint256 internal constant RESOLVER_OPERATOR_PUBLIC_KEY_Y =
+    0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4;
+  bytes32 internal constant RESOLVER_OPERATOR_L2_ADDRESS = keccak256("resolverOperator-l2-address");
+  string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
 
   AccountRegistry internal registry;
   MockVerifier internal verifier;
@@ -64,7 +66,7 @@ abstract contract AccountRegistryTestBase is Test {
 
   address internal domainOwner;
   uint256 internal domainOwnerKey;
-  address internal resolverAddr;
+  address internal resolverOperatorAddr;
 
   // User account addresses (the stable identities).
   address internal userAddr;
@@ -79,7 +81,7 @@ abstract contract AccountRegistryTestBase is Test {
     vm.warp(1_770_000_000);
 
     (domainOwner, domainOwnerKey) = makeAddrAndKey("domainOwner");
-    resolverAddr = makeAddr("resolver");
+    resolverOperatorAddr = makeAddr("resolverOperator");
     userAddr = makeAddr("alice");
     userAddr2 = makeAddr("bob");
 
@@ -141,7 +143,7 @@ abstract contract AccountRegistryTestBase is Test {
     user.l2Address = USER_L2_ADDRESS;
     user.rollupVersion = ROLLUP_VERSION;
     user.publicKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
-    user.resolver = resolverAddr;
+    user.resolverOperator = resolverOperatorAddr;
   }
 
   function _userFixture2() internal view returns (AccountRegistry.User memory user) {
@@ -160,17 +162,17 @@ abstract contract AccountRegistryTestBase is Test {
     _signupUser(userAddr, _userFixture());
   }
 
-  function _resolverFixture() internal view returns (AccountRegistry.Resolver memory resolver) {
-    resolver.publicKey = AccountRegistry.K1Point(RESOLVER_PUBLIC_KEY_X, RESOLVER_PUBLIC_KEY_Y);
-    resolver.l2Address = RESOLVER_L2_ADDRESS;
-    resolver.url = RESOLVER_URL;
-    resolver.depositPool = depositPool;
-    resolver.depositFeeStore = depositFeeStore;
+  function _resolverOperatorFixture() internal view returns (AccountRegistry.ResolverOperator memory resolverOperator) {
+    resolverOperator.publicKey = AccountRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+    resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
+    resolverOperator.url = RESOLVER_OPERATOR_URL;
+    resolverOperator.depositPool = depositPool;
+    resolverOperator.depositFeeStore = depositFeeStore;
   }
 
-  function _signupDefaultResolver() internal {
-    vm.prank(resolverAddr);
-    registry.resolverSignup(_resolverFixture());
+  function _signupDefaultResolverOperator() internal {
+    vm.prank(resolverOperatorAddr);
+    registry.resolverOperatorSignup(_resolverOperatorFixture());
   }
 
   function _emptyDomainAuth() internal view returns (DomainAuth memory domainAuth) {

@@ -32,7 +32,7 @@ const EMPTY: ResolverEntry = {
 function fakeClient(opts: FakeClientOpts) {
   return {
     readContract: jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
-      if (functionName === 'getResolvers') {
+      if (functionName === 'getResolverOperators') {
         return Promise.resolve((opts.resolverList ?? []).map(r => r.toString()));
       }
       return Promise.resolve(opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY);
@@ -96,7 +96,7 @@ describe('ResolverRegistryReader', () => {
 
     const pools = await reader.inScopePools();
     expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-    expect(client.readContract).toHaveBeenCalledWith(expect.objectContaining({ functionName: 'getResolvers' }));
+    expect(client.readContract).toHaveBeenCalledWith(expect.objectContaining({ functionName: 'getResolverOperators' }));
   });
 
   it('all scope refreshes the resolver list after the in-memory cache expires', async () => {
@@ -143,6 +143,6 @@ describe('ResolverRegistryReader', () => {
 
 function getResolversCallCount(client: ReturnType<typeof fakeClient>): number {
   return client.readContract.mock.calls.filter(
-    (mockCall: [{ functionName: string }]) => mockCall[0].functionName === 'getResolvers',
+    (mockCall: [{ functionName: string }]) => mockCall[0].functionName === 'getResolverOperators',
   ).length;
 }

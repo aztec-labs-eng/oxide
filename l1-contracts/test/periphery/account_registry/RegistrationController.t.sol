@@ -110,7 +110,13 @@ contract RegistrationControllerTest is RegistrationTestBase {
   function test_unallowlistedBeneficiaryReverts() external {
     uint256 badId = 999; // never added
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, badId
+      NAME_HASH,
+      defaultOwner,
+      AccountRegistry.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      badId
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
 
@@ -130,7 +136,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     _sweepRegistration(
