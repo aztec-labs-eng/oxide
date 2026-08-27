@@ -7,9 +7,7 @@ use bigcurve::{BigCurve, curves::secp256k1::{Secp256k1, Secp256k1Scalar}};
 use bignum::Secp256k1_Fr;
 
 use crate::fixed_base::{fixed_base_mul, nibbles_be};
-use crate::helpers::{
-    field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes,
-};
+use crate::helpers::{field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes};
 use oxide_lib::constants::{DOM_SEP__STEALTH_K, MAX_NONCE};
 use oxide_lib::recipient_commitment::compute_recipient_commitment;
 
@@ -29,11 +27,7 @@ fn compute_shared_secret_salt(
     resolver_private_key: Secp256k1Scalar,
 ) -> Field {
     // k = hash(DOM_SEP || day || nonce), folded into the K1 scalar field.
-    let k = field_digest_to_scalar(sha256_to_field(fields_to_be_bytes([
-        DOM_SEP__STEALTH_K,
-        day as Field,
-        nonce as Field,
-    ])));
+    let k = field_digest_to_scalar(sha256_to_field(fields_to_be_bytes([DOM_SEP__STEALTH_K, day as Field, nonce as Field])));
 
     // shared_point = user_public_key * (resolver_private_key * k)
     let resolver_priv_fr: Secp256k1_Fr = resolver_private_key.into_bignum();

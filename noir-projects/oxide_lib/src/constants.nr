@@ -59,11 +59,9 @@ pub global UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 10;
 
 // DA component tags: sha256-to-field of stable labels identifying each private-log payload.
 pub global TEE_NOTES_DA_TAG: Field = sha256_to_field("oxideTeeNotes".as_bytes());
-pub global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field =
-    sha256_to_field("oxideTeeRequiredNullifiers".as_bytes());
+pub global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field = sha256_to_field("oxideTeeRequiredNullifiers".as_bytes());
 pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_bytes());
-pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
-    sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
+pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field = sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).

@@ -30,7 +30,6 @@ This applies to both markdown docs and code docs.
 
 ### Style
 
-- **Line width**: wrap comments and code at 120, not 80. Do not break early at ~80/100; a multi-line comment should look like prettier reflowed it, with only the last line short.
 - **File names**: name a file after the primary class/type it contains (snake_case of the symbol — `RateLimiter` → `rate_limiter.ts`). When a file has no single dominant export, name it for its role instead.
 
 ## Markdown style
