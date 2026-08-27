@@ -4,18 +4,25 @@ name: gitleaks
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main]
 
 permissions: read-all
 
 concurrency:
-  group: gitleaks-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}gitleaks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   scan:
     name: gitleaks scan
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
+       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
+       github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
