@@ -75,7 +75,6 @@ export {
   OxideAccountFactoryBytecode,
   AccountRegistryAbi,
   AccountRegistryBytecode,
-  AccountRegistryLinkReferences,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
   ResolverVerifierAbi,
@@ -85,6 +84,8 @@ export {
   SIPABytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
+  SIPAResolverAbi,
+  SIPAResolverBytecode,
   OperationExecutorAbi,
   OperationExecutorBytecode,
   MockOperationAbi,
@@ -102,8 +103,9 @@ export {
   deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployRegistrationController,
+  deploySIPAResolver,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -112,38 +114,32 @@ export {
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
-  callResolve,
-  encodeDeploySIPAContract,
-  encodeResolve,
   encodeUpdateUserL2Address,
   encodeUpdateUserNameHash,
   encodeUpdateUserPublicKey,
   encodeUpdateUserResolverOperator,
-  encodeUserSignup,
+  encodeUpdateUserResolver,
+  registerUser,
   getUser,
-  predictSIPA,
-  readDepositSIPAImplementation,
+  readLatestResolver,
   readDomainOwner,
   readResolverOperator,
   readUserAddress,
-  resolverOperatorSignup,
-  resolveName,
-  resolveWithProof,
   transferDomainOwnership,
-  updateResolverOperatorDepositPool,
-  updateResolverOperatorL2Address,
-  updateResolverOperatorUrl,
-  userSignup,
+  updateResolverOperator,
+  updateRegistrationController,
 } from './account_registry.js';
 export type {
   DomainAuthArg,
   K1PointArg,
   NameClaimTypedData,
   NameClaimTypedDataArgs,
-  ResolverOperatorSignupArg,
-  SipaDeployArgs,
+  ResolverOperatorArg,
   UserArg,
 } from './account_registry.js';
+export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
+export { encodeDeploySIPA, predictSIPA, readDepositSIPAImplementation } from './sipa_factory.js';
+export type { SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,
@@ -200,12 +196,14 @@ export {
   encodeIntentPayload,
   decodeIntentPayload,
   encodeDepositIntentData,
-  encodeRegistrationRecord,
-  decodeRegistrationRecord,
+  encodeUserRecord,
+  decodeUserRecord,
+  encodeRegistrationIntentData,
+  decodeRegistrationIntentData,
   encodeRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { RegistrationRecord, RegistrationProofs, SignedTermsArg } from './intent.js';
+export type { RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,

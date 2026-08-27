@@ -10,8 +10,8 @@ import {
 import {
   readDomainOwner,
   readResolverOperator,
-  resolverOperatorSignup,
   transferDomainOwnership,
+  updateResolverOperator,
 } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -24,10 +24,10 @@ import type { StepOpts } from '../cli_args.js';
 
 /**
  * Creates the deployment env's single resolver record, owned by the resolver-record-owner key. The record's
- * `depositPool` and `l2Address` are sentinel placeholders — `resolverOperatorSignup` only requires them
+ * `oxidePortal` and `l2Address` are sentinel placeholders — `updateResolverOperator` only requires them
  * non-zero and never dereferences them before a version exists. Every version deploy re-points the
- * record to its real Pool and L2 publishing account at cutover (`updateResolverOperatorDepositPool` /
- * `updateResolverOperatorL2Address`); the publishing account is version-scoped, so it is not known here.
+ * record to its real portal and L2 publishing account at cutover (another `updateResolverOperator` call);
+ * the publishing account is version-scoped, so it is not known here.
  *
  * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
  * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
@@ -36,6 +36,10 @@ import type { StepOpts } from '../cli_args.js';
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
  * `domain-owner-multisig` SSM param), the step then hands `AccountRegistry.domainOwner` from the hot
  * signing EOA to it. Idempotent on the current domainOwner.
+ *
+ * NOTE: `domainOwner` also gates `AccountRegistry.setSIPAResolver`. Until the handover runs, the resolution
+ * pointer is guarded by the hot NameClaim signing key — a compromise of that key can re-point resolution at a
+ * malicious module. Treat the pointer accordingly on any environment holding real funds.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -69,11 +73,11 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
     console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
-    await resolverOperatorSignup(wallet, publicClient, registry as Address, {
+    await updateResolverOperator(wallet, publicClient, registry as Address, {
       publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
-      depositPool: PLACEHOLDER_DEPOSIT_POOL as Address,
+      oxidePortal: PLACEHOLDER_DEPOSIT_POOL as Address,
       depositFeeStore: depositFeeStore as Address,
     });
     console.error('Resolver signup confirmed.');

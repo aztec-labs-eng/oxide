@@ -1,5 +1,5 @@
 import {
-  type ResolverOperatorSignupArg,
+  type ResolverOperatorArg,
   type UserArg,
   getUser,
   readResolverOperator,
@@ -12,7 +12,7 @@ import { type Address, type Hex, type PublicClient, zeroAddress } from 'viem';
 export type NameRegistration = {
   userAddress: Address;
   user: UserArg;
-  resolverOperator: ResolverOperatorSignupArg;
+  resolverOperator: ResolverOperatorArg;
 };
 
 /** Reads the on-chain registry rows a name points at. Throws if the name is unregistered. */

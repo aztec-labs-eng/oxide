@@ -35,7 +35,8 @@ export interface DepositSweepSubmitterDeps {
   l1TxUtils: QueuedL1TxUtils;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
-  registry: EthAddress;
+  /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
+  sipaFactory: EthAddress;
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
@@ -414,7 +415,7 @@ export class DepositSweepSubmitter {
     const { intentData, proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
     return buildSweepCall({
       deployed,
-      registry: this.deps.registry,
+      sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {

@@ -29,7 +29,8 @@
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
-#   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
+#   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
+#   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
 #   MEMORY_SIZE_MB               default 3008 (~1.7 vCPU; the proving budget). New AWS accounts cap Lambda
 #                                memory at 3008 MB until a quota increase, so the default must stay at or
@@ -55,7 +56,8 @@ export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
   API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
-  OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
+  OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
+  OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
 done
 for t in aws docker jq git curl; do
@@ -86,6 +88,7 @@ oxide::build_and_push "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
 # the key never sits in readable function config.
 lambda_env="$(jq -n \
   --arg registry "$OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS" \
+  --arg sipa_factory "$OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS" \
   --arg rpc "$OXIDE_RESOLVER_L1_RPC_URL" \
   --arg tokens "$OXIDE_RESOLVER_DEPOSIT_TOKENS" \
   --arg key_secret "$SECRET_ID_PRIVATE_KEY" \
@@ -100,6 +103,7 @@ lambda_env="$(jq -n \
       OXIDE_RESOLVER_HTTP_PORT: "8081",
       OXIDE_RESOLVER_PROXY_KIND: "cloudfront",
       OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: $registry,
+      OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: $sipa_factory,
       OXIDE_RESOLVER_L1_RPC_URL: $rpc,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: $tokens,
       OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID: $key_secret,

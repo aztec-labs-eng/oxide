@@ -12,22 +12,22 @@ This document defines the Oxide SIPA (Segregated Incoming Payment Address) syste
 The system is designed such that:
 
 - Users don't need to submit L1 transactions
-- Name resolvers are trustless and permissionless
+- Resolver operators are trustless and permissionless
 - Deposit executors (relayers) are trustless and permissionless
 
 ## Deposit stealth address cryptography
 
 Deposit addresses are create2 contracts associated with a `recipientCommitment`, which hides the L2 recipient from L1 observers.
-In order to achieve the hiding property, the resolver and the recipient perform some stealth address tricks:
+In order to achieve the hiding property, the resolver service and the recipient perform some stealth address tricks:
 
 ```rust
 let sharedSecretSalt = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce);
 let recipientCommitment = poseidon2(DOM_SEP__SECRET_HASH, sharedSecretSalt, recipientL2Address);
 ```
 
-Day and nonce are rate limiters, meant to create a bounded set of ephemeral resolver addresses uses to create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
+Day and nonce are rate limiters, meant to create a bounded set of derivable shared secret salts. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver service fails to communicate the resolution.
 
-The resulting `recipientCommitment` can only be associated with the `recipientL2Address` by the resolver, the recipient, the sender, the sender wallet and the L1 node the sender wallet contacts with during name resolution.
+The resulting `recipientCommitment` can only be associated with the `recipientL2Address` by the resolver service, the recipient, the sender, the sender wallet and the L1 node the sender wallet contacts with during name resolution.
 
 We will also have a more typical stealth address derivation on top of `recipientCommitment` for the funds recovery address:
 
@@ -40,7 +40,7 @@ A relayer looking to deposit funds for the recipient needs to construct the SIPA
 
 ## Entities
 
-Terminology: a *resolver* is the off-chain resolution service (ENS "resolver service" sense); a *resolver operator* is the entity that operates a resolver, and its registry record (`ResolverOperator`) carries the operator's CCIP gateway URL, keys, and deposit contracts.
+Terminology: the *resolver contract* (`Resolver`) is the on-chain CCIP resolution module (the resolver in the ENS sense) the registry points to; the *resolver service* is the off-chain CCIP gateway + deposit watcher; a *resolver operator* is the entity that operates a resolver service, and its registry record (`ResolverOperator`) carries the operator's CCIP gateway URL, keys, and deposit contracts.
 
 ### AccountRegistry
 
@@ -61,7 +61,7 @@ struct ResolverOperator {
     publicKey: K1Point,
     l2Address: bytes32, // L2 account the resolver operator broadcasts SIPA notes from
     url: string, // CCIP gateway URL of the operator's resolver service
-    depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
+    oxidePortal: address, // Routes deposits into the per-token portals and pays relayer rewards
     depositFeeStore: address, // Store serving the flat protocol deposit fee
 }
 
@@ -71,9 +71,9 @@ mapping(address => ResolverOperator) public resolverOperators;
 
 ```
 
-A name claim — at signup or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run.
+A name claim — at registration or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run. The domain owner is a hot service key that only signs: the registry itself is `Ownable` by a cold-storage key, which administers the contract (resolver contract, registration controller) and rotates the domain-owner key when it leaks or rolls.
 
-The registry contract performs CCIP name resolution:
+The resolver contract — a swappable, stateless module the registry points to — performs CCIP name resolution, reading records off the registry:
 
 ```solidity
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
@@ -88,14 +88,14 @@ function resolve(bytes calldata name, bytes calldata data) returns(bytes memory)
         address(this),
         urls,
         callData,
-        AccountRegistry.resolveWithProof.selector,
+        Resolver.resolveWithProof.selector,
         callData
     );
 }
 
 ```
 
-Which triggers the sender to call the resolver's CCIP gateway URL, and the sender comes back with resolution + proof
+Which triggers the sender to call the resolver operator's CCIP gateway URL, and the sender comes back with resolution + proof
 
 ```solidity
 function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
@@ -104,7 +104,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     ResolverOperator storage resolverOperator = this.resolverOperators[user.resolverOperator];
 
     // The user has not yet migrated to the version that the portals support
-    assert(resolverOperator.depositPool.rollupVersion() == user.rollupVersion);
+    assert(resolverOperator.oxidePortal.rollupVersion() == user.rollupVersion);
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
@@ -127,7 +127,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
         recipientCommitment,
         recoveryAddress,
         user.rollupVersion,
-        resolverOperator.depositPool,
+        resolverOperator.oxidePortal,
         resolverOperator.depositFeeStore,
         true // resweepable
     );
@@ -137,31 +137,31 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ```
 
-### Resolver
+### Resolver service
 
-The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2.
+The resolver service is a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2.
 
 #### Trust model
 
-The resolver holds the resolver private key and is the only party (other than the recipient) that can derive the `sharedSecretSalt` that is used to hide `recipient` on L1 and whose knowledge is essential to be able to predict the SIPA.
-We need to constrain this salt to be derived from the recipient and resolver keys, given day and bounded nonce as that is the only way we can guarantee the recipient to get be able to find his money if the resolver doesn't cooperate by broadcasting on L2 (that L2 tx sends recipient a note with the `sharedSecretSalt`).
+The resolver service holds the resolver operator's private key and is the only party (other than the recipient) that can derive the `sharedSecretSalt` that is used to hide `recipient` on L1 and whose knowledge is essential to be able to predict the SIPA.
+We need to constrain this salt to be derived from the recipient's and resolver operator's keys, given day and bounded nonce as that is the only way we can guarantee the recipient to get be able to find his money if the resolver service doesn't cooperate by broadcasting on L2 (that L2 tx sends recipient a note with the `sharedSecretSalt`).
 This gives us this guarantee because that allows the recipient to brute-force SIPAs for a given day and find the money in a reasonable time.
 
 The salt is public to the sender and the L1 node the sender uses.
 Sender being aware of this linkage is not a problem as he already knows who he is sending money to.
 The L1 node being aware of this link is not ideal but it's not a big deal anyway as the core purpose of this system is to break the public link between sent money and the recipient's ENS domain.
 
-The resolver is also not trusted with funds.
+The resolver operator is also not trusted with funds.
 The create2 address (referred to as SIPA) commits to the SIPA contract's full configuration, so the sender sees every parameter — deposit pool, fee store, resweepable flag — before any value moves, and approves that configuration by sending funds to the address; a resolution carrying unacceptable parameters is declined by simply not depositing.
 A resolver operator changing its registry record affects only future resolutions, never funds already sent.
 
-It **is**, however, trusted for broadcasting — but only weakly: if the resolver never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
+It **is**, however, trusted for broadcasting — but only weakly: if the resolver service never broadcasts the SIPA (via the SIPABroadcaster contract), or the SIPANote informing the recipient of the funds is malformed, the recipient can recover the funds using the [recovery kit](#recovery-kit).
 
 Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
 
 #### Resolution
 
-The resolver will receive a request with the registry parameters, and its job is to derive `sharedSecretSalt` and `recipientCommitment`, prove those derivations, and predict the SIPA the sender should pay:
+The resolver service will receive a request with the registry parameters, and its job is to derive `sharedSecretSalt` and `recipientCommitment`, prove those derivations, and predict the SIPA the sender should pay:
 
 ```rust
 
@@ -194,13 +194,13 @@ fn derive_shared_secret_salt(user_public_key: K1Point, private_key: Vec<u8>, day
 ```
 
 The proof covers the salt and the commitment over it.
-The registry derives `recoveryAddress` from the proven salt during the CCIP callback.
+The resolver contract derives `recoveryAddress` from the proven salt during the CCIP callback.
 
 #### Broadcasting
 
-The second job of the resolver is to broadcast SIPAs. Broadcasting happens on an L2 contract. Broadcasting every SIPA would open the resolver to griefing, since anybody can ask them to resolve, so the resolver only broadcasts SIPAs that actually ended up in deposits of funds by senders.
+The second job of the resolver service is to broadcast SIPAs. Broadcasting happens on an L2 contract. Broadcasting every SIPA would open the resolver service to griefing, since anybody can ask it to resolve, so the resolver service only broadcasts SIPAs that actually ended up in deposits of funds by senders.
 
-Whenever the resolver creates a recipient_commitment and recovery_address, he predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver watches token transfers to the SIPA contract, and whenever he sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
+Whenever the resolver service creates a recipient_commitment and recovery_address, it predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver service watches token transfers to the SIPA contract, and whenever it sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
 
 The broadcast is intent-generic. A deposit is the **deposit intent** (`intentData = abi.encode(recipientCommitment)`, empty `proofs`); registration and future intents ride the same broadcast with a larger payload. Every SIPA commits to `intentHash = keccak256(intentData)` and a clone of a per-intent `implementation`; only the `intentHash` and the opaque payload travel on the broadcast.
 
@@ -238,9 +238,9 @@ contract SIPABroadcaster {
 
 With that operation, the recipient will receive a SIPA note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
 
-The resolver can't possibly wait forever until a token transfer happens for the addresses he's watching. He'll wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
+The resolver service can't possibly wait forever until a token transfer happens for the addresses it is watching. It will wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
 
-Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
+Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver service, the resolver service rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 
 ### Pool
 
@@ -248,7 +248,7 @@ A pool is a contract that coordinates tipped withdrawals and prover claims (see 
 
 The pool is pinned to a single rollup version.
 
-The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver trust model).
+The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver service's trust model).
 
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
 The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
@@ -289,7 +289,7 @@ This functionality lives in the Pool rather than the SIPA contract: the Pool is 
 
 ### SIPA contract
 
-It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer.
+It's a counterfactual contract predicted by the resolver service and deployed and swept by a relayer.
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
@@ -367,13 +367,13 @@ contract SIPA {
 
 ### Registration by deposit
 
-A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the owner's consent. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` is the full record: `abi.encode(RegistrationRecord{ nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId, recipientCommitment })`. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to. Because the SIPA address commits to that hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
+A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the payment routing. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` splits into an identity part and a payment part: `abi.encode(recordData, beneficiaryId, recipientCommitment)` with `recordData = abi.encode(owner, User{ nameHash, l2Address, rollupVersion, publicKey, resolverOperator, resolver })` (the `resolver` field is ignored: the registry stamps the record with its latest resolution module). The identity record is the only part `AccountRegistry` ever sees — the registry stays a pure name/key directory. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to; both are payer-side routing only `RegistrationController` reads. Because the SIPA address commits to the full hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
 
 A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's registry, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
 
-`RegistrationController.register(token, balance, registrationData, proofs)` owns the payment policy. It authenticates the caller as a genuine `RegistrationSIPA` clone whose `intentHash` commits to `registrationData` (re-derived against the registry's `registrationSIPAImplementation`), so a name is never claimed, and the funder's `NameClaim` never consumed, without a real funded deposit; requires `token == FEE_TOKEN` (the funder's input token, DAI on mainnet, so the fee cannot strand); consumes the optional `signedTerms` and sets the schedule: valid signed terms DEFINE the fee and the minimum deposit (present-but-invalid terms revert, never fall back), absent terms use the immutable `REGISTRATION_FEE`/`REGISTRATION_MIN`; enforces `balance >= minDeposit + fee` off that schedule; resolves the allowlisted beneficiary the record's `beneficiaryId` selects; and returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }`. Before returning it calls `AccountRegistry.writeRegistration(registrationData, consentSig, domainAuth)`, which the registry gates on `msg.sender == registrationController`. `writeRegistration` checks `consentSig` over `keccak256(registrationData, chainId, registryAddress)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner`; consumes the `domainAuth` claim (the `NameClaimed` event); writes the whole record, so the name resolves immediately; and deploys the owner's 4337 account through the factory if it has no code yet (idempotent), reusing the bootstrap key recovered for the consent check. The registry holds no fee logic: the base performs the fee transfer and bridge from the returned `Routing`. An operator-signed `SignedTerms` over `(nameHash, owner, fee, minDeposit)`, a separate EIP-712 signature from `domainAuth` verified against the `RegistrationController` domain, single-use per nonce with a deadline, replaces both the fee and the floor with the signed values; a fully-waived grant (0/0) admits any funded deposit, and the bridge minimum still applies physically.
+`RegistrationController.register(token, balance, registrationData, proofs)` owns everything except the name write itself: SIPA authentication, owner consent, the payment policy, and the owner-account deploy. It authenticates the caller as a genuine `RegistrationSIPA` clone whose `intentHash` commits to `registrationData` (re-derived against the registry's `registrationSIPAImplementation`), so a name is never claimed, and the funder's `NameClaim` never consumed, without a real funded deposit; requires `token == FEE_TOKEN` (the funder's input token, DAI on mainnet, so the fee cannot strand); checks `consentSig` over `keccak256(recordData, chainId, registryAddress)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner` — the consent covers only the identity record, not the payment routing, which the payer already controls unilaterally through the funded address, and binds to the registry rather than the controller so consents survive a controller roll; consumes the optional `signedTerms` and sets the schedule: valid signed terms DEFINE the fee and the minimum deposit (present-but-invalid terms revert, never fall back), absent terms use the immutable `REGISTRATION_FEE`/`REGISTRATION_MIN`; enforces `balance >= minDeposit + fee` off that schedule; resolves the allowlisted beneficiary the intent's `beneficiaryId` selects; and returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }`. Before returning it calls `AccountRegistry.registerUser(recordData, domainAuth)`, which the registry gates on `msg.sender == registrationController`, and deploys the owner's 4337 account through the factory if it has no code yet (idempotent), reusing the bootstrap key recovered for the consent check. `registerUser` is the only path that creates a user record — there is no self-service signup — and consumes the `domainAuth` claim (the `NameClaimed` event, binding `(nameHash, owner)` under the domain owner's signature — so even a compromised controller cannot register a name without an operator-issued claim) and writes the identity record, so the name resolves immediately. The registry holds no fee logic and no factory: the base performs the fee transfer and bridge from the returned `Routing`. An operator-signed `SignedTerms` over `(nameHash, owner, fee, minDeposit)`, a separate EIP-712 signature from `domainAuth` verified against the `RegistrationController` domain, single-use per nonce with a deadline, replaces both the fee and the floor with the signed values; a fully-waived grant (0/0) admits any funded deposit, and the bridge minimum still applies physically.
 
-The fee beneficiary is an operator-curated allowlist on `RegistrationController`, not a rate-limited sink. It holds `beneficiaries[id] → funder`, add-only via `addBeneficiary(funder)` (gated by the registry's domain owner, the single operator across both contracts); the constructor seeds the initial funder as id 0. Each registration selects one by the `beneficiaryId` committed in its record, and `register` reverts on an id that is not allowlisted, then routes the fee straight to that funder, fee → funder → L2, exactly as `OxidePortal` sends its skim to `FPC_FUNDER`. There is no drip and no per-day rate: the funder already meters its own conversion to Fee Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling the token transfer in front of it buys nothing. The allowlist is add-only because a registration commits to its id in the SIPA address, so a de-listed id would brick every registration bound to it. On an FPC roll the operator adds the new funder; a full fee-schedule change is a fresh `RegistrationController` deploy plus `setRegistrationController(terms)`, with no registry redeploy and no name re-pin.
+The fee beneficiary is an operator-curated allowlist on `RegistrationController`, not a rate-limited sink. It holds `beneficiaries[id] → funder`, add-only via `addBeneficiary(funder)` (gated by the registry's domain owner, the single operator across both contracts); the constructor seeds the initial funder as id 0. Each registration selects one by the `beneficiaryId` committed in its intent, and `register` reverts on an id that is not allowlisted, then routes the fee straight to that funder, fee → funder → L2, exactly as `OxidePortal` sends its skim to `FPC_FUNDER`. There is no drip and no per-day rate: the funder already meters its own conversion to Fee Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling the token transfer in front of it buys nothing. The allowlist is add-only because a registration commits to its id in the SIPA address, so a de-listed id would brick every registration bound to it. On an FPC roll the operator adds the new funder; a full fee-schedule change is a fresh `RegistrationController` deploy plus `updateRegistrationController(terms)`, with no registry redeploy and no name re-pin.
 
 `RegistrationRouter` is a permissionless one-transaction helper for self-custody deposits: it pulls the caller's tokens, deploys the SIPA clone through the registry, and sweeps with the caller as relayer. It holds no authority; `RegistrationController` and the registry re-verify everything.
 
@@ -386,11 +386,11 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
-The note carries the shared secret salt and the SIPA's `resweepable` flag. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
+The note carries the shared secret salt and the SIPA's `resweepable` flag. The other creation args are the metadata the resolver service selected and broadcast for the SIPA, so the note stays minimal:
 
 ```rust
 struct SIPANote {
-    shared_secret_salt: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
+    shared_secret_salt: Field, // the secret shared between the resolver service and recipient using our "stealth address" derivation scheme
     resweepable: bool,
     intent_hash_hi: u128,      // keccak256(intentData) as two big-endian u128 limbs
     intent_hash_lo: u128,
@@ -406,7 +406,7 @@ The recipient recomputes the SIPA contract's create2 address from `(implementati
 - `deposit_pool`, `deposit_fee_store` — deployment-constant, known to the recipient's wallet from config (the resolver operator's L1 registry entry for the deployment).
 - `resweepable` — carried in the SIPA note (registry resolutions always set it true).
 
-These values, embedded as immutable args in the clone init code together with the fixed deployer and the intent `implementation`, determine the create2 address (the same computation the registry's `predictSIPA` performs during resolution).
+These values, embedded as immutable args in the clone init code together with the fixed deployer and the intent `implementation`, determine the create2 address (the same computation the `SIPAFactory`'s `predictSIPA` performs during resolution).
 
 #### Deposit spending
 
@@ -465,7 +465,7 @@ contract Token {
 
 #### Recovery kit
 
-The recovery kit lets the recipient find and spend SIPA deposits without the resolver's collaboration — the fallback when the resolver withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver operator's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
+The recovery kit lets the recipient find and spend SIPA deposits without the resolver service's collaboration — the fallback when the resolver service withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver operator's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
 
 Recovery starts from whatever the recipient knows:
 
@@ -474,4 +474,4 @@ Recovery starts from whatever the recipient knows:
 
 Once the `shared_secret_salt` is recovered, the normal paths apply: an unswept SIPA can be swept by anyone (or drained directly via `recover`, since the recipient can compute the recovery address's private key), and a swept deposit is recorded via `store_deposit` exactly as in deposit spending.
 
-> **Side note — sizing `MAX_NONCE`.** Deriving the expected address for every nonce in a day is the heavy part of brute-force discovery: ~4k nonces per core per second in wasm, up to ~10k without constant-time computation. Checking the resulting balances is a non-issue by comparison — ~1.5M balances per second on a free-tier RPC with a bespoke multicall. That makes ~1M nonces checkable every 30 seconds, so a `MAX_NONCE` around 1M strikes a good balance between feasible brute-force recovery and enough space that nonce exhaustion stays impractical (given the resolver's per-`(IP, name)` rate limiting).
+> **Side note — sizing `MAX_NONCE`.** Deriving the expected address for every nonce in a day is the heavy part of brute-force discovery: ~4k nonces per core per second in wasm, up to ~10k without constant-time computation. Checking the resulting balances is a non-issue by comparison — ~1.5M balances per second on a free-tier RPC with a bespoke multicall. That makes ~1M nonces checkable every 30 seconds, so a `MAX_NONCE` around 1M strikes a good balance between feasible brute-force recovery and enough space that nonce exhaustion stays impractical (given the resolver service's per-`(IP, name)` rate limiting).
