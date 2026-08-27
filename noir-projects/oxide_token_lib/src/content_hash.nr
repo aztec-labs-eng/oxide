@@ -1,10 +1,6 @@
 // TODO(benesjan): Split this file into withdraw_message_hashing.nr and register_signer_message.nr
 
-use aztec::protocol::{
-    address::{AztecAddress, EthAddress},
-    hash::sha256_to_field,
-    traits::{FromField, ToField},
-};
+use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::{FromField, ToField}};
 
 // L1 -> L2 signer-registration message content hash. Must match `OxidePortal.sol::registerTee`
 pub fn get_register_signer_content_hash(
@@ -23,8 +19,7 @@ pub fn get_register_signer_content_hash(
         let h: [u8; 32] = keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32);
         [h[0], h[1], h[2], h[3]]
     };
-    let hash_bytes =
-        selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
+    let hash_bytes = selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
     sha256_to_field(hash_bytes)
 }
 
@@ -64,30 +59,23 @@ pub fn get_withdraw_content_hash(
 #[test]
 fn ts_parity() {
     // Fixtures must match content_hash.test.ts.
-    let fixture_shared_secret_salt: Field =
-        0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
-    let fixture_l2_recipient: Field =
-        0x0ead00000000000000000000000000000000000000000000000000000000bee0;
+    let fixture_shared_secret_salt: Field = 0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
+    let fixture_l2_recipient: Field = 0x0ead00000000000000000000000000000000000000000000000000000000bee0;
     let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
     let fixture_amount: u128 = 1234567890;
     let fixture_processor_tip: u128 = 225588;
     let fixture_prover_tip: u128 = 75317531;
-    let fixture_randomness: Field =
-        0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
+    let fixture_randomness: Field = 0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
-    let expected_recipient_commitment: Field =
-        0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
-    let expected_withdraw_content_hash: Field =
-        0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1;
+    let expected_recipient_commitment: Field = 0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
+    let expected_withdraw_content_hash: Field = 0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
 
-    let recipient_commitment = oxide_lib::recipient_commitment::compute_recipient_commitment(
-        fixture_shared_secret_salt,
-        recipient,
-    );
+    let recipient_commitment =
+        oxide_lib::recipient_commitment::compute_recipient_commitment(fixture_shared_secret_salt, recipient);
     assert_eq(recipient_commitment, expected_recipient_commitment);
 
     let withdraw = get_withdraw_content_hash(
@@ -115,14 +103,11 @@ fn withdraw_u128_boundary() {
     let fixture_over_u128_amount: Field = 0x1deadbeefcafebabe1234567890abcdef;
     let fixture_processor_tip: u128 = 225588;
     let fixture_prover_tip: u128 = 75317531;
-    let fixture_randomness: Field =
-        0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
+    let fixture_randomness: Field = 0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
-    let expected_withdraw_over_u128_hash: Field =
-        0x00a9ca39e9d740945adad841435c69241a1567d2f165338a16d1e9b7e26b68ed;
-    let expected_withdraw_truncated_hash: Field =
-        0x002960a2e2dbfe4656475382d14fd1e00cfbc390f67ecf257b7e1a80c7b2ab61;
+    let expected_withdraw_over_u128_hash: Field = 0x00a9ca39e9d740945adad841435c69241a1567d2f165338a16d1e9b7e26b68ed;
+    let expected_withdraw_truncated_hash: Field = 0x002960a2e2dbfe4656475382d14fd1e00cfbc390f67ecf257b7e1a80c7b2ab61;
 
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
     let truncated_amount: u128 = fixture_over_u128_amount as u128;

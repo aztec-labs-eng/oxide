@@ -4,8 +4,7 @@ use aztec::{
     transient::TransientValue,
 };
 
-pub global OXIDE_TOKEN_SEED_CAPSULE_SLOT: Field =
-    sha256_to_field("OXIDE_TOKEN::RANDOMNESS_SEED".as_bytes());
+pub global OXIDE_TOKEN_SEED_CAPSULE_SLOT: Field = sha256_to_field("OXIDE_TOKEN::RANDOMNESS_SEED".as_bytes());
 
 pub unconstrained fn next_randomness(contract_address: AztecAddress) -> Field {
     let seed = capsules::load(
@@ -19,8 +18,7 @@ pub unconstrained fn next_randomness(contract_address: AztecAddress) -> Field {
 }
 
 // A nonce for creating randomness for notes or withdrawal messages.
-global OXIDE_TOKEN_RANDOMNESS_INDEX_TRANSIENT_SLOT: Field =
-    sha256_to_field("OXIDE_TOKEN::RANDOMNESS_INDEX".as_bytes());
+global OXIDE_TOKEN_RANDOMNESS_INDEX_TRANSIENT_SLOT: Field = sha256_to_field("OXIDE_TOKEN::RANDOMNESS_INDEX".as_bytes());
 
 unconstrained fn next_randomness_index() -> Field {
     let index = TransientValue::at(OXIDE_TOKEN_RANDOMNESS_INDEX_TRANSIENT_SLOT);

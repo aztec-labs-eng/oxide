@@ -52,10 +52,7 @@ impl NullificationEffect {
     }
 }
 
-pub unconstrained fn emit_nullification_effect(
-    contract_address: AztecAddress,
-    note: ConfirmedNote<AssertedNote>,
-) {
+pub unconstrained fn emit_nullification_effect(contract_address: AztecAddress, note: ConfirmedNote<AssertedNote>) {
     // The capsule was written during recipient sync keyed by the note's unique note hash
     // (see oxide_token_contract/src/delivery.nr). For a settled note, `proven_note_hash`
     // *is* the unique note hash, so we can read it back here directly.
@@ -83,12 +80,7 @@ impl InsertionEffect {
     }
 }
 
-pub unconstrained fn emit_insertion_effect(
-    amount: u128,
-    owner: AztecAddress,
-    randomness: Field,
-    storage_slot: Field,
-) {
+pub unconstrained fn emit_insertion_effect(amount: u128, owner: AztecAddress, randomness: Field, storage_slot: Field) {
     emit_offchain_effect(
         InsertionEffect::new(amount, owner, randomness, storage_slot),
     );
@@ -105,21 +97,8 @@ struct WithdrawalEffect {
 }
 
 impl WithdrawalEffect {
-    fn new(
-        recipient: EthAddress,
-        amount: u128,
-        processor_tip: u128,
-        prover_tip: u128,
-        randomness: Field,
-    ) -> Self {
-        Self {
-            typ: WITHDRAWAL_EFFECT_TYPE,
-            recipient,
-            amount,
-            processor_tip,
-            prover_tip,
-            randomness,
-        }
+    fn new(recipient: EthAddress, amount: u128, processor_tip: u128, prover_tip: u128, randomness: Field) -> Self {
+        Self { typ: WITHDRAWAL_EFFECT_TYPE, recipient, amount, processor_tip, prover_tip, randomness }
     }
 }
 
@@ -130,13 +109,9 @@ pub unconstrained fn emit_withdrawal_effect(
     prover_tip: u128,
     randomness: Field,
 ) {
-    emit_offchain_effect(WithdrawalEffect::new(
-        recipient,
-        amount,
-        processor_tip,
-        prover_tip,
-        randomness,
-    ));
+    emit_offchain_effect(
+        WithdrawalEffect::new(recipient, amount, processor_tip, prover_tip, randomness),
+    );
 }
 
 #[derive(Serialize, Deserialize)]
@@ -157,14 +132,7 @@ impl DepositEffect {
         inbox_index: Field,
         message_hash: Field,
     ) -> Self {
-        Self {
-            typ: DEPOSIT_EFFECT_TYPE,
-            recipient,
-            amount,
-            shared_secret_salt,
-            inbox_index,
-            message_hash,
-        }
+        Self { typ: DEPOSIT_EFFECT_TYPE, recipient, amount, shared_secret_salt, inbox_index, message_hash }
     }
 }
 
@@ -175,11 +143,13 @@ pub unconstrained fn emit_deposit_effect(
     inbox_index: Field,
     message_hash: Field,
 ) {
-    emit_offchain_effect(DepositEffect::new(
-        recipient,
-        amount,
-        shared_secret_salt,
-        inbox_index,
-        message_hash,
-    ));
+    emit_offchain_effect(
+        DepositEffect::new(
+            recipient,
+            amount,
+            shared_secret_salt,
+            inbox_index,
+            message_hash,
+        ),
+    );
 }
