@@ -22,6 +22,7 @@ codegenCache.json
 *.swp
 .vscode/
 .cursor/
+/.claude/worktrees/
 
 # Local deploy/usage-flow runtime scratch: PXE + wallet state written next to the orchestrator, the
 # usage-flow refund-residual records, and rotated-out stale account stores.
