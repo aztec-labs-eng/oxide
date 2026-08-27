@@ -73,18 +73,34 @@ export function decodeRegistrationRecord(intentData: Hex): RegistrationRecord {
   return record as RegistrationRecord;
 }
 
+/** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration
+ *  fee and minimum deposit for one name. */
+export interface SignedTermsArg {
+  fee: bigint;
+  minDeposit: bigint;
+  nonce: bigint;
+  deadline: bigint;
+  signature: Hex;
+}
+
 /** The registration intent's `proofs`: the authorizations the registry verifies but the intent hash does not commit. */
 export interface RegistrationProofs {
   /** Owner bootstrap-key signature over the consent digest. */
   consentSig: Hex;
   /** The NameClaim the domain owner signed. */
   domainAuth: DomainAuthArg;
-  /** Operator fee waiver; an empty `signature` reads as "no waiver" and the registration pays the fee. */
-  feeWaiver: DomainAuthArg;
+  /** Operator-signed terms; an empty `signature` reads as "no terms" and the immutable schedule applies. */
+  signedTerms: SignedTermsArg;
 }
 
-/** The empty `FeeWaiver` the registry reads as "no waiver". */
-export const EMPTY_FEE_WAIVER: DomainAuthArg = { nonce: 0n, deadline: 0n, signature: '0x' };
+/** The empty `SignedTerms` the terms contract reads as "no signed terms". */
+export const EMPTY_SIGNED_TERMS: SignedTermsArg = {
+  fee: 0n,
+  minDeposit: 0n,
+  nonce: 0n,
+  deadline: 0n,
+  signature: '0x',
+};
 
 const SWEEP_SIG_TUPLE = {
   type: 'tuple',
@@ -95,17 +111,28 @@ const SWEEP_SIG_TUPLE = {
   ],
 } as const;
 
-const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SWEEP_SIG_TUPLE] as const;
+const SIGNED_TERMS_TUPLE = {
+  type: 'tuple',
+  components: [
+    { name: 'fee', type: 'uint256' },
+    { name: 'minDeposit', type: 'uint256' },
+    { name: 'nonce', type: 'uint256' },
+    { name: 'deadline', type: 'uint256' },
+    { name: 'signature', type: 'bytes' },
+  ],
+} as const;
+
+const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE] as const;
 
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [
     proofs.consentSig,
     proofs.domainAuth,
-    proofs.feeWaiver ?? EMPTY_FEE_WAIVER,
+    proofs.signedTerms ?? EMPTY_SIGNED_TERMS,
   ]);
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, domainAuth, feeWaiver] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
-  return { consentSig, domainAuth, feeWaiver } as RegistrationProofs;
+  const [consentSig, domainAuth, signedTerms] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
+  return { consentSig, domainAuth, signedTerms } as RegistrationProofs;
 }

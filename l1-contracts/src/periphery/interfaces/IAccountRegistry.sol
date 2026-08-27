@@ -22,12 +22,12 @@ interface IAccountRegistry {
   ///         against it to authenticate a genuine registration SIPA.
   function registrationSIPAImplementation() external view returns (address);
 
-  /// @notice The secp256k1 key that signs NameClaims (and, off this contract, fee waivers).
+  /// @notice The secp256k1 key that signs NameClaims (and, off this contract, registration terms).
   function domainOwner() external view returns (address);
 
   /// @notice Persist a registration: verify consent, consume the NameClaim, write the record, and deploy the owner's
-  ///         4337 account. Payment policy (fee token, floor, beneficiary, waiver) lives in `RegistrationController`,
-  /// which is the only permitted caller. Moves no tokens.
+  ///         4337 account. Payment policy (fee token, floor, beneficiary, signed terms) lives in
+  /// `RegistrationController`, which is the only permitted caller. Moves no tokens.
   function writeRegistration(
     bytes calldata registrationData,
     bytes calldata consentSig,

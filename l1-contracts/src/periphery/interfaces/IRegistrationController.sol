@@ -3,11 +3,14 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "../SIPABase.sol";
 
-/// @dev An operator fee waiver. `signature` is a secp256k1 EIP-712 signature by the domain owner over a `FeeWaiver`;
-///      an empty `signature` means "no waiver" and the registration pays the fee. Single-use per `nonce`, live until
-///      `deadline`. Separate from `DomainAuth` because a waiver flag cannot ride the NameClaim, which is verified in
-///      ClaimFPC's circuit.
-struct FeeWaiver {
+/// @dev Operator-signed registration terms: a per-registration `(fee, minDeposit)` schedule that overrides the terms
+///      contract's immutable defaults. `signature` is a secp256k1 EIP-712 signature by the domain owner over a
+///      `SignedTerms` bound to `(nameHash, owner)`; an empty `signature` means "no signed terms" and the immutable
+///      schedule applies. Single-use per `nonce`, live until `deadline`. Separate from `DomainAuth` because a terms
+///      override cannot ride the NameClaim, which is verified in ClaimFPC's circuit.
+struct SignedTerms {
+  uint256 fee;
+  uint256 minDeposit;
   uint256 nonce;
   uint256 deadline;
   bytes signature;

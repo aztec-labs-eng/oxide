@@ -13,7 +13,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 ///
 ///         `intentData` is the full registration record and MUST hash to this SIPA's `intentHash` (checked in the
 ///         base), so the routing keys the payer funded cannot be swapped. `proofs` carries the authorizations the
-///         terms and registry verify but that are not committed: `(consentSig, DomainAuth, FeeWaiver)`, forwarded
+///         terms and registry verify but that are not committed: `(consentSig, DomainAuth, SignedTerms)`, forwarded
 ///         opaquely. The terms address is read from the SIPA's own deposit pool's registry, so `register` only ever
 ///         reaches the terms that registry blesses. The base moves every token; the terms contract writes the record
 ///         and returns the routing but never transfers.

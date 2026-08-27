@@ -3,8 +3,9 @@ pragma solidity >=0.8.27;
 
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
-import {FeeWaiver} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -12,7 +13,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice End-to-end registration-intent tests over the real Pool + Portal rail. They prove the happy path and, above
 ///         all, the security properties: the SIPA address commits to the full record (no routing-key swap), consent
 ///         must recover to the owner's bootstrap key, a front-runner cannot brick the name, a deposit intent cannot
-///         register, and the fee/floor/claim gates all hold — including under a fee waiver.
+///         register, and the fee/floor/claim gates all hold — including under operator-signed terms.
 contract RegisterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -26,12 +27,12 @@ contract RegisterTest is RegistrationTestBase {
     sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   // ── happy path ──
 
-  function test_registersWritesRecordAndBridges() external {
+  function test_registersWritesRecordPaysFeeAndBridges() external {
     uint256 portalBefore = underlying.balanceOf(address(portal));
     uint256 depositFee = feeStore.depositFee(underlying);
 
@@ -47,10 +48,10 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(u.publicKey.y, G_Y);
     assertEq(u.resolver, nameResolver);
 
-    // The stub charges nothing: the whole deposit (less the pool deposit fee, returned to the
-    // relayer) bridged, and nothing lingered in the SIPA.
+    // Fee went to the beneficiary; the remainder bridged; the relayer got the deposit fee; nothing lingered in SIPA.
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
     assertEq(underlying.balanceOf(relayer), depositFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - depositFee);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
@@ -64,7 +65,7 @@ contract RegisterTest is RegistrationTestBase {
     // Only topic1 (the indexed recipientCommitment) is asserted; the amount/key/index are left unchecked.
     vm.expectEmit(true, false, false, false, address(portal));
     emit Deposit(RECIPIENT_COMMITMENT, 0, 0, 0);
-    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   function test_registerEmitsNameClaimed() external {
@@ -77,7 +78,7 @@ contract RegisterTest is RegistrationTestBase {
 
     vm.expectEmit(true, true, true, false, address(accountRegistry));
     emit AccountRegistry.NameClaimed(defaultOwner, NAME_HASH, nonce, deadline, auth.signature);
-    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   // ── brick prevention (H1): a front-runner cannot complete the sweep without the owner's consent ──
@@ -92,12 +93,12 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory forged = _consentSig(attackerKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     vm.expectRevert();
-    _sweepRegistration(sipa, registrationData, forged, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, forged, auth, _noTerms());
 
     // The name is still registerable through the real path afterwards.
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory realAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    _sweepRegistration(sipa, registrationData, consent, realAuth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, consent, realAuth, _noTerms());
     assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
   }
 
@@ -145,7 +146,7 @@ contract RegisterTest is RegistrationTestBase {
 
     // The funded SIPA committed to the original record's hash, so swapped data never matches its intentHash.
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
-    _sweepRegistration(sipa, swapped, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, swapped, consent, auth, _noTerms());
   }
 
   function test_swappedRoutingKeysOnAttackerSIPAFailConsent() external {
@@ -171,7 +172,7 @@ contract RegisterTest is RegistrationTestBase {
     // Consent is over the original bytes, so it recovers a stranger for the swapped bytes: no valid consent exists
     // for swapped routing keys without the owner's bootstrap key.
     vm.expectRevert();
-    _sweepRegistration(attackerSipa, swapped, victimConsent, auth, _noWaiver());
+    _sweepRegistration(attackerSipa, swapped, victimConsent, auth, _noTerms());
   }
 
   // ── consent forgery ──
@@ -184,7 +185,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert();
-    _sweepRegistration(sipa, registrationData, forged, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, forged, auth, _noTerms());
   }
 
   function test_consentForDifferentOwnerReverts() external {
@@ -196,10 +197,28 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert();
-    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   // ── fee-token mismatch (H5) ──
+
+  function test_wrongFeeTokenReverts() external {
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployRegistrationSIPA(registrationData);
+    other.mint(address(sipa), DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
+      )
+    );
+    sipa.sweep(
+      address(other), relayer, address(depositSubsidyManager), registrationData, _regProofs(consent, auth, _noTerms())
+    );
+  }
 
   // ── name mismatch: a claim for one name cannot register another ──
 
@@ -211,7 +230,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(keccak256("other.oxide.eth"), defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(Errors.AccountRegistry__InvalidDomainSignature.selector);
-    _sweepRegistration(sipa, registrationData, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   // ── double register ──
@@ -227,7 +246,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth2 = _domainAuth(NAME_HASH, owner2, nextNonce++, _deadline());
 
     vm.expectRevert(Errors.AccountRegistry__NameHashAlreadyRegistered.selector);
-    _sweepRegistration(sipa2, data2, consent2, auth2, _noWaiver());
+    _sweepRegistration(sipa2, data2, consent2, auth2, _noTerms());
   }
 
   function test_sameOwnerTwiceReverts() external {
@@ -240,7 +259,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth2 = _domainAuth(name2, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(Errors.AccountRegistry__UserAlreadyExists.selector);
-    _sweepRegistration(sipa2, data2, consent2, auth2, _noWaiver());
+    _sweepRegistration(sipa2, data2, consent2, auth2, _noTerms());
   }
 
   // ── caller authentication ──
@@ -259,7 +278,225 @@ contract RegisterTest is RegistrationTestBase {
 
   // ── floor ──
 
-  // ── waiver ──
+  function test_belowFloorReverts() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    // One wei short of MIN + FEE.
+    uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE - 1;
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN + REGISTRATION_FEE
+      )
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
+  // ── operator-signed terms ──
+
+  function test_signedZeroFeeTermsSkipFee() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, REGISTRATION_MIN, nextNonce++, _deadline());
+
+    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+
+    // No fee reached the beneficiary; the whole deposit (less the pool deposit fee) bridged, and the name is
+    // registered.
+    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - depositFee);
+  }
+
+  /// @dev Signed reduced terms replace the immutable floor entirely: fee 0 + minDeposit 0 registers a deposit far
+  ///      below `REGISTRATION_MIN + REGISTRATION_FEE`.
+  function test_signedReducedTermsRegisterBelowImmutableFloor() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    uint256 amount = 1 ether; // below REGISTRATION_MIN, still above the pool's deposit fee
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, 0, nextNonce++, _deadline());
+
+    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+
+    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, amount - depositFee);
+  }
+
+  /// @dev A signed floor below the immutable one admits a balance between the two floors — and its signed fee is the
+  ///      one paid, not `REGISTRATION_FEE`.
+  function test_signedLowerFloorAdmitsBalanceBetweenFloors() external {
+    uint256 signedFee = 0.5 ether;
+    uint256 signedMin = 5 ether;
+    uint256 amount = 8 ether; // signed floor 5.5 <= 8 < immutable floor 11
+    assertLt(amount, REGISTRATION_MIN + REGISTRATION_FEE);
+
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, signedFee, signedMin, nextNonce++, _deadline());
+
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+
+    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), signedFee);
+  }
+
+  /// @dev A signed floor above the immutable one is enforced: a balance meeting the immutable floor but not the
+  ///      signed one reverts with the signed floor.
+  function test_signedHigherFloorRejectsBalanceBetweenFloors() external {
+    uint256 signedFee = 2 * REGISTRATION_FEE;
+    uint256 signedMin = 2 * REGISTRATION_MIN;
+    uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE; // meets the immutable floor, not the signed one
+
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, signedFee, signedMin, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__BalanceBelowFloor.selector, amount, signedMin + signedFee)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  function test_signedHigherFeeIsPaid() external {
+    uint256 signedFee = 2 * REGISTRATION_FEE;
+
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, signedFee, REGISTRATION_MIN, nextNonce++, _deadline());
+
+    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), signedFee);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - signedFee - depositFee);
+  }
+
+  function test_signedTermsStillEnforceSignedMinDeposit() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    // Below the signed floor even with the fee at zero.
+    uint256 amount = REGISTRATION_MIN - 1;
+    SIPABase sipa = _deployAndFund(registrationData, amount);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, REGISTRATION_MIN, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  function test_signedTermsEmitTermsApplied() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    uint256 termsNonce = nextNonce++;
+    uint256 termsDeadline = _deadline();
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_FEE, REGISTRATION_MIN, termsNonce, termsDeadline);
+
+    vm.expectEmit(true, true, false, true, address(registrationController));
+    emit RegistrationController.TermsApplied(
+      defaultOwner, NAME_HASH, REGISTRATION_FEE, REGISTRATION_MIN, termsNonce, termsDeadline
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  function test_forgedTermsRevert() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    (, uint256 attackerKey) = makeAddrAndKey("termsForger");
+    SignedTerms memory terms =
+      _signedTermsSignedBy(attackerKey, NAME_HASH, defaultOwner, 0, 0, nextNonce++, _deadline());
+
+    vm.expectRevert(Errors.RegistrationController__InvalidTermsSignature.selector);
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  function test_expiredTermsRevert() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, 0, nextNonce++, block.timestamp - 1);
+
+    vm.expectRevert(Errors.RegistrationController__TermsExpired.selector);
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  function test_replayedTermsNonceReverts() external {
+    uint256 termsNonce = nextNonce++;
+
+    // First registration consumes the terms nonce.
+    {
+      bytes memory data1 = _registrationData(NAME_HASH, defaultOwner);
+      SIPABase sipa1 = _deployAndFund(data1, DEPOSIT);
+      _sweepRegistration(
+        sipa1,
+        data1,
+        _consentSig(bootstrapKey, data1),
+        _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+        _signedTerms(NAME_HASH, defaultOwner, 0, 0, termsNonce, _deadline())
+      );
+    }
+
+    // A second registration reusing the same terms nonce is rejected.
+    (, uint256 bootstrapKey2) = makeAddrAndKey("bootstrap2");
+    address owner2 = _ownerOf(bootstrapKey2);
+    bytes32 name2 = keccak256("bob.oxide.eth");
+    bytes memory data2 = _registrationData(name2, owner2);
+    SIPABase sipa2 = _deployAndFund(data2, DEPOSIT);
+    SignedTerms memory replayTerms = _signedTerms(name2, owner2, 0, 0, termsNonce, _deadline());
+
+    vm.expectRevert(Errors.RegistrationController__TermsNonceAlreadyUsed.selector);
+    _sweepRegistration(
+      sipa2, data2, _consentSig(bootstrapKey2, data2), _domainAuth(name2, owner2, nextNonce++, _deadline()), replayTerms
+    );
+  }
+
+  /// @dev A paid registration under signed terms still routes the fee to the allowlisted beneficiary the record
+  ///      selects.
+  function test_signedTermsFeeRoutesToSelectedBeneficiary() external {
+    address funder2 = makeAddr("funder2");
+    vm.prank(regDomainOwner);
+    uint256 id = registrationController.addBeneficiary(funder2);
+
+    bytes memory registrationData = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+    );
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_FEE, REGISTRATION_MIN, nextNonce++, _deadline());
+
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+
+    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+  }
 
   // ── registrationData that does not hash to the SIPA's commitment ──
 
@@ -271,7 +508,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
-    _sweepRegistration(sipa, other, consent, auth, _noWaiver());
+    _sweepRegistration(sipa, other, consent, auth, _noTerms());
   }
 
   // ── owner-account deploy at registration (step 10) ──
@@ -299,4 +536,59 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   // ── beneficiary allowlist + per-registration selection ──
+
+  function test_feeRoutesToSelectedBeneficiary() external {
+    // The operator allowlists a second funder; a registration selecting it routes the fee there, not to id 0.
+    address funder2 = makeAddr("funder2");
+    vm.prank(regDomainOwner);
+    uint256 id = registrationController.addBeneficiary(funder2);
+
+    bytes memory registrationData = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+    );
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+  }
+
+  function test_unallowlistedBeneficiaryReverts() external {
+    uint256 badId = 999; // never added to the allowlist
+    bytes memory registrationData = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, badId
+    );
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, badId));
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
+  function test_swappedBeneficiaryIdOnFundedSIPAReverts() external {
+    // A relayer tries to redirect the fee to a different allowlisted funder on the already-funded SIPA.
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner); // id 0
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+
+    vm.prank(regDomainOwner);
+    uint256 id2 = registrationController.addBeneficiary(makeAddr("funder2"));
+    bytes memory swapped = _registrationDataFull(
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id2
+    );
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    // The funded SIPA committed to the id-0 record's hash, so swapped-id data never matches its intentHash.
+    vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
+    _sweepRegistration(sipa, swapped, consent, auth, _noTerms());
+  }
+
+  function test_addBeneficiaryOnlyDomainOwner() external {
+    vm.expectRevert(Errors.RegistrationController__NotDomainOwner.selector);
+    registrationController.addBeneficiary(makeAddr("funder2"));
+  }
 }
