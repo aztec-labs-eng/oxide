@@ -521,7 +521,9 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          oxidePortal: portalAddress,
+          // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
+          // relayer's scope check must agree on it.
+          oxidePortal: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,
         },
       ],
