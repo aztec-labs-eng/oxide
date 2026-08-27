@@ -1,44 +1,51 @@
 // Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// deposit subsidy manager's gas-priced top-up, both quoted on-chain immediately before submission.
+// manager's metered refund, both quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
+import { DepositFeeStoreAbi, DepositSubsidyManagerContract, calldataTokens } from '@oxide/l1-contracts';
+
+import type { Hex } from 'viem';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
-  portal: EthAddress;
   depositSubsidyManager: EthAddress;
-}
-
-export interface DepositRewardTokens {
-  /** Token sent to the SIPA. The subsidy is quoted on it so the manager can price the swap gas its route carries. */
-  sentToken: EthAddress;
   /** The Portal underlying. The fee is charged on the post-swap amount, and the whole reward is paid in it. */
   portalToken: EthAddress;
 }
 
+/** The `sweepWithRefund` tx about to be sent: its calldata (what the manager meters) and the gas estimate. */
+export interface SweepEstimate {
+  data: Hex;
+  gasLimit: bigint;
+}
+
 /**
- * Reward a sweep would pay the relayer, denominated in the Portal underlying. The fee comes from the SIPA's own store
- * — third-party stores can serve a different value than the canonical constant — and the subsidy from the configured
- * manager.
+ * Reward the `sweepWithRefund` tx would pay its sender, denominated in the Portal underlying. The fee comes from
+ * the SIPA's own store — third-party stores can serve a different value than the canonical constant — and the
+ * refund from the manager's `refundQuote`, fed the tx's own calldata tokens and an execution estimate (the gas
+ * estimate minus the intrinsic and standard calldata legs the entry meters separately).
  */
 export async function estimateDepositReward(
   deps: DepositRewardDeps,
-  tokens: DepositRewardTokens,
   depositFeeStore: EthAddress,
+  sweep: SweepEstimate,
 ): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
     address: depositFeeStore.toString(),
     abi: DepositFeeStoreAbi,
     functionName: 'depositFee',
-    args: [tokens.portalToken.toString()],
+    args: [deps.portalToken.toString()],
   });
 
+  const tokens = calldataTokens(sweep.data);
+  const nonExecGas = 21_000n + 4n * tokens;
+  const execGas = sweep.gasLimit > nonExecGas ? sweep.gasLimit - nonExecGas : 0n;
+
   const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
+  const subsidy = await manager.refundQuote(tokens, execGas, fee);
 
   return fee + subsidy;
 }

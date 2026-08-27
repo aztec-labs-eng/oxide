@@ -1,5 +1,4 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
+import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
@@ -27,20 +26,17 @@ const DepositPoolAbi = [
   { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
 ] as const;
 
-/** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
-const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
-
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
   l1TxUtils: QueuedL1TxUtils;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
-  /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
+  /** SIPAFactory the manager's sweep entry deploys an undeployed SIPA through. */
   sipaFactory: EthAddress;
-  portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
-  /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
+  /** DepositSubsidyManager whose `sweepWithRefund` entry every sweep transacts at; it meters the tx and pays
+   *  the fee plus the refund to the tx sender. */
   depositSubsidyManager: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   chainId: bigint;
@@ -63,8 +59,8 @@ export interface SweepRunSummary {
 }
 
 /**
- * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
- * SIPAs go through Multicall3; deployed ones are swept directly.
+ * Polls due sweep targets, revalidates, and submits profitable sweeps, each as one top-level tx at the manager's
+ * metered `sweepWithRefund` entry (which deploys the SIPA when absent).
  */
 export class DepositSweepSubmitter {
   private readonly log: Logger;
@@ -195,7 +191,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const call = this.buildCall(known, target, deployed);
+    const call = this.buildCall(known, target);
     const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
@@ -228,7 +224,6 @@ export class DepositSweepSubmitter {
           cause: 'gas_estimate_failed',
           error: errMessage(err),
           balance: balance.toString(),
-          sweepPath: deployed ? 'direct' : 'multicall',
           ...sweepLogFields(target),
         });
         await this.defer(target, undefined, summary);
@@ -247,11 +242,11 @@ export class DepositSweepSubmitter {
         const reward = await estimateDepositReward(
           {
             publicClient: this.deps.publicClient,
-            portal: this.deps.portal,
             depositSubsidyManager: this.deps.depositSubsidyManager,
+            portalToken: this.deps.portalToken,
           },
-          { sentToken: target.token, portalToken: this.deps.portalToken },
           known.depositFeeStore,
+          { data: call.data, gasLimit },
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;
@@ -290,7 +285,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    await this.broadcast(target, known, call, gasLimit, gasPrice, summary, balance, deployed);
+    await this.broadcast(target, known, call, gasLimit, gasPrice, summary, balance);
   }
 
   private async broadcast(
@@ -301,7 +296,6 @@ export class DepositSweepSubmitter {
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: SweepRunSummary,
     balance: bigint,
-    deployed: boolean,
   ): Promise<void> {
     let sent: Awaited<ReturnType<QueuedL1TxUtils['sendTransactionWithGasPrice']>>;
     try {
@@ -316,7 +310,6 @@ export class DepositSweepSubmitter {
         cause: 'broadcast_failed',
         error: errMessage(err),
         balance: balance.toString(),
-        sweepPath: deployed ? 'direct' : 'multicall',
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
@@ -329,7 +322,6 @@ export class DepositSweepSubmitter {
       nonce: state.nonce,
       gasLimit: gasLimit.toString(),
       balance: balance.toString(),
-      sweepPath: deployed ? 'direct' : 'multicall',
       l1To: call.to.toLowerCase(),
       ...sweepLogFields(target),
     });
@@ -374,7 +366,7 @@ export class DepositSweepSubmitter {
     this.deps.telemetry?.gasSpentWei('deposit_sweep', receipt.gasUsed * receipt.effectiveGasPrice);
     this.deps.telemetry?.tipReceived(
       'deposit_sweep',
-      rewardPaidTo(receipt, this.deps.portalToken, this.relayerAddress()),
+      rewardPaidTo(receipt, this.deps.portalToken, this.txSenderAddress()),
     );
     const remainingBalance = await this.readBalance(target);
     this.log.info('Deposit sweep confirmed on L1', {
@@ -409,15 +401,13 @@ export class DepositSweepSubmitter {
     }
   }
 
-  private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
+  private buildCall(known: KnownSIPA, target: PendingSIPASweep): SweepCall {
     // The intent is opaque to the relayer: decode `(intentData, proofs)` out of the stored payload and feed them
-    // straight to `sweep`. The SIPA base re-checks `keccak256(intentData) == intentHash` and the impl decodes the rest.
+    // straight through. The SIPA base re-checks `keccak256(intentData) == intentHash` and the impl decodes the rest.
     const { intentData, proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
     return buildSweepCall({
-      deployed,
+      subsidyManager: this.deps.depositSubsidyManager,
       sipaFactory: this.deps.sipaFactory,
-      sipa: target.sipa,
-      multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
         implementation: known.implementation.toString(),
         intentHash: known.intentHash.toString(),
@@ -427,13 +417,9 @@ export class DepositSweepSubmitter {
         depositFeeStore: known.depositFeeStore.toString(),
         resweepable: known.resweepable,
       },
-      sweepArgs: {
-        token: target.token.toString(),
-        relayer: this.relayerAddress().toString(),
-        subsidyManager: this.deps.depositSubsidyManager.toString(),
-        intentData,
-        proofs,
-      },
+      token: target.token,
+      intentData,
+      proofs,
     });
   }
 
@@ -495,12 +481,9 @@ export class DepositSweepSubmitter {
     }
   }
 
+  /** The metered entry pays the fee and the refund to the tx sender, so the sender is the reward receiver. */
   private txSenderAddress(): EthAddress {
     return this.deps.l1TxUtils.getSenderAddress();
-  }
-
-  private relayerAddress(): EthAddress {
-    return this.deps.config.rewardReceiver ?? this.deps.l1TxUtils.getSenderAddress();
   }
 
   private now(): Date {

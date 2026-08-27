@@ -361,11 +361,11 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory every SIPA address commits to as its deployer. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
+  /** The deployment-env-level AccountRegistry the SIPA factory bakes into the registration implementation. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
   }

@@ -28,7 +28,6 @@ const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
-const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 // A deposit intent: intentData is the abi-encoded recipient commitment, proofs are empty.
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
@@ -71,7 +70,7 @@ interface FakeClientOpts {
   swept?: boolean;
   rollupVersion?: number;
   depositFee?: bigint;
-  depositSubsidy?: bigint;
+  refundQuote?: bigint;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -94,8 +93,8 @@ function fakeClient(opts: FakeClientOpts = {}) {
       if (args.functionName === 'depositFee') {
         return Promise.resolve(opts.depositFee ?? 0n);
       }
-      if (args.functionName === 'depositSubsidy') {
-        return Promise.resolve(opts.depositSubsidy ?? 0n);
+      if (args.functionName === 'refundQuote') {
+        return Promise.resolve(opts.refundQuote ?? 0n);
       }
       if (args.functionName === 'swept') {
         return Promise.resolve(opts.swept ?? false);
@@ -230,7 +229,7 @@ async function seedTarget(store: StateStore): Promise<void> {
 }
 
 describe('DepositSweepSubmitter', () => {
-  it('deploys and sweeps an undeployed SIPA via Multicall3, then confirms', async () => {
+  it('sweeps an undeployed SIPA through the metered manager entry, then confirms', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ deployed: false, balanceAfter: 0n });
@@ -241,9 +240,9 @@ describe('DepositSweepSubmitter', () => {
       // The sweep is submitted, awaited to a receipt, and confirmed within the same poll.
       expect(summary.submitted).toBe(1);
       expect(summary.confirmed).toBe(1);
-      // Undeployed -> batched through Multicall3.
+      // Always the manager's sweepWithRefund entry; it deploys the clone itself.
       expect(l1.sendTransaction).toHaveBeenCalledWith(
-        expect.objectContaining({ to: MULTICALL3.toLowerCase() }),
+        expect.objectContaining({ to: SUBSIDY_MANAGER.toString() }),
         expect.objectContaining({ gasLimit: 100_000n }),
         { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );
@@ -251,7 +250,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('sweeps a deployed SIPA directly without Multicall3', async () => {
+  it('sweeps a deployed SIPA through the same metered entry', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ deployed: true });
@@ -260,7 +259,7 @@ describe('DepositSweepSubmitter', () => {
       await makeSubmitter(store, { client, l1 }).runOnce();
 
       expect(l1.sendTransaction).toHaveBeenCalledWith(
-        expect.objectContaining({ to: SIPA.toString() }),
+        expect.objectContaining({ to: SUBSIDY_MANAGER.toString() }),
         expect.anything(),
         { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );
@@ -500,7 +499,7 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       // gas cost = 100_000 gas * 10 wei; fee + subsidy exceeds it without the unprofitable override.
-      const client = fakeClient({ depositFee: 800_000n, depositSubsidy: 400_000n });
+      const client = fakeClient({ depositFee: 800_000n, refundQuote: 400_000n });
       const l1 = fakeL1TxUtils();
       const config = makeConfig({ minProfit: 100_000n });
 

@@ -1,10 +1,8 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { type SipaDeployArgs, type SweepArgs, encodeDeploySIPA, encodeSweep } from '@oxide/l1-contracts';
+import { type SipaDeployArgs, encodeSweepWithRefund } from '@oxide/l1-contracts';
 
 import type { Address, Hex } from 'viem';
-
-import { type Aggregate3Call, encodeAggregate3 } from './multicall.js';
 
 /** The L1 transaction target + calldata for a sweep. */
 export interface SweepCall {
@@ -13,33 +11,34 @@ export interface SweepCall {
 }
 
 export interface BuildSweepCallParams {
-  /** Whether the SIPA already has code; decides deploy+sweep vs sweep-only. */
-  deployed: boolean;
+  /** The manager whose `sweepWithRefund` entry the relayer transacts at; it meters the tx and pays the refund. */
+  subsidyManager: EthAddress;
   sipaFactory: EthAddress;
-  sipa: EthAddress;
-  multicall3: EthAddress;
   deployArgs: SipaDeployArgs;
-  sweepArgs: SweepArgs;
+  token: EthAddress;
+  intentData: Hex;
+  proofs: Hex;
 }
 
 /**
- * Build the sweep transaction. An undeployed SIPA is deployed and swept atomically through Multicall3
- * `aggregate3`; an already-deployed SIPA is swept directly (a second `deploySIPA` would revert on
- * the create2 collision). Both sub-calls disallow failure so the batch is all-or-nothing.
+ * Build the sweep transaction: always the manager's `sweepWithRefund` entry, which deploys the clone when absent
+ * and sweeps in the same tx. The entry pays the fee and the metered refund to the tx sender, so it must be sent
+ * top-level from a codeless EOA.
  */
 export function buildSweepCall(params: BuildSweepCallParams): SweepCall {
-  const sweepData = encodeSweep(params.sweepArgs);
-  if (params.deployed) {
-    return { to: params.sipa.toString(), data: sweepData };
-  }
-
-  const calls: Aggregate3Call[] = [
-    {
-      target: params.sipaFactory.toString(),
-      allowFailure: false,
-      callData: encodeDeploySIPA(params.deployArgs),
-    },
-    { target: params.sipa.toString(), allowFailure: false, callData: sweepData },
-  ];
-  return { to: params.multicall3.toString(), data: encodeAggregate3(calls) };
+  return {
+    to: params.subsidyManager.toString(),
+    data: encodeSweepWithRefund({
+      factory: params.sipaFactory.toString(),
+      implementation: params.deployArgs.implementation,
+      recoveryAddress: params.deployArgs.recoveryAddress,
+      rollupVersion: params.deployArgs.rollupVersion,
+      depositPool: params.deployArgs.depositPool,
+      depositFeeStore: params.deployArgs.depositFeeStore,
+      resweepable: params.deployArgs.resweepable,
+      token: params.token.toString(),
+      intentData: params.intentData,
+      proofs: params.proofs,
+    }),
+  };
 }

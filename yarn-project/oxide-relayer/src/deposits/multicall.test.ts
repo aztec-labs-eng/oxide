@@ -1,19 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import type { Address } from 'viem';
 
-import { encodeAggregate3, isContractDeployed } from './multicall.js';
-
-describe('encodeAggregate3', () => {
-  it('encodes the canonical aggregate3 selector', () => {
-    const data = encodeAggregate3([
-      { target: EthAddress.random().toString() as Address, allowFailure: false, callData: '0x1234' },
-    ]);
-    // aggregate3((address,bool,bytes)[]) selector.
-    expect(data.startsWith('0x82ad56cb')).toBe(true);
-  });
-});
+import { isContractDeployed } from './multicall.js';
 
 describe('isContractDeployed', () => {
   it('is false for an empty account', async () => {

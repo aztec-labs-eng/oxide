@@ -1,18 +1,16 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { calldataTokens } from '@oxide/l1-contracts';
+
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit } from './profitability.js';
 
 const PORTAL_TOKEN = EthAddress.random();
-const SENT_TOKEN = EthAddress.random();
-const PORTAL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
-const TOKENS = { sentToken: SENT_TOKEN, portalToken: PORTAL_TOKEN };
-
-function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
+function fakeClient(opts: { fee?: bigint; refund?: bigint } = {}) {
   const reads: { functionName: string; args: unknown[] }[] = [];
   const client = {
     reads,
@@ -21,8 +19,8 @@ function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
       if (call.functionName === 'depositFee') {
         return Promise.resolve(opts.fee ?? 0n);
       }
-      if (call.functionName === 'depositSubsidy') {
-        return Promise.resolve(opts.subsidy ?? 0n);
+      if (call.functionName === 'refundQuote') {
+        return Promise.resolve(opts.refund ?? 0n);
       }
       throw new Error(`unexpected readContract ${call.functionName}`);
     }),
@@ -37,29 +35,49 @@ function callArgs(client: any, functionName: string): unknown[] {
   return read!.args;
 }
 
+describe('calldataTokens', () => {
+  it('charges one token per zero byte and four per nonzero byte', () => {
+    // 2 zero bytes + 3 nonzero bytes: 2 + 4*3 = 14.
+    expect(calldataTokens('0x0000ffffff')).toBe(14n);
+  });
+});
+
 describe('estimateDepositReward', () => {
-  it('adds the granted subsidy to the store fee', async () => {
-    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+  // 4-byte payload, all nonzero: 16 tokens; execution estimate backs out 21000 + 4*16 from the gas estimate.
+  const SWEEP = { data: '0x12345678' as const, gasLimit: 121_064n };
+
+  it('adds the quoted refund to the store fee', async () => {
+    const client = fakeClient({ fee: 100_000n, refund: 400_000n });
     const reward = await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
-      TOKENS,
+      { publicClient: client, depositSubsidyManager: SUBSIDY_MANAGER, portalToken: PORTAL_TOKEN },
       FEE_STORE,
+      SWEEP,
     );
     expect(reward).toBe(500_000n);
   });
 
-  // The Pool charges the fee on the post-swap amount but prices the subsidy on the route the sent token carries, so
-  // quoting both on the same token misprices every swapped deposit.
-  it('quotes the fee on the portal token and the subsidy on the sent token', async () => {
-    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+  it('feeds the quote the calldata tokens and the execution leg of the gas estimate', async () => {
+    const client = fakeClient({ fee: 100_000n, refund: 400_000n });
     await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
-      TOKENS,
+      { publicClient: client, depositSubsidyManager: SUBSIDY_MANAGER, portalToken: PORTAL_TOKEN },
       FEE_STORE,
+      SWEEP,
     );
 
     expect(callArgs(client, 'depositFee')).toEqual([PORTAL_TOKEN.toString()]);
-    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), 100_000n]);
+    // tokens = 16; exec = 121_064 - 21_000 - 4*16 = 100_000.
+    expect(callArgs(client, 'refundQuote')).toEqual([16n, 100_000n, 100_000n]);
+  });
+
+  it('clamps the execution leg at zero when the estimate is below the metered legs', async () => {
+    const client = fakeClient({ fee: 100_000n, refund: 0n });
+    await estimateDepositReward(
+      { publicClient: client, depositSubsidyManager: SUBSIDY_MANAGER, portalToken: PORTAL_TOKEN },
+      FEE_STORE,
+      { data: SWEEP.data, gasLimit: 1_000n },
+    );
+
+    expect(callArgs(client, 'refundQuote')).toEqual([16n, 0n, 100_000n]);
   });
 });
 

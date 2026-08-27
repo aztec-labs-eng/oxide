@@ -29,7 +29,6 @@ export async function deployAccountRegistryStack(
     throw new Error('walletClient has no account to deploy the AccountRegistry stack from');
   }
 
-  const sipaFactory = await deploySIPAFactory(walletClient, publicClient);
   const accountRegistry = await deployContract(
     walletClient,
     publicClient,
@@ -37,6 +36,8 @@ export async function deployAccountRegistryStack(
     AccountRegistryBytecode,
     [deployer, accountFactory],
   );
+  // After the registry: the factory bakes it into the registration implementation.
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, accountRegistry);
   const sipaResolver = await deploySIPAResolver(walletClient, publicClient, accountRegistry, sipaFactory, verifier);
 
   await addSipaResolver(walletClient, publicClient, accountRegistry, sipaResolver);
