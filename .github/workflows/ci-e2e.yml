@@ -80,11 +80,11 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            yarn-project/.yarn/cache
+            ~/.yarn/berry/cache
             yarn-project/.yarn/install-state.gz
-          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          key: yarn-all-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock', 'l1-contracts/yarn.lock') }}
           restore-keys: |
-            yarn-${{ runner.os }}-
+            yarn-all-${{ runner.os }}-
 
       - name: bootstrap (forge + noir + yarn install + codegen + tsc)
         # The e2e suite imports compiled contract bindings + codegen output,
