@@ -455,8 +455,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   // ---------------------------------------------------------------------------
 
   /// @dev The full record a registration SIPA commits to as its `intentHash`, ABI-encoded as `registrationData` in
-  ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolverOperator`) lets the name
-  ///      resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
+  ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolverOperator`) lets the
+  /// name resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
   ///      `recipientCommitment` are payment-routing fields `RegistrationController` reads (the fee beneficiary and the
   /// L2 remainder recipient); the registry decodes the whole record for one shared layout but writes only the
   ///      routing keys.
