@@ -154,6 +154,7 @@ export async function run(): Promise<void> {
     rollupVersion,
     publicKey: userKey.publicKey,
     resolverOperator: privateKeyToAccount(recordOwnerKey as Hex).address,
+    sipaResolver: zeroAddress, // unset: signup stamps the registry's current default module
   };
   const txHash = await sponsorSignAndBundle(
     base,

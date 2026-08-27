@@ -94,8 +94,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     vm.fee(50 gwei);
 
     sipa = DepositSIPA(
-      accountRegistry.deploySIPAContract(
-        accountRegistry.depositSIPAImplementation(),
+      sipaFactory.deploySIPA(
+        sipaFactory.depositSIPAImplementation(),
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,

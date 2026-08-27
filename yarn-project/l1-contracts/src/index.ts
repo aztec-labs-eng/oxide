@@ -75,7 +75,6 @@ export {
   OxideAccountFactoryBytecode,
   AccountRegistryAbi,
   AccountRegistryBytecode,
-  AccountRegistryLinkReferences,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
   ResolverVerifierAbi,
@@ -85,6 +84,8 @@ export {
   SIPABytecode,
   SIPAFactoryAbi,
   SIPAFactoryBytecode,
+  SIPAResolverAbi,
+  SIPAResolverBytecode,
   OperationExecutorAbi,
   OperationExecutorBytecode,
   MockOperationAbi,
@@ -102,8 +103,9 @@ export {
   deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployRegistrationController,
+  deploySIPAResolver,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
@@ -111,24 +113,22 @@ export {
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
+  addSipaResolver,
   buildNameClaimTypedData,
-  callResolve,
-  encodeDeploySIPAContract,
-  encodeResolve,
   encodeUpdateUserL2Address,
   encodeUpdateUserNameHash,
   encodeUpdateUserPublicKey,
   encodeUpdateUserResolverOperator,
+  encodeUpdateUserSIPAResolver,
   encodeUserSignup,
   getUser,
-  predictSIPA,
-  readDepositSIPAImplementation,
+  readDefaultSipaResolver,
   readDomainOwner,
+  readIsSipaResolver,
   readResolverOperator,
   readUserAddress,
   resolverOperatorSignup,
-  resolveName,
-  resolveWithProof,
+  setDefaultSipaResolver,
   transferDomainOwnership,
   updateResolverOperatorDepositPool,
   updateResolverOperatorL2Address,
@@ -141,9 +141,11 @@ export type {
   NameClaimTypedData,
   NameClaimTypedDataArgs,
   ResolverOperatorSignupArg,
-  SipaDeployArgs,
   UserArg,
 } from './account_registry.js';
+export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
+export { encodeDeploySIPA, predictSIPA, readDepositSIPAImplementation } from './sipa_factory.js';
+export type { SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,

@@ -188,13 +188,13 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     return abi.encode(RECIPIENT);
   }
 
-  /// @dev A registry-deployed deposit SIPA — the only depositor the Pool admits — bound to `_pool` and `_feeStore`.
+  /// @dev A factory-deployed deposit SIPA — the only depositor the Pool admits — bound to `_pool` and `_feeStore`.
   /// A
   ///      per-SIPA recovery address keeps clone addresses distinct across calls.
   function _sipa(address _pool, address _feeStore) internal returns (DepositSIPA) {
     return DepositSIPA(
-      accountRegistry.deploySIPAContract(
-        accountRegistry.depositSIPAImplementation(),
+      sipaFactory.deploySIPA(
+        sipaFactory.depositSIPAImplementation(),
         keccak256(_depositIntent()),
         makeAddr(string.concat("recovery", vm.toString(sipaNonce++))),
         ROLLUP_VERSION,

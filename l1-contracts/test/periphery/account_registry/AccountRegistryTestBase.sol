@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {SIPAResolver} from "@periphery/SIPAResolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
@@ -59,6 +61,8 @@ abstract contract AccountRegistryTestBase is Test {
   string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
 
   AccountRegistry internal registry;
+  SIPAFactory internal sipaFactory;
+  SIPAResolver internal sipaResolver;
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
   DepositFeeStore internal depositFeeStore;
@@ -89,7 +93,11 @@ abstract contract AccountRegistryTestBase is Test {
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
-    registry = new AccountRegistry(verifier, domainOwner, accountFactory);
+    sipaFactory = new SIPAFactory();
+    registry = new AccountRegistry(domainOwner, accountFactory);
+    sipaResolver = new SIPAResolver(registry, sipaFactory, verifier);
+    vm.prank(domainOwner);
+    registry.addSIPAResolver(address(sipaResolver));
   }
 
   // ---------------------------------------------------------------------------

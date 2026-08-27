@@ -21,6 +21,7 @@ contract UserSignupTest is AccountRegistryTestBase {
     assertEq(stored.publicKey.x, USER_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, USER_PUBLIC_KEY_Y);
     assertEq(stored.resolverOperator, resolverOperatorAddr);
+    assertEq(stored.sipaResolver, address(sipaResolver)); // unset in the fixture: signup stamps the default module
 
     assertEq(registry.userByNameHash(NAME_HASH), userAddr);
   }
@@ -43,9 +44,20 @@ contract UserSignupTest is AccountRegistryTestBase {
     emit AccountRegistry.UserPublicKeyChange(userAddr, AccountRegistry.K1Point(0, 0), user.publicKey);
     vm.expectEmit(address(registry));
     emit AccountRegistry.UserResolverOperatorChange(userAddr, address(0), resolverOperatorAddr);
+    vm.expectEmit(address(registry));
+    emit AccountRegistry.UserSIPAResolverChange(userAddr, address(0), address(sipaResolver));
 
     vm.prank(userAddr);
     registry.userSignup(user, domainAuth);
+  }
+
+  function test_signup_honorsExplicitSipaResolver() public {
+    AccountRegistry.User memory user = _userFixture();
+    user.sipaResolver = makeAddr("myOwnModule");
+
+    _signupUser(userAddr, user);
+
+    assertEq(registry.getUser(userAddr).sipaResolver, user.sipaResolver);
   }
 
   function test_signup_burnsDomainOwnerNonce() public {
@@ -79,6 +91,16 @@ contract UserSignupTest is AccountRegistryTestBase {
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
     registry.userSignup(user, _emptyDomainAuth());
+  }
+
+  // A record must always name a concrete resolution module, so signup with an unset `sipaResolver` needs a
+  // default to stamp — a fresh registry with no module yet rejects it.
+  function test_signup_revertsWhenNoDefaultResolverToStamp() public {
+    registry = new AccountRegistry(domainOwner, accountFactory);
+
+    vm.prank(userAddr);
+    vm.expectRevert(Errors.AccountRegistry__ZeroSIPAResolver.selector);
+    registry.userSignup(_userFixture(), _emptyDomainAuth());
   }
 
   function test_signup_revertsWhenAddressAlreadyHasRecord() public {

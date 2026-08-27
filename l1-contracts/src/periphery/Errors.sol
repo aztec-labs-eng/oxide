@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 /**
  * @title Errors
  * @notice Custom errors for the periphery contracts, prefixed by the contract that raises them.
- * @dev `AccountRegistry.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
- *      exact name and selector, so it stays declared inline in `AccountRegistry`.
+ * @dev `SIPAResolver.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
+ *      exact name and selector, so it stays declared inline in `SIPAResolver`.
  */
 library Errors {
   // ── OperationExecutor ──
@@ -57,16 +57,20 @@ library Errors {
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
 
+  // ── SIPAResolver ──
+  error SIPAResolver__UnsupportedResolverFunction(bytes4 selector);
+  error SIPAResolver__MalformedResolveData();
+  error SIPAResolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
+  error SIPAResolver__InvalidProof();
+  error SIPAResolver__StaleProof(uint32 proofDay, uint32 currentDay);
+  error SIPAResolver__UserRecordMismatch();
+  error SIPAResolver__ResolverOperatorRecordMismatch();
+  error SIPAResolver__SIPAMismatch(address expected, address actual);
+  error SIPAResolver__UserNotFound();
+  error SIPAResolver__ResolverOperatorNotFound(address resolverOperator);
+
   // ── AccountRegistry ──
-  error AccountRegistry__UnsupportedResolverFunction(bytes4 selector);
-  error AccountRegistry__MalformedResolveData();
-  error AccountRegistry__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
-  error AccountRegistry__InvalidProof();
-  error AccountRegistry__StaleProof(uint32 proofDay, uint32 currentDay);
-  error AccountRegistry__UserRecordMismatch();
-  error AccountRegistry__ResolverOperatorRecordMismatch();
   error AccountRegistry__InvalidPublicKey();
-  error AccountRegistry__SIPAMismatch(address expected, address actual);
   error AccountRegistry__EmptyNameHash();
   error AccountRegistry__UserAlreadyExists();
   error AccountRegistry__NameHashAlreadyRegistered();
@@ -82,14 +86,16 @@ library Errors {
   error AccountRegistry__InvalidDomainSignature();
   error AccountRegistry__NotDomainOwner();
   error AccountRegistry__ZeroFactory();
-  error AccountRegistry__ZeroSIPAImplementation();
-  error AccountRegistry__NotSIPAImplementation(address implementation);
   error AccountRegistry__InvalidConsent(address recovered, address owner);
   error AccountRegistry__CallerNotRegistrationController(address caller);
   error AccountRegistry__ZeroRegistrationController();
+  error AccountRegistry__SIPAResolverAlreadyAdded(address sipaResolver);
+  error AccountRegistry__UnknownSIPAResolver(address sipaResolver);
+  error AccountRegistry__ZeroSIPAResolver();
 
   // ── RegistrationController ──
   error RegistrationController__ZeroRegistry();
+  error RegistrationController__ZeroSIPAFactory();
   error RegistrationController__ZeroFeeToken();
   error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotDomainOwner();

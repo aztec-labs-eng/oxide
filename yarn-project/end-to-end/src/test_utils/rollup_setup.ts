@@ -32,7 +32,7 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployContract,
   deployFirstProverProofSubmitter,
   deployPool,
@@ -86,8 +86,10 @@ export class RollupSetup {
     public readonly fundedAccounts: InitialAccountData[],
     /** The suite's Pool; `PortalFactory` registers every portal on it. */
     public readonly pool: PoolContract,
-    /** The AccountRegistry every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
+    /** The AccountRegistry backing the suite's SIPA records. */
     public readonly accountRegistry: EthAddress,
+    /** The SIPAFactory every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
+    public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
   ) {
@@ -171,21 +173,23 @@ export class RollupSetup {
       180,
       5,
     );
-    const accountRegistry = await RollupSetup.deployAccountRegistryFor(ctx);
+    const { accountRegistry, sipaFactory } = await RollupSetup.deployAccountRegistryStackFor(ctx);
     const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, priceFeed);
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, sipaFactory, priceFeed);
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();
     }
     return rollupSetup;
   }
 
-  private static async deployAccountRegistryFor(ctx: EndToEndContext): Promise<EthAddress> {
+  private static async deployAccountRegistryStackFor(
+    ctx: EndToEndContext,
+  ): Promise<{ accountRegistry: EthAddress; sipaFactory: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
-    const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
+    const { accountRegistry, sipaFactory } = await deployAccountRegistryStack(
       l1Client,
       publicClient,
       verifier,
@@ -194,7 +198,7 @@ export class RollupSetup {
       // placeholder (deployer address) and no RegistrationController is deployed or blessed.
       l1Client.account.address,
     );
-    return EthAddress.fromString(accountRegistry);
+    return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
   }
 
   private static async deployPoolFor(ctx: EndToEndContext, accountRegistry: EthAddress): Promise<PoolContract> {

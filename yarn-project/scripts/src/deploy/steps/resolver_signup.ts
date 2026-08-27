@@ -36,6 +36,10 @@ import type { StepOpts } from '../cli_args.js';
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
  * `domain-owner-multisig` SSM param), the step then hands `AccountRegistry.domainOwner` from the hot
  * signing EOA to it. Idempotent on the current domainOwner.
+ *
+ * NOTE: `domainOwner` also gates `AccountRegistry.setSIPAResolver`. Until the handover runs, the resolution
+ * pointer is guarded by the hot NameClaim signing key — a compromise of that key can re-point resolution at a
+ * malicious module. Treat the pointer accordingly on any environment holding real funds.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);

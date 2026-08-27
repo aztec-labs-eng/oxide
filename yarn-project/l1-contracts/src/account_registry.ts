@@ -4,13 +4,8 @@ import {
   type PublicClient,
   type TypedDataDefinition,
   type WalletClient,
-  decodeAbiParameters,
   encodeFunctionData,
-  parseAbi,
-  parseAbiParameters,
-  toHex,
 } from 'viem';
-import { namehash, packetToBytes } from 'viem/ens';
 
 import { AccountRegistryAbi } from './artifacts.js';
 
@@ -20,7 +15,10 @@ export type UserArg = {
   l2Address: Hex;
   rollupVersion: bigint;
   publicKey: K1PointArg;
+  /** Which gateway operator serves this user (keys the ResolverOperator record). */
   resolverOperator: Address;
+  /** Which resolution module resolves this user; leave zero at signup to stamp the current default. */
+  sipaResolver: Address;
 };
 export type DomainAuthArg = {
   nonce: bigint;
@@ -111,8 +109,12 @@ export function encodeUpdateUserResolverOperator(resolverOperator: Address): Hex
   });
 }
 
-export function encodeResolve(name: Hex, data: Hex): Hex {
-  return encodeFunctionData({ abi: AccountRegistryAbi as any, functionName: 'resolve', args: [name, data] });
+export function encodeUpdateUserSIPAResolver(sipaResolver: Address): Hex {
+  return encodeFunctionData({
+    abi: AccountRegistryAbi as any,
+    functionName: 'updateUserSIPAResolver',
+    args: [sipaResolver],
+  });
 }
 
 export async function getUser(
@@ -126,110 +128,6 @@ export async function getUser(
     functionName: 'getUser',
     args: [userAddress],
   } as any)) as UserArg;
-}
-
-/** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
- *  plus the pool/version plumbing; `implementation` is the intent type (deposit, registration, ...). */
-export interface SipaDeployArgs {
-  implementation: Address;
-  /** `keccak256(intentData)` — the single word the clone commits to. */
-  intentHash: Hex;
-  recoveryAddress: Address;
-  rollupVersion: bigint;
-  depositPool: Address;
-  depositFeeStore: Address;
-  resweepable: boolean;
-}
-
-export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
-  return encodeFunctionData({
-    abi: AccountRegistryAbi,
-    functionName: 'deploySIPAContract',
-    args: [
-      args.implementation,
-      args.intentHash,
-      args.recoveryAddress,
-      args.rollupVersion,
-      args.depositPool,
-      args.depositFeeStore,
-      args.resweepable,
-    ],
-  });
-}
-
-/** Low-level ENSIP-10 `resolve(name, data)` */
-export async function callResolve(
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  name: Hex,
-  data: Hex,
-): Promise<Hex> {
-  return (await publicClient.readContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'resolve',
-    args: [name, data],
-  } as any)) as Hex;
-}
-
-/** The standard ENS `addr(node)` getter — the record `resolveName` wraps as the CCIP resolve payload. */
-const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
-
-/** CCIP-resolve `name` to a SIPA address */
-export async function resolveName(
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  name: string,
-): Promise<Address> {
-  const data = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [namehash(name)] });
-  const resolved = await callResolve(publicClient, accountRegistry, toHex(packetToBytes(name)), data);
-  const [address] = decodeAbiParameters(parseAbiParameters('address'), resolved);
-  return address;
-}
-
-export async function resolveWithProof(
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  response: Hex,
-  extraData: Hex,
-): Promise<Hex> {
-  return (await publicClient.readContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'resolveWithProof',
-    args: [response, extraData],
-  } as any)) as Hex;
-}
-
-export async function predictSIPA(
-  publicClient: PublicClient,
-  accountRegistry: Address,
-  implementation: Address,
-  intentHash: Hex,
-  recoveryAddress: Address,
-  rollupVersion: bigint,
-  depositPool: Address,
-  depositFeeStore: Address,
-  resweepable: boolean,
-): Promise<Address> {
-  return (await publicClient.readContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
-  } as any)) as Address;
-}
-
-/** The deposit-intent SIPA implementation the AccountRegistry clones. Deployment-constant. */
-export async function readDepositSIPAImplementation(
-  publicClient: PublicClient,
-  accountRegistry: Address,
-): Promise<Address> {
-  return (await publicClient.readContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'depositSIPAImplementation',
-  } as any)) as Address;
 }
 
 /** `nameHash → account address`. Zero when the name is unregistered. */
@@ -331,6 +229,67 @@ export async function readDomainOwner(publicClient: PublicClient, accountRegistr
     functionName: 'domainOwner',
     args: [],
   } as any)) as Address;
+}
+
+/// Current `AccountRegistry.defaultSIPAResolver` — the resolution module stamped into new user records. The SDK's
+/// resolution helpers (sipa_resolver.ts) take a module address, discovered here (or per user via
+/// `getUser(...).sipaResolver`) with one extra `eth_call`.
+export async function readDefaultSipaResolver(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'defaultSIPAResolver',
+    args: [],
+  } as any)) as Address;
+}
+
+/// Whether `sipaResolver` is in the registry's append-only module list. Membership is never revoked, so a
+/// positive result may be cached indefinitely.
+export async function readIsSipaResolver(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  sipaResolver: Address,
+): Promise<boolean> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'isSIPAResolver',
+    args: [sipaResolver],
+  } as any)) as boolean;
+}
+
+/// Append `sipaResolver` to the registry's module list and make it the default; `walletClient` must sign as the
+/// domain owner.
+export async function addSipaResolver(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  sipaResolver: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'addSIPAResolver',
+    args: [sipaResolver],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// Move the default to an already-listed module (rollback without delisting); `walletClient` must sign as the
+/// domain owner.
+export async function setDefaultSipaResolver(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  sipaResolver: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'setDefaultSIPAResolver',
+    args: [sipaResolver],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
 }
 
 /// Hand `AccountRegistry.domainOwner` to `newDomainOwner`; `walletClient` must sign as the current one.

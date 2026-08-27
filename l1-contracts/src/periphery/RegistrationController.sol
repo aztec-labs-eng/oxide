@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
+import {SIPAFactory} from "./SIPAFactory.sol";
 import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
@@ -50,6 +51,13 @@ contract RegistrationController is IRegistrationController, EIP712 {
 
   /// @notice The registry this terms contract registers against and shares a domain owner with.
   IAccountRegistry public immutable REGISTRY;
+  /// @notice The permanent CREATE2 deployer every SIPA address commits to; `register` re-derives its caller's clone
+  ///         address against it. Exposed through `IRegistrationController` so `RegistrationRouter` deploys its clone
+  ///         through the exact factory this contract authenticates against.
+  address public immutable override SIPA_FACTORY;
+  /// @notice The registration-intent logic contract (a factory deployment constant); only a clone of it passes
+  ///         `register`'s caller authentication.
+  address public immutable override REGISTRATION_SIPA_IMPLEMENTATION;
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so the
   ///         fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
@@ -76,14 +84,18 @@ contract RegistrationController is IRegistrationController, EIP712 {
 
   constructor(
     IAccountRegistry registry,
+    SIPAFactory sipaFactory,
     IERC20 feeToken,
     uint256 registrationMin,
     uint256 registrationFee,
     address initialBeneficiary
   ) EIP712("Oxide RegistrationController", "1") {
     require(address(registry) != address(0), Errors.RegistrationController__ZeroRegistry());
+    require(address(sipaFactory) != address(0), Errors.RegistrationController__ZeroSIPAFactory());
     require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
     REGISTRY = registry;
+    SIPA_FACTORY = address(sipaFactory);
+    REGISTRATION_SIPA_IMPLEMENTATION = sipaFactory.registrationSIPAImplementation();
     FEE_TOKEN = feeToken;
     REGISTRATION_MIN = registrationMin;
     REGISTRATION_FEE = registrationFee;
@@ -152,11 +164,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
     routing.remainderRecipient = r.recipientCommitment;
   }
 
-  /// @dev Rejects any caller that is not a registration SIPA clone the registry deployed, then binds `registrationData`
+  /// @dev Rejects any caller that is not a registration SIPA clone the factory deployed, then binds `registrationData`
   ///      to that clone by re-deriving its address from its own code and matching `intentHash`. Re-deriving against the
-  ///      registry's `registrationSIPAImplementation` (with the registry as the create2 deployer) rejects a clone of
-  ///      any other intent: only a registration SIPA registers. A byte-identical clone from another deployer lands at a
-  ///      different address, so the caller cannot fake it.
+  ///      pinned `REGISTRATION_SIPA_IMPLEMENTATION` (with the pinned `SIPA_FACTORY` as the create2 deployer) rejects a
+  ///      clone of any other intent: only a registration SIPA registers. A byte-identical clone from another deployer
+  ///      lands at a different address, so the caller cannot fake it.
   function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
     uint256 codeLength = caller.code.length;
     require(codeLength >= 45 && codeLength <= 24_576, Errors.RegistrationController__CallerNotSIPA(caller));
@@ -164,7 +176,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(
       caller
         == Clones.predictDeterministicAddressWithImmutableArgs(
-          REGISTRY.registrationSIPAImplementation(), cloneArgs, bytes32(0), address(REGISTRY)
+          REGISTRATION_SIPA_IMPLEMENTATION, cloneArgs, bytes32(0), SIPA_FACTORY
         ),
       Errors.RegistrationController__CallerNotSIPA(caller)
     );

@@ -77,6 +77,7 @@ export async function run(): Promise<void> {
     ['L2_TOKEN_ADDRESS', l2Token],
     ['L2_SIPA_BROADCASTER_ADDRESS', l2SipaBroadcaster],
     ['ACCOUNT_REGISTRY_ADDRESS', deploymentEnvContracts?.accountRegistry],
+    ['SIPA_FACTORY_ADDRESS', deploymentEnvContracts?.sipaFactory],
     ['ACCOUNT_FACTORY_ADDRESS', deploymentEnvContracts?.accountFactory],
     ['FROZEN_NOTES_REFUND_VERIFIER_ADDRESS', verifiers?.frozenNotes],
     ['FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS', verifiers?.frozenDeposit],

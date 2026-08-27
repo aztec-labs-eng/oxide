@@ -21,6 +21,7 @@ import { DepositSweepSubmitter, type DepositSweepSubmitterDeps } from './submitt
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
+const SIPA_FACTORY = EthAddress.random();
 const PORTAL = EthAddress.random();
 const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
@@ -210,7 +211,7 @@ function makeSubmitter(
     l1TxUtils: l1.l1TxUtils,
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
-    registry: REGISTRY,
+    sipaFactory: SIPA_FACTORY,
     portal: PORTAL,
     portalToken: TOKEN,
     depositSubsidyManager: SUBSIDY_MANAGER,

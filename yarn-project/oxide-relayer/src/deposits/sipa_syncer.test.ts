@@ -23,6 +23,7 @@ import { SIPASyncer } from './sipa_syncer.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const REGISTRY = EthAddress.random();
+const SIPA_FACTORY = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const RECOVERY = EthAddress.random();
 const POOL = EthAddress.random();
@@ -85,6 +86,7 @@ function buildSyncer(store: StateStore, node: AztecNode, inScope = true): SIPASy
     store,
     resolverReader: fakeResolverReader(inScope),
     registry: REGISTRY,
+    sipaFactory: SIPA_FACTORY,
     sipaBroadcaster: BROADCASTER,
     rollupVersion: 4n,
     networkName: 'rollup-4',
@@ -131,6 +133,7 @@ describe('SIPASyncer', () => {
         store,
         resolverReader: fakeResolverReader(true),
         registry: REGISTRY,
+        sipaFactory: SIPA_FACTORY,
         sipaBroadcaster: BROADCASTER,
         rollupVersion: 4n,
         networkName: 'rollup-4',

@@ -19,7 +19,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// plan, so a new intent adds no fund-handling audit surface.
 ///
 /// Each SIPA is an ERC-1167 clone of an intent `implementation` with `Args` embedded in the clone's bytecode as
-/// immutable args (deployed by AccountRegistry). The CREATE2 address commits to `(implementation, Args)` while
+/// immutable args (deployed by the SIPAFactory). The CREATE2 address commits to `(implementation, Args)` while
 /// deployment pays only for the small proxy.
 abstract contract SIPABase {
   using SafeERC20 for IERC20;
