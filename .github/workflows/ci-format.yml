@@ -56,7 +56,7 @@ jobs:
 
       - name: yarn install
         working-directory: yarn-project
-        run: yarn install --immutable
+        run: yarn workspaces focus oxide-poc-yarn-project
 
       - name: prettier --check
         working-directory: yarn-project
