@@ -160,7 +160,7 @@ export class EpochProfitTracker {
       groups.map(async ([, portalClaims]) => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
         const subsidy = await portal.quoteProverSubsidy(BigInt(portalClaims.length));
-        const totalTip = portalClaims.reduce((sum, claim) => sum + claim.rewardContext.tip, 0n);
+        const totalTip = portalClaims.reduce((sum, claim) => sum + claim.proverTip, 0n);
         return { rewardValue: totalTip + subsidy, claimCount: portalClaims.length };
       }),
     );

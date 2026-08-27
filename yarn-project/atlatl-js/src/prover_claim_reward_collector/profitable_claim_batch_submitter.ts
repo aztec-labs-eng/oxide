@@ -116,7 +116,7 @@ export class ProfitableClaimBatchSubmitter {
     if (expired.length > 0) {
       this.log.warn(
         `Dropping ${expired.length} expired prover claim(s) at pending checkpoint ${pending}: ` +
-          expired.map(c => `${c.id} (tip ${c.claim.rewardContext.tip}, deadline ${c.deadlinePending})`).join(', '),
+          expired.map(c => `${c.id} (tip ${c.claim.proverTip}, deadline ${c.deadlinePending})`).join(', '),
       );
       this.options.backlog.resolve(expired.map(claim => claim.id));
     }
@@ -135,11 +135,7 @@ export class ProfitableClaimBatchSubmitter {
     const checked = await Promise.all(
       claims.map(async claim => ({
         claim,
-        claimed: await this.options.pool.claimed(
-          portal.context.l1Portal,
-          claim.claim.rewardContext.epochNumber,
-          claim.claim.leafId,
-        ),
+        claimed: await this.options.pool.claimed(portal.context.l1Portal, claim.claim.epochNumber, claim.claim.leafId),
       })),
     );
     const claimed = checked.filter(entry => entry.claimed).map(entry => entry.claim);
@@ -153,7 +149,7 @@ export class ProfitableClaimBatchSubmitter {
   async #evaluatePortal(portal: ProverClaimPortalConfig, claims: PendingProverClaim[]): Promise<void> {
     // Only the highest-tipped claims can make a batch, and assembly signs with the TEE, so bound the work to
     // what a single batch could carry.
-    const shortlist = sortByTipDescending(claims, claim => claim.claim.rewardContext.tip).slice(0, MAX_ITEMS_PER_BATCH);
+    const shortlist = sortByTipDescending(claims, claim => claim.claim.proverTip).slice(0, MAX_ITEMS_PER_BATCH);
     const assembled = await this.#assemble(portal, shortlist);
     if (assembled.length === 0) {
       return;
@@ -165,7 +161,7 @@ export class ProfitableClaimBatchSubmitter {
     // A claim whose tip does not cover its own marginal gas is left for a cheaper block rather than riding
     // along on the fat tips beside it.
     const { batch } = await selectProfitableBatch(assembled, quote, {
-      tipOf: claim => claim.claim.rewardContext.tip,
+      tipOf: claim => claim.claim.proverTip,
       minProfit: this.options.minBatchProfit,
       profitOf: async (gas, reward) => reward - (await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei)),
     });

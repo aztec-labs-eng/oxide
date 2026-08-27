@@ -3,7 +3,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
+import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
 
@@ -11,7 +11,6 @@ import { resolveArchive } from '../archive_ref.js';
 import { WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
-import { encodeWithdrawPolicyData } from './policy_data.js';
 
 const WITHDRAW_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' });
 
@@ -63,16 +62,7 @@ export async function buildProcessWithdrawalRequest(
     teeSignature: finalization.signature.toString() as Hex,
   });
 
-  const subsidyContext: RewardContext = {
-    operationSelector: WITHDRAW_SELECTOR,
-    epochNumber: witness.epochNumber,
-    messageLeafIndex: witness.leafIndex,
-    pathLength: BigInt(witness.siblingPath.length),
-    tip: inputs.processorTip,
-    policyData: encodeWithdrawPolicyData(inputs.l1Recipient, inputs.amount - inputs.processorTip - inputs.proverTip),
-  };
-
-  return { processData, subsidyContext };
+  return { processData };
 }
 
 function encodeWithdrawProcessData(args: {

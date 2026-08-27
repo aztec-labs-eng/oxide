@@ -58,11 +58,9 @@ describe('BatchPublisher', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
       l1Recipient: EthAddress.random(),
       processorTip: 300_000n,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
       messageIndexInTx: 0,
@@ -82,11 +80,9 @@ describe('BatchPublisher', () => {
         tx: detachedCandidate(leafId).tx,
         message: {
           content: Fr.random(),
-          operationSelector: '0x12345678',
           l1Recipient: EthAddress.random(),
           processorTip: 300_000n,
           proverTip: 10n,
-          policyData: '0x',
           withdrawalIndex: 0,
           messageHash: Fr.random(),
           messageIndexInTx: 0,

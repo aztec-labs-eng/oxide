@@ -27,27 +27,17 @@ const proverClaim = () => ({
   path: [],
   proofLength: 3n,
   checkpointNumber: CheckpointNumber(10),
-  subsidyContext: {
-    operationSelector: '0x12345678' as const,
+  witness: {
     epochNumber: EpochNumber(1),
     messageLeafIndex: 0n,
-    pathLength: 7n,
-    tip: 1n,
-    policyData: '0x' as const,
   },
 });
 
 const discovered = (withdrawalIndex: number, tip: bigint): DiscoveredClaim => ({
   portalId: PORTAL_ID,
   checkpointNumber: CheckpointNumber(10),
-  rewardContext: {
-    operationSelector: '0x12345678',
-    epochNumber: EpochNumber(1),
-    messageLeafIndex: BigInt(withdrawalIndex),
-    pathLength: 7n,
-    tip,
-    policyData: '0x',
-  },
+  epochNumber: EpochNumber(1),
+  proverTip: tip,
   txRef: {
     epochNumber: EpochNumber(1),
     checkpointNumber: CheckpointNumber(10),

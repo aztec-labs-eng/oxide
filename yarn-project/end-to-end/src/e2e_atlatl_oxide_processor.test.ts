@@ -27,8 +27,6 @@ const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
 
-// The tip-test portal runs with a nonzero FPC funding cut so the processors' policyData predictions are
-// exercised against the portal's skimmed payout.
 const FPC_FUNDING_CUT = 25n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);

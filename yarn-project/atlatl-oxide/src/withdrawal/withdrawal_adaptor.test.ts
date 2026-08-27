@@ -8,7 +8,6 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
-import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 
 import { DiscoveredMessage, ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -27,11 +26,9 @@ beforeAll(async () => {
 
 const message = (): DiscoveredMessage => ({
   content: Fr.random(),
-  operationSelector: WITHDRAW_SELECTOR,
   l1Recipient: EthAddress.random(),
   processorTip: 100n,
   proverTip: 10n,
-  policyData: '0x',
   withdrawalIndex: 0,
   messageHash: Fr.random(),
   messageIndexInTx: 0,
@@ -215,8 +212,7 @@ describe('WithdrawalAdaptor.decodeMessages', () => {
 
   it('throws when tips exceed the amount', async () => {
     const adaptor = await liveAdaptor();
-    // amount - processorTip - proverTip underflows, so policy encoding throws mid-map.
-    expect(() => adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).toThrow();
+    expect(() => adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).toThrow(PermanentError);
   });
 
   it('throws a PermanentError when more tagged logs than a tx can carry L2-to-L1 messages', async () => {

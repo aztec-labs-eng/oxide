@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
@@ -22,27 +21,13 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     );
   }
 
-  /// @dev The Pool-supplied subsidy context the Portal reads for its freeze gates. Only
-  ///      `epochNumber` matters to the Portal; the rest mirrors the claim for realism.
-  function _ctx(WithdrawParams memory _p) internal pure returns (ITippedPortal.RewardContext memory) {
-    return ITippedPortal.RewardContext({
-      operationSelector: IOxidePortal.withdraw.selector,
-      epochNumber: _p.epochNumber,
-      messageLeafIndex: _p.leafIndex,
-      pathLength: 0,
-      tip: _p.proverTip,
-      policyData: ""
-    });
-  }
-
-  /// @dev `consumeProverClaimContext` is `onlyPool`; pranking the Pool is the only way to reach
-  ///      it from a unit test that exercises the Portal directly.
-  function _callAsPool(bytes memory _data, ITippedPortal.RewardContext memory _context, uint256 _proofLength)
+  /// @dev Call the Pool-only prover claim entrypoint.
+  function _callAsPool(bytes memory _data, uint256 _epochNumber, uint256 _proofLength)
     internal
-    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
+    returns (bytes32 messageContent, uint256 tip)
   {
     vm.prank(address(pool));
-    return portal.consumeProverClaimContext(_data, _context.epochNumber, _proofLength);
+    return portal.consumeProverClaimContext(_data, _epochNumber, _proofLength);
   }
 
   /// @dev Freeze with the proven checkpoint mapped to `_epoch` and a single outbox root at depth
@@ -65,12 +50,9 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     p.proverTip = 4 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
-      _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    (bytes32 messageContent, uint256 tip) = _callAsPool(_claimData(p, sig), p.epochNumber, 1);
 
     assertEq(messageContent, _contentHash(p));
-    assertEq(operationSelector, IOxidePortal.withdraw.selector);
-    assertEq(abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData)).recipient, p.recipient);
     assertEq(tip, p.proverTip);
   }
 
@@ -85,7 +67,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__UnknownCheckpoint.selector);
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   function test_GivenUnprovenCheckpoint_WhenConsumeProverClaimContext_ThenReverts()
@@ -101,7 +83,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__UnprovenCheckpoint.selector);
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   function test_GivenUnregisteredTee_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
@@ -110,7 +92,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__UnregisteredTEE.selector);
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   // ── frozen ──
@@ -127,8 +109,8 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (,,, bytes memory policyData) = _callAsPool(_claimData(p, sig), _ctx(p), 1);
-    assertEq(abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData)).recipient, p.recipient);
+    (, uint256 tip) = _callAsPool(_claimData(p, sig), p.epochNumber, 1);
+    assertEq(tip, p.proverTip);
   }
 
   function test_GivenFrozenAndFreezeEpochProofWithinFreezeDepth_WhenConsumeProverClaimContext()
@@ -143,11 +125,8 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
 
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (, bytes4 operationSelector,, bytes memory policyData) = _callAsPool(_claimData(p, sig), _ctx(p), 3);
-    assertEq(operationSelector, IOxidePortal.withdraw.selector);
-    IOxidePortal.OxidePortalProverClaimPolicyData memory policy =
-      abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData));
-    assertEq(policy.recipient, p.recipient);
+    (, uint256 tip) = _callAsPool(_claimData(p, sig), p.epochNumber, 3);
+    assertEq(tip, p.proverTip);
   }
 
   function test_GivenFrozenAndFreezeEpochProofDepthPastFreeze_WhenConsumeProverClaimContext_ThenReverts()
@@ -162,7 +141,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__ProofDepthPastFreeze.selector);
-    _callAsPool(_claimData(p, sig), _ctx(p), 4);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 4);
   }
 
   function test_GivenFrozenAndEpochAfterFreeze_WhenConsumeProverClaimContext_ThenReverts()
@@ -176,7 +155,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__EpochPastFreeze.selector);
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   function test_GivenFrozenAndCheckpointAfterFreeze_WhenConsumeProverClaimContext_ThenReverts()
@@ -193,7 +172,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__CheckpointPastFreeze.selector);
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   // ── dispatch ──
@@ -202,7 +181,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     bytes4 fake = bytes4(0xDEADBEEF);
     bytes memory data = abi.encodePacked(fake);
     vm.expectRevert(abi.encodeWithSelector(CoreErrors.OxidePortal__UnsupportedOperation.selector, fake));
-    _callAsPool(data, _ctx(_defaultWithdrawParams()), 0);
+    _callAsPool(data, _defaultWithdrawParams().epochNumber, 0);
   }
 
   function test_GivenNonPoolCaller_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
@@ -211,7 +190,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     // that actually pays out.
     bytes memory data = abi.encodePacked(IOxidePortal.withdraw.selector);
     vm.expectRevert(CoreErrors.OxidePortal__NotPool.selector);
-    portal.consumeProverClaimContext(data, _ctx(_defaultWithdrawParams()).epochNumber, 0);
+    portal.consumeProverClaimContext(data, _defaultWithdrawParams().epochNumber, 0);
   }
 
   function test_GivenSameWithdrawalIdReused_WhenConsumeProverClaimContext_ThenReverts()
@@ -226,12 +205,12 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     p.proverTip = 1 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
 
     vm.expectRevert(
       abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
     );
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   function test_GivenSameWithdrawalIdDifferentLeaf_WhenConsumeProverClaimContext_ThenReverts()
@@ -247,13 +226,13 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     p.proverTip = 1 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
 
     p.leafIndex = 11;
     vm.expectRevert(
       abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
     );
-    _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    _callAsPool(_claimData(p, sig), p.epochNumber, 1);
   }
 
   function test_L2PortalReturnsInitializedAddress() external givenPortalIsInitialized {
@@ -274,16 +253,13 @@ contract OxidePortalConsumeProverClaimContextFpcCutTest is OxidePortalConsumePro
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-claim-cut")
   {
-    // it should report the net after tips: the cut is settlement-only and never enters policyData
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 4 ether;
     p.processorTip = 1 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (,,, bytes memory policyData) = _callAsPool(_claimData(p, sig), _ctx(p), 1);
+    (, uint256 tip) = _callAsPool(_claimData(p, sig), p.epochNumber, 1);
 
-    IOxidePortal.OxidePortalProverClaimPolicyData memory policy =
-      abi.decode(policyData, (IOxidePortal.OxidePortalProverClaimPolicyData));
-    assertEq(policy.recipientAmount, p.amount - p.processorTip - p.proverTip);
+    assertEq(tip, p.proverTip);
   }
 }

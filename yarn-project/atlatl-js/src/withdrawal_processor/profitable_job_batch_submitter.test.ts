@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { maxUint256 } from 'viem';
+import { maxUint256, toHex } from 'viem';
 
 import { MAX_ITEMS_PER_BATCH } from '../batch_selection.js';
 import { EXECUTOR_MAX_OVERHEAD_GAS } from './config.js';
@@ -49,7 +49,7 @@ describe('ProfitableJobBatchSubmitter', () => {
     (succeeds: (tip: bigint) => boolean) =>
     (args: any): Promise<{ result: any }> => {
       const [, withdrawals] = args;
-      const results = withdrawals.map((w: any) => ({ success: succeeds(BigInt(w.subsidyContext.tip)) }));
+      const results = withdrawals.map((w: any) => ({ success: succeeds(BigInt(w.processData)) }));
       return Promise.resolve({ result: results });
     };
 
@@ -65,18 +65,16 @@ describe('ProfitableJobBatchSubmitter', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
       l1Recipient: EthAddress.random(),
       processorTip: opts.tip ?? 300_000n,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
       messageIndexInTx: 0,
       leafId: opts.leafId ?? 1n,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
-    processData: '0xabcd',
+    processData: toHex(opts.tip ?? 300_000n),
     updatedAt: 0,
     retries: 0,
   });
@@ -122,11 +120,9 @@ describe('ProfitableJobBatchSubmitter', () => {
           tx: provenJob('_', opts).tx,
           message: {
             content: Fr.random(),
-            operationSelector: '0x12345678',
             l1Recipient: EthAddress.random(),
             processorTip: opts.tip ?? 300_000n,
             proverTip: 10n,
-            policyData: '0x',
             withdrawalIndex: 0,
             messageHash: Fr.random(),
             messageIndexInTx: 0,
@@ -138,7 +134,7 @@ describe('ProfitableJobBatchSubmitter', () => {
     const job = {
       ...discovered,
       status,
-      processData: '0xabcd',
+      processData: toHex(opts.tip ?? 300_000n),
       message: {
         ...discovered.message,
         leafId: opts.leafId ?? 1n,

@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
@@ -100,18 +99,7 @@ contract PoolFirstProverTest is OxidePortalBase {
       path: path,
       proofLength: PROOF_LENGTH,
       checkpointNumber: CHECKPOINT_NUMBER,
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: CLAIM_EPOCH,
-        messageLeafIndex: LEAF_INDEX,
-        pathLength: path.length,
-        tip: _proverTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalProverClaimPolicyData({
-            recipient: L1_RECIPIENT, recipientAmount: 100 ether - _proverTip
-          })
-        )
-      })
+      witness: ProverClaimLib.ProverClaimWitness({epochNumber: CLAIM_EPOCH, messageLeafIndex: LEAF_INDEX})
     });
   }
 

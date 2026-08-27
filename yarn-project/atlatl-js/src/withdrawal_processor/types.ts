@@ -12,11 +12,9 @@ export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
-  operationSelector: Hex;
   l1Recipient: EthAddress;
   processorTip: bigint;
   proverTip: bigint;
-  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;

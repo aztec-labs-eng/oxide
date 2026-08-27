@@ -32,7 +32,6 @@ library Errors {
   error Pool__CallerNotSIPA(address caller);
   error Pool__MissingAccountRegistry();
   error Pool__MissingDepositFeeStore();
-  error Pool__ContextMismatch();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
   error Pool__CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);

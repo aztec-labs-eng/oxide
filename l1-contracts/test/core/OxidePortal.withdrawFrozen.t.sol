@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -217,7 +216,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-pool-dispatch")
   {
-    // it should run the withdraw path and return the reward context for the freeze epoch
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     p.processorTip = 1 ether;
@@ -250,12 +248,9 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
     vm.prank(address(pool));
-    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+    uint256 processorTip = portal.processWithdrawal(processData);
 
-    assertEq(ctx.operationSelector, IOxidePortal.withdraw.selector);
-    assertEq(ctx.epochNumber, p.epochNumber);
-    assertEq(ctx.messageLeafIndex, 0);
-    assertEq(ctx.tip, p.processorTip);
+    assertEq(processorTip, p.processorTip);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
     assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);

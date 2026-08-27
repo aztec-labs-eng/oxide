@@ -8,24 +8,19 @@ import { type GetContractReturnType, type Hex, getContract } from 'viem';
 import { PoolAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
-export interface RewardContext {
-  operationSelector: Hex;
+export interface ProverClaimWitness {
   epochNumber: EpochNumber;
   messageLeafIndex: bigint;
-  pathLength: bigint;
-  tip: bigint;
-  policyData: Hex;
 }
 export interface ProcessWithdrawalRequest {
   processData: Hex;
-  subsidyContext: RewardContext;
 }
 export interface ProverClaim {
   claimData: Hex;
   path: Hex[];
   proofLength: bigint;
   checkpointNumber: CheckpointNumber;
-  subsidyContext: RewardContext;
+  witness: ProverClaimWitness;
 }
 
 export interface FirstProverRecordedEvent {
@@ -161,10 +156,7 @@ export class PoolContract {
 }
 
 function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
-  return {
-    processData: w.processData,
-    subsidyContext: toRewardContextArgs(w.subsidyContext),
-  };
+  return { processData: w.processData };
 }
 
 export function toProverClaimArgs(c: ProverClaim) {
@@ -173,17 +165,9 @@ export function toProverClaimArgs(c: ProverClaim) {
     path: c.path,
     proofLength: c.proofLength,
     checkpointNumber: BigInt(c.checkpointNumber),
-    subsidyContext: toRewardContextArgs(c.subsidyContext),
-  };
-}
-
-export function toRewardContextArgs(ctx: RewardContext) {
-  return {
-    operationSelector: ctx.operationSelector,
-    epochNumber: BigInt(ctx.epochNumber),
-    messageLeafIndex: ctx.messageLeafIndex,
-    pathLength: ctx.pathLength,
-    tip: ctx.tip,
-    policyData: ctx.policyData,
+    witness: {
+      epochNumber: BigInt(c.witness.epochNumber),
+      messageLeafIndex: c.witness.messageLeafIndex,
+    },
   };
 }

@@ -2,7 +2,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
+import type { ProverClaim } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters } from 'viem';
 
@@ -10,7 +10,6 @@ import { resolveArchive } from '../archive_ref.js';
 import { WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeProverClaimWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
-import { encodeProverClaimPolicyData } from './policy_data.js';
 
 const WITHDRAW_CONTENT_TUPLE = {
   name: 'content',
@@ -64,11 +63,6 @@ export async function buildProverClaim(
     randomness: inputs.randomness,
   });
 
-  const policyData = encodeProverClaimPolicyData(
-    inputs.l1Recipient,
-    inputs.amount - inputs.processorTip - inputs.proverTip,
-  );
-
   const witness = await computeProverClaimWitness(ctx.portal, {
     chain: ctx.chain,
     l2Token: ctx.l2Token,
@@ -92,15 +86,17 @@ export async function buildProverClaim(
     teeSignature: finalization.signature.toString() as Hex,
   });
   const path = witness.path.map(p => p.toString() as Hex);
-  const subsidyContext: RewardContext = {
-    operationSelector: WITHDRAW_SELECTOR,
+  const witnessData = {
     epochNumber: witness.epochNumber,
     messageLeafIndex: witness.leafIndex,
-    pathLength: BigInt(path.length),
-    tip: inputs.proverTip,
-    policyData,
   };
-  return { claimData, path, proofLength: args.proofLength, checkpointNumber: witness.checkpointNumber, subsidyContext };
+  return {
+    claimData,
+    path,
+    proofLength: args.proofLength,
+    checkpointNumber: witness.checkpointNumber,
+    witness: witnessData,
+  };
 }
 
 export function encodeProverClaimData(args: {

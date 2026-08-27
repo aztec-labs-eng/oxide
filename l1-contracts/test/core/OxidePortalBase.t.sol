@@ -577,8 +577,7 @@ abstract contract OxidePortalBase is Test {
     path[3] = bytes32(uint256(0x4444));
   }
 
-  /// @dev A path of `_length` sibling hashes. The mock outbox ignores the path, so any length works and the
-  ///      length alone is what the reward context carries to the subsidy manager.
+  /// @dev Build a path with `_length` sibling hashes.
   function _pathOfLength(uint256 _length) internal pure returns (bytes32[] memory path) {
     path = new bytes32[](_length);
     for (uint256 i = 0; i < _length; i++) {
@@ -587,9 +586,7 @@ abstract contract OxidePortalBase is Test {
     }
   }
 
-  /// @dev Build a `Pool.ProcessWithdrawalRequest` for the default test portal: a `withdraw` `processData` blob
-  ///      the Pool forwards to `OxidePortal.processWithdrawal`, plus the matching `RewardContext` so the Pool's
-  ///      context-match check passes.
+  /// @dev Build a withdrawal request for the default test portal.
   function _buildWithdrawal(
     address _recipient,
     uint256 _amount,
@@ -644,21 +641,8 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(_teePk, _finalDigest(p))
     });
 
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: p.epochNumber,
-        messageLeafIndex: p.leafIndex,
-        pathLength: _path.length,
-        tip: p.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({
-            recipient: p.recipient, recipientAmount: p.amount - p.processorTip - p.proverTip
-          })
-        )
-      })
-    });
+    request =
+      Pool.ProcessWithdrawalRequest({processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args))});
   }
 
   /// @dev Build a `Pool.ProcessWithdrawalRequest` for a frozen-notes refund, the refund twin of
@@ -686,19 +670,7 @@ abstract contract OxidePortalBase is Test {
     });
 
     request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.refundFrozenNotes.selector,
-        epochNumber: portal.$freezeEpochNumber(),
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: _processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: _recipient, recipientAmount: _amount - _processorTip, frozenNoteCount: _nullifiers.length
-          })
-        )
-      })
+      processData: abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args))
     });
   }
 }

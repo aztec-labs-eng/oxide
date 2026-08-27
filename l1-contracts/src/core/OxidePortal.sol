@@ -592,94 +592,50 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   function processWithdrawal(bytes calldata _processData)
     external
     override(ITippedPortal)
-    returns (ITippedPortal.RewardContext memory portalContext)
+    returns (uint256 processorTip)
   {
     require(msg.sender == POOL, Errors.OxidePortal__NotPool());
     bytes4 selector = Decoder.selectorOf(_processData);
 
     if (selector == IOxidePortal.withdraw.selector) {
       IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      uint256 netAfterTips = _runWithdraw(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: args.epochNumber,
-        messageLeafIndex: args.leafIndex,
-        pathLength: args.path.length,
-        tip: args.content.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.content.recipient, recipientAmount: netAfterTips})
-        )
-      });
+      _runWithdraw(args);
+      return args.content.processorTip;
     }
-
-    // The noir-proof refund paths share the same shape from the Pool's perspective: they all run
-    // post-freeze and verify against the freeze snapshot, so they all report the freeze epoch.
 
     if (selector == IOxidePortal.refundFrozenNotes.selector) {
       IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      uint256 recipientAmount = _runRefundFrozenNotes(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        // Both are zero as membership check is not required for frozen notes refunds.
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: args.recipient, recipientAmount: recipientAmount, frozenNoteCount: args.nullifiers.length
-          })
-        )
-      });
+      _runRefundFrozenNotes(args);
+      return args.processorTip;
     }
 
     if (selector == IOxidePortal.refundFrozenDeposit.selector) {
       IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      uint256 recipientAmount = _runRefundFrozenDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        // Both are zero as membership check is not required for frozen deposit refunds.
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
-        )
-      });
+      _runRefundFrozenDeposit(args);
+      return args.processorTip;
     }
 
     if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
       IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      uint256 recipientAmount = _runRefundUnprocessedDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        messageLeafIndex: args.messageLeafIndex,
-        pathLength: args.inboxSiblingPath.length,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
-        )
-      });
+      _runRefundUnprocessedDeposit(args);
+      return args.processorTip;
     }
 
     revert Errors.OxidePortal__UnsupportedOperation(selector);
   }
 
-  /// @notice Validate Portal-specific prover-claim data and return the message content plus the
-  ///         Portal-authoritative reward fields.
+  /// @notice Validate prover-claim data and return the message content and prover tip.
   function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
     external
     override(ITippedPortal)
-    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
+    returns (bytes32 messageContent, uint256 tip)
   {
     require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    operationSelector = Decoder.selectorOf(_claimData);
+    bytes4 operationSelector = Decoder.selectorOf(_claimData);
 
     if (operationSelector == IOxidePortal.withdraw.selector) {
       IOxidePortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      (messageContent, tip, policyData) = _consumeWithdrawProverClaim(args, _epochNumber, _proofLength);
+      (messageContent, tip) = _consumeWithdrawProverClaim(args, _epochNumber, _proofLength);
     } else {
       revert Errors.OxidePortal__UnsupportedOperation(operationSelector);
     }
@@ -689,7 +645,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     IOxidePortal.ProverClaimArgs calldata _args,
     uint256 _epochNumber,
     uint256 _proofLength
-  ) internal returns (bytes32 messageContent, uint256 tip, bytes memory policyData) {
+  ) internal returns (bytes32 messageContent, uint256 tip) {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
     // Claims don't consume, so the freeze depth cap is on the claimed proof length: the Pool verifies membership
     // under the outbox root at `_proofLength`.
@@ -709,12 +665,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     messageContent = _withdrawalContentHash(_args.content);
     tip = _args.content.proverTip;
-    policyData = abi.encode(
-      IOxidePortal.OxidePortalProverClaimPolicyData({
-        recipient: _args.content.recipient,
-        recipientAmount: _args.content.amount - _args.content.processorTip - _args.content.proverTip
-      })
-    );
   }
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only

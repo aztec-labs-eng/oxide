@@ -64,11 +64,9 @@ describe('PortalJobBuilder', () => {
 
   const message = (withdrawalIndex: number): DecodedMessage => ({
     content: Fr.random(),
-    operationSelector: '0x12345678',
     l1Recipient: EthAddress.random(),
     processorTip: 100n,
     proverTip: 10n,
-    policyData: '0x',
     withdrawalIndex,
   });
 
@@ -148,7 +146,6 @@ describe('PortalJobBuilder', () => {
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].status).toBe('discovered');
-    expect(jobs[0].message.operationSelector).toBe('0x12345678');
     expect(jobs[0].message.messageHash).toBeDefined();
   });
 
@@ -265,7 +262,6 @@ describe('PortalJobBuilder', () => {
     const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
     expect(job.status).toBe('proven');
     expect(job.processData).toBe('0xabcd');
-    expect(job.message.operationSelector).toBe('0x12345678');
     expect(job.message.membershipWitness).toBeDefined();
     expect(job.message.leafId).toBeDefined();
   });

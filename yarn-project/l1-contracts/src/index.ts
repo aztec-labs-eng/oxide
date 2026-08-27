@@ -55,7 +55,7 @@ export {
   type TEEKeys,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
+export { type ProcessWithdrawalRequest, type ProverClaim, type ProverClaimWitness, PoolContract } from './pool.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

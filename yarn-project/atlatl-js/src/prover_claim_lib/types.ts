@@ -1,9 +1,7 @@
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 
-import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
-
-import { Hex } from 'viem';
+import { ProverClaim } from '@oxide/l1-contracts/pool.js';
 
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
@@ -11,9 +9,7 @@ export type { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export interface ProverClaimResult {
   content: Fr;
-  operationSelector: Hex;
   proverTip: bigint;
-  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
@@ -60,7 +56,8 @@ export interface ProverClaimPortalConfig extends ProverPortalConfig {
 export interface DiscoveredClaim {
   portalId: string;
   checkpointNumber: CheckpointNumber;
-  rewardContext: RewardContext;
+  epochNumber: EpochNumber;
+  proverTip: bigint;
   txRef: TxRef;
   withdrawalIndex: number;
   leafId: bigint;

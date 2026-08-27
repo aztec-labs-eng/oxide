@@ -39,11 +39,9 @@ describe('SqliteWithdrawalJobStore', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
       l1Recipient: EthAddress.random(),
       processorTip: 100n,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageIndexInTx: 0,
       messageHash: Fr.random(),

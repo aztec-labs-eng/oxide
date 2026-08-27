@@ -82,7 +82,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   struct ProcessWithdrawalRequest {
     bytes processData;
-    ITippedPortal.RewardContext subsidyContext;
   }
 
   /// @notice Per-entry outcome. `success == false` means the Portal call reverted and the entry was
@@ -220,11 +219,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     results = new ProcessResult[](_withdrawals.length);
 
     for (uint256 i = 0; i < _withdrawals.length; i++) {
-      try ITippedPortal(_portal)
-        .processWithdrawal(_withdrawals[i].processData) returns (ITippedPortal.RewardContext memory portalContext) {
-        _assertContextsMatch(portalContext, _withdrawals[i].subsidyContext);
+      try ITippedPortal(_portal).processWithdrawal(_withdrawals[i].processData) returns (uint256 processorTip) {
         results[i].success = true;
-        totalTip += portalContext.tip;
+        totalTip += processorTip;
       } catch {}
     }
 
@@ -244,11 +241,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
-      ITippedPortal.RewardContext memory portalContext =
-        ProverClaimLib.verify(_portal, msg.sender, c, chainEnv, $claimed, $firstProver);
-      _assertContextsMatch(portalContext, c.subsidyContext);
-
-      totalTip += portalContext.tip;
+      totalTip += ProverClaimLib.verify(_portal, msg.sender, c, chainEnv, $claimed, $firstProver);
     }
 
     _settleTo(_portal, msg.sender, totalTip);
@@ -331,17 +324,5 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     if (_totalTip > 0) {
       _portal.release(_totalTip, _recipient);
     }
-  }
-
-  function _assertContextsMatch(ITippedPortal.RewardContext memory _a, ITippedPortal.RewardContext calldata _b)
-    private
-    pure
-  {
-    require(
-      _a.operationSelector == _b.operationSelector && _a.epochNumber == _b.epochNumber
-        && _a.messageLeafIndex == _b.messageLeafIndex && _a.pathLength == _b.pathLength && _a.tip == _b.tip
-        && keccak256(_a.policyData) == keccak256(_b.policyData),
-      Errors.Pool__ContextMismatch()
-    );
   }
 }

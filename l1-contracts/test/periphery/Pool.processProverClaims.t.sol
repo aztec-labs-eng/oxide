@@ -42,7 +42,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     assertEq(underlying.balanceOf(address(portal)), 0);
 
     // Claim slot is now marked; any further claim on the same leaf is locked out.
-    uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
+    uint256 leafId = (1 << claim.path.length) + claim.witness.messageLeafIndex;
     assertTrue(pool.$claimed(address(portal), CLAIM_EPOCH, leafId));
   }
 
@@ -59,7 +59,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     address relayer = address(0xC0DE);
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
-    uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
+    uint256 leafId = (1 << claim.path.length) + claim.witness.messageLeafIndex;
 
     vm.expectRevert(
       abi.encodeWithSelector(PeripheryErrors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER)
@@ -335,45 +335,6 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
     vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
     vm.prank(PROVER);
     fresh.processProverClaims(portal, batch);
-  }
-
-  function test_GivenSubsidyContextTipMismatch_WhenProcessProverClaims_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-prover-context-mismatch-tip")
-  {
-    // The prover claims a higher prover tip than the message content actually commits to. The
-    // The advertised subsidyContext is trusted blindly up front, but once the Portal
-    // returns the real `proverTip` the Pool's context-match check fires.
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xB);
-    claim.subsidyContext.tip = 2 ether;
-    underlying.mint(address(portal), 1 ether);
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
-    vm.prank(PROVER);
-    pool.processProverClaims(portal, batch);
-  }
-
-  function test_GivenSubsidyContextSelectorMismatch_WhenProcessProverClaims_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-prover-context-mismatch-selector")
-  {
-    // The prover passes a non-canonical selector. The Portal only ever reports
-    // `withdraw.selector` for prover claims, so the context-match check rejects.
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xC);
-    claim.subsidyContext.operationSelector = IOxidePortal.refundFrozenNotes.selector;
-    underlying.mint(address(portal), 1 ether);
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
-    vm.prank(PROVER);
-    pool.processProverClaims(portal, batch);
   }
 
   /// @dev The rollup keeps a checkpoint's log in a circular buffer. `assertFirstCheckpointInEpoch` reads the

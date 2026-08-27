@@ -3,11 +3,9 @@ import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { encodeWithdrawPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
-import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -77,24 +75,24 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       return [];
     }
     const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
-    return withdrawals.map((withdrawal, withdrawalIndex) => ({
-      operationSelector: WITHDRAW_SELECTOR,
-      content: getWithdrawContentHash(
-        withdrawal.l1Recipient,
-        withdrawal.amount,
-        withdrawal.processorTip,
-        withdrawal.proverTip,
-        withdrawal.randomness,
-      ),
-      l1Recipient: withdrawal.l1Recipient,
-      processorTip: withdrawal.processorTip,
-      proverTip: withdrawal.proverTip,
-      policyData: encodeWithdrawPolicyData(
-        withdrawal.l1Recipient,
-        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
-      ),
-      withdrawalIndex,
-    }));
+    return withdrawals.map((withdrawal, withdrawalIndex) => {
+      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
+        throw new PermanentError('Withdrawal tips exceed the amount');
+      }
+      return {
+        content: getWithdrawContentHash(
+          withdrawal.l1Recipient,
+          withdrawal.amount,
+          withdrawal.processorTip,
+          withdrawal.proverTip,
+          withdrawal.randomness,
+        ),
+        l1Recipient: withdrawal.l1Recipient,
+        processorTip: withdrawal.processorTip,
+        proverTip: withdrawal.proverTip,
+        withdrawalIndex,
+      };
+    });
   }
 
   async buildProcessData(

@@ -5,7 +5,7 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
 import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
+import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
@@ -250,15 +250,5 @@ export class BatchPublisher {
 
 // TODO(benesjan): This is not a place for a utility function like this.
 export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdrawalJob) {
-  return {
-    processData: job.processData!,
-    subsidyContext: toRewardContextArgs({
-      operationSelector: job.message.operationSelector,
-      epochNumber: job.tx.epochNumber,
-      messageLeafIndex: job.message.membershipWitness.leafIndex,
-      pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
-      tip: job.message.processorTip,
-      policyData: job.message.policyData,
-    }),
-  };
+  return { processData: job.processData! };
 }

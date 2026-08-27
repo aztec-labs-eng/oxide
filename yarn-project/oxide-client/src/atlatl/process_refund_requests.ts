@@ -3,7 +3,7 @@ import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
+import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
 
@@ -18,7 +18,6 @@ import {
 import type { NullificationEffectData, SpendMetadataResolver } from '../token_operations_collector.js';
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
-import { encodeRefundFrozenNotesPolicyData, encodeWithdrawPolicyData } from './policy_data.js';
 
 const FROZEN_NOTES_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenNotes' });
 const FROZEN_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenDeposit' });
@@ -59,20 +58,7 @@ export async function buildProcessRefundFrozenNotesRequest(
   const processData = (REFUND_FROZEN_NOTES_SELECTOR +
     encodeAbiParameters(FROZEN_NOTES_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 
-  const subsidyContext: RewardContext = {
-    operationSelector: REFUND_FROZEN_NOTES_SELECTOR,
-    epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    messageLeafIndex: 0n,
-    pathLength: 0n,
-    tip: args.processorTip,
-    policyData: encodeRefundFrozenNotesPolicyData(
-      args.l1Recipient,
-      amount - args.processorTip,
-      finalization.nullifiers.length,
-    ),
-  };
-
-  return { processData, subsidyContext };
+  return { processData };
 }
 
 /**
@@ -124,16 +110,7 @@ export async function buildProcessRefundFrozenDepositRequest(
   const processData = (REFUND_FROZEN_DEPOSIT_SELECTOR +
     encodeAbiParameters(FROZEN_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 
-  const subsidyContext: RewardContext = {
-    operationSelector: REFUND_FROZEN_DEPOSIT_SELECTOR,
-    epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    messageLeafIndex: 0n,
-    pathLength: 0n,
-    tip: args.processorTip,
-    policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
-  };
-
-  return { processData, subsidyContext };
+  return { processData };
 }
 
 /**
@@ -187,14 +164,5 @@ export async function buildProcessRefundUnprocessedDepositRequest(
   const processData = (REFUND_UNPROCESSED_DEPOSIT_SELECTOR +
     encodeAbiParameters(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 
-  const subsidyContext: RewardContext = {
-    operationSelector: REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
-    epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    messageLeafIndex: args.messageLeafIndex,
-    pathLength: BigInt(args.inboxSiblingPath.length),
-    tip: args.processorTip,
-    policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
-  };
-
-  return { processData, subsidyContext };
+  return { processData };
 }

@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {Pool} from "@periphery/Pool.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
-import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
 /// @notice Coverage for `Pool.processWithdrawals`. Each test stages 1-3 withdrawals, signs the finalisation
 ///         digests, calls the Pool from a processor address, and checks the recipient + escrow + processor
@@ -116,36 +115,6 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     assertEq(results.length, 2);
     assertFalse(results[0].success);
     assertFalse(results[1].success);
-
-    assertEq(underlying.balanceOf(RECIPIENT_A), 0);
-    assertEq(underlying.balanceOf(RECIPIENT_B), 0);
-    assertEq(underlying.balanceOf(PROCESSOR), 0);
-    assertEq(underlying.balanceOf(address(portal)), portalBefore);
-  }
-
-  function test_GivenContextMismatch_WhenProcess_ThenWholeBatchReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-mismatch")
-  {
-    // A's advertised tip disagrees with what the Portal reports. That is a structural error, not a
-    // per-withdrawal failure: the whole batch reverts and B — which would have succeeded — never lands.
-    Pool.ProcessWithdrawalRequest memory wA =
-      _buildWithdrawal(RECIPIENT_A, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
-    Pool.ProcessWithdrawalRequest memory wB =
-      _buildWithdrawal(RECIPIENT_B, 100 ether, 5 ether, 0, bytes32(uint256(0xB1B)), 2);
-    wA.subsidyContext.tip = 4 ether;
-
-    underlying.mint(address(portal), 200 ether);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-
-    Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](2);
-    batch[0] = wA;
-    batch[1] = wB;
-
-    vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
-    vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), batch);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);

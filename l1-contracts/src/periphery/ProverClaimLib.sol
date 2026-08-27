@@ -25,20 +25,22 @@ library ProverClaimLib {
 
   /// @notice Per-claim prover Pool input.
   /// @param `claimData` Encoded data for the Portal's `consumeProverClaimContext` call.
-  /// @param `path` The Outbox membership proof for `subsidyContext.messageLeafIndex` under
-  ///         `subsidyContext.epochNumber`, built against the epoch tree truncated to `proofLength`
-  ///         checkpoints (the root the claimed proof inserted).
+  /// @param `path` Outbox membership proof for `witness.messageLeafIndex` under `witness.epochNumber`.
   /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
   ///         which must cover the message's checkpoint.
   /// @param `checkpointNumber` The message's checkpoint.
-  /// @param `subsidyContext` Prover's advertised view of the claim. Used to query subsidy policy
-  ///         and gate against the prover's minimum acceptable reward before the Portal call.
+  /// @param `witness` Outbox coordinates needed to verify and replay-protect the claim.
   struct ProverClaim {
     bytes claimData;
     bytes32[] path;
     uint256 proofLength;
     uint256 checkpointNumber;
-    ITippedPortal.RewardContext subsidyContext;
+    ProverClaimWitness witness;
+  }
+
+  struct ProverClaimWitness {
+    uint256 epochNumber;
+    uint256 messageLeafIndex;
   }
 
   /// @notice Chain wiring the Pool snapshots at construction and the library reads on every claim.
@@ -57,17 +59,10 @@ library ProverClaimLib {
     ChainEnv memory _env,
     mapping(address => mapping(uint256 => mapping(uint256 => bool))) storage _claimed,
     mapping(uint256 => address) storage _firstProver
-  ) internal returns (ITippedPortal.RewardContext memory portalContext) {
-    (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
-      _portal.consumeProverClaimContext(_claim.claimData, _claim.subsidyContext.epochNumber, _claim.proofLength);
-    portalContext = ITippedPortal.RewardContext({
-      operationSelector: operationSelector,
-      epochNumber: _claim.subsidyContext.epochNumber,
-      messageLeafIndex: _claim.subsidyContext.messageLeafIndex,
-      pathLength: _claim.path.length,
-      tip: tip,
-      policyData: policyData
-    });
+  ) internal returns (uint256 tip) {
+    bytes32 messageContent;
+    (messageContent, tip) =
+      _portal.consumeProverClaimContext(_claim.claimData, _claim.witness.epochNumber, _claim.proofLength);
 
     // Validate the claim's shape (checkpoint binding, proof-length bounds, prover eligibility)
     // before the outbox lookup, so malformed claims revert with their specific error rather than
@@ -82,13 +77,13 @@ library ProverClaimLib {
 
     // The unique id for the message. This won't change even when the epoch is extended.
     // Match the implementation in `Outbox.sol`.
-    uint256 leafId = (1 << _claim.path.length) + _claim.subsidyContext.messageLeafIndex;
+    uint256 leafId = (1 << _claim.path.length) + _claim.witness.messageLeafIndex;
     address portalAddress = address(_portal);
     require(
-      !_claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId],
-      Errors.ProverClaim__ClaimAlreadyTracked(portalAddress, _claim.subsidyContext.epochNumber, leafId)
+      !_claimed[portalAddress][_claim.witness.epochNumber][leafId],
+      Errors.ProverClaim__ClaimAlreadyTracked(portalAddress, _claim.witness.epochNumber, leafId)
     );
-    _claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId] = true;
+    _claimed[portalAddress][_claim.witness.epochNumber][leafId] = true;
   }
 
   /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify that
@@ -104,17 +99,15 @@ library ProverClaimLib {
     IOutbox _outbox,
     uint256 _rollupVersion
   ) private view {
-    bytes32 epochRoot = _outbox.getRootData(Epoch.wrap(_claim.subsidyContext.epochNumber), _claim.proofLength);
-    require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.subsidyContext.epochNumber));
+    bytes32 epochRoot = _outbox.getRootData(Epoch.wrap(_claim.witness.epochNumber), _claim.proofLength);
+    require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.witness.epochNumber));
 
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: _portal.L2_PORTAL(), version: _rollupVersion}),
       recipient: DataStructures.L1Actor({actor: address(_portal), chainId: block.chainid}),
       content: _messageContent
     });
-    MerkleLib.verifyMembership(
-      _claim.path, Hash.sha256ToField(message), _claim.subsidyContext.messageLeafIndex, epochRoot
-    );
+    MerkleLib.verifyMembership(_claim.path, Hash.sha256ToField(message), _claim.witness.messageLeafIndex, epochRoot);
   }
 
   /// @dev The top epoch-tree bits of an outbox leaf index select the checkpoint root slot.
@@ -125,10 +118,10 @@ library ProverClaimLib {
     );
     require(pathLength < 256, Errors.ProverClaim__PathTooLong(pathLength));
     require(
-      _claim.subsidyContext.messageLeafIndex < (1 << pathLength),
-      Errors.ProverClaim__LeafIndexOutOfBounds(_claim.subsidyContext.messageLeafIndex, pathLength)
+      _claim.witness.messageLeafIndex < (1 << pathLength),
+      Errors.ProverClaim__LeafIndexOutOfBounds(_claim.witness.messageLeafIndex, pathLength)
     );
-    return _claim.subsidyContext.messageLeafIndex >> (pathLength - EPOCH_OUT_HASH_TREE_HEIGHT);
+    return _claim.witness.messageLeafIndex >> (pathLength - EPOCH_OUT_HASH_TREE_HEIGHT);
   }
 
   /// @dev Validate that the `messageLeafIndex` belongs to the claimed epoch and checkpoint.
@@ -136,9 +129,8 @@ library ProverClaimLib {
     private
     view
   {
-    ITippedPortal.RewardContext calldata ctx = _claim.subsidyContext;
     uint256 firstCheckpointInEpoch = _claim.checkpointNumber - _checkpointIndex;
-    assertFirstCheckpointInEpoch(_rollup, _claim.checkpointNumber, ctx.epochNumber, firstCheckpointInEpoch);
+    assertFirstCheckpointInEpoch(_rollup, _claim.checkpointNumber, _claim.witness.epochNumber, firstCheckpointInEpoch);
   }
 
   /// @notice Validate that `_firstCheckpointInEpoch` is the first checkpoint of `_epochNumber`:
@@ -182,8 +174,8 @@ library ProverClaimLib {
     // The proof must be in the same epoch as the message, so the range cannot reach a later-epoch capture.
     uint256 proofCheckpointNumber = _claim.checkpointNumber + _claim.proofLength - _messagePosition;
     require(
-      Epoch.unwrap(_rollup.getEpochForCheckpoint(proofCheckpointNumber)) == _claim.subsidyContext.epochNumber,
-      Errors.ProverClaim__ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.subsidyContext.epochNumber)
+      Epoch.unwrap(_rollup.getEpochForCheckpoint(proofCheckpointNumber)) == _claim.witness.epochNumber,
+      Errors.ProverClaim__ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.witness.epochNumber)
     );
 
     // The earliest capture in [messageCheckpoint, proofCheckpoint] controls the reward and must be `_prover`:
