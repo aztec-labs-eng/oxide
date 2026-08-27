@@ -8,7 +8,8 @@ import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
-import {MockVerifier} from "@test/periphery/account_registry/mocks/MockVerifier.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {SIPAResolver} from "@periphery/SIPAResolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
@@ -44,6 +45,8 @@ abstract contract OxidePortalBase is Test {
   AccountRegistry internal accountRegistry;
   RegistrationController internal registrationController;
   IOxideAccountFactory internal accountFactory;
+  SIPAFactory internal sipaFactory;
+  SIPAResolver internal sipaResolver;
   IDepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
@@ -154,11 +157,18 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    accountRegistry = new AccountRegistry(new MockVerifier(), OWNER, accountFactory);
+    sipaFactory = new SIPAFactory();
+    accountRegistry = new AccountRegistry(OWNER, accountFactory);
+    // A default resolution module must exist before any user record is written — new records are stamped with it,
+    // and the Pool asks it to authenticate SIPA callers. These suites never resolve, so the verifier is a mock.
+    sipaResolver = new SIPAResolver(accountRegistry, sipaFactory, IVerifier(address(new MockProofVerifier())));
+    vm.prank(OWNER);
+    accountRegistry.addSIPAResolver(address(sipaResolver));
     // Payment policy lives in a separate terms contract the registry's domain owner (OWNER) blesses. The terms
     // contract holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
     registrationController = new RegistrationController(
       IAccountRegistry(address(accountRegistry)),
+      sipaFactory,
       IERC20OZ(address(underlying)),
       REGISTRATION_MIN,
       REGISTRATION_FEE,

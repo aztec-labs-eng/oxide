@@ -16,7 +16,8 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  deployAccountRegistryAndSIPAFactory,
+  SIPAFactoryAbi,
+  deployAccountRegistryStack,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployOxidePortal,
@@ -78,6 +79,7 @@ interface DeployedDepositL1 {
   token: Address;
   verifier: Address;
   registry: Address;
+  sipaFactory: Address;
   depositPool: Address;
   depositFeeStore: Address;
   portal: Address;
@@ -146,6 +148,7 @@ describe('e2e_deposit_relayer_submission', () => {
           portal: l1.portal,
           rollupVersion: BigInt(rollupVersion),
           registry: l1.registry,
+          sipaFactory: l1.sipaFactory,
           sipaBroadcaster: broadcaster.address.toString(),
         });
 
@@ -182,8 +185,8 @@ describe('e2e_deposit_relayer_submission', () => {
         const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
         const implementation = EthAddress.fromString(
           await getContract({
-            address: l1.registry,
-            abi: AccountRegistryAbi,
+            address: l1.sipaFactory,
+            abi: SIPAFactoryAbi,
             client: l1Client,
           }).read.depositSIPAImplementation(),
         );
@@ -357,6 +360,7 @@ async function writeRelayerDeploymentEnvManifest(
     portal: Address;
     rollupVersion: bigint;
     registry: Address;
+    sipaFactory: Address;
     sipaBroadcaster: string;
   },
 ): Promise<void> {
@@ -367,6 +371,7 @@ async function writeRelayerDeploymentEnvManifest(
         schemaVersion: '3',
         shared: {
           accountRegistry: args.registry,
+          sipaFactory: args.sipaFactory,
         },
         versions: {
           local: {
@@ -451,7 +456,7 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryStack(
     l1Client,
     publicClient,
     verifier,
@@ -528,6 +533,7 @@ async function deployDepositL1(
     token,
     verifier,
     registry,
+    sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,

@@ -3,7 +3,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { encodeDepositIntentData, predictSIPA, readDepositSIPAImplementation } from '@oxide/l1-contracts';
+import {
+  encodeDepositIntentData,
+  predictSIPA,
+  readDepositSIPAImplementation,
+  readIsSipaResolver,
+} from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -18,7 +23,6 @@ import {
   decodeFunctionData,
   encodeAbiParameters,
   getAbiItem,
-  isAddressEqual,
   keccak256,
   parseAbi,
   parseAbiParameters,
@@ -48,13 +52,19 @@ export type GatewayDeps = {
    * instance never needs to re-check.
    */
   cursorSeen: boolean;
+  /**
+   * Senders confirmed to be in the registry's append-only SIPAResolver list. Membership is never revoked
+   * on-chain, so a positive result is cached forever; misses re-check the chain (and sit behind the rate
+   * limiter, so unknown-sender spam cannot farm RPC calls).
+   */
+  knownSenders: Set<string>;
   telemetry?: ResolverTelemetry;
   /**
    * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** The deposit SIPA implementation the AccountRegistry clones. Deployment-constant; read once and memoized here. */
+  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
   depositSIPAImplementation?: Address;
 };
 
@@ -62,7 +72,7 @@ export type GatewayDeps = {
 async function depositImplementation(deps: GatewayDeps): Promise<Address> {
   return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
     deps.publicClient,
-    deps.config.accountRegistryAddress.toString(),
+    deps.config.sipaFactoryAddress.toString(),
   ));
 }
 
@@ -139,10 +149,10 @@ export function decodeNameHash(callData: Hex): Hex {
 
 /**
  * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
  * `resolveWithProof` consumes.
  *
- * @dev `expectedSIPA` is the address persisted for the deposit watcher; the AccountRegistry reverts if its own
+ * @dev `expectedSIPA` is the address persisted for the deposit watcher; the SIPAResolver reverts if its own
  * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
  * address.
  */
@@ -196,7 +206,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     depositImplementation(deps).then(implementation =>
       predictSIPA(
         publicClient,
-        config.accountRegistryAddress.toString(),
+        config.sipaFactoryAddress.toString(),
         implementation,
         intentHash,
         recoveryAddress.toString(),
@@ -317,6 +327,30 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
 }
 
 /**
+ * Accepts any sender in the registry's append-only SIPAResolver list, so a module swap never strands clients
+ * still calling back an older module: an operator upgrade appends, it cannot delist. The list is append-only
+ * on-chain, so positive results are cached for the life of the instance; a miss costs one `eth_call`.
+ */
+async function checkSender(deps: GatewayDeps, sender: Hex): Promise<void> {
+  const key = sender.toLowerCase();
+  if (deps.knownSenders.has(key)) {
+    return;
+  }
+  let listed: boolean;
+  try {
+    listed = await readIsSipaResolver(deps.publicClient, deps.config.accountRegistryAddress.toString(), sender);
+  } catch (err) {
+    deps.log.error(`sender membership check failed: ${(err as Error).message}`);
+    // Fail closed: an unreachable registry must never become a sender-check bypass.
+    throw new GatewayError(503, 'sender check unavailable');
+  }
+  if (!listed) {
+    throw new GatewayError(400, `unexpected sender ${sender}`);
+  }
+  deps.knownSenders.add(key);
+}
+
+/**
  * Refuses to hand out SIPAs until the watcher has seeded its scan cursor — a resolution predating the cursor could
  * receive a deposit nothing ever scans for. Checked per request rather than at init or /health, so instances come up
  * healthy during a cutover and start resolving the moment the cursor appears.
@@ -341,12 +375,11 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   let outcome: ResolveOutcome;
   try {
     const { sender, data } = await parseRequest(req);
-    if (!isAddressEqual(sender, deps.config.accountRegistryAddress.toString())) {
-      throw new GatewayError(400, `unexpected sender ${sender}`);
-    }
     const nameHash = decodeNameHash(data);
-    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
+    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
+    // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
+    await checkSender(deps, sender);
     await checkWatcherInitialized(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;
@@ -393,6 +426,7 @@ export async function startGateway(
     log,
     resolve: computeResolveResponse,
     cursorSeen: false,
+    knownSenders: new Set<string>(),
     // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
     flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,

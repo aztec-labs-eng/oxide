@@ -108,8 +108,8 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     // A DepositSIPA whose intentHash happens to equal keccak256(registrationData).
     SIPABase deposit = SIPABase(
-      accountRegistry.deploySIPAContract(
-        accountRegistry.depositSIPAImplementation(),
+      sipaFactory.deploySIPA(
+        sipaFactory.depositSIPAImplementation(),
         keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,

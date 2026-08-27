@@ -1,31 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
-import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {SupportsInterface} from "./SupportsInterface.sol";
-import {DepositSIPA} from "./DepositSIPA.sol";
-import {RegistrationSIPA} from "./RegistrationSIPA.sol";
-import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterface, EIP712 {
-  // ---------------------------------------------------------------------------
-  // Errors
-  // ---------------------------------------------------------------------------
-
-  /// @notice EIP-3668: directs the client to the CCIP gateway URL stored in the user's resolver-operator record, then
-  ///         back to `resolveWithProof`.
-  error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
-
+contract AccountRegistry is IAccountRegistry, EIP712 {
   // ---------------------------------------------------------------------------
   // Events
   // ---------------------------------------------------------------------------
@@ -50,6 +35,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   event UserResolverOperatorChange(
     address indexed userAddress, address oldResolverOperator, address newResolverOperator
   );
+  event UserSIPAResolverChange(address indexed userAddress, address oldSIPAResolver, address newSIPAResolver);
 
   // Resolver-operator records are keyed by the operator's own address (`msg.sender`); same granular,
   // field-level change convention as the user events above.
@@ -65,20 +51,14 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   );
   event ResolverOperatorPublicKeyChange(address indexed resolverOperator, K1Point oldPublicKey, K1Point newPublicKey);
 
+  event SIPAResolverAdded(address sipaResolver);
+  event DefaultSIPAResolverChange(address oldDefaultSIPAResolver, address newDefaultSIPAResolver);
+
+  event RegistrationControllerSet(address indexed oldTerms, address indexed newTerms);
+
   // ---------------------------------------------------------------------------
   // Types and constants
   // ---------------------------------------------------------------------------
-
-  /// @dev ENS `addr(bytes32 node)` selector (ENSIP-1); the only resolution we answer.
-  bytes4 private constant ADDR_SELECTOR = 0x3b3b57de;
-  /// @dev Seconds per day; the proof's `day` is the day index `timestamp / SECONDS_PER_DAY` its prover observed.
-  uint256 private constant SECONDS_PER_DAY = 86_400;
-  /// @dev Grace window around midnight: a proof whose `day` matches any timestamp within this margin of
-  ///      `block.timestamp` is accepted, so a proof minted just before a day boundary survives submission
-  ///      just after it (and vice versa).
-  uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
-  /// @dev Number of public inputs the resolver circuit exposes.
-  uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
 
   uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
   uint256 private constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
@@ -97,7 +77,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     bytes32 l2Address;
     uint256 rollupVersion; // updated in tandem with l2Address
     K1Point publicKey;
-    address resolverOperator;
+    address resolverOperator; // which gateway operator serves this user (keys the ResolverOperator record)
+    address sipaResolver; // resolution module for this user; always set (zero at signup is filled with the default)
   }
 
   struct ResolverOperator {
@@ -108,18 +89,8 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     IDepositFeeStore depositFeeStore;
   }
 
-  /// @dev Decoded form of the resolver circuit's public-inputs vector.
-  struct ResolutionPublicInputs {
-    bytes32 recipientCommitment;
-    bytes32 sharedSecretSalt;
-    K1Point userPublicKey;
-    bytes32 userL2Address;
-    K1Point resolverPublicKey;
-    uint32 day;
-  }
-
   // `DomainAuth` is declared in `IAccountRegistry.sol` so the registration path can reference it without importing
-  // this contract (which would form a library-linking cycle). `SignedTerms` lives in `IRegistrationController.sol`.
+  // this contract. `SignedTerms` lives in `IRegistrationController.sol`.
 
   // ---------------------------------------------------------------------------
   // State
@@ -132,21 +103,20 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   // Domain-owner authorization nonces
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
-  IVerifier public immutable verifier;
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change); the controller
   ///         reads it as the signer of registration terms and the curator of the beneficiary allowlist.
   address public override domainOwner;
-  /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
-  address public immutable depositSIPAImplementation;
-  /// @notice The registration-intent logic contract; a registration SIPA clones this and settles against
-  ///         `RegistrationController`, which re-derives the clone address against this implementation to
-  ///         authenticate it.
-  address public immutable override registrationSIPAImplementation;
-  /// @notice Intent implementations this registry blesses. Only a clone of a blessed implementation may be deployed
-  ///         here or pass `isRegistrySIPA` — the gate the deposit-subsidy farm protection relies on, since an
-  ///         unaudited implementation could sweep more cheaply than the modeled gas floor. Add-only via governance.
-  mapping(address implementation => bool) public isSIPAImplementation;
-  address[] private sipaImplementations;
+  /// @notice Every resolution module ever added, append-only: no code path removes an entry, so a module an
+  ///         existing user depends on can never be invalidated by an operator upgrade.
+  address[] private sipaResolvers;
+  /// @notice Membership in `sipaResolvers`. Once true, true forever — clients and gateways may cache a positive
+  ///         result indefinitely.
+  mapping(address => bool) public isSIPAResolver;
+  /// @notice The resolution module stamped into new user records (signup and registration) — the only mutable
+  ///         resolution state here, and constrained to `sipaResolvers` members. Moving it points new users at a
+  ///         new circuit or policy; existing records keep the module they were stamped with until the user moves
+  ///         themselves via `updateUserSIPAResolver`.
+  address public defaultSIPAResolver;
 
   /// @notice The 4337 account factory whose `predictAccountAddress` maps a bootstrap key to its owner account. This
   ///         is the existing, ClaimFPC-pinned factory injected at deploy — never a fresh one, which would move every
@@ -158,24 +128,10 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   ///         fee schedule without redeploying the registry or re-pinning names.
   address public override registrationController;
 
-  event RegistrationControllerSet(address indexed oldTerms, address indexed newTerms);
-  event SIPAImplementationAdded(address indexed implementation);
-
-  constructor(IVerifier _verifier, address _domainOwner, IOxideAccountFactory _factory)
-    EIP712("Oxide AccountRegistry", "1")
-  {
+  constructor(address _domainOwner, IOxideAccountFactory _factory) EIP712("Oxide AccountRegistry", "1") {
     require(address(_factory) != address(0), Errors.AccountRegistry__ZeroFactory());
-    verifier = _verifier;
     domainOwner = _domainOwner;
-    depositSIPAImplementation = address(new DepositSIPA());
-    registrationSIPAImplementation = address(new RegistrationSIPA());
-    _addSIPAImplementation(depositSIPAImplementation);
-    _addSIPAImplementation(registrationSIPAImplementation);
     FACTORY = _factory;
-  }
-
-  function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
-    return interfaceID == type(IExtendedResolver).interfaceId || super.supportsInterface(interfaceID);
   }
 
   function transferDomainOwnership(address newDomainOwner) external {
@@ -185,7 +141,7 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
 
   /// @notice Bless the `RegistrationController` whose `writeRegistration` calls this registry accepts. Domain-owner
   ///         gated and settable: rolling the fee schedule is a new controller deploy plus a re-point here, and it is
-  ///         trusted operator config (a settable slot mirrors the SIPA-implementation bless).
+  ///         trusted operator config (a settable slot mirrors the resolver-module bless).
   function setRegistrationController(address terms) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
     require(terms != address(0), Errors.AccountRegistry__ZeroRegistrationController());
@@ -194,239 +150,37 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
   }
 
   // ---------------------------------------------------------------------------
-  // SIPA implementation allowlist
+  // SIPA resolver modules
   // ---------------------------------------------------------------------------
 
-  /// @notice Bless an intent implementation so its clones may be deployed and authenticated here. Domain-owner gated
-  ///         and add-only: a SIPA address commits to its implementation and the farm protection trusts the blessed
-  ///         set, so an entry is never removed. A new intent ships its `XxxSIPA` and is added here.
-  function addSIPAImplementation(address implementation) external {
+  /// @notice Appends `sipaResolver` to the module list and makes it the default. Append-only: previously added
+  ///         modules stay listed and functional (they are stateless), so clients pinned to one keep resolving.
+  /// @dev While `domainOwner` is the hot NameClaim signing key (it cannot be a multisig yet — `_consumeDomainAuth`
+  ///      only accepts plain EOA signatures, and that key signs every signup), the module list and default are
+  ///      guarded by a hot service key: its compromise can add a malicious module and stamp it into new signups
+  ///      (existing user records are unaffected — only the user moves their own record).
+  ///      TODO(benesjan): split NameClaim signing off `domainOwner` (RegistrationController) so the role — and this
+  ///      gate — can move to the cold multisig before the split ships to an environment with real funds.
+  function addSIPAResolver(address sipaResolver) external {
     if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
-    _addSIPAImplementation(implementation);
+    if (isSIPAResolver[sipaResolver]) revert Errors.AccountRegistry__SIPAResolverAlreadyAdded(sipaResolver);
+    isSIPAResolver[sipaResolver] = true;
+    sipaResolvers.push(sipaResolver);
+    emit SIPAResolverAdded(sipaResolver);
+    emit DefaultSIPAResolverChange(defaultSIPAResolver, sipaResolver);
+    defaultSIPAResolver = sipaResolver;
   }
 
-  function _addSIPAImplementation(address implementation) internal {
-    require(implementation != address(0), Errors.AccountRegistry__ZeroSIPAImplementation());
-    if (isSIPAImplementation[implementation]) return;
-    isSIPAImplementation[implementation] = true;
-    sipaImplementations.push(implementation);
-    emit SIPAImplementationAdded(implementation);
+  /// @notice Moves the default to an already-listed module — rollback without delisting anything.
+  function setDefaultSIPAResolver(address sipaResolver) external {
+    if (msg.sender != domainOwner) revert Errors.AccountRegistry__NotDomainOwner();
+    if (!isSIPAResolver[sipaResolver]) revert Errors.AccountRegistry__UnknownSIPAResolver(sipaResolver);
+    emit DefaultSIPAResolverChange(defaultSIPAResolver, sipaResolver);
+    defaultSIPAResolver = sipaResolver;
   }
 
-  /// @notice True when `caller` is a SIPA clone this registry deployed of a blessed implementation. The Pool gates
-  ///         `relayedDeposit` on this so only a genuine registry SIPA can trigger a deposit subsidy. The check
-  ///         re-derives the caller's address from its own code and args: a byte-identical clone from another deployer
-  ///         lands elsewhere, so the caller cannot fake it.
-  function isRegistrySIPA(address caller) public view returns (bool) {
-    uint256 codeLength = caller.code.length;
-    if (codeLength < 45 || codeLength > 24_576) return false;
-    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
-    uint256 count = sipaImplementations.length;
-    for (uint256 i = 0; i < count; i++) {
-      if (
-        caller
-          == Clones.predictDeterministicAddressWithImmutableArgs(
-            sipaImplementations[i], cloneArgs, bytes32(0), address(this)
-          )
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // ---------------------------------------------------------------------------
-  // CCIP resolution (ENSIP-10 + EIP-3668)
-  // ---------------------------------------------------------------------------
-
-  /// @dev Loads the user and resolver-operator records backing `nameHash`, reverting if the name is not
-  ///      registered, the user's resolver operator has no record, or the operator's deposit pool serves a
-  ///      different rollup version than the user.
-  function _loadResolutionRecords(bytes32 nameHash)
-    internal
-    view
-    returns (User storage user, ResolverOperator storage resolverOperator)
-  {
-    user = users[userByNameHash[nameHash]];
-    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
-
-    resolverOperator = resolverOperators[user.resolverOperator];
-    if (bytes(resolverOperator.url).length == 0) {
-      revert Errors.AccountRegistry__ResolverOperatorNotFound(user.resolverOperator);
-    }
-
-    uint256 resolverOperatorVersion = resolverOperator.depositPool.rollupVersion();
-    if (resolverOperatorVersion != user.rollupVersion) {
-      revert Errors.AccountRegistry__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
-    }
-  }
-
-  /// @inheritdoc IExtendedResolver
-  function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
-    bytes32 nameHash = _extractNameHash(data);
-    (, ResolverOperator storage resolverOperator) = _loadResolutionRecords(nameHash);
-
-    string[] memory urls = new string[](1);
-    urls[0] = resolverOperator.url;
-
-    bytes memory callData = abi.encodeWithSelector(AccountRegistry.resolve.selector, name, data);
-    revert OffchainLookup(address(this), urls, callData, this.resolveWithProof.selector, abi.encode(nameHash));
-  }
-
-  /// @dev Extracts the ENS namehash (`node`) from an ENSIP-10 inner resolution call. `data` is the
-  ///      ABI-encoded call to the underlying resolver function, where `node` is always the first
-  ///      argument: `selector (4 bytes) ++ abi.encode(bytes32 node, ...)`. We only answer
-  ///      `addr(bytes32)`, so any other selector reverts.
-  function _extractNameHash(bytes calldata data) internal pure returns (bytes32) {
-    if (data.length != 36) revert Errors.AccountRegistry__MalformedResolveData();
-    // casting to 'bytes4' is safe because we only want the leading function selector and the
-    // length check above guarantees at least 4 bytes are present.
-    // forge-lint: disable-next-line(unsafe-typecast)
-    bytes4 selector = bytes4(data);
-    if (selector != ADDR_SELECTOR) revert Errors.AccountRegistry__UnsupportedResolverFunction(selector);
-    return bytes32(data[4:36]);
-  }
-
-  /// @notice EIP-3668 callback: verify the resolver's proof and return the SIPA.
-  function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
-    bytes32 nameHash = abi.decode(extraData, (bytes32));
-    (User storage user, ResolverOperator storage resolverOperator) = _loadResolutionRecords(nameHash);
-
-    (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
-      abi.decode(response, (bytes, bytes32[], address));
-    if (!verifier.verify(proof, publicInputs)) revert Errors.AccountRegistry__InvalidProof();
-
-    ResolutionPublicInputs memory resolution = _deserializePublicInputs(publicInputs);
-
-    // Accept any day index spanned by [block.timestamp - grace, block.timestamp + grace]. Away from a
-    // boundary that is a single day; within `DAY_BOUNDARY_GRACE` of midnight it spans two adjacent days.
-    uint256 earliestDay = (block.timestamp - DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
-    uint256 latestDay = (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
-    if (resolution.day < earliestDay || resolution.day > latestDay) {
-      // forge-lint: disable-next-line(unsafe-typecast)
-      revert Errors.AccountRegistry__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
-    }
-
-    // Values used as public inputs must match the ones stored in registry.
-    if (!_samePoint(resolution.userPublicKey, user.publicKey) || resolution.userL2Address != user.l2Address) {
-      revert Errors.AccountRegistry__UserRecordMismatch();
-    }
-    if (!_samePoint(resolution.resolverPublicKey, resolverOperator.publicKey)) {
-      revert Errors.AccountRegistry__ResolverOperatorRecordMismatch();
-    }
-
-    address sipa = SIPAFactory.computeSIPA(
-      depositSIPAImplementation,
-      // A deposit intent commits to its recipient: intentHash = keccak256(abi.encode(recipientCommitment)).
-      keccak256(abi.encode(resolution.recipientCommitment)),
-      _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
-      user.rollupVersion,
-      address(resolverOperator.depositPool),
-      address(resolverOperator.depositFeeStore),
-      // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
-      // links, whose contract consumes exactly one.
-      true
-    );
-
-    // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the deposit pool or deposit fee store were updated in the
-    // AccountRegistry between the resolver's response and this resolution.
-    if (sipa != expectedSIPA) revert Errors.AccountRegistry__SIPAMismatch(expectedSIPA, sipa);
-
-    return abi.encode(sipa);
-  }
-
-  function _deserializePublicInputs(bytes32[] memory publicInputs)
-    internal
-    pure
-    returns (ResolutionPublicInputs memory resolution)
-  {
-    assert(publicInputs.length == PUBLIC_INPUTS_LENGTH);
-
-    resolution.recipientCommitment = publicInputs[0];
-    resolution.sharedSecretSalt = publicInputs[1];
-    resolution.userPublicKey = _deserializeK1Point(publicInputs, 2);
-    resolution.userL2Address = publicInputs[6];
-    resolution.resolverPublicKey = _deserializeK1Point(publicInputs, 7);
-    // casting to 'uint32' is safe because the circuit constrains `day` to a u32.
-    resolution.day = uint32(uint256(publicInputs[11]));
-  }
-
-  function _samePoint(K1Point memory a, K1Point memory b) internal pure returns (bool) {
-    return a.x == b.x && a.y == b.y;
-  }
-
-  function _isValidPublicKey(K1Point memory pk) internal pure {
-    if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
-      revert Errors.AccountRegistry__InvalidPublicKey();
-    }
-
-    // On-curve check `y^2 == x^3 + 7`, matching OpenZeppelin's internal `P256.isValidPublicKey`.
-    uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
-    uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
-    uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);
-    uint256 ySquared = mulmod(pk.y, pk.y, SECP256K1_P);
-    if (ySquared != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
-  }
-
-  /// @notice Derives the SIPA recovery address `address(pk + salt * G)` for the cost of a single `ecrecover`
-  ///         precompile call, via the "ecrecover-as-ecmul" trick:
-  ///         https://ethresear.ch/t/you-can-kinda-abuse-ecrecover-to-do-ecmul-in-secp256k1-today/2384
-  /// @dev `ecrecover(z, v, r, s)` returns `address(r^-1 * (s*R - z*G))` where `R` is the curve point with
-  ///      x-coordinate `r` and y-parity given by `v`. Passing `r = s = pk.x` and `v = 27 + (pk.y & 1)` makes
-  ///      `R = pk`, and `z = -salt*pk.x mod N` collapses the expression to
-  ///      `pk.x^-1 * (pk.x*pk + salt*pk.x*G) = pk + salt*G`. The trick's preconditions (`0 < pk.x < N`, `pk` on
-  ///      curve) are enforced by `_isValidPublicKey`.
-  function _deriveRecoveryAddress(K1Point memory pk, uint256 salt) internal pure returns (address) {
-    uint8 v = uint8(27 + (pk.y & 1));
-    bytes32 r = bytes32(pk.x);
-    return ecrecover(bytes32(SECP256K1_N - mulmod(salt, pk.x, SECP256K1_N)), v, r, r);
-  }
-
-  /// @dev Reassembles a K1Point from four consecutive 128-bit limbs in `publicInputs`, laid out as
-  ///      (xlo, xhi, ylo, yhi) starting at `offset`
-  function _deserializeK1Point(bytes32[] memory publicInputs, uint256 offset)
-    internal
-    pure
-    returns (K1Point memory point)
-  {
-    point.x = (uint256(publicInputs[offset + 1]) << 128) | uint256(publicInputs[offset]);
-    point.y = (uint256(publicInputs[offset + 3]) << 128) | uint256(publicInputs[offset + 2]);
-  }
-
-  // ---------------------------------------------------------------------------
-  // SIPA Factory
-  // ---------------------------------------------------------------------------
-
-  function predictSIPA(
-    address implementation,
-    bytes32 intentHash,
-    address recoveryAddress,
-    uint256 rollupVersion,
-    address depositPool,
-    address depositFeeStore,
-    bool resweepable
-  ) external view returns (address) {
-    return SIPAFactory.computeSIPA(
-      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
-    );
-  }
-
-  /// @notice Deploy a SIPA clone of a blessed `implementation`. Gated to the blessed set so an unaudited
-  ///         implementation cannot be cloned here and used to farm the deposit subsidy.
-  function deploySIPAContract(
-    address implementation,
-    bytes32 intentHash,
-    address recoveryAddress,
-    uint256 rollupVersion,
-    address depositPool,
-    address depositFeeStore,
-    bool resweepable
-  ) external returns (address) {
-    require(isSIPAImplementation[implementation], Errors.AccountRegistry__NotSIPAImplementation(implementation));
-    return SIPAFactory.deploy(
-      implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable
-    );
+  function getSIPAResolvers() external view returns (address[] memory) {
+    return sipaResolvers;
   }
 
   // ---------------------------------------------------------------------------
@@ -456,10 +210,10 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
 
   /// @dev The full record a registration SIPA commits to as its `intentHash`, ABI-encoded as `registrationData` in
   ///      this exact field order. Carrying the routing keys (`publicKey`, `l2Address`, `resolverOperator`) lets the
-  /// name resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId` and
-  ///      `recipientCommitment` are payment-routing fields `RegistrationController` reads (the fee beneficiary and the
-  /// L2 remainder recipient); the registry decodes the whole record for one shared layout but writes only the
-  ///      routing keys.
+  ///      name resolve for inbound payments the instant it is written, with no follow-up L1 writes. `beneficiaryId`
+  ///      and `recipientCommitment` are payment-routing fields `RegistrationController` reads (the fee beneficiary
+  ///      and the L2 remainder recipient); the registry decodes the whole record for one shared layout but writes
+  ///      only the routing keys.
   struct RegistrationRecord {
     bytes32 nameHash;
     address owner;
@@ -520,14 +274,19 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     return keccak256(abi.encode(registrationData, block.chainid, address(this)));
   }
 
-  /// @dev Writes the record and mirror index, and emits the same field-level creation events as `userSignup`.
+  /// @dev Writes the record and mirror index, and emits the same field-level creation events as `userSignup`. The
+  ///      record carries no `sipaResolver`: a registered user is stamped with the current default resolution module
+  ///      and may move to another through `updateUserSIPAResolver`.
   function _writeRegistration(RegistrationRecord memory r) internal {
+    address sipaResolver = defaultSIPAResolver;
+    require(sipaResolver != address(0), Errors.AccountRegistry__ZeroSIPAResolver());
     users[r.owner] = User({
       nameHash: r.nameHash,
       l2Address: r.l2Address,
       rollupVersion: r.rollupVersion,
       publicKey: r.publicKey,
-      resolverOperator: r.resolverOperator
+      resolverOperator: r.resolverOperator,
+      sipaResolver: sipaResolver
     });
     userByNameHash[r.nameHash] = r.owner;
 
@@ -536,19 +295,26 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     emit UserL2AddressChange(r.owner, 0, r.l2Address, 0, r.rollupVersion);
     emit UserPublicKeyChange(r.owner, K1Point(0, 0), r.publicKey);
     emit UserResolverOperatorChange(r.owner, address(0), r.resolverOperator);
+    emit UserSIPAResolverChange(r.owner, address(0), sipaResolver);
   }
 
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the
-  ///         domain owner must have authorized the name hash for that address.
+  ///         domain owner must have authorized the name hash for that address. A zero `sipaResolver` in the
+  ///         struct is filled with the current `defaultSIPAResolver`, so the stored record always names a
+  ///         concrete resolution module.
   function userSignup(User calldata user, DomainAuth calldata domainAuth) external {
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__EmptyNameHash();
     if (users[msg.sender].nameHash != bytes32(0)) revert Errors.AccountRegistry__UserAlreadyExists();
     if (userByNameHash[user.nameHash] != address(0)) revert Errors.AccountRegistry__NameHashAlreadyRegistered();
     _isValidPublicKey(user.publicKey);
 
+    address sipaResolver = user.sipaResolver == address(0) ? defaultSIPAResolver : user.sipaResolver;
+    require(sipaResolver != address(0), Errors.AccountRegistry__ZeroSIPAResolver());
+
     _consumeDomainAuth(user.nameHash, msg.sender, domainAuth);
 
     users[msg.sender] = user;
+    users[msg.sender].sipaResolver = sipaResolver;
     userByNameHash[user.nameHash] = msg.sender;
 
     emit UserSignup(msg.sender);
@@ -556,10 +322,19 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     emit UserL2AddressChange(msg.sender, 0, user.l2Address, 0, user.rollupVersion);
     emit UserPublicKeyChange(msg.sender, K1Point(0, 0), user.publicKey);
     emit UserResolverOperatorChange(msg.sender, address(0), user.resolverOperator);
+    emit UserSIPAResolverChange(msg.sender, address(0), sipaResolver);
   }
 
   function getUser(address userAddress) external view returns (User memory) {
     return users[userAddress];
+  }
+
+  /// @notice The user record backing `nameHash` together with the address that owns it. Deliberately dumb — no
+  ///         URL-empty or rollup-version checks: those are resolution policy and live in the `SIPAResolver`
+  ///         module, so a policy change never touches the registry.
+  function getUserByNameHash(bytes32 nameHash) external view returns (address userAddress, User memory user) {
+    userAddress = userByNameHash[nameHash];
+    user = users[userAddress];
   }
 
   /// @notice Updates the caller's L2 address and rollup version (they move in tandem).
@@ -604,6 +379,16 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
     emit UserResolverOperatorChange(msg.sender, user.resolverOperator, resolverOperator);
     user.resolverOperator = resolverOperator;
+  }
+
+  /// @notice Updates the caller's resolution module. Unrestricted beyond non-zero — the user's choice is
+  ///         arbitrary; only the operator's module list is append-only.
+  function updateUserSIPAResolver(address sipaResolver) external {
+    require(sipaResolver != address(0), Errors.AccountRegistry__ZeroSIPAResolver());
+    User storage user = users[msg.sender];
+    if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
+    emit UserSIPAResolverChange(msg.sender, user.sipaResolver, sipaResolver);
+    user.sipaResolver = sipaResolver;
   }
 
   // ---------------------------------------------------------------------------
@@ -716,5 +501,25 @@ contract AccountRegistry is IAccountRegistry, IExtendedResolver, SupportsInterfa
     ResolverOperator storage resolverOperator = resolverOperators[msg.sender];
     emit ResolverOperatorPublicKeyChange(msg.sender, resolverOperator.publicKey, publicKey);
     resolverOperator.publicKey = publicKey;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Key validation
+  // ---------------------------------------------------------------------------
+
+  /// @dev Validating keys at write time is what lets the resolution module trust records later: the
+  ///      ecrecover-as-ecmul preconditions of `SIPAResolver`'s recovery-address derivation (`0 < pk.x < N`,
+  ///      `pk` on curve) are enforced here, once, for every stored key.
+  function _isValidPublicKey(K1Point memory pk) internal pure {
+    if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
+      revert Errors.AccountRegistry__InvalidPublicKey();
+    }
+
+    // On-curve check `y^2 == x^3 + 7`, matching OpenZeppelin's internal `P256.isValidPublicKey`.
+    uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
+    uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
+    uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);
+    uint256 ySquared = mulmod(pk.y, pk.y, SECP256K1_P);
+    if (ySquared != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
   }
 }

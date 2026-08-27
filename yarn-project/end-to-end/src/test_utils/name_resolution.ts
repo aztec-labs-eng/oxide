@@ -7,7 +7,7 @@ import {
   DepositFeeStoreBytecode,
   type UserArg,
   buildNameClaimTypedData,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployContract,
   deployMockDepositPool,
   deployResolverVerifierAndZkTranscriptLib,
@@ -26,6 +26,7 @@ import {
   keccak256,
   parseAbi,
   toBytes,
+  zeroAddress,
 } from 'viem';
 import { foundry } from 'viem/chains';
 
@@ -64,9 +65,12 @@ export type ResolverStack = {
   depositPoolAddress: Address;
   depositFeeStoreAddress: Address;
   registryAddress: Address;
+  sipaFactoryAddress: Address;
+  sipaResolverAddress: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the AccountRegistry. */
+/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the SIPA registry stack
+ * (SIPAFactory + AccountRegistry + wired SIPAResolver). */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -83,7 +87,7 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [],
   );
-  const { accountRegistry: registryAddress } = await deployAccountRegistryAndSIPAFactory(
+  const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
     deployerWallet,
     publicClient,
     verifierAddress,
@@ -92,7 +96,14 @@ export async function deployResolverStack(params: {
     // exercised, so no RegistrationController is deployed or blessed.
     domainOwner.address,
   );
-  return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
+  return {
+    verifierAddress,
+    depositPoolAddress,
+    depositFeeStoreAddress,
+    registryAddress: accountRegistry,
+    sipaFactoryAddress: sipaFactory,
+    sipaResolverAddress: sipaResolver,
+  };
 }
 
 /**
@@ -127,6 +138,7 @@ export async function registerResolverOperatorAndUser(params: {
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
     resolverOperator: deployer.address,
+    sipaResolver: zeroAddress, // unset: signup stamps the registry's current default module
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
   const domainNonce = 1n;

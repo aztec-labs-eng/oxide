@@ -49,7 +49,7 @@ import { bytes32, expectOffchainLookup } from './utils.js';
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 
 // Similar to `resolver_service.test.ts` but the resolver service is NOT running. Instead the test plays the resolver'
-// role inline — derives the secret, generates the proof, builds the response — and drives the AccountRegistry directly with
+// role inline — derives the secret, generates the proof, builds the response — and drives the SIPAResolver directly with
 // ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
 // shape and public-input layout).
 //
@@ -57,7 +57,7 @@ const RESOLVER_URL = 'https://gateway.example.com/resolve';
 // `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
 // testing production flow and a unit test.
 describe('name resolution', () => {
-  it('resolves a registered name with the real AccountRegistry and resolver circuit proof', async () => {
+  it('resolves a registered name with the real SIPA registry stack and resolver circuit proof', async () => {
     const rpcUrl = process.env.ANVIL_RPC_URL;
     if (!rpcUrl) {
       throw new Error('ANVIL_RPC_URL was not set by global setup');
@@ -70,12 +70,13 @@ describe('name resolution', () => {
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
     const userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
-    const { depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
-      deployerWallet,
-      publicClient,
-      deployer,
-      domainOwner,
-    });
+    const { depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
+      await deployResolverStack({
+        deployerWallet,
+        publicClient,
+        deployer,
+        domainOwner,
+      });
     await registerResolverOperatorAndUser({
       deployerWallet,
       publicClient,
@@ -90,8 +91,8 @@ describe('name resolution', () => {
     });
 
     const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
-    const offchainLookup = await expectOffchainLookup(publicClient, registryAddress, NAME, resolveData);
-    expect(offchainLookup.sender.toLowerCase()).toBe(registryAddress.toLowerCase());
+    const offchainLookup = await expectOffchainLookup(publicClient, sipaResolverAddress, NAME, resolveData);
+    expect(offchainLookup.sender.toLowerCase()).toBe(sipaResolverAddress.toLowerCase());
     expect(offchainLookup.urls).toEqual([RESOLVER_URL]);
     expect(offchainLookup.callData).toBe(encodeResolve(NAME, resolveData));
     expect(offchainLookup.callbackFunction).toBe(toFunctionSelector('resolveWithProof(bytes,bytes)'));
@@ -121,11 +122,11 @@ describe('name resolution', () => {
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
     // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
-    const implementation = await readDepositSIPAImplementation(publicClient, registryAddress);
+    const implementation = await readDepositSIPAImplementation(publicClient, sipaFactoryAddress);
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
     const predictedSipa = await predictSIPA(
       publicClient,
-      registryAddress,
+      sipaFactoryAddress,
       implementation,
       intentHash,
       recoveryAddress,
@@ -139,7 +140,7 @@ describe('name resolution', () => {
       generated.publicInputs,
       predictedSipa,
     ]);
-    const resolved = await resolveWithProof(publicClient, registryAddress, response, offchainLookup.extraData);
+    const resolved = await resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData);
     const [sipa] = decodeAbiParameters(parseAbiParameters('address'), resolved);
 
     expect(sipa.toLowerCase()).toBe(predictedSipa.toLowerCase());
@@ -148,8 +149,8 @@ describe('name resolution', () => {
     // address the resolver's deposit watcher never scans.
     const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
     await updateResolverOperatorDepositPool(deployerWallet, publicClient, registryAddress, rotatedPool);
-    await expect(resolveWithProof(publicClient, registryAddress, response, offchainLookup.extraData)).rejects.toThrow(
-      'AccountRegistry__SIPAMismatch',
-    );
+    await expect(
+      resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),
+    ).rejects.toThrow('SIPAResolver__SIPAMismatch');
   });
 });

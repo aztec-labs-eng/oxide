@@ -63,6 +63,8 @@ describe('resolver service e2e', () => {
   let deployerWallet: WalletClient;
   let userWallet: WalletClient;
   let registryAddress: Address;
+  let sipaFactoryAddress: Address;
+  let sipaResolverAddress: Address;
   let depositPoolAddress: Address;
   let depositFeeStoreAddress: Address;
   let depositToken: Address;
@@ -118,12 +120,13 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
-      deployerWallet,
-      publicClient,
-      deployer,
-      domainOwner,
-    }));
+    ({ depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
+      await deployResolverStack({
+        deployerWallet,
+        publicClient,
+        deployer,
+        domainOwner,
+      }));
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -142,6 +145,7 @@ describe('resolver service e2e', () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS = registryAddress;
+    process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
@@ -186,7 +190,7 @@ describe('resolver service e2e', () => {
       // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
       const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
       const result = await publicClient.readContract({
-        address: registryAddress,
+        address: sipaResolverAddress,
         abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
         functionName: 'resolve',
         args: [NAME, resolveData],
@@ -242,7 +246,7 @@ describe('resolver service e2e', () => {
       // broadcast back to the CCIP resolution. The relayer never decodes the intent; the SIPA commits to its keccak.
       const predicted = await predictSIPA(
         publicClient,
-        registryAddress,
+        sipaFactoryAddress,
         broadcast.implementation.toString(),
         keccak256(broadcast.intentData),
         broadcast.recoveryAddress.toString(),

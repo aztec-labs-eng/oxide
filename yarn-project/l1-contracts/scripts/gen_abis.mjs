@@ -86,6 +86,7 @@ const TARGETS = {
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
+  SIPAResolver: { root: FOUNDRY_OUT, rel: 'SIPAResolver.sol/SIPAResolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
   // Test-only operation target — pays a fixed reward to its caller; e2e drives the executor with it.
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
@@ -99,7 +100,7 @@ const TARGETS = {
   EntryPoint: { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
   // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
   OxidePaymaster: { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
-  // The deploy flow uses the pinned resolver verifier (the one the deployed AccountRegistry accepts proofs from — see
+  // The deploy flow uses the pinned resolver verifier (the one the deployed SIPAResolver accepts proofs from — see
   // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },

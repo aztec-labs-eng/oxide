@@ -13,6 +13,7 @@ export function deployRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
+  sipaFactory: Address,
   feeToken: Address,
   registrationMin: bigint,
   registrationFee: bigint,
@@ -20,6 +21,7 @@ export function deployRegistrationController(
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationControllerAbi, RegistrationControllerBytecode, [
     accountRegistry,
+    sipaFactory,
     feeToken,
     registrationMin,
     registrationFee,

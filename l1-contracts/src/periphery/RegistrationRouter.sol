@@ -4,10 +4,11 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {AccountRegistry} from "./AccountRegistry.sol";
+import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
-import {SignedTerms} from "./interfaces/IRegistrationController.sol";
+import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,
@@ -37,21 +38,24 @@ contract RegistrationRouter {
   }
 
   /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
-  ///         the sender both funds and is paid the relayer fee. The SIPA is deployed through the registry the deposit
-  ///         pool trusts, so `register` authenticates it as its own registration clone.
+  ///         the sender both funds and is paid the relayer fee. The SIPA is deployed through the factory and
+  ///         implementation pinned by the controller the registry blesses, so `register` authenticates it as its own
+  ///         registration clone by construction.
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
     AccountRegistry registry = AccountRegistry(IPoolRegistry(p.depositPool).ACCOUNT_REGISTRY());
-    sipa = registry.deploySIPAContract(
-      registry.registrationSIPAImplementation(),
-      keccak256(p.registrationData),
-      p.recoveryAddress,
-      p.rollupVersion,
-      p.depositPool,
-      p.depositFeeStore,
-      p.resweepable
-    );
+    IRegistrationController controller = IRegistrationController(registry.registrationController());
+    sipa = SIPAFactory(controller.SIPA_FACTORY())
+      .deploySIPA(
+        controller.REGISTRATION_SIPA_IMPLEMENTATION(),
+        keccak256(p.registrationData),
+        p.recoveryAddress,
+        p.rollupVersion,
+        p.depositPool,
+        p.depositFeeStore,
+        p.resweepable
+      );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
     SIPABase(sipa)

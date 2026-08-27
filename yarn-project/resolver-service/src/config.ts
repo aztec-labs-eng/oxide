@@ -37,7 +37,11 @@ export type ResolverConfig = {
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
   resolverPrivateKey: Uint8Array;
   resolverPublicKey: Secp256k1Point;
+  /** AccountRegistry — user/resolver record reads, and the append-only SIPAResolver list the gateway accepts
+   *  EIP-3668 senders from. */
   accountRegistryAddress: EthAddress;
+  /** SIPAFactory — SIPA create2 address prediction targets it. */
+  sipaFactoryAddress: EthAddress;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
   depositTokens: EthAddress[];
@@ -160,6 +164,7 @@ export function loadConfig(): ResolverConfig {
     resolverPrivateKey,
     resolverPublicKey,
     accountRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS')),
+    sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
