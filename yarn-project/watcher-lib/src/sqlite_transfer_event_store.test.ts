@@ -232,4 +232,16 @@ describe('SqliteTransferEventStore', () => {
       await expect(store.findRecipients([TOKEN_A], [RECIPIENT_A])).resolves.toEqual([]);
     });
   });
+
+  it('pruneObservedBefore keeps rows whose recipient is in the keep list', async () => {
+    await withStore(async store => {
+      await store.insert([event(), event({ recipient: RECIPIENT_B, logIndex: 1 })]);
+
+      const dropped = await store.pruneObservedBefore(new Date(Date.now() + 1000), [RECIPIENT_A]);
+
+      expect(dropped).toBe(1);
+      await expect(store.findFunders([TOKEN_A], RECIPIENT_A)).resolves.toEqual([SENDER_A]);
+      await expect(store.findRecipients([TOKEN_A], [RECIPIENT_B])).resolves.toEqual([]);
+    });
+  });
 });

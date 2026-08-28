@@ -133,7 +133,13 @@ export class SIPAWatcher {
     const resolutions = await store.pruneExpired(currentDay);
     this.deps.telemetry?.sipasExpired(resolutions);
     const transferCutoff = new Date(Date.now() - TRANSFER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-    const transfers = await transferStore.pruneObservedBefore(transferCutoff);
+    // Funder rows of resolutions that can still broadcast survive the cutoff: the screen reads them on every
+    // attempt, and a resolution can stay FUNDED for longer than the retention window.
+    const screened = [...(await store.getFundedResolutions()), ...(await store.getBroadcastedResolutions())];
+    const transfers = await transferStore.pruneObservedBefore(
+      transferCutoff,
+      screened.map(r => r.sipa),
+    );
     if (nonces > 0 || resolutions > 0 || transfers > 0) {
       log.info(`pruned ${nonces} nonce counters, ${resolutions} resolutions, and ${transfers} ingested transfers`);
     }

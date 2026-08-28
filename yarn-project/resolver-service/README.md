@@ -25,7 +25,9 @@ many gateway instances and one watcher over a shared SQL store, so gateway capac
 State (per-`(user, day)` nonces, resolution records, watcher cursor, readiness heartbeat) lives in that store. Independently, the watcher
 ingests every deposit-token `Transfer` into a SQLite table under `OXIDE_RESOLVER_DATA_DIR`, unfiltered by recipient, and
 matches unfunded SIPAs against it locally; that cache is re-derivable from L1, so the table carries a schema version and
-a file at any other version is dropped and rebuilt rather than migrated. Rows are kept for seven days.
+a file at any other version is dropped and rebuilt rather than migrated. Rows are kept for seven days, except rows whose
+recipient is a funded or broadcasted resolution: those hold the funder evidence the screen reads, so they are kept until
+the resolution leaves the store.
 
 Before a funded SIPA is broadcast the watcher reads its locally indexed deposit-token funders and checks each sender, plus
 the resolution's recovery address, against the OFAC SDN list downloaded from `OXIDE_RESOLVER_SDN_URL` at startup and
@@ -36,8 +38,8 @@ the record waits. Startup fails while the list cannot be fetched, and a failed r
 restart it.
 
 A screen that repeats `cannot have its funders screened` (the `unscreenable` broadcast outcome in telemetry) means the
-index lost the blocks that funded the SIPA (a wiped data dir, or a longer outage than the retention window); refill it by
-moving `last_scanned_block` back to a block below the funding transfer, which makes the next poll re-ingest that range.
+index lost the blocks that funded the SIPA (a wiped data dir); refill it by moving `last_scanned_block` back to a block
+below the funding transfer, which makes the next poll re-ingest that range.
 
 The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503)
 rather than admitted unchecked. Gateway instances also refuse to resolve unless the shared store holds a watcher

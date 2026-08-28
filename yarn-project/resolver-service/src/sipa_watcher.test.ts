@@ -56,14 +56,14 @@ function fakeClient(opts: {
 /** Records `findRecipients`/prune calls; `funded` controls which candidates `findRecipients` reports as matched. */
 function fakeTransferStore(funded: Set<string> = new Set()) {
   const findRecipientsCalls: EthAddress[][] = [];
-  const pruneCalls: Date[] = [];
+  const pruneCalls: { cutoff: Date; keep: EthAddress[] }[] = [];
   const store = {
     findRecipients: jest.fn((_tokens: EthAddress[], candidates: EthAddress[]) => {
       findRecipientsCalls.push(candidates);
       return Promise.resolve(candidates.filter(c => funded.has(c.toString())));
     }),
-    pruneObservedBefore: jest.fn((cutoff: Date) => {
-      pruneCalls.push(cutoff);
+    pruneObservedBefore: jest.fn((cutoff: Date, keep: EthAddress[] = []) => {
+      pruneCalls.push({ cutoff, keep });
       return Promise.resolve(0);
     }),
   };
@@ -536,6 +536,27 @@ describe('SIPAWatcher', () => {
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
     expect(await store.getResolution(SIPA_B)).toBeDefined();
     expect(pruneCalls).toHaveLength(1);
+  });
+
+  it('keeps the funder rows of funded and broadcasted resolutions out of the transfer prune', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    await seed(
+      store,
+      record(SIPA_B, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
+    );
+    const { store: transferStore, pruneCalls } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+    }).pollOnce();
+
+    expect(pruneCalls).toHaveLength(1);
+    expect(new Set(pruneCalls[0].keep.map(a => a.toString()))).toEqual(
+      new Set([SIPA_A.toString(), SIPA_B.toString()]),
+    );
   });
 
   it('reconciles broadcast resolutions only every 10th poll', async () => {

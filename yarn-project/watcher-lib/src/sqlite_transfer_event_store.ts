@@ -22,8 +22,11 @@ export interface TransferEventStore {
   findFunders(tokens: EthAddress[], sipa: EthAddress): Promise<EthAddress[]>;
   /** Purges rows at or above `block`. */
   deleteFromBlock(block: bigint): Promise<void>;
-  /** Drops rows observed before `cutoff`. Returns the number of rows dropped. */
-  pruneObservedBefore(cutoff: Date): Promise<number>;
+  /**
+   * Drops rows observed before `cutoff`, except rows whose recipient is in `keepRecipients`: their funder evidence
+   * must outlive the retention window. Returns the number of rows dropped.
+   */
+  pruneObservedBefore(cutoff: Date, keepRecipients?: EthAddress[]): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -166,8 +169,16 @@ export class SqliteTransferEventStore implements TransferEventStore {
     );
   }
 
-  async pruneObservedBefore(cutoff: Date): Promise<number> {
-    const result = await this.db.run('DELETE FROM l1_transfer_events WHERE observed_at < ?', cutoff.toISOString());
+  // `keepRecipients` binds one parameter per address and stays far below the 32766-parameter cap: it is the set of
+  // resolutions between FUNDED and finalization, not a full candidate list, so no chunking is needed.
+  async pruneObservedBefore(cutoff: Date, keepRecipients: EthAddress[] = []): Promise<number> {
+    const keepClause =
+      keepRecipients.length > 0 ? ` AND recipient NOT IN (${keepRecipients.map(() => '?').join(', ')})` : '';
+    const result = await this.db.run(
+      `DELETE FROM l1_transfer_events WHERE observed_at < ?${keepClause}`,
+      cutoff.toISOString(),
+      ...keepRecipients.map(r => r.toString()),
+    );
     return result.changes ?? 0;
   }
 
