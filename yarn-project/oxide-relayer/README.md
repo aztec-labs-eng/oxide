@@ -54,7 +54,7 @@ The relayer:
 
 1. Reads the withdrawal messages, gets the TEE signature for each one from the enclave,
 2. groups the profitable ones into a batch (at most 100 items by default),
-3. submits the batch through the `OperationExecutor`, which finalizes the withdrawals on the Portal and checks on-chain that the realized reward is not below the `minPayout` the relayer supplied.
+3. submits the batch through the generic `OperationExecutor`, which calls the batch target and checks its payout-token balance increase against `minPayout`.
 
 The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
 
@@ -78,7 +78,7 @@ The relayer:
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
 3. simulates the call, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
 
-The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer, and reverts when the payout is below `minPayout`, so a lost race or a garbage broadcast costs the relayer nothing but the simulation.
+The `OperationExecutor` transfers only the payout-token balance increase to the relayer. Existing token donations remain in the wrapper. The call reverts when the increase is below `minPayout`. The wrapper also blocks re-entry during its target call. A lost race or a garbage broadcast then costs the relayer only the simulation when private submission drops reverts.
 
 See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
@@ -100,7 +100,7 @@ The relayer therefore knows the worst-case cost of a transaction before it signs
 The gas limit is estimated using `eth_estimateGas`.
 Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
-Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
+Withdrawals use the generic `OperationExecutor`. It reverts if the current call's payout balance increase misses `minPayout`.
 This is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
 In the case of deposits we don't need to use `OperationExecutor` because we know the tip we will use ahead of time and in case someone frontruns us in relaying the deposit the tx will revert.

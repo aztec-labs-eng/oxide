@@ -16,10 +16,29 @@ This was driven by the need to cheaply publish refund proofs (honk).
 
 ## OperationExecutor
 
-Relayers execute operations through the `OperationExecutor`, a small permissionless L1 contract: it calls `target` with the calldata, requires its resulting `payoutToken` balance to be at least the relayer-supplied `minPayout`, and transfers the full balance to `msg.sender`. Relayers pass their break even point as `minPayout`, so a lost race or a smaller than expected payout reverts. Transactions must go through a Flashbots Protect relay, so the operator does not pay for reverts.
+`OperationExecutor` is a generic, permissionless L1 wrapper. It does not know Portal interfaces, withdrawal formats, or operation meaning. Any caller supplies `target`, opaque calldata, `payoutToken`, and `minPayout`.
+
+The wrapper performs these steps in one transaction:
+
+1. It records its payout-token balance.
+2. It calls `target` with the supplied calldata.
+3. It measures the payout-token balance increase.
+4. It requires the increase to meet `minPayout`.
+5. It transfers only the increase to `msg.sender`.
+
+The wrapper reverts when the target reverts. It also reverts when the increase is below the floor. Ethereum reverts all preceding state changes in both cases.
+
+The wrapper uses a reentrancy guard. A target cannot enter `execute` again before the current call finishes.
+
+Pre-existing payout-token balances do not count as a payout. Donations remain in the wrapper. They cannot meet a later caller's floor or transfer to that caller.
+
+Relayers set `minPayout` to the break-even payout for their submitted transaction. A lost race or reduced payout then reverts. A private transaction service can drop that revert before inclusion. This service is an economic dependency. It is not a protocol permission check.
+
+Do not add a `PortalOperationExecutor`. It would duplicate this wrapper. It would also confuse the generic wrapper with a committed withdrawal executor.
 
 ## Trust model
 
 - A broadcast is unauthenticated data, so relayers need to make sure they'll break even by relaying the l1 operation.
 - Spam is bounded: a garbage operation costs a relayer one `eth_call` per retry, capped by its retry budget, while costing real fee juice to senders.
 - The payout token is broadcaster-chosen; correctly valuing it is relayer-side policy.
+- The wrapper does not authenticate the target or its calldata. Relayer admission policy decides which broadcasts to submit.
