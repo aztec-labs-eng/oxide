@@ -29,7 +29,6 @@ library Errors {
   error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
-  error Pool__CallerNotSIPA(address caller);
   error Pool__MissingAccountRegistry();
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
@@ -118,6 +117,7 @@ library Errors {
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
+  error DepositSubsidyManager__ProfitExceedsMinFee(uint256 approximateMinProfit, uint256 minFee);
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();

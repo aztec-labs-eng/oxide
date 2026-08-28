@@ -84,7 +84,7 @@ abstract contract SIPABase {
 
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
-  ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
+  ///         returns: the fee to its recipient, the remainder into the portal through the deposit pool. The relayer is
   ///         paid the per-token fee from `depositFeeStore` plus whatever `subsidyManager` grants.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,

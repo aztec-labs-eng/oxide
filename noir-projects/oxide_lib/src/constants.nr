@@ -43,13 +43,11 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONS
 // internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
 pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 
-// Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
-// slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
-// cheapest case is the reference.
+// Gas the deposit subsidy prices per call: the cheapest permissionless direct deposit with warm steady-state slots.
+// The caller can be its own depositor and relayer, so SIPA deployment or validation cannot form the safety bound.
 //
-// e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
-// a 6% band above this value. Update this value accordingly if the gas cost changes.
-pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 174_000;
+// Pool.directDepositGas measures this path. Keep this value at or below the smallest repeated warm measurement.
+pub global CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS: u32 = 140_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;

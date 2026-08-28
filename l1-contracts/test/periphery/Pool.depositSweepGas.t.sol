@@ -9,19 +9,18 @@ import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
-/// @notice Guards the gas a SIPA sweep burns on its way through the Pool into the Portal, so a cost added to the
-///         deposit path shows up here rather than in a relayer's margin.
+/// @notice Guards the gas a SIPA sweep burns on its way through Pool into Portal.
 ///
 ///         The figure is harness-local: the mocked Inbox insert and rollup reads are cheaper than the real ones.
-///         `CHEAPEST_SIPA_SWEEP_GAS`, which the deposit subsidy is priced against, is measured e2e against the
+///         `CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS`, which the deposit subsidy uses, is measured against the
 ///         real portal instead.
 contract PoolDepositSweepGasTest is OxidePortalBase {
   uint256 internal constant SWEEP_AMOUNT = 100 ether;
+  bytes32 internal constant RECIPIENT = keccak256("recipient");
 
-  /// @dev Re-measure and update when the deposit path legitimately changes; the band absorbs solc churn. The generic
-  ///      intent dispatch (Pool asks the registry's default resolution module `isSIPA`, which re-derives over its
-  ///      blessed impls) sits in this figure.
-  uint256 internal constant STEADY_SWEEP_GAS = 128_303;
+  /// @dev Re-measure this value when the deposit path changes. The band absorbs compiler changes.
+  uint256 internal constant STEADY_SWEEP_GAS = 124_974;
+  uint256 internal constant STEADY_DIRECT_DEPOSIT_GAS = 96_102;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositFeeStore internal feeStore;
@@ -52,6 +51,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
     // Funded here, in a separate tx, so the SIPA's balance slot is already non-zero when a measured sweep starts —
     // the state a relayer sweeping pre-funded SIPAs actually meets.
     underlying.mint(address(sipa), SWEEP_AMOUNT);
+    underlying.approve(address(pool), type(uint256).max);
   }
 
   function test_SteadyStateSweepGas() external {
@@ -65,11 +65,31 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
     assertApproxEqAbs(a, STEADY_SWEEP_GAS, TOLERANCE, "deposit sweep gas moved");
   }
 
+  function test_SteadyStateDirectDepositGas() external {
+    _directDeposit();
+    uint256 a = _directDeposit();
+    uint256 b = _directDeposit();
+
+    console2.log("direct deposit gas", a, b);
+    assertApproxEqAbs(a, b, 200, "direct deposit gas not steady");
+    assertApproxEqAbs(a, STEADY_DIRECT_DEPOSIT_GAS, TOLERANCE, "direct deposit gas moved");
+    assertLt(a, STEADY_SWEEP_GAS, "direct deposit must remain cheaper than a SIPA sweep");
+  }
+
   /// @dev Re-funding to the setUp amount returns the balance slot to its tx-start original, so each measured sweep
   ///      clears it the same way rather than compounding refunds.
   function _sweep() internal returns (uint256) {
     underlying.mint(address(sipa), SWEEP_AMOUNT);
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
+    Vm.Gas memory g = vm.lastCallGas();
+    return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
+  }
+
+  function _directDeposit() internal returns (uint256) {
+    underlying.mint(address(this), SWEEP_AMOUNT);
+    pool.relayedDeposit(
+      address(underlying), relayer, SWEEP_AMOUNT, RECIPIENT, address(depositSubsidyManager), address(feeStore)
+    );
     Vm.Gas memory g = vm.lastCallGas();
     return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }

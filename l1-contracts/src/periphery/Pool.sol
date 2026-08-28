@@ -18,8 +18,6 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,8 +51,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
-  ///         module whether a `relayedDeposit` caller is one.
+  /// @notice Registry exposed for registration SIPAs. Deposit routing does not use it for caller authorization.
   address public immutable ACCOUNT_REGISTRY;
 
   // ##### SWAP RELATED CONSTANTS #####
@@ -151,9 +148,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
-    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
-    // for more details).
-    _requireSIPACaller();
     require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
@@ -171,16 +165,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
 
     _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
-  }
-
-  /**
-   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
-   */
-  function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
-    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
   /**

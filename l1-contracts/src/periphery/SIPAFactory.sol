@@ -12,7 +12,7 @@ import {SIPABase} from "./SIPABase.sol";
 /// SIPA are only reachable through this exact contract. Deployed once per environment, never again — a new intent is
 /// a new implementation cloned through this same factory, never a factory migration. Deployment is ungated: the
 /// address commits to the implementation, so a clone of a non-blessed implementation simply never passes the
-/// resolution module's `isSIPA` gate.
+/// address derivation and registration checks.
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
 /// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy.

@@ -15,6 +15,7 @@ import {
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
+  PoolAbi,
   PoolContract,
   SIPAFactoryAbi,
   deployAccountRegistryStack,
@@ -27,7 +28,7 @@ import {
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
-import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
@@ -100,7 +101,7 @@ describe('e2e_deposit_relayer_submission', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'discovers a SIPABroadcaster SIPA, sweeps it through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
+    'relays a SIPA deposit and checks the cheapest permissionless deposit gas bound',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
@@ -281,7 +282,7 @@ describe('e2e_deposit_relayer_submission', () => {
             return 0n;
           }
           const gasCost =
-            (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
+            (BigInt(CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
             (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
           const minRelayerPayout = gasCost + SUBSIDY_MIN_PROFIT;
           if (minRelayerPayout <= depositFee) {
@@ -299,9 +300,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
         expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
-        // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
-        // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
-        // prices.
+        // Second, warm sweep of the same SIPA.
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
         const receipt2 = await retryUntil(
           () => findSweepReceipt(known.sipa.toString()),
@@ -317,15 +316,28 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
         expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
-        // Drift guard: the single-tx re-sweep marginal (intrinsic excluded) is the batched amortized cost the
-        // constant tracks plus this measurement's cold-SLOAD premiums, so it lands at or above
-        // CHEAPEST_SIPA_SWEEP_GAS and within 6% of it. Below → lower the constant; above → raise it.
-        const marginal = receipt2.gasUsed - 21_000n;
+        const poolContract = getContract({ address: l1.depositPool, abi: PoolAbi, client: l1Client });
+        await waitForL1(l1Client, await token.write.approve([l1.depositPool, MAX_UINT256]));
+        const directDeposit = async () => {
+          const hash = await poolContract.write.relayedDeposit([
+            l1.token,
+            relayerAddress,
+            DEPOSIT_AMOUNT,
+            `0x${'d1'.padStart(64, '0')}`,
+            l1.depositSubsidyManager,
+            l1.depositFeeStore,
+          ]);
+          return await l1Client.waitForTransactionReceipt({ hash });
+        };
+        await directDeposit();
+        const directReceipt = await directDeposit();
+        const directMarginal = directReceipt.gasUsed - 21_000n;
         logger.info(
-          `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, CHEAPEST_SIPA_SWEEP_GAS=${CHEAPEST_SIPA_SWEEP_GAS}`,
+          `Direct deposit gasUsed=${directReceipt.gasUsed}, marginal=${directMarginal}, ` +
+            `CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS=${CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS}`,
         );
-        expect(marginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_SIPA_SWEEP_GAS));
-        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 106n) / 100n);
+        expect(directMarginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS));
+        expect(directMarginal).toBeLessThanOrEqual((BigInt(CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS) * 106n) / 100n);
 
         await retryUntil(
           async () => {

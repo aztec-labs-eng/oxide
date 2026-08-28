@@ -44,9 +44,9 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   uint128 internal constant FEE = 1e17; // 0.1 of the 18-dec test token
   int256 internal constant ETH_USD = 2500e8; // Chainlink 8-dec answer
     // At 0.4 gwei basefee, the 8-dec 2500e8 feed and an 18-dec token make the gas leg equal
-    // CHEAPEST_SIPA_SWEEP_GAS * 1e12 exactly.
+    // CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS * 1e12 exactly.
   uint256 internal constant GAS_LEG_UNIT_FEE = 4e8;
-  uint256 internal constant SWEEP_GAS = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS);
+  uint256 internal constant SWEEP_GAS = uint256(OxideConstants.CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS);
   uint256 internal constant GAS_LEG = SWEEP_GAS * 1e12;
 
   function setUp() public virtual override {
@@ -99,6 +99,19 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(sm)), 750);
   }
 
+  function test_GivenSubsidyReleased_WhenSecondSubsidyQuotedInSameTransaction_ThenReturnsZero() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _newSm(address(feed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+    assertEq(_query(FEE), GAS_LEG);
+
+    vm.prank(address(pool));
+    sm.release(IERC20(address(underlying)), GAS_LEG, RECIPIENT);
+
+    assertEq(_query(FEE), 0);
+  }
+
   function test_GivenNonPoolCaller_WhenReleaseCalled_ThenUnauthorizedPoolReverts() external {
     _fund(1000);
 
@@ -129,6 +142,12 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   function test_GivenNonOwner_WhenSetDepositConfig_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
     sm.setDepositConfig(FEE, 5e18, FEE);
+  }
+
+  function test_GivenProfitAboveMinFee_WhenSetDepositConfig_ThenReverts() external {
+    vm.prank(OWNER);
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidyManager__ProfitExceedsMinFee.selector, FEE + 1, FEE));
+    sm.setDepositConfig(FEE + 1, 5e18, FEE);
   }
 
   // ─── depositSubsidy: computation ───
@@ -241,17 +260,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), GAS_LEG);
   }
 
-  function test_GivenZeroMinFee_ThenBelowProfitFeeQuoted() external {
-    // Floor lowered below the profit target: a cheap-fee deposit is quoted again (profit budget-funded).
-    vm.fee(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed));
-    vm.prank(OWNER);
-    sm.setDepositConfig(FEE, type(uint128).max, 0);
-    _fund(GAS_LEG + 10e18);
-
-    assertEq(_query(0), GAS_LEG + FEE);
-  }
-
   // ─── depositSubsidy: gates ───
 
   function test_GivenWrongPortal_WhenDepositSubsidyQueried_ThenReverts() external {
@@ -278,8 +286,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     IERC20 usdcAddr = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
     IERC20 usdtAddr = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
-    assertEq(sm.depositSubsidy(address(portal), usdcAddr, FEE), 224_000 * 1e12);
-    assertEq(sm.depositSubsidy(address(portal), usdtAddr, FEE), 223_000 * 1e12);
+    assertEq(sm.depositSubsidy(address(portal), usdcAddr, FEE), 190_000 * 1e12);
+    assertEq(sm.depositSubsidy(address(portal), usdtAddr, FEE), 189_000 * 1e12);
   }
 
   // ─── depositSubsidy: price-feed validation (GK-840) ───
@@ -316,16 +324,16 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), GAS_LEG);
   }
 
-  function test_GivenZeroFeedPrice_WhenDepositSubsidyQueried_ThenGasLegIsZero() external {
-    // Zero is allowed: gas leg clamps to zero, only the approximateMinProfit − fee leg remains.
+  function test_GivenZeroFeedPrice_WhenDepositSubsidyQueried_ThenReturnsZero() external {
+    // Zero is allowed. The gas leg becomes zero, and the fee covers the permitted profit target.
     vm.fee(GAS_LEG_UNIT_FEE); // basefee irrelevant once the price is zero
     _newSm(address(feed));
     vm.prank(OWNER);
-    sm.setDepositConfig(2 * FEE, type(uint128).max, FEE);
+    sm.setDepositConfig(FEE, type(uint128).max, FEE);
     _fund(10e18);
 
     feed.setAnswer(0);
-    assertEq(_query(FEE), FEE); // 2*FEE target − FEE fee, no gas leg
+    assertEq(_query(FEE), 0);
   }
 
   // ─── defund ───

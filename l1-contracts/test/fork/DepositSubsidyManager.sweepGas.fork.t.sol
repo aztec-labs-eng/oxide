@@ -21,16 +21,14 @@ import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 /// @notice Measures `DepositSubsidyManager.SWEEP_GAS_USDC` / `SWEEP_GAS_USDT` — the cheapest achievable
 ///         swap-inclusive SIPA sweep — and guards them against drift.
 ///
-///         Matching how `CHEAPEST_SIPA_SWEEP_GAS` is priced: SIPA contract already deployed, batched sweeps so the
-///         intrinsic tx gas amortizes away and every slot is warm. Each route runs a warm-up sweep, then re-funded
-///         re-sweeps of the same resweepable SIPA contract.
+///         Each route runs a warm-up sweep, then re-funded sweeps of one resweepable SIPA.
 ///
 ///         A swap-route sweep is a direct DAI sweep plus the 3pool swap. This harness runs against mocks (MockInbox
 ///         insert, mock rollup reads), so the sweeps it measures don't cost what real ones do — the real base cost is
-///         `CHEAPEST_SIPA_SWEEP_GAS`, measured e2e against the real portal. Only the same-harness difference is
+///         `CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS`, measured against the direct Portal path. Only the route difference is
 ///         trusted: `swap route - direct route` cancels the mock overhead (identical in both routes) and leaves the
 ///         pure swap gas, which is grafted onto the real base:
-///         `constant = CHEAPEST_SIPA_SWEEP_GAS + (swap route - direct route)`.
+///         `constant = CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS + (swap route - direct route)`.
 contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   /// @dev Mainnet Chainlink ETH/USD proxy; fresh (< `MAX_PRICE_AGE`) at `FORK_BLOCK`, so the measured sweeps quote
   ///      through the production feed.
@@ -38,8 +36,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   /// @dev Mirrors of the internal constants under measurement (keep in sync with `DepositSubsidyManager`).
-  uint256 internal constant SWEEP_GAS_USDC = 224_000;
-  uint256 internal constant SWEEP_GAS_USDT = 223_000;
+  uint256 internal constant SWEEP_GAS_USDC = 190_000;
+  uint256 internal constant SWEEP_GAS_USDT = 189_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
@@ -120,12 +118,12 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     assertLt(direct, viaUsdc, "USDC route must carry swap gas over direct");
     assertLt(direct, viaUsdt, "USDT route must carry swap gas over direct");
 
-    uint256 measuredUsdc = OxideConstants.CHEAPEST_SIPA_SWEEP_GAS + viaUsdc - direct;
-    uint256 measuredUsdt = OxideConstants.CHEAPEST_SIPA_SWEEP_GAS + viaUsdt - direct;
+    uint256 measuredUsdc = OxideConstants.CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS + viaUsdc - direct;
+    uint256 measuredUsdt = OxideConstants.CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS + viaUsdt - direct;
     console2.log("measured SWEEP_GAS_USDC", measuredUsdc);
     console2.log("measured SWEEP_GAS_USDT", measuredUsdt);
 
-    // Drift guard, same shape as the e2e `CHEAPEST_SIPA_SWEEP_GAS` check: the constant must not exceed the
+    // The constant must not exceed the
     // measurement (overpricing funds a self-sweep farm) and must sit within 6% of it (underpricing starves honest
     // relayers). Below -> lower the constant; above -> raise it.
     assertLe(SWEEP_GAS_USDC, measuredUsdc, "SWEEP_GAS_USDC overpriced");

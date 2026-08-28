@@ -232,7 +232,7 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 ### Pool
 
-A pool is a contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)) as well as incentivized deposits (incentivizes relayers to relay deposits).
+A pool coordinates tipped withdrawals, prover claims, and incentivized deposits. See [tipped_withdrawal.md](./tipped_withdrawal.md).
 
 The pool is pinned to a single rollup version.
 
@@ -240,18 +240,22 @@ The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is imm
 
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
 The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
-A self-relayer's fee is a wash (paid out of their own deposit, received back as relayer), so the manager quotes no subsidy for fees below its configured fee floor (deployed at the sender-funded deposit fee) — a depositor-pinned fee store serving a cheap fee cannot be used to farm the subsidy budget.
+A self-relayer's fee is a wash. The subsidy manager therefore prices the cheapest permissionless direct deposit call.
+
+The manager quotes no subsidy for fees below its configured fee floor. Its configured profit target cannot exceed that floor.
+
+These bounds prevent a self-relayer from earning a positive return. The modeled gas cost cannot exceed the measured direct call cost.
 
 For more details on how the subsidy is computed see `depositSubsidy` function of [`DepositSubsidyManager`](../l1-contracts/src/periphery/DepositSubsidyManager.sol).
 
-A SIPA contract hands its entire balance to the pool's `relayedDeposit`:
+A SIPA contract hands its complete balance to the pool's `relayedDeposit`. Any caller can also deposit its approved funds directly.
 
 ```solidity
 interface IDepositPool {
-    // Reject if amount <= deposit fee for the token, so the forwarded amount is nonzero.
-    // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
-    // Forward the remaining amount to the token's portal; return the inbox key, index, and the
-    // L2-credited amount the portal reports (net of its FPC funding cut).
+    // Pull only the caller-approved amount.
+    // Reject an amount that cannot cover the deposit fee.
+    // Pay the relayer the fee and the selected manager's subsidy.
+    // Forward the remainder to the Portal.
     function relayedDeposit(
         address token,
         address relayer,
@@ -273,7 +277,7 @@ interface IDepositFeeStore {
 The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
 
 The portal escrows a single token (mainnet: DAI) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
-This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
+This functionality lives in Pool rather than SIPA. Pool can change without a new SIPA implementation or Account Registry deployment.
 
 ### SIPA contract
 

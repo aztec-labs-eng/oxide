@@ -23,8 +23,8 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///      Anyone can farm the subsidy by being both depositor and relayer: deposit your own funds into your own SIPA
 ///      and sweep them yourself. The fee is a wash (paid out of the deposit, received back as the relayer), so the
 ///      farmer nets `subsidy - actual gas` per sweep, repeatable until the budget drains. A farmer engineers the
-///      cheapest possible sweep: SIPA already deployed, every balance slot warm, sweeps batched so the intrinsic tx
-///      gas amortizes away. When the subsidy pays out it equals `modeled cheapest cost + approximateMinProfit - fee`,
+///      cheapest possible sweep with an already deployed SIPA. This manager permits one subsidy payment in each
+///      transaction. When the subsidy pays out it equals `modeled cheapest cost + approximateMinProfit - fee`,
 ///      so the farmer's net is `approximateMinProfit - fee`. Two conditions keep that non-positive:
 ///        1. the gas model must not exceed the farmer's real cost — `_sweepGasFor` prices the cheapest achievable
 ///           sweep of each input token, since pricing any dearer regime would gift the farmer the difference;
@@ -62,10 +62,13 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
-  /// @dev Cheapest sweep gas of the USDC/USDT routes: `CHEAPEST_SIPA_SWEEP_GAS` plus the marginal of the single
-  ///      3pool hop into DAI, measured in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
-  uint256 internal constant SWEEP_GAS_USDC = 224_000;
-  uint256 internal constant SWEEP_GAS_USDT = 223_000;
+  /// @dev Cheapest deposit gas of the USDC/USDT routes: `CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS` plus the marginal of the
+  /// single 3pool hop into DAI, measured in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
+  uint256 internal constant SWEEP_GAS_USDC = 190_000;
+  uint256 internal constant SWEEP_GAS_USDT = 189_000;
+
+  /// @dev Prevents a caller from collecting repeated warm-state subsidies in one transaction.
+  bytes32 private constant SUBSIDY_PAID_SLOT = keccak256("oxide.DepositSubsidyManager.subsidyPaid");
 
   Config public $depositConfig;
 
@@ -82,12 +85,19 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   }
 
   function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
+    require(
+      _approximateMinProfit <= _minFee,
+      Errors.DepositSubsidyManager__ProfitExceedsMinFee(_approximateMinProfit, _minFee)
+    );
     $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
   }
 
   /// @inheritdoc IDepositSubsidyManager
   function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view override returns (uint256) {
     require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
+    if (_subsidyPaidThisTransaction()) {
+      return 0;
+    }
     Config memory cfg = $depositConfig;
     uint256 sweepGas = _sweepGasFor(_token);
 
@@ -122,7 +132,7 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   ///      addresses are from mainnet so on non-prod environments we simply get zero subsidy here.
   function _sweepGasFor(IERC20 _token) internal view returns (uint256) {
     if (address(_token) == address(TOKEN)) {
-      return OxideConstants.CHEAPEST_SIPA_SWEEP_GAS;
+      return OxideConstants.CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS;
     }
     if (address(_token) == address(USDC)) {
       return SWEEP_GAS_USDC;
@@ -136,7 +146,22 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   function release(IERC20 _token, uint256 _amount, address _to) external override {
     require(msg.sender == POOL, Errors.DepositSubsidyManager__UnauthorizedPool());
     require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
+    _setSubsidyPaidThisTransaction();
     _token.safeTransfer(_to, _amount);
+  }
+
+  function _subsidyPaidThisTransaction() private view returns (bool paid) {
+    bytes32 slot = SUBSIDY_PAID_SLOT;
+    assembly {
+      paid := tload(slot)
+    }
+  }
+
+  function _setSubsidyPaidThisTransaction() private {
+    bytes32 slot = SUBSIDY_PAID_SLOT;
+    assembly {
+      tstore(slot, 1)
+    }
   }
 
   function defund() external onlyOwner {
