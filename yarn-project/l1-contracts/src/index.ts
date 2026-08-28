@@ -117,6 +117,7 @@ export {
   encodeUpdateUserL2Address,
   encodeUpdateUserNameHash,
   encodeUpdateUserPublicKey,
+  encodeUpdateUserBn254Key,
   encodeUpdateUserResolverOperator,
   encodeUpdateUserResolver,
   registerUser,
@@ -131,13 +132,22 @@ export {
 } from './account_registry.js';
 export type {
   DomainAuthArg,
+  G1PointArg,
+  G2PointArg,
   K1PointArg,
   NameClaimTypedData,
   NameClaimTypedDataArgs,
   ResolverOperatorArg,
   UserArg,
 } from './account_registry.js';
-export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
+export {
+  callResolve,
+  encodeResolve,
+  readOperatorPublicKey,
+  resolveName,
+  resolveWithProof,
+  updateOperatorPublicKey,
+} from './sipa_resolver.js';
 export { encodeDeploySIPA, predictSIPA, readDepositSIPAImplementation } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.

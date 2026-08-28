@@ -53,6 +53,10 @@ contract RegisterUserTest is AccountRegistryTestBase {
     assertEq(stored.rollupVersion, ROLLUP_VERSION);
     assertEq(stored.publicKey.x, USER_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, USER_PUBLIC_KEY_Y);
+    assertEq(stored.bn254Key.xIm, USER_BN254_KEY_X_IM);
+    assertEq(stored.bn254Key.xRe, USER_BN254_KEY_X_RE);
+    assertEq(stored.bn254Key.yIm, USER_BN254_KEY_Y_IM);
+    assertEq(stored.bn254Key.yRe, USER_BN254_KEY_Y_RE);
     assertEq(stored.resolverOperator, resolverOperatorAddr);
     assertEq(stored.resolver, address(resolver)); // unset in the fixture: registration stamps the latest module
 
@@ -112,6 +116,24 @@ contract RegisterUserTest is AccountRegistryTestBase {
     user.publicKey = AccountRegistry.K1Point(5, G_Y);
 
     vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
+    _register(userAddr, user, _emptyDomainAuth());
+  }
+
+  // Full coverage of the BN254 key constraint lives in UserUpdates.t.sol; registration shares the same validator.
+  function test_register_revertsOnInfinityBn254Key() public {
+    AccountRegistry.User memory user = _userFixture();
+    user.bn254Key = AccountRegistry.G2Point(0, 0, 0, 0);
+
+    vm.expectRevert(Errors.AccountRegistry__InvalidBn254Key.selector);
+    _register(userAddr, user, _emptyDomainAuth());
+  }
+
+  function test_register_revertsOnWrongSubgroupBn254Key() public {
+    AccountRegistry.User memory user = _userFixture();
+    user.bn254Key =
+      AccountRegistry.G2Point(WRONG_SUBGROUP_X_IM, WRONG_SUBGROUP_X_RE, WRONG_SUBGROUP_Y_IM, WRONG_SUBGROUP_Y_RE);
+
+    vm.expectRevert(Errors.AccountRegistry__InvalidBn254Key.selector);
     _register(userAddr, user, _emptyDomainAuth());
   }
 

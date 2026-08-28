@@ -53,12 +53,14 @@ struct User {
     nameHash: NameHash,
     l2Address: L2Address,
     rollupVersion: uint256, // To be updated in tandem with l2Address
-    publicKey: K1Point,
+    publicKey: K1Point, // secp256k1; the recovery-tweak ("stealth") base. The circuit-era (v1) flow also derives its shared secret from it.
+    bn254Key: G2Point, // BN254 G2 ("B2"); the SIPA v2 shared-secret derivation pairs with it
     resolverOperator: address,
 }
 
 struct ResolverOperator {
-    publicKey: K1Point,
+    bn254KeyG1: G1Point, // BN254 G1 ("A1"); the SIPA v2 DLEQ proof verifies against it
+    bn254KeyG2: G2Point, // BN254 G2 ("A2"); the recipient-side v2 derivation pairs with it
     l2Address: bytes32, // L2 account the resolver operator broadcasts SIPA notes from
     url: string, // CCIP gateway URL of the operator's resolver service
     oxidePortal: address, // Routes deposits into the per-token portals and pays relayer rewards
@@ -71,9 +73,13 @@ mapping(address => ResolverOperator) public resolverOperators;
 
 ```
 
+The registry stores the final (SIPA v2) key shape and validates every key at write time: the secp256k1 key must be on-curve with `x < N`; the BN254 keys must be canonical, non-infinity, on-curve/twist and in the prime-order subgroup (one pairing-precompile call performs these checks); and the operator's pair must carry the same secret scalar, enforced with `e(A1, g2) = e(g1, A2)`. Without that last check a record could verify resolutions under one scalar while recipients derive recovery under another. The v2 keys are registered and validated from day one even though only the v2 resolution flow will consume them.
+
+The operator's circuit-era secp256k1 key is deliberately not in the registry. It exists only for the circuit-based (v1) resolution flow, so it lives on the v1 `Resolver` module itself (`operatorPublicKeys`, an upsert keyed by the operator address) and is deleted together with that module at the v2 cutover.
+
 A name claim — at registration or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run. The domain owner is a hot service key that only signs: the registry itself is `Ownable` by a cold-storage key, which administers the contract (resolver contract, registration controller) and rotates the domain-owner key when it leaks or rolls.
 
-The resolver contract — a swappable, stateless module the registry points to — performs CCIP name resolution, reading records off the registry:
+The resolver contract — a swappable module the registry points to — performs CCIP name resolution, reading records off the registry. Its only state is the circuit-era operator key mapping described above:
 
 ```solidity
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
@@ -118,7 +124,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
             && day <= (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY
     );
     assert(userPublicKey == user.publicKey);
-    assert(resolverPublicKey == resolverOperator.publicKey);
+    assert(resolverPublicKey == this.operatorPublicKeys[user.resolverOperator]); // module-local circuit key
     assert(userL2Address == user.l2Address);
     address recoveryAddress = ecrecoverStealthAdd(user.publicKey, sharedSecretSalt);
 
@@ -367,7 +373,7 @@ contract SIPA {
 
 ### Registration by deposit
 
-A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the payment routing. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` splits into an identity part and a payment part: `abi.encode(recordData, beneficiaryId, recipientCommitment)` with `recordData = abi.encode(owner, User{ nameHash, l2Address, rollupVersion, publicKey, resolverOperator, resolver })` (the `resolver` field is ignored: the registry stamps the record with its latest resolution module). The identity record is the only part `AccountRegistry` ever sees — the registry stays a pure name/key directory. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to; both are payer-side routing only `RegistrationController` reads. Because the SIPA address commits to the full hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
+A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the payment routing. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` splits into an identity part and a payment part: `abi.encode(recordData, beneficiaryId, recipientCommitment)` with `recordData = abi.encode(owner, User{ nameHash, l2Address, rollupVersion, publicKey, bn254Key, resolverOperator, resolver })` (the `resolver` field is ignored: the registry stamps the record with its latest resolution module). The identity record is the only part `AccountRegistry` ever sees — the registry stays a pure name/key directory. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to; both are payer-side routing only `RegistrationController` reads. Because the SIPA address commits to the full hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
 
 A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's registry, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
 
@@ -465,7 +471,7 @@ contract Token {
 
 #### Recovery kit
 
-The recovery kit lets the recipient find and spend SIPA deposits without the resolver service's collaboration — the fallback when the resolver service withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver operator's registry public key, tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
+The recovery kit lets the recipient find and spend SIPA deposits without the resolver service's collaboration — the fallback when the resolver service withholds a broadcast or emits a malformed SIPANote. It works because the stealth derivation is bounded and symmetric: the shared secret is an ECDH between the recipient's key and the resolver operator's circuit public key (stored on the v1 `Resolver` module), tweaked by `(day, nonce)` with `nonce < MAX_NONCE`, so the recipient can enumerate every candidate `shared_secret_salt` for a given day from their own private key alone.
 
 Recovery starts from whatever the recipient knows:
 

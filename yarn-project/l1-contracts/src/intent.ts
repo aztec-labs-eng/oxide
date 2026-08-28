@@ -48,6 +48,16 @@ const USER_RECORD_ABI = [
           { name: 'y', type: 'uint256' },
         ],
       },
+      {
+        name: 'bn254Key',
+        type: 'tuple',
+        components: [
+          { name: 'xIm', type: 'uint256' },
+          { name: 'xRe', type: 'uint256' },
+          { name: 'yIm', type: 'uint256' },
+          { name: 'yRe', type: 'uint256' },
+        ],
+      },
       { name: 'resolverOperator', type: 'address' },
       { name: 'resolver', type: 'address' },
     ],

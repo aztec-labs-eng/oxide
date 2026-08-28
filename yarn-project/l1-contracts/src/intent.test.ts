@@ -24,6 +24,7 @@ const USER: UserArg = {
   l2Address: `0x${'22'.repeat(32)}`,
   rollupVersion: 4n,
   publicKey: { x: 123n, y: 456n },
+  bn254Key: { xIm: 11n, xRe: 22n, yIm: 33n, yRe: 44n },
   resolverOperator: '0x2222222222222222222222222222222222222222',
   resolver: '0x0000000000000000000000000000000000000000',
 };

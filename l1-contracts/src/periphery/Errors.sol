@@ -60,6 +60,8 @@ library Errors {
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__MalformedResolveData();
+  error Resolver__InvalidOperatorPublicKey();
+  error Resolver__OperatorPublicKeyNotSet(address resolverOperator);
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
   error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
@@ -71,6 +73,8 @@ library Errors {
 
   // ── AccountRegistry ──
   error AccountRegistry__InvalidPublicKey();
+  error AccountRegistry__InvalidBn254Key();
+  error AccountRegistry__Bn254KeyMismatch();
   error AccountRegistry__EmptyNameHash();
   error AccountRegistry__UserAlreadyExists();
   error AccountRegistry__NameHashAlreadyRegistered();

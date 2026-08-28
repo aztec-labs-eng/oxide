@@ -181,6 +181,69 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
   }
 
+  // ---------------------------------------------------------------------------
+  // updateUserBn254Key
+  // ---------------------------------------------------------------------------
+
+  function test_updateBn254Key_updatesStateAndEmits() public {
+    AccountRegistry.G2Point memory newKey = _g2Generator();
+
+    AccountRegistry.User memory expected = registry.getUser(userAddr);
+    expected.bn254Key = newKey;
+
+    vm.expectEmit(address(registry));
+    emit AccountRegistry.UserUpdated(userAddr, expected);
+    vm.prank(userAddr);
+    registry.updateUserBn254Key(newKey);
+
+    AccountRegistry.User memory user = registry.getUser(userAddr);
+    assertEq(user.bn254Key.xIm, newKey.xIm);
+    assertEq(user.bn254Key.xRe, newKey.xRe);
+    assertEq(user.bn254Key.yIm, newKey.yIm);
+    assertEq(user.bn254Key.yRe, newKey.yRe);
+  }
+
+  function test_updateBn254Key_revertsWhenNotOwner() public {
+    vm.prank(userAddr2);
+    vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
+    registry.updateUserBn254Key(_g2Generator());
+  }
+
+  // ---------------------------------------------------------------------------
+  // BN254 G2 key validation (rationale on `_isValidBn254Key`)
+  // ---------------------------------------------------------------------------
+
+  function _expectInvalidBn254Key(AccountRegistry.G2Point memory key) internal {
+    vm.prank(userAddr);
+    vm.expectRevert(Errors.AccountRegistry__InvalidBn254Key.selector);
+    registry.updateUserBn254Key(key);
+  }
+
+  function test_updateBn254Key_revertsOnInfinity() public {
+    _expectInvalidBn254Key(AccountRegistry.G2Point(0, 0, 0, 0));
+  }
+
+  function test_updateBn254Key_revertsOnNonCanonicalCoordinate() public {
+    AccountRegistry.G2Point memory key = _g2Generator();
+    key.yIm += BN254_P;
+    _expectInvalidBn254Key(key);
+  }
+
+  // Swapped (real-first) coefficients do not name a point on the twist.
+  function test_updateBn254Key_revertsOnSwappedCoefficients() public {
+    _expectInvalidBn254Key(AccountRegistry.G2Point(BN254_G2_X_RE, BN254_G2_X_IM, BN254_G2_Y_RE, BN254_G2_Y_IM));
+  }
+
+  function test_updateBn254Key_revertsOnOffTwistPoint() public {
+    _expectInvalidBn254Key(AccountRegistry.G2Point(1, 2, 3, 4));
+  }
+
+  function test_updateBn254Key_revertsOnWrongSubgroupPoint() public {
+    _expectInvalidBn254Key(
+      AccountRegistry.G2Point(WRONG_SUBGROUP_X_IM, WRONG_SUBGROUP_X_RE, WRONG_SUBGROUP_Y_IM, WRONG_SUBGROUP_Y_RE)
+    );
+  }
+
   function test_updateUserResolverOperator_updatesStateAndEmits() public {
     address newResolverOperator = makeAddr("newResolverOperator");
 

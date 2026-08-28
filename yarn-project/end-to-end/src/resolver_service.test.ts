@@ -165,6 +165,7 @@ describe('resolver service e2e', () => {
       domainOwner,
       user,
       registryAddress,
+      sipaResolverAddress,
       depositPoolAddress,
       depositFeeStoreAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,

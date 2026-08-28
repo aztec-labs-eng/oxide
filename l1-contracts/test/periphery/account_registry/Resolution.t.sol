@@ -315,6 +315,25 @@ contract ResolutionTest is AccountRegistryTestBase {
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
+  // An operator with a registry record but no circuit key on this module must fail closed.
+  function test_resolveWithProof_revertsWhenOperatorPublicKeyNotSet() public {
+    address bareOperator = makeAddr("bareOperator");
+    vm.prank(bareOperator);
+    registry.updateResolverOperator(_resolverOperatorFixture());
+
+    AccountRegistry.User memory user2 = _userFixture2();
+    user2.resolverOperator = bareOperator;
+    _registerUser(userAddr2, user2);
+
+    // The user-record check precedes the operator-key check, so the public inputs must match user2's record.
+    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
+    resolution.userL2Address = user2.l2Address;
+    bytes memory response = _response(resolution);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__OperatorPublicKeyNotSet.selector, bareOperator));
+    resolver.resolveWithProof(response, abi.encode(NAME_HASH_2));
+  }
+
   // Corrupting a single 128-bit limb must surface as a record mismatch
   function test_resolveWithProof_revertsOnTamperedKeyLimb() public {
     bytes32[] memory inputs = _serialize(_validResolution());
@@ -416,5 +435,57 @@ contract ResolutionTest is AccountRegistryTestBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, tampered, live));
     resolver.resolveWithProof(_response(resolution, tampered), abi.encode(NAME_HASH));
+  }
+}
+
+/// @notice The operator circuit key the module stores itself — an upsert keyed by msg.sender.
+contract OperatorPublicKeyTest is AccountRegistryTestBase {
+  function test_updateOperatorPublicKey_storesKeyKeyedBySenderAndEmits() public {
+    AccountRegistry.K1Point memory key =
+      AccountRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+
+    vm.expectEmit(address(resolver));
+    emit Resolver.OperatorPublicKeyUpdated(resolverOperatorAddr, key);
+    vm.prank(resolverOperatorAddr);
+    resolver.updateOperatorPublicKey(key);
+
+    (uint256 x, uint256 y) = resolver.operatorPublicKeys(resolverOperatorAddr);
+    assertEq(x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
+    assertEq(y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+
+    // Keys are keyed strictly by msg.sender; other addresses are untouched.
+    (uint256 otherX,) = resolver.operatorPublicKeys(makeAddr("other"));
+    assertEq(otherX, 0);
+  }
+
+  function test_updateOperatorPublicKey_replacesKey() public {
+    vm.startPrank(resolverOperatorAddr);
+    resolver.updateOperatorPublicKey(
+      AccountRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y)
+    );
+    resolver.updateOperatorPublicKey(AccountRegistry.K1Point(G_X, G_Y));
+    vm.stopPrank();
+
+    (uint256 x,) = resolver.operatorPublicKeys(resolverOperatorAddr);
+    assertEq(x, G_X);
+  }
+
+  // Full coverage of the shared key constraint lives in UserUpdates.t.sol.
+  function _expectInvalidKey(uint256 x, uint256 y) internal {
+    vm.prank(resolverOperatorAddr);
+    vm.expectRevert(Errors.Resolver__InvalidOperatorPublicKey.selector);
+    resolver.updateOperatorPublicKey(AccountRegistry.K1Point(x, y));
+  }
+
+  function test_updateOperatorPublicKey_revertsOnZeroX() public {
+    _expectInvalidKey(0, G_Y);
+  }
+
+  function test_updateOperatorPublicKey_revertsOnXAtGroupOrder() public {
+    _expectInvalidKey(SECP256K1_N, G_Y);
+  }
+
+  function test_updateOperatorPublicKey_revertsOnOffCurvePoint() public {
+    _expectInvalidKey(5, G_Y);
   }
 }

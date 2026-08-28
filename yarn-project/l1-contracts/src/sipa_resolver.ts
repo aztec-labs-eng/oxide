@@ -2,6 +2,7 @@ import {
   type Address,
   type Hex,
   type PublicClient,
+  type WalletClient,
   decodeAbiParameters,
   encodeFunctionData,
   parseAbi,
@@ -10,6 +11,7 @@ import {
 } from 'viem';
 import { namehash, packetToBytes } from 'viem/ens';
 
+import type { K1PointArg } from './account_registry.js';
 import { SIPAResolverAbi } from './artifacts.js';
 
 // CCIP resolution targets a Resolver module, not the AccountRegistry. Discover the module with
@@ -58,4 +60,36 @@ export async function resolveWithProof(
     functionName: 'resolveWithProof',
     args: [response, extraData],
   } as any)) as Hex;
+}
+
+/// Create or replace the caller's circuit key on a Resolver module — the secp256k1 point `resolveWithProof` binds
+/// the proof's resolver key to. Module-local state, so an operator must set it on every module it serves.
+export async function updateOperatorPublicKey(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  sipaResolver: Address,
+  publicKey: K1PointArg,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: sipaResolver,
+    abi: SIPAResolverAbi,
+    functionName: 'updateOperatorPublicKey',
+    args: [publicKey],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// The operator circuit key stored on a Resolver module; `{x: 0, y: 0}` when unset.
+export async function readOperatorPublicKey(
+  publicClient: PublicClient,
+  sipaResolver: Address,
+  operator: Address,
+): Promise<K1PointArg> {
+  const [x, y] = (await publicClient.readContract({
+    address: sipaResolver,
+    abi: SIPAResolverAbi,
+    functionName: 'operatorPublicKeys',
+    args: [operator],
+  } as any)) as [bigint, bigint];
+  return { x, y };
 }

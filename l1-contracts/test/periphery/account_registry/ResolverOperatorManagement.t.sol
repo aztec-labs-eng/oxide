@@ -19,8 +19,12 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
     assertEq(stored.oxidePortal, address(depositPool));
     assertEq(address(stored.depositFeeStore), address(depositFeeStore));
-    assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
-    assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+    assertEq(stored.bn254KeyG1.x, OPERATOR_BN254_G1_X);
+    assertEq(stored.bn254KeyG1.y, OPERATOR_BN254_G1_Y);
+    assertEq(stored.bn254KeyG2.xIm, OPERATOR_BN254_G2_X_IM);
+    assertEq(stored.bn254KeyG2.xRe, OPERATOR_BN254_G2_X_RE);
+    assertEq(stored.bn254KeyG2.yIm, OPERATOR_BN254_G2_Y_IM);
+    assertEq(stored.bn254KeyG2.yRe, OPERATOR_BN254_G2_Y_RE);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
 
     // Records are keyed strictly by msg.sender; other addresses are untouched.
@@ -58,7 +62,9 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
     updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION + 1));
     updated.depositFeeStore = new DepositFeeStore();
-    updated.publicKey = AccountRegistry.K1Point(G_X, G_Y);
+    // The scalar-1 key pair: A1 = g1 = (1, 2), A2 = g2.
+    updated.bn254KeyG1 = AccountRegistry.G1Point(1, 2);
+    updated.bn254KeyG2 = _g2Generator();
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.ResolverOperatorUpdated(resolverOperatorAddr, updated);
@@ -71,8 +77,10 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     assertEq(stored.l2Address, updated.l2Address);
     assertEq(stored.oxidePortal, updated.oxidePortal);
     assertEq(address(stored.depositFeeStore), address(updated.depositFeeStore));
-    assertEq(stored.publicKey.x, updated.publicKey.x);
-    assertEq(stored.publicKey.y, updated.publicKey.y);
+    assertEq(stored.bn254KeyG1.x, updated.bn254KeyG1.x);
+    assertEq(stored.bn254KeyG1.y, updated.bn254KeyG1.y);
+    assertEq(stored.bn254KeyG2.xIm, updated.bn254KeyG2.xIm);
+    assertEq(stored.bn254KeyG2.yRe, updated.bn254KeyG2.yRe);
   }
 
   function test_updateResolverOperator_revertsOnEmptyURL() public {
@@ -84,15 +92,69 @@ contract ResolverOperatorManagementTest is AccountRegistryTestBase {
     registry.updateResolverOperator(resolverOperator);
   }
 
-  // Full coverage of the public-key constraint lives in UserUpdates.t.sol; resolver-operator records share the same
-  // validator.
-  function test_updateResolverOperator_revertsOnOffCurvePublicKey() public {
-    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
-    resolverOperator.publicKey = AccountRegistry.K1Point(5, G_Y);
+  // ---------------------------------------------------------------------------
+  // BN254 key-pair validation
+  // ---------------------------------------------------------------------------
 
+  function _expectInvalidBn254(AccountRegistry.ResolverOperator memory resolverOperator, bytes4 err) internal {
     vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountRegistry__InvalidPublicKey.selector);
+    vm.expectRevert(err);
     registry.updateResolverOperator(resolverOperator);
+  }
+
+  function test_updateResolverOperator_revertsOnInfinityG1Key() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG1 = AccountRegistry.G1Point(0, 0);
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_updateResolverOperator_revertsOnInfinityG2Key() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG2 = AccountRegistry.G2Point(0, 0, 0, 0);
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  // A double infinity would pass the pairing product check (1 * 1 = 1); the explicit infinity check must catch it.
+  function test_updateResolverOperator_revertsOnBothKeysAtInfinity() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG1 = AccountRegistry.G1Point(0, 0);
+    resolverOperator.bn254KeyG2 = AccountRegistry.G2Point(0, 0, 0, 0);
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_updateResolverOperator_revertsOnOffCurveG1Key() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG1 = AccountRegistry.G1Point(1, 3);
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_updateResolverOperator_revertsOnNonCanonicalG2Coordinate() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG2.xRe += BN254_P;
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  // The G2 coefficients in swapped (real-first) order do not name a point on the twist.
+  function test_updateResolverOperator_revertsOnSwappedG2Coefficients() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG2 = AccountRegistry.G2Point(
+      OPERATOR_BN254_G2_X_RE, OPERATOR_BN254_G2_X_IM, OPERATOR_BN254_G2_Y_RE, OPERATOR_BN254_G2_Y_IM
+    );
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  function test_updateResolverOperator_revertsOnWrongSubgroupG2Key() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG2 =
+      AccountRegistry.G2Point(WRONG_SUBGROUP_X_IM, WRONG_SUBGROUP_X_RE, WRONG_SUBGROUP_Y_IM, WRONG_SUBGROUP_Y_RE);
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__InvalidBn254Key.selector);
+  }
+
+  // Valid points, different scalars: A1 = [42]g1 with A2 = [1]g2.
+  function test_updateResolverOperator_revertsOnKeyScalarMismatch() public {
+    AccountRegistry.ResolverOperator memory resolverOperator = _resolverOperatorFixture();
+    resolverOperator.bn254KeyG2 = _g2Generator();
+    _expectInvalidBn254(resolverOperator, Errors.AccountRegistry__Bn254KeyMismatch.selector);
   }
 
   function test_updateResolverOperator_revertsOnEmptyOxidePortal() public {

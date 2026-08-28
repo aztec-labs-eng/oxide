@@ -12,12 +12,13 @@ import {SIPAFactory} from "./SIPAFactory.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice The swappable, stateless CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the
-/// resolver circuit or to resolution policy lives here, reading records off the permanent `AccountRegistry` and
-/// deriving SIPA addresses through the permanent `SIPAFactory`. A circuit change is: deploy a new verifier + a new
-/// `Resolver`, then one `AccountRegistry.updateResolver` call from the owner. This is the on-chain resolver
-/// contract in ENS terms; the registry's `ResolverOperator` record names the entity that operates the off-chain
-/// resolver service (the CCIP gateway).
+/// @notice The swappable CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the resolver circuit
+/// or to resolution policy lives here, reading records off the permanent `AccountRegistry` and deriving SIPA
+/// addresses through the permanent `SIPAFactory`. A circuit change is: deploy a new verifier + a new `Resolver`,
+/// then one `AccountRegistry.updateResolver` call from the owner. This is the on-chain resolver contract in ENS
+/// terms; the registry's `ResolverOperator` record names the entity that operates the off-chain resolver service
+/// (the CCIP gateway). Its only state is `operatorPublicKeys`, the circuit-era operator key held here so the
+/// registry keeps the final (SIPA v2) key shape.
 contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
   // Errors
@@ -43,6 +44,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
 
   uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
+  uint256 private constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
   struct ResolutionPublicInputs {
@@ -61,12 +63,18 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   AccountRegistry public immutable REGISTRY;
   SIPAFactory public immutable SIPA_FACTORY;
   IVerifier public immutable VERIFIER;
+
+  /// @notice The operator's circuit key: the secp256k1 point `resolveWithProof` binds the proof's resolver key to.
+  /// @dev Lives here and not in the registry because only this module's circuit uses it; dies with the module.
+  mapping(address => AccountRegistry.K1Point) public operatorPublicKeys;
   /// @dev The deposit-intent implementation a CCIP resolution derives against; pinned from the factory at
   ///      construction (both are deployment constants).
   address public immutable DEPOSIT_SIPA_IMPLEMENTATION;
   /// @dev The registration-intent implementation; pinned from the factory so `isSIPA` blesses registration clones
   ///      alongside deposit clones.
   address public immutable REGISTRATION_SIPA_IMPLEMENTATION;
+
+  event OperatorPublicKeyUpdated(address indexed operator, AccountRegistry.K1Point publicKey);
 
   constructor(AccountRegistry _registry, SIPAFactory _sipaFactory, IVerifier _verifier) {
     REGISTRY = _registry;
@@ -78,6 +86,32 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
     return interfaceID == type(IExtendedResolver).interfaceId || super.supportsInterface(interfaceID);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Operator circuit key
+  // ---------------------------------------------------------------------------
+
+  /// @notice Creates or replaces the caller's circuit key — an upsert keyed by msg.sender, like the registry's
+  ///         operator record. Resolution fails for an operator that has not set it.
+  function updateOperatorPublicKey(AccountRegistry.K1Point calldata publicKey) external {
+    _isValidOperatorPublicKey(publicKey);
+    operatorPublicKeys[msg.sender] = publicKey;
+    emit OperatorPublicKeyUpdated(msg.sender, publicKey);
+  }
+
+  /// @dev Mirror of `AccountRegistry._isValidPublicKey`, which no longer covers operator keys.
+  function _isValidOperatorPublicKey(AccountRegistry.K1Point memory pk) internal pure {
+    if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
+      revert Errors.Resolver__InvalidOperatorPublicKey();
+    }
+
+    // On-curve check `y^2 == x^3 + 7`.
+    uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
+    uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
+    uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);
+    uint256 ySquared = mulmod(pk.y, pk.y, SECP256K1_P);
+    if (ySquared != xCubedPlus7) revert Errors.Resolver__InvalidOperatorPublicKey();
   }
 
   // ---------------------------------------------------------------------------
@@ -181,11 +215,14 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
       revert Errors.Resolver__StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
     }
 
-    // Values used as public inputs must match the ones stored in the registry.
+    // Values used as public inputs must match the stored records: the user record in the registry, the operator's
+    // circuit key in this module.
     if (!_samePoint(resolution.userPublicKey, user.publicKey) || resolution.userL2Address != user.l2Address) {
       revert Errors.Resolver__UserRecordMismatch();
     }
-    if (!_samePoint(resolution.resolverPublicKey, resolverOperator.publicKey)) {
+    AccountRegistry.K1Point memory operatorPublicKey = operatorPublicKeys[user.resolverOperator];
+    if (operatorPublicKey.x == 0) revert Errors.Resolver__OperatorPublicKeyNotSet(user.resolverOperator);
+    if (!_samePoint(resolution.resolverPublicKey, operatorPublicKey)) {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
@@ -233,6 +270,8 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @notice Derives the SIPA recovery address `address(pk + salt * G)` for the cost of a single `ecrecover`
   ///         precompile call, via the "ecrecover-as-ecmul" trick:
   ///         https://ethresear.ch/t/you-can-kinda-abuse-ecrecover-to-do-ecmul-in-secp256k1-today/2384
+  ///         TODO(benesjan): the recovery kit must keep this v1 salt derivation for SIPAs this module minted, even
+  ///         after the SIPA v2 cutover.
   /// @dev `ecrecover(z, v, r, s)` returns `address(r^-1 * (s*R - z*G))` where `R` is the curve point with
   ///      x-coordinate `r` and y-parity given by `v`. Passing `r = s = pk.x` and `v = 27 + (pk.y & 1)` makes
   ///      `R = pk`, and `z = -salt*pk.x mod N` collapses the expression to

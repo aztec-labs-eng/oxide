@@ -404,6 +404,11 @@ export class DeploymentEnvState {
   resolverCircuitKey(): Promise<string> {
     return this.requireHexKey('resolver-circuit-key');
   }
+  /** BN254 scalar behind the operator's registry key pair (A1, A2) — the SIPA v2 shared-secret key. Registered at
+   * signup; the v2 resolver service will hold it once the DLEQ flow ships. */
+  resolverBn254Key(): Promise<string> {
+    return this.requireHexKey('resolver-bn254-key');
+  }
   bundlerKey(): Promise<string> {
     return this.requireHexKey('bundler-key');
   }

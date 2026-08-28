@@ -84,6 +84,7 @@ describe('name resolution', () => {
       domainOwner,
       user,
       registryAddress,
+      sipaResolverAddress,
       depositPoolAddress,
       depositFeeStoreAddress,
       resolverUrl: RESOLVER_URL,

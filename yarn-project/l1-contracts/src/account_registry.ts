@@ -12,11 +12,17 @@ import { AccountRegistryAbi } from './artifacts.js';
 import { encodeUserRecord } from './intent.js';
 
 export type K1PointArg = { x: bigint; y: bigint };
+export type G1PointArg = { x: bigint; y: bigint };
+/** A BN254 G2 point in EIP-197 coefficient order: each Fp2 coordinate carries its imaginary part before its real
+ *  part. */
+export type G2PointArg = { xIm: bigint; xRe: bigint; yIm: bigint; yRe: bigint };
 export type UserArg = {
   nameHash: Hex;
   l2Address: Hex;
   rollupVersion: bigint;
   publicKey: K1PointArg;
+  /** "B2", pairs with the SIPA v2 shared-secret derivation; required and validated on-chain. */
+  bn254Key: G2PointArg;
   /** Which gateway operator serves this user (keys the ResolverOperator record). */
   resolverOperator: Address;
   /** Which resolution module resolves this user; ignored at registration (leave zero) — the registry stamps the
@@ -28,8 +34,11 @@ export type DomainAuthArg = {
   deadline: bigint;
   signature: Hex;
 };
+/** Both BN254 keys must carry one scalar (`e(A1, g2) = e(g1, A2)`, checked at every write). The v1 circuit's
+ *  secp256k1 key is not part of this record; it lives on the v1 `Resolver` module (`updateOperatorPublicKey`). */
 export type ResolverOperatorArg = {
-  publicKey: K1PointArg;
+  bn254KeyG1: G1PointArg;
+  bn254KeyG2: G2PointArg;
   l2Address: Hex;
   url: string;
   oxidePortal: Address;
@@ -100,6 +109,14 @@ export function encodeUpdateUserPublicKey(publicKey: K1PointArg): Hex {
   });
 }
 
+export function encodeUpdateUserBn254Key(bn254Key: G2PointArg): Hex {
+  return encodeFunctionData({
+    abi: AccountRegistryAbi as any,
+    functionName: 'updateUserBn254Key',
+    args: [bn254Key],
+  });
+}
+
 export function encodeUpdateUserResolverOperator(resolverOperator: Address): Hex {
   return encodeFunctionData({
     abi: AccountRegistryAbi as any,
@@ -149,13 +166,13 @@ export async function readResolverOperator(
   accountRegistry: Address,
   resolverOperator: Address,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, l2Address, url, oxidePortal, depositFeeStore] = (await publicClient.readContract({
+  const [bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal, depositFeeStore] = (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'resolverOperators',
     args: [resolverOperator],
-  } as any)) as [K1PointArg, Hex, string, Address, Address];
-  return { publicKey, l2Address, url, oxidePortal, depositFeeStore };
+  } as any)) as [G1PointArg, G2PointArg, Hex, string, Address, Address];
+  return { bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal, depositFeeStore };
 }
 
 /// Create or replace the caller's resolver-operator record — an upsert keyed by msg.sender. Discovery is via
