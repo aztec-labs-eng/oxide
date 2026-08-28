@@ -1,12 +1,12 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
+import { type SanctionsList, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Address } from 'viem';
 
 import type { KnownSIPA, StateStore } from '../state/types.js';
-import { UnscreenableSipaError, createSipaScreener } from './sipa_screening.js';
+import { createSipaScreener } from './sipa_screening.js';
 
 const TOKEN = EthAddress.random();
 const SIPA = EthAddress.random();

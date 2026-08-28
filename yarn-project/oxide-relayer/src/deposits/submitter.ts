@@ -6,7 +6,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
-import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
+import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import {
   type ChainlinkPriceOracle,
@@ -30,7 +30,6 @@ import {
   evaluateProfit,
 } from './profitability.js';
 import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
-import { UnscreenableSipaError } from './sipa_screening.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
 /** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */

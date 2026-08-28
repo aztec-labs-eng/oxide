@@ -5,7 +5,7 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
-import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
+import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -20,7 +20,6 @@ import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { UnscreenableSipaError } from './sipa_screening.js';
 import { DepositSweepSubmitter } from './submitter.js';
 
 const TOKEN = EthAddress.random();

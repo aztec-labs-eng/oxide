@@ -7,6 +7,7 @@ import {
   type SanctionsList,
   SanctionsListScreener,
   type SipaScreener,
+  UnscreenableSipaError,
   scanFundersInRange,
 } from '@oxide/watcher-lib/sanctions';
 
@@ -14,22 +15,6 @@ import type { StateStore } from '../state/types.js';
 
 /** Blocks held below the tip before a screened range is recorded, so a reorg cannot strand a transfer above it. */
 const REORG_HOLDBACK = DEFAULT_MAX_REORG_DEPTH;
-
-/**
- * Thrown when the screen cannot account for the balance a sweep would move. The sweep defers rather than
- * proceeding on an unscreened funder: either the SIPA has no `discoveryL1Block` to anchor the scan to, or the scan
- * found no funder at all for a SIPA that holds tokens, which means the funding transfer is older than the
- * anchored start of the window.
- */
-export class UnscreenableSipaError extends Error {
-  constructor(
-    readonly sipa: EthAddress,
-    reason: string,
-  ) {
-    super(`SIPA ${sipa.toString()} cannot have its funders screened: ${reason}`);
-    this.name = 'UnscreenableSipaError';
-  }
-}
 
 export interface SipaScreeningOptions {
   sanctionsList: SanctionsList;
@@ -99,7 +84,6 @@ async function findFunders(options: SipaScreeningOptions, sipa: EthAddress): Pro
       fromBlock,
       toBlock,
       blocksPerQuery: options.logScanWindow,
-      maxBlocks: toBlock - fromBlock + 1n,
     });
     // Recorded before the cursor moves: a crash between the two re-reads the range instead of skipping it.
     await options.store.recordSIPAFunders(sipa, scanned);
