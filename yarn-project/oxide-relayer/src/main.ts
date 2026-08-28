@@ -5,7 +5,12 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 import { initTelemetry } from '@oxide/telemetry';
 
-import { ChainlinkPriceOracle, type QueuedL1TxUtils, createQueuedL1TxUtils } from '@atlatl/atlatl-js';
+import {
+  ChainlinkPriceOracle,
+  type L1SubmissionBatcher,
+  type RelayerL1TxUtils,
+  createRelayerL1TxUtils,
+} from '@atlatl/atlatl-js';
 import { erc20Abi } from 'viem';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
@@ -21,6 +26,7 @@ import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { assertNotFlashbots } from './l1_submission_rpc.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { startProverClaimCollector } from './prover/start_prover_claim_collector.js';
+import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
 import { createRelayerSubmission } from './relayer_submission.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
@@ -52,7 +58,8 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
 
   let signer: LoadedSigner | undefined;
-  let l1TxUtils: QueuedL1TxUtils | undefined;
+  let l1TxUtils: RelayerL1TxUtils | undefined;
+  let l1SubmissionBatcher: RelayerL1SubmissionBatcher | undefined;
   // Unset on a chain with no Protect endpoint, where submission shares the read RPC and there is no split.
   let submissionHost: string | undefined;
   if (!config.disableSubmission) {
@@ -65,7 +72,11 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       chain: publicClient.chain,
     });
     submissionHost = submission.submissionHost;
-    l1TxUtils = createQueuedL1TxUtils(submission.client, submission.txUtilsConfig);
+    l1TxUtils = createRelayerL1TxUtils(submission.client, submission.txUtilsConfig, submission.protectTxStatusUrl);
+    l1SubmissionBatcher = new RelayerL1SubmissionBatcher({
+      l1TxUtils,
+      blockWindow: config.flashbotsBlockRange,
+    });
   }
 
   const deployment = relayerDeploymentFromConfig(manifest.publicConfig, chainId, config.modes);
@@ -132,18 +143,37 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
           publicClient,
           chainId,
           l1TxUtils,
+          l1SubmissionBatcher,
           priceOracle,
           telemetry,
         )
       : undefined;
 
     const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(config, manifest.publicConfig, state, node, l1TxUtils, priceOracle, telemetry)
+      ? startL1OperationRelayer(
+          config,
+          manifest.publicConfig,
+          state,
+          node,
+          l1TxUtils,
+          l1SubmissionBatcher,
+          priceOracle,
+          telemetry,
+        )
       : undefined;
 
     const withdrawals =
-      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
-        ? await startWithdrawalProcessor(config, manifest.publicConfig, state, l1TxUtils, node, priceOracle, telemetry)
+      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher
+        ? await startWithdrawalProcessor(
+            config,
+            manifest.publicConfig,
+            state,
+            l1TxUtils,
+            l1SubmissionBatcher,
+            node,
+            priceOracle,
+            telemetry,
+          )
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
@@ -155,8 +185,8 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         : undefined;
 
     const proverClaims =
-      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils
-        ? await startProverClaimCollector(config, manifest.publicConfig, l1TxUtils, priceOracle)
+      config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher
+        ? await startProverClaimCollector(config, manifest.publicConfig, l1TxUtils, l1SubmissionBatcher, priceOracle)
         : undefined;
     if (config.modes.includes('epoch-proofs') && config.disableSubmission) {
       console.log(
@@ -170,22 +200,24 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     }
 
     const fpcFunding =
-      config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils
-        ? startFpcFunderCaller(config, manifest.publicConfig, l1TxUtils, priceOracle)
+      config.modes.includes('fpc-funding') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher
+        ? startFpcFunderCaller(config, manifest.publicConfig, l1TxUtils, l1SubmissionBatcher, priceOracle)
         : undefined;
     if (config.modes.includes('fpc-funding') && config.disableSubmission) {
       console.log('fpc-funding mode is enabled but submission is disabled; FPC funder caller will not start.');
     }
 
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([
-      deposits?.stop(),
-      l1Operations?.stop(),
-      withdrawals?.stop(),
-      earlyProofs?.stop(),
-      proverClaims?.stop(),
-      fpcFunding?.stop(),
-    ]);
+    const stopPromises = [
+      deposits?.stop() ?? Promise.resolve(),
+      l1Operations?.stop() ?? Promise.resolve(),
+      withdrawals?.stop() ?? Promise.resolve(),
+      earlyProofs?.stop() ?? Promise.resolve(),
+      proverClaims?.stop() ?? Promise.resolve(),
+      fpcFunding?.stop() ?? Promise.resolve(),
+    ];
+    await l1SubmissionBatcher?.stop();
+    await Promise.all(stopPromises);
   } finally {
     // stop() with a timeout so shutdown does not hang if the exporter stalls.
     await Promise.race([
@@ -267,7 +299,8 @@ async function startDepositRelayer(
   node: AztecNode,
   publicClient: ViemPublicClient,
   chainId: bigint,
-  l1TxUtils: QueuedL1TxUtils | undefined,
+  l1TxUtils: RelayerL1TxUtils | undefined,
+  l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
 ): Promise<DepositRelayer> {
@@ -278,6 +311,7 @@ async function startDepositRelayer(
     node,
     publicClient,
     l1TxUtils,
+    l1SubmissionBatcher,
     store: state,
     registry,
     sipaFactory: publicConfig.sipaFactory,
@@ -304,7 +338,8 @@ function startL1OperationRelayer(
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
-  l1TxUtils: QueuedL1TxUtils | undefined,
+  l1TxUtils: RelayerL1TxUtils | undefined,
+  l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
 ): L1OperationRelayer {
@@ -316,6 +351,7 @@ function startL1OperationRelayer(
     l1OperationsSubmission: config.l1OperationsSubmission,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
+    l1SubmissionBatcher,
     priceOracle,
     allowUnprofitable: config.allowUnprofitable,
     telemetry,
@@ -328,13 +364,15 @@ function startL1OperationRelayer(
 function startFpcFunderCaller(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
-  l1TxUtils: QueuedL1TxUtils,
+  l1TxUtils: RelayerL1TxUtils,
+  l1SubmissionBatcher: L1SubmissionBatcher,
   priceOracle: ChainlinkPriceOracle,
 ): FpcFunderCaller {
   const caller = FpcFunderCaller.create({
     fpcFunder: publicConfig.fpcFunder,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
+    l1SubmissionBatcher,
     priceOracle,
     allowUnprofitable: config.allowUnprofitable,
     pollIntervalMs: config.fpcFundingPollIntervalMs,

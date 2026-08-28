@@ -4,7 +4,20 @@ export {
   type ChainlinkPriceOracleOptions,
   priceFeedForChainId,
 } from './chainlink_price_oracle.js';
-export { QueuedL1TxUtils, createQueuedL1TxUtils } from './queued_l1_tx_utils.js';
+export {
+  RelayerL1TxUtils,
+  createRelayerL1TxUtils,
+  type ProtectTxStatus,
+  type RelayerL1TxUtilsOptions,
+  type SentL1Tx,
+} from './relayer_l1_tx_utils.js';
+export {
+  enqueueL1Submission,
+  L1SubmissionType,
+  type L1Submission,
+  type L1SubmissionBatcher,
+  type L1SubmissionBatchSender,
+} from './l1_submission_batcher.js';
 export { ProfitablePartialEpochPolicy } from './profitable_partial_epoch_policy/index.js';
 export { ProverClaimRewardCollector } from './prover_claim_reward_collector/index.js';
 export { WithdrawalProcessor } from './withdrawal_processor/index.js';

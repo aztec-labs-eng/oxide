@@ -1,12 +1,21 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import {
+  type ChainlinkPriceOracle,
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  type RelayerL1TxUtils,
+  type SentL1Tx,
+  enqueueL1Submission,
+} from '@atlatl/atlatl-js';
 import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
@@ -19,7 +28,7 @@ import {
   estimateDepositReward,
   evaluateProfit,
 } from './profitability.js';
-import type { ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
 /** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
@@ -38,7 +47,8 @@ const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
@@ -68,6 +78,21 @@ export interface SweepRunSummary {
   deferred: number;
 }
 
+interface PreparedSweep {
+  target: PendingSIPASweep;
+  known: KnownSIPA;
+  call: SweepCall;
+  gasLimit: bigint;
+  gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+  balance: bigint;
+  deployed: boolean;
+}
+
+interface BroadcastSweep {
+  monitor: Promise<void>;
+  pending: boolean;
+}
+
 /**
  * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
  * SIPAs go through Multicall3; deployed ones are swept directly.
@@ -75,6 +100,8 @@ export interface SweepRunSummary {
 export class DepositSweepSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
+  private readonly backgroundSummary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
+  private retryNextBatch = false;
 
   constructor(private readonly deps: DepositSweepSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:deposit-submitter');
@@ -82,7 +109,17 @@ export class DepositSweepSubmitter {
   }
 
   async runOnce(): Promise<SweepRunSummary> {
-    const summary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
+    const retry = this.retryNextBatch;
+    this.retryNextBatch = false;
+    return await enqueueL1Submission(this.deps.l1SubmissionBatcher, this.deps.l1TxUtils, {
+      kind: L1SubmissionType.SipaSweep,
+      retry,
+      submit: sender => this.runBatch(sender),
+    });
+  }
+
+  private async runBatch(sender: L1SubmissionBatchSender): Promise<SweepRunSummary> {
+    const summary = this.drainBackgroundSummary();
     const due = await this.deps.store.listPendingSIPASweeps({ dueAt: this.now() });
     if (due.length === 0) {
       return summary;
@@ -94,17 +131,41 @@ export class DepositSweepSubmitter {
     });
 
     const pools = await this.deps.resolverReader.inScopePools();
+    const prepared: PreparedSweep[] = [];
+    const batchSize = this.deps.config.batchSize;
     for (const target of due) {
-      await this.processTarget(target, pools, summary);
+      if (prepared.length >= batchSize) {
+        break;
+      }
+      const sweep = await this.prepareTarget(target, pools, summary);
+      if (sweep) {
+        prepared.push(sweep);
+      }
     }
+    if (prepared.length === 0) {
+      return summary;
+    }
+
+    const broadcasts = prepared.map(sweep => this.broadcast(sender, sweep, summary));
+    const results = (await Promise.all(broadcasts)).filter((result): result is BroadcastSweep => result !== undefined);
+    await Promise.all(results.filter(result => !result.pending).map(result => result.monitor));
     return summary;
   }
 
-  private async processTarget(
+  private drainBackgroundSummary(): SweepRunSummary {
+    const summary = { ...this.backgroundSummary };
+    this.backgroundSummary.confirmed = 0;
+    this.backgroundSummary.submitted = 0;
+    this.backgroundSummary.deleted = 0;
+    this.backgroundSummary.deferred = 0;
+    return summary;
+  }
+
+  private async prepareTarget(
     target: PendingSIPASweep,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    pools: ResolverPoolSet,
     summary: SweepRunSummary,
-  ): Promise<void> {
+  ): Promise<PreparedSweep | undefined> {
     const known = await this.deps.store.getKnownSIPA(target.sipa);
     if (!known) {
       this.log.warn('Dropping sweep target with no known SIPA metadata', {
@@ -297,26 +358,18 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    await this.broadcast(target, known, call, gasLimit, gasPrice, summary, balance, deployed);
+    return { target, known, call, gasLimit, gasPrice, balance, deployed };
   }
 
   private async broadcast(
-    target: PendingSIPASweep,
-    known: KnownSIPA,
-    call: SweepCall,
-    gasLimit: bigint,
-    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+    sender: L1SubmissionBatchSender,
+    prepared: PreparedSweep,
     summary: SweepRunSummary,
-    balance: bigint,
-    deployed: boolean,
-  ): Promise<void> {
-    let sent: Awaited<ReturnType<QueuedL1TxUtils['sendTransactionWithGasPrice']>>;
+  ): Promise<BroadcastSweep | undefined> {
+    const { target, call, gasLimit, gasPrice, balance, deployed } = prepared;
+    let sent: SentL1Tx;
     try {
-      sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
-        { to: call.to, data: call.data },
-        { gasLimit },
-        gasPrice,
-      );
+      sent = await sender.sendTransactionWithGasPrice({ to: call.to, data: call.data }, { gasLimit }, gasPrice);
     } catch (err) {
       this.log.warn('Sweep broadcast failed; deferring', {
         event: 'deposit_sweep_deferred',
@@ -342,8 +395,21 @@ export class DepositSweepSubmitter {
     });
     summary.submitted++;
     this.deps.telemetry?.sweepOutcome('submitted');
+    const pendingMarker = Symbol('pending');
+    let pending = false;
+    try {
+      pending = (await Promise.race([settled, Promise.resolve(pendingMarker)])) === pendingMarker;
+    } catch {
+      // An already rejected monitor is terminal and must be processed before this run returns.
+    }
+    const monitor = this.monitorBroadcast(sent, prepared, pending ? this.backgroundSummary : summary);
+    return { monitor, pending };
+  }
 
-    let receipt: Awaited<typeof settled>;
+  private async monitorBroadcast(sent: SentL1Tx, prepared: PreparedSweep, summary: SweepRunSummary): Promise<void> {
+    const { target, known } = prepared;
+    const { txHash, state, settled } = sent;
+    let receipt: TransactionReceipt;
     try {
       receipt = await settled;
     } catch (err) {
@@ -358,7 +424,11 @@ export class DepositSweepSubmitter {
       });
       // An expired tx died for free in the private relay, so no gas is spent to record here.
       this.deps.telemetry?.sweepOutcome('failed');
-      await this.defer(target, undefined, summary, { countDeferred: false });
+      this.retryNextBatch = true;
+      await this.defer(target, undefined, summary, {
+        countDeferred: false,
+        backoffMs: err instanceof TimeoutError ? 0 : undefined,
+      });
       return;
     }
     if (receipt.status !== 'success') {
@@ -372,7 +442,10 @@ export class DepositSweepSubmitter {
       });
       this.deps.telemetry?.gasSpentWei('deposit_sweep', receipt.gasUsed * receipt.effectiveGasPrice);
       this.deps.telemetry?.sweepOutcome('failed');
-      await this.defer(target, undefined, summary, { countDeferred: false });
+      await this.defer(target, undefined, summary, {
+        countDeferred: false,
+        backoffMs: 0,
+      });
       return;
     }
 
@@ -484,14 +557,14 @@ export class DepositSweepSubmitter {
     target: PendingSIPASweep,
     reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
-    opts: { countDeferred?: boolean } = {},
+    opts: { countDeferred?: boolean; backoffMs?: number } = {},
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingSIPASweepRetry(
       { sipa: target.sipa, token: target.token },
       {
         lastCheckedAt: now,
-        nextCheckAt: new Date(now.getTime() + this.deps.config.retryBackoffMs),
+        nextCheckAt: new Date(now.getTime() + (opts.backoffMs ?? this.deps.config.retryBackoffMs)),
         lastReason: reason,
       },
     );

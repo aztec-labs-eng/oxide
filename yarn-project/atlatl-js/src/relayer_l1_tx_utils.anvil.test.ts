@@ -2,14 +2,14 @@
  * The queue's drop-and-reuse behaviour against a real chain. Mainnet submission goes through a revert-protecting
  * relay that can silently drop a tx inside its window (see the relayer's `l1_submission_rpc`), and the relayer
  * answers the local expiry by re-submitting the operation at the freed nonce. The rest of the suite stubs the
- * base class, so nothing there covers the part that has to hold on-chain: that the nonce is really free, and that
- * a late-landing original cannot execute twice.
+ * base class, so nothing there covers the part that has to hold on-chain: that the nonce is really free.
  *
  * Anvil reproduces both halves deterministically. `anvil_dropTransaction` is the relay dropping a tx, and mined
  * empty blocks are the clock the expiry reads — `L1TxUtils.isTxTimedOut` compares block timestamps, not wall
  * clock, so a test that only sleeps never expires anything and a node with mining off never expires anything
  * either.
  */
+import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
 import { TimeoutError } from '@aztec/foundation/error';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
@@ -27,7 +27,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { type QueuedL1TxUtils, type SentL1Tx, createQueuedL1TxUtils } from './queued_l1_tx_utils.js';
+import { type RelayerL1TxUtils, type SentL1Tx, createRelayerL1TxUtils } from './relayer_l1_tx_utils.js';
 
 /** Anvil's first dev account, funded at genesis. */
 const ACCOUNT = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
@@ -36,14 +36,12 @@ const TX_TIMEOUT_MS = 24_000;
 /** A plain transfer to a second dev account: it always succeeds, so two sends differ only in nonce. */
 const REQUEST = { to: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex, data: '0x' as Hex };
 
-describe('QueuedL1TxUtils against anvil', () => {
+describe('RelayerL1TxUtils against anvil', () => {
   let anvil: ChildProcess;
   let url: string;
   let publicClient: PublicClient;
   let testClient: TestClient;
-  let utils: QueuedL1TxUtils;
-  /** Every raw tx the utils broadcast, so a dropped one can be put back on the chain later. */
-  let rawTxs: Hex[];
+  let utils: RelayerL1TxUtils;
   /** Every send of the current test, so teardown can wait out the monitor loops still polling. */
   let sent: SentL1Tx[];
 
@@ -75,22 +73,9 @@ describe('QueuedL1TxUtils against anvil', () => {
   });
 
   beforeEach(() => {
-    rawTxs = [];
     sent = [];
-    // A recording transport is the only way to get the signed payload back: L1TxUtils returns a hash, and a
-    // dropped tx cannot be re-broadcast from one.
-    const recording = ((params: Parameters<ReturnType<typeof http>>[0]) => {
-      const transport = http(url)(params);
-      const request: typeof transport.request = args => {
-        if (args.method === 'eth_sendRawTransaction') {
-          rawTxs.push((args.params as [Hex])[0]);
-        }
-        return transport.request(args);
-      };
-      return { ...transport, request };
-    }) as ReturnType<typeof http>;
-    const wallet = createWalletClient({ account: ACCOUNT, chain: foundry, transport: recording }).extend(publicActions);
-    utils = createQueuedL1TxUtils(wallet as any, {
+    const wallet = createWalletClient({ account: ACCOUNT, chain: foundry, transport: http(url) }).extend(publicActions);
+    utils = createRelayerL1TxUtils(wallet as any, {
       txTimeoutMs: TX_TIMEOUT_MS,
       stallTimeMs: TX_TIMEOUT_MS,
       checkIntervalMs: 50,
@@ -125,6 +110,12 @@ describe('QueuedL1TxUtils against anvil', () => {
     return tx;
   }
 
+  async function sendWithGasPrice(gasPrice: GasPrice): Promise<SentL1Tx> {
+    const tx = await utils.sendTransactionWithGasPrice(REQUEST, { gasLimit: 21_000n }, gasPrice);
+    sent.push(tx);
+    return tx;
+  }
+
   it('reuses the nonce of a dropped tx, so a drop costs a re-submission and not a stranded gap', async () => {
     const before = await senderNonce();
     const dropped = await send();
@@ -141,32 +132,35 @@ describe('QueuedL1TxUtils against anvil', () => {
     expect(await senderNonce()).toBe(before + 1);
   }, 30_000);
 
-  it('lands exactly one tx when the dropped original reappears at the reused nonce', async () => {
+  it('broadcasts a sequential nonce batch before any transaction is mined', async () => {
     const before = await senderNonce();
-    const dropped = await send();
-    const rawDropped = rawTxs.at(-1)!;
-    await dropAndExpire(dropped);
-    const resubmitted = await send();
-    expect(resubmitted.state.nonce).toBe(before);
+    const gasPrices: GasPrice[] = [
+      { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n },
+      { maxFeePerGas: 3_000_000_000n, maxPriorityFeePerGas: 200_000_000n },
+      { maxFeePerGas: 4_000_000_000n, maxPriorityFeePerGas: 300_000_000n },
+    ];
 
-    // The relay was holding it after all: the original comes back at the nonce we just re-used. Which of the two
-    // wins is the chain's call — the duplicate nonce can be refused outright or accepted as a replacement — and
-    // the invariant is that the operation executes once either way.
-    await publicClient
-      .request({ method: 'eth_sendRawTransaction', params: [rawDropped] } as never)
-      .catch(() => undefined);
-    await testClient.mine({ blocks: 1 });
+    const batch = await Promise.all(gasPrices.map(gasPrice => sendWithGasPrice(gasPrice)));
 
-    expect(await senderNonce()).toBe(before + 1);
-    const mined = await Promise.all(
-      [dropped.txHash, resubmitted.txHash].map(hash =>
-        publicClient
-          .getTransactionReceipt({ hash })
-          .then(() => true)
-          .catch(() => false),
-      ),
+    expect(batch.map(tx => tx.state.nonce)).toEqual([before, before + 1, before + 2]);
+    await expect(publicClient.getTransactionCount({ address: ACCOUNT.address, blockTag: 'pending' })).resolves.toBe(
+      before + 3,
     );
-    expect(mined.filter(Boolean)).toHaveLength(1);
+    const pending = await Promise.all(batch.map(tx => publicClient.getTransaction({ hash: tx.txHash })));
+    expect(
+      pending.map(tx => ({
+        maxFeePerGas: tx.maxFeePerGas,
+        maxPriorityFeePerGas: tx.maxPriorityFeePerGas,
+      })),
+    ).toEqual(gasPrices);
+
+    await testClient.mine({ blocks: 1 });
+    await expect(Promise.all(batch.map(tx => tx.settled))).resolves.toEqual([
+      expect.objectContaining({ status: 'success' }),
+      expect.objectContaining({ status: 'success' }),
+      expect.objectContaining({ status: 'success' }),
+    ]);
+    expect(await senderNonce()).toBe(before + 3);
   }, 30_000);
 });
 

@@ -8,7 +8,8 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
-import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { BatchPublisher, type BatchPublisherOptions } from './batch_publisher.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
@@ -30,7 +31,8 @@ export interface WithdrawalProcessorCreateOptions {
   operationExecutor: EthAddress;
   portals: PortalConfig[];
   priceOracle: ChainlinkPriceOracle;
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   // Batch withdrawals even when the reward does not cover gas. One flag for the whole relayer, not per portal.
   allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
@@ -86,6 +88,7 @@ export class WithdrawalProcessor {
       operationExecutor: options.operationExecutor,
       priceOracle: options.priceOracle,
       l1TxUtils: options.l1TxUtils,
+      l1SubmissionBatcher: options.l1SubmissionBatcher,
       maxRetries,
       allowUnprofitable: options.allowUnprofitable,
       onError: options.onError,
@@ -102,7 +105,7 @@ export class WithdrawalProcessor {
       senderAddress: options.l1TxUtils.getSenderAddress(),
       priceOracle: options.priceOracle,
       // The max fee, not the network price: it is what the publisher's payout floor is denominated in.
-      // TODO(benesjan): A send pinned by another flow on the shared QueuedL1TxUtils can hand back that flow's price.
+      // TODO(benesjan): A send pinned by another flow on the shared RelayerL1TxUtils can hand back that flow's price.
       // The publisher re-quotes at its own price, so a stale read only costs a deferral.
       getEffectiveGasPriceWei: async () => (await options.l1TxUtils.getGasPrice()).maxFeePerGas,
       deferralBackoffMs,

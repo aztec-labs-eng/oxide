@@ -7,8 +7,9 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
+import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
-import { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { Binding } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
@@ -35,7 +36,8 @@ export interface ProverClaimRewardCollectorCreateOptions {
    * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
    * queue and nonces cannot race. Its sender must be `proverId`.
    */
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
   priceOracle: ChainlinkPriceOracle;
@@ -77,6 +79,7 @@ export class ProverClaimRewardCollector {
     this.publisher = new BatchPublisher({
       pool: options.pool,
       l1TxUtils: options.l1TxUtils,
+      l1SubmissionBatcher: options.l1SubmissionBatcher,
       confirmations: options.trackerOptions?.confirmations ?? config.FIRST_PROVER_TRACKER__MIN_CONFIRMATIONS,
       log: this.log,
     });

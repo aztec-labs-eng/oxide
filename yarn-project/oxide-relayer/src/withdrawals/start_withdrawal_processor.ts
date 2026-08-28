@@ -6,7 +6,7 @@ import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -18,7 +18,8 @@ export async function startWithdrawalProcessor(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
-  l1TxUtils: QueuedL1TxUtils,
+  l1TxUtils: RelayerL1TxUtils,
+  l1SubmissionBatcher: L1SubmissionBatcher,
   node: AztecNode,
   priceOracle: ChainlinkPriceOracle,
   telemetry?: RelayerTelemetry,
@@ -49,6 +50,7 @@ export async function startWithdrawalProcessor(
     operationExecutor: publicConfig.operationExecutor,
     teeSigner,
     l1TxUtils,
+    l1SubmissionBatcher,
     priceOracle,
     batchingPolicy: {
       minWithdrawalTip: config.withdrawalMinTip,

@@ -14,7 +14,7 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { type Hex, keccak256 } from 'viem';
 
 import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import type { ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
 import { predictSIPA } from './sipa.js';
 import { type BroadcastSIPA, extractSipaBroadcasts, sipaBroadcastEventSelector } from './sipa_broadcast.js';
 
@@ -95,11 +95,7 @@ export class SIPASyncer {
   }
 
   /** Fetch the broadcast tx and persist every SIPA it carries. */
-  private async processTx(
-    txHash: TxHash,
-    l2BlockNumber: bigint,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
-  ): Promise<number> {
+  private async processTx(txHash: TxHash, l2BlockNumber: bigint, pools: ResolverPoolSet): Promise<number> {
     const l2TxHash = txHash.toString();
     const tx = await this.deps.node.getTxByHash(txHash);
     if (!tx) {
@@ -132,7 +128,7 @@ export class SIPASyncer {
 
   private async persist(
     broadcast: BroadcastSIPA,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    pools: ResolverPoolSet,
     l2BlockNumber: bigint,
     l2TxHash: string,
     index: number,

@@ -7,7 +7,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -24,7 +24,8 @@ export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
   /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
-  l1TxUtils?: QueuedL1TxUtils;
+  l1TxUtils?: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   registry: EthAddress;
   /** SIPAFactory — SIPA address derivation and sweep deploys target it; record reads stay on the registry. */
@@ -129,6 +130,7 @@ export class DepositRelayer {
       submitter = new DepositSweepSubmitter({
         publicClient: config.publicClient,
         l1TxUtils: config.l1TxUtils,
+        l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         resolverReader,
         sipaFactory: config.sipaFactory,

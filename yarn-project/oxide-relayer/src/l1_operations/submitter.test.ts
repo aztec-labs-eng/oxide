@@ -4,7 +4,7 @@ import { TimeoutError } from '@aztec/foundation/error';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -75,7 +75,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
         outcome === 'timeout'
           ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
           : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
-      // Pre-handled branch, like the real QueuedL1TxUtils provides.
+      // Pre-handled branch, like the real RelayerL1TxUtils provides.
       settled.catch(() => undefined);
       return Promise.resolve({ txHash, state, settled });
     },
@@ -86,7 +86,7 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
     getSenderAddress: () => SENDER,
-  } as unknown as QueuedL1TxUtils;
+  } as unknown as RelayerL1TxUtils;
 
   return { l1TxUtils, sendTransaction: sendTransactionWithGasPrice };
 }
