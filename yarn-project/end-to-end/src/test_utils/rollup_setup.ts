@@ -124,7 +124,17 @@ export class RollupSetup {
     // stays at the 1 gwei priority fee that anvil suggests as its floor. Suites that assert on settlement economics
     // need this; the rest are unaffected because nothing here contends for inclusion.
     const setupOptions: SetupOptions = {
-      ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
+      ...(mode === 'prover'
+        ? {
+            ...PIPELINING_SETUP_OPTS,
+            aztecSlotDuration: 8,
+            ethereumSlotDuration: 4,
+            blockDurationMs: 2000,
+            aztecProofSubmissionEpochs: 16,
+          }
+        : pipelined
+          ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 }
+          : AUTOMINE_E2E_OPTS),
       priorityFeeBumpPercentage: 0,
       ...opts.setupOptions,
     };
