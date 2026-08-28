@@ -11,10 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import type { Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
-import type { ResolverTelemetry } from './resolver_telemetry.js';
 import { SECONDS_PER_DAY } from './day.js';
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
@@ -554,9 +554,7 @@ describe('SIPAWatcher', () => {
     }).pollOnce();
 
     expect(pruneCalls).toHaveLength(1);
-    expect(new Set(pruneCalls[0].keep.map(a => a.toString()))).toEqual(
-      new Set([SIPA_A.toString(), SIPA_B.toString()]),
-    );
+    expect(new Set(pruneCalls[0].keep.map(a => a.toString()))).toEqual(new Set([SIPA_A.toString(), SIPA_B.toString()]));
   });
 
   it('reconciles broadcast resolutions only every 10th poll', async () => {
