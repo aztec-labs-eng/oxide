@@ -36,6 +36,9 @@ jobs:
       - name: Set up toolchain (node + foundry + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
+      - name: Restore Node modules
+        uses: ./.github/actions/restore-node-modules
+
       - name: Bootstrap (yarn install + noir + l1 codegen + tsc)
         run: ./bootstrap.sh
 

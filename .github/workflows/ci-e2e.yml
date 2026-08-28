@@ -81,15 +81,8 @@ jobs:
       - name: Set up toolchain (node + foundry + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
-      - name: Restore yarn cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            yarn-project/.yarn/cache
-            yarn-project/.yarn/install-state.gz
-          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
-          restore-keys: |
-            yarn-${{ runner.os }}-
+      - name: Restore Node modules
+        uses: ./.github/actions/restore-node-modules
 
       - name: Restore Noir build cache
         id: noir-build-cache
