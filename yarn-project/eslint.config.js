@@ -10,6 +10,7 @@ import { globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import fileNameMatchesPrimaryExport from './eslint-rules/file-name-matches-primary-export.js';
 import noAsyncDispose from './eslint-rules/no-async-dispose.js';
 import noNonPrimitiveInCollections from './eslint-rules/no-non-primitive-in-collections.js';
 import noUnsafeBrandedTypeConversion from './eslint-rules/no-unsafe-branded-type-conversion.js';
@@ -55,6 +56,7 @@ export default [
       importPlugin,
       'oxide-custom': {
         rules: {
+          'file-name-matches-primary-export': fileNameMatchesPrimaryExport,
           'no-async-dispose': noAsyncDispose,
           'no-non-primitive-in-collections': noNonPrimitiveInCollections,
           'no-unsafe-branded-type-conversion': noUnsafeBrandedTypeConversion,
@@ -143,6 +145,7 @@ export default [
       'import-x/no-extraneous-dependencies': 'error',
       // this unfortunately doesn't block `fit` and `fdescribe`
       'no-only-tests/no-only-tests': ['error'],
+      'oxide-custom/file-name-matches-primary-export': 'error',
       'oxide-custom/no-async-dispose': 'error',
       'oxide-custom/no-non-primitive-in-collections': 'error',
       'oxide-custom/no-unsafe-branded-type-conversion': 'error',

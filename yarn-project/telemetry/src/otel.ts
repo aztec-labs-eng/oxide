@@ -6,7 +6,7 @@ import type { IResource } from '@opentelemetry/resources';
 import { MeterProvider, type MetricReader, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 
 import type { ResolvedTelemetryConfig } from './config.js';
-import { MeasurementValidator } from './meter.js';
+import { MeasurementValidator } from './measurement_validator.js';
 import type {
   AnyMetricDefinition,
   CounterMetricDefinition,

@@ -5,7 +5,7 @@ import type { Server } from 'node:http';
 
 import { optionalEnv } from './env.js';
 import { errorHandler } from './http.js';
-import type { SubService } from './subservice.js';
+import type { SubService } from './sub_service.js';
 
 const log = createLogger('oxide:account-service:server');
 

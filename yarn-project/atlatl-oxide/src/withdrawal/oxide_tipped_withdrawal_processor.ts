@@ -22,8 +22,8 @@ import {
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
-import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
+import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;

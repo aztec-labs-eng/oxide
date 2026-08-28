@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { post } from '../../http.js';
-import type { DomainSignerService } from './domain_service.js';
+import type { DomainSignerService } from './domain_signer_service.js';
 
 const nameSignSchema = z.object({
   nameHash: bytes32Schema,

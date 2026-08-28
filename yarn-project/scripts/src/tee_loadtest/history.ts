@@ -43,7 +43,7 @@ import type {
 
 import { type SyntheticOwner, makeSyntheticOwner } from './accounts.js';
 import { CreationTee, type FabricatedWithdrawal, buildCreationTx } from './creation_tx.js';
-import { SparseTree } from './trees.js';
+import { SparseTree } from './sparse_tree.js';
 
 /** A spendable note plus the position of its creation tx inside the fabricated anchor block. */
 export interface SpendableNote {

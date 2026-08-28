@@ -4,7 +4,7 @@
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
-import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
+import type { AttestationProvider } from '@oxide/oxide-lib/attestation_provider.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
 import { availableParallelism } from 'node:os';

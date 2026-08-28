@@ -4,8 +4,8 @@ import type { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import type { Address, Hex } from 'viem';
 
-import type { SubService } from '../../subservice.js';
-import type { DomainConfig } from './config.js';
+import type { SubService } from '../../sub_service.js';
+import type { DomainConfig } from './domain_config.js';
 import { domainRouter } from './router.js';
 
 /** A service that signs domain-owner NameClaim authorizations for the L1 registry contract. */
