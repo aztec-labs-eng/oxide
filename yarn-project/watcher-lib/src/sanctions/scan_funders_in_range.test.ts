@@ -27,11 +27,7 @@ function fakeClient(logs: TransferLog[] = [], rpcBlockLimit?: bigint) {
   return { client: { getLogs } as unknown as PublicClient, getLogs };
 }
 
-function find(
-  client: PublicClient,
-  tokens = [TOKEN_A],
-  range = { fromBlock: 1n, toBlock: 10n, blocksPerQuery: 5n },
-) {
+function find(client: PublicClient, tokens = [TOKEN_A], range = { fromBlock: 1n, toBlock: 10n, blocksPerQuery: 5n }) {
   return scanFundersInRange({ client, tokens, sipa: SIPA, ...range });
 }
 
