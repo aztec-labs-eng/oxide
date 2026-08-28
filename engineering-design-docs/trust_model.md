@@ -1,0 +1,56 @@
+# Oxide trust model
+
+## Core boundary
+
+- Private Aztec execution is attacker-controlled.
+- Public execution and TxEffect derivation are trusted.
+- Committee-enforced tree rules are trusted.
+- L1-to-L2, public-data, and archive trees are trusted.
+- Nullifier uniqueness is trusted; values are not.
+- Nitro hardware and its root certificate are trusted.
+- Allow-listed PCR0 enclaves are trusted to run honestly.
+- Fund theft needs both private Aztec and TEE failure.
+- Enclave hosts and network proxies are untrusted.
+- Portal owners are trusted during PCR0 bootstrap.
+- The portal owner can force a permanent freeze.
+
+## Authorization
+
+- The NHK is transfer authority after an L2 compromise.
+- Account abstraction cannot protect escrowed notes.
+- Authwits bind a caller and exact call parameters.
+- Delegation does not authorize loss of owner change.
+- PXE privacy keys are not normal spending keys.
+- PXE services may hold user privacy keys.
+- One delegated call can affect one owner change note.
+
+## Recovery
+
+- Frozen recovery trusts only proven archive state.
+- Fallback keys authorize frozen-fund recovery.
+- Refund entry points work only after a freeze.
+- Portal freeze is a rare terminal event.
+- Recovery-kit builds refund proofs locally.
+- Raw refund witnesses stay with the user.
+- Relayers receive final refund requests only.
+- Recovery claims are first-come, first-served.
+
+## Services and operations
+
+- Resolver operators are trusted only for broadcast liveness.
+- Resolver deposits retain a recovery path.
+- Current CCIP deposit addresses are resweepable.
+- Owners are trusted to set subsidy fees safely.
+- Operators must set safe log-scan windows.
+- Relayers are untrusted and protect their own profit.
+- Sender RPC nodes can link SIPAs to recipients.
+- TEE proxies can deny service but cannot forge signatures.
+
+## Privacy, supply chain, and economics
+
+- Sealed channels hide content, not message length.
+- The token is not autonomously composable.
+- Lockfiles pin npm package bytes.
+- Package signers are trusted build inputs.
+- Enclave code is a second authorization layer.
+- Prover-tip competition is currently low.
