@@ -102,11 +102,56 @@ build_one() {
   esac
 }
 
+require_parallel() {
+  if command -v parallel >/dev/null && [[ "$(parallel --version 2>/dev/null)" == "GNU parallel "* ]]; then
+    return
+  fi
+  echo "GNU Parallel not found; install it with 'apt install parallel' or 'brew install parallel'." >&2
+  return 1
+}
+
+# Follow Aztec's cgroup-aware CPU detection for CI and local containers.
+# https://github.com/AztecProtocol/aztec-packages/blob/next/ci3/source_stdlib
+get_num_cpus() {
+  if [ -f /sys/fs/cgroup/cpu.max ]; then
+    read -r cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
+    if [[ "$cpu_quota" == "max" ]]; then
+      nproc
+    else
+      echo $((cpu_quota / cpu_period))
+    fi
+  elif [[ "$(uname)" == "Darwin" ]]; then
+    sysctl -n hw.ncpu
+  else
+    nproc
+  fi
+}
+
 build() {
+  local num_cpus jobs
+  require_parallel
+  num_cpus="$(get_num_cpus)"
+  if [[ ! "$num_cpus" =~ ^[1-9][0-9]*$ ]]; then
+    num_cpus=1
+  fi
+
+  # Follow Aztec's two-workstream build, capped by detected CPUs.
+  # https://github.com/AztecProtocol/aztec-packages/blob/next/noir/bootstrap.sh
+  jobs="${NOIR_BUILD_JOBS:-2}"
+  if [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    echo "NOIR_BUILD_JOBS must be a positive integer" >&2
+    return 1
+  fi
+  [ "$jobs" -le "$num_cpus" ] || jobs="$num_cpus"
+
+  local projects=()
   for proj in */; do
     [ -f "$proj/Nargo.toml" ] || continue
-    build_one "${proj%/}"
+    projects+=("${proj%/}")
   done
+
+  # Package outputs are separate; shared tool caches provide their own locking.
+  parallel --will-cite --tag --line-buffer --halt now,fail=1 -j "$jobs" "$PWD/bootstrap.sh" ::: "${projects[@]}"
 }
 
 format() {
