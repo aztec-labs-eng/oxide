@@ -17,10 +17,13 @@
 #   ./bootstrap.sh clean-lite     # remove every package's target/ dir (no git)
 set -euo pipefail
 
-cd "$(dirname "$0")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
 # shellcheck source=../aztec-toolchain.sh
 source ../aztec-toolchain.sh
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$ROOT/bootstrap_helpers.sh"
 
 require_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "$1 not found on PATH; $2" >&2; exit 1; }; }
 require_jq() { require_cmd jq "install jq (apt install jq / brew install jq)"; }
@@ -75,23 +78,6 @@ require_parallel() {
   return 1
 }
 
-# Follow Aztec's cgroup-aware CPU detection for CI and local containers.
-# https://github.com/AztecProtocol/aztec-packages/blob/next/ci3/source_stdlib
-get_num_cpus() {
-  if [ -f /sys/fs/cgroup/cpu.max ]; then
-    read -r cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
-    if [[ "$cpu_quota" == "max" ]]; then
-      nproc
-    else
-      echo $((cpu_quota / cpu_period))
-    fi
-  elif [[ "$(uname)" == "Darwin" ]]; then
-    sysctl -n hw.ncpu
-  else
-    nproc
-  fi
-}
-
 build() {
   local num_cpus jobs
   require_parallel
@@ -111,7 +97,7 @@ build() {
     echo "NOIR_BUILD_JOBS must be a positive integer" >&2
     return 1
   fi
-  [ "$jobs" -le "$num_cpus" ] || jobs="$num_cpus"
+  jobs="$(cap_jobs "$jobs" "$num_cpus")"
 
   local projects=()
   for proj in */; do

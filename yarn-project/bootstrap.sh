@@ -15,7 +15,10 @@
 #                                    keeps node_modules/ for fast iteration
 # Run `noir-projects/bootstrap.sh` first if the L2 contract source has changed.
 set -euo pipefail
-cd "$(dirname "$0")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$ROOT/bootstrap_helpers.sh"
 
 function build {
   # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
@@ -92,21 +95,6 @@ function format {
 # small CI runner.
 LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
-get_num_cpus() {
-  if [ -f /sys/fs/cgroup/cpu.max ]; then
-    read -r cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
-    if [[ "$cpu_quota" == "max" ]]; then
-      nproc
-    else
-      echo $((cpu_quota / cpu_period))
-    fi
-  elif [[ "$(uname)" == "Darwin" ]]; then
-    sysctl -n hw.ncpu
-  else
-    nproc
-  fi
-}
-
 function lint {
   local package_dirs=()
   local num_cpus jobs lint_status
@@ -120,7 +108,7 @@ function lint {
     echo "LINT_JOBS must be a positive integer" >&2
     return 1
   fi
-  [ "$jobs" -le "$num_cpus" ] || jobs="$num_cpus"
+  jobs="$(cap_jobs "$jobs" "$num_cpus")"
 
   if [ "$#" -gt 0 ]; then
     for selector in "$@"; do
