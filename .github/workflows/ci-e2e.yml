@@ -91,9 +91,15 @@ jobs:
           restore-keys: |
             yarn-${{ runner.os }}-
 
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+
       - name: bootstrap (forge + noir + yarn install + codegen + tsc)
         # The e2e suite imports compiled contract bindings + codegen output,
         # so the same full bootstrap that ci-lint runs is required here too.
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
       - name: Pack bootstrapped workspace

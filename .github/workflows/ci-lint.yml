@@ -46,12 +46,18 @@ jobs:
           restore-keys: |
             yarn-${{ runner.os }}-
 
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+
       - name: bootstrap (forge + noir + yarn install + codegen + tsc)
         # Top-level `./bootstrap.sh` runs noir-projects → l1-contracts (forge) →
         # yarn-project (install + ABI codegen + workspace build). After this
         # every workspace has its `dest/` populated and every generated artifact
         # exists, which is what eslint's typescript resolver needs to verify
         # `@oxide/<pkg>/<path>.js` and `*.json` imports.
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
       - name: lint

@@ -29,7 +29,9 @@ build() {
   # bootstrap is self-contained. yarn-project's full bootstrap (codegen + workspace build) runs at
   # the end once the contract JSON exists.
   (cd yarn-project && corepack enable && yarn install)
-  ./noir-projects/bootstrap.sh
+  if [ "${NOIR_BUILD_CACHE_HIT:-false}" != "true" ]; then
+    ./noir-projects/bootstrap.sh
+  fi
   ./l1-contracts/bootstrap.sh
   (cd yarn-project && ./bootstrap.sh build --skip-install)
 }

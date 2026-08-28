@@ -78,6 +78,10 @@ jobs:
           restore-keys: |
             yarn-${{ runner.os }}-
 
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+
       # resolver-proof's witness suite compares the native solver against the wasm one. No Noir release ships an acvm
       # binary, so it is built from the revision the pinned circuit was compiled by — the same one the resolver-service
       # image builds. Keyed on that revision, so the ~10 min build happens only when the circuit's compiler moves.
@@ -104,6 +108,8 @@ jobs:
           install -m 755 "$src/target/release/acvm" "${OXIDE_TEST_ACVM_BINARY_PATH}"
 
       - name: bootstrap (forge + noir + yarn install + codegen + tsc)
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
       - name: Enumerate workspaces with a `test` script
