@@ -3,6 +3,7 @@ import { RollupContract } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
+import { PlainWithdrawalSubsidyManagerAbi } from '@oxide/l1-contracts/artifacts.js';
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
@@ -39,6 +40,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private freeze: FreezeBoundary | undefined,
     private readonly plainWithdrawalExecutor: string,
     private readonly operationExecutor: string,
+    private readonly plainWithdrawalSubsidyManager: EthAddress,
     private readonly resolvePayload: (contentHash: Fr, payloadHash: Fr) => Promise<Buffer | undefined>,
   ) {}
 
@@ -49,6 +51,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     signer: TeeSigner,
     plainWithdrawalExecutor: string,
     operationExecutor: string,
+    plainWithdrawalSubsidyManager: EthAddress,
     resolvePayload: (contentHash: Fr, payloadHash: Fr) => Promise<Buffer | undefined>,
   ): Promise<WithdrawalAdaptor> {
     const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
@@ -61,8 +64,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       undefined,
       plainWithdrawalExecutor,
       operationExecutor,
+      plainWithdrawalSubsidyManager,
       resolvePayload,
     );
+    await adaptor.assertPlainWithdrawalSubsidyManager();
     // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
     adaptor.unwatch = portal.listenToFrozen(event => {
       adaptor.freeze = event;
@@ -151,7 +156,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       }
       const relayerPayload = encodePlainRelayerPayload({
         tipRecipient: EthAddress.fromString(this.operationExecutor),
-        subsidyManager: EthAddress.ZERO,
+        subsidyManager: this.plainWithdrawalSubsidyManager,
       });
       const portalCalldata = await buildWithdrawalPortalCalldata(
         { portal: this.portal, chain: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
@@ -187,5 +192,31 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       tx.epochNumber > this.freeze.epochNumber ||
       (tx.epochNumber === this.freeze.epochNumber && tx.checkpointNumber > this.freeze.checkpointNumber)
     );
+  }
+
+  /** Refuse a configured manager unless it is bound to this exact Portal, asset, and plain executor. */
+  private async assertPlainWithdrawalSubsidyManager(): Promise<void> {
+    if (this.plainWithdrawalSubsidyManager.isZero()) {
+      return;
+    }
+    const manager = {
+      address: this.plainWithdrawalSubsidyManager.toString(),
+      abi: PlainWithdrawalSubsidyManagerAbi,
+    } as const;
+    const [managerPortal, managerAsset, managerExecutor, asset] = await Promise.all([
+      this.portal.client.readContract({ ...manager, functionName: 'PORTAL' }),
+      this.portal.client.readContract({ ...manager, functionName: 'TOKEN' }),
+      this.portal.client.readContract({ ...manager, functionName: 'EXECUTOR' }),
+      this.portal.getUnderlying(),
+    ]);
+    if (
+      managerPortal.toLowerCase() !== this.portal.address.toString().toLowerCase() ||
+      managerAsset.toLowerCase() !== asset.toString().toLowerCase() ||
+      managerExecutor.toLowerCase() !== this.plainWithdrawalExecutor.toLowerCase()
+    ) {
+      throw new Error(
+        `Plain withdrawal subsidy manager ${this.plainWithdrawalSubsidyManager} is not compatible with this Portal.`,
+      );
+    }
   }
 }

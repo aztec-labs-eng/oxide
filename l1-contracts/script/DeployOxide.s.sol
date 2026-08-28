@@ -9,6 +9,7 @@ import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {PlainWithdrawalSubsidyManager} from "@periphery/PlainWithdrawalSubsidyManager.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -109,6 +110,7 @@ contract DeployOxide is Script {
   struct Deployment {
     address portal;
     address plainWithdrawalExecutor;
+    address plainWithdrawalSubsidyManager;
     address depositGateway;
     address usdcToDaiAdapter;
     address usdtToDaiAdapter;
@@ -153,6 +155,18 @@ contract DeployOxide is Script {
       )
     );
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(IOxidePortal(d.portal)));
+    {
+      PlainWithdrawalSubsidyManager plainWithdrawalSubsidyManager = new PlainWithdrawalSubsidyManager(
+        i.owner, IOxidePortal(d.portal), PlainWithdrawalExecutor(d.plainWithdrawalExecutor), i.priceFeed
+      );
+      plainWithdrawalSubsidyManager.setPlainWithdrawalConfig(
+        uint128(vm.envOr("OXIDE_PLAIN_WITHDRAWAL_MAX_SUBSIDY", uint256(0)))
+      );
+      if (i.postDeployOwner != i.owner) {
+        plainWithdrawalSubsidyManager.transferOwnership(i.postDeployOwner);
+      }
+      d.plainWithdrawalSubsidyManager = address(plainWithdrawalSubsidyManager);
+    }
     IDepositSwapAdapter[] memory adapters;
     (adapters, d.usdcToDaiAdapter, d.usdtToDaiAdapter) = _deployDepositAdapters();
     d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry, adapters));
@@ -190,6 +204,7 @@ contract DeployOxide is Script {
     console.log("FPCFunder                        ", d.fpcFunder);
     console.log("OxidePortal                        ", d.portal);
     console.log("PlainWithdrawalExecutor           ", d.plainWithdrawalExecutor);
+    console.log("PlainWithdrawalSubsidyManager     ", d.plainWithdrawalSubsidyManager);
 
     _writeManifest(d);
   }
@@ -226,6 +241,7 @@ contract DeployOxide is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
+    vm.serializeAddress(obj, "plainWithdrawalSubsidyManager", d.plainWithdrawalSubsidyManager);
     vm.serializeAddress(obj, "depositGateway", d.depositGateway);
     vm.serializeAddress(obj, "usdcToDaiAdapter", d.usdcToDaiAdapter);
     vm.serializeAddress(obj, "usdtToDaiAdapter", d.usdtToDaiAdapter);

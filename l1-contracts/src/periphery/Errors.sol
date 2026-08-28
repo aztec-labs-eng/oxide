@@ -21,6 +21,10 @@ library Errors {
   error PlainWithdrawalExecutor__ZeroRecipient();
   error PlainWithdrawalExecutor__TipExceedsAmount(uint256 tip, uint256 amount);
   error PlainWithdrawalExecutor__MissingTipRecipient();
+  error PlainWithdrawalExecutor__InvalidSubsidyManager();
+  error PlainWithdrawalExecutor__SubsidyManagerWrongPortal();
+  error PlainWithdrawalExecutor__SubsidyManagerWrongExecutor();
+  error PlainWithdrawalExecutor__SubsidyManagerWrongToken();
 
   // ── OxideAccount ──
   error OxideAccount__InvalidR1Key();
@@ -117,6 +121,15 @@ library Errors {
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
   error DepositSubsidyManager__ProfitExceedsMinFee(uint256 approximateMinProfit, uint256 minFee);
+
+  // ── PlainWithdrawalSubsidyManager ──
+  error PlainWithdrawalSubsidyManager__InvalidPortal();
+  error PlainWithdrawalSubsidyManager__InvalidExecutor();
+  error PlainWithdrawalSubsidyManager__FeedWithoutCode();
+  error PlainWithdrawalSubsidyManager__WrongPortal();
+  error PlainWithdrawalSubsidyManager__WrongToken();
+  error PlainWithdrawalSubsidyManager__UnauthorizedExecutor();
+  error PlainWithdrawalSubsidyManager__ZeroTipRecipient();
 
   // ── ProverSubsidyManager ──
   error ProverSubsidyManager__UnauthorizedPortal();

@@ -578,6 +578,16 @@ The plain executor will call `claimPlainWithdrawalSubsidy(tipRecipient)` on the 
 
 The manager will pin its Portal, token, and authorized executor. It will pay the tip recipient directly from its own balance.
 
+The manager will price a conservative gas lower bound at `block.basefee`. It will convert that cost through the configured ETH/USD feed.
+
+The manager will not refund the priority fee. A block builder can recover that fee and farm any refund for it.
+
+The quote will not include promised profit. It will not exceed the configured maximum or the manager balance.
+
+A disabled configuration, invalid feed, stale feed, or non-positive feed value will produce a zero subsidy.
+
+This bound makes subsidy farming unprofitable when the modeled gas does not exceed the cheapest valid outer transaction.
+
 The manager will not read Portal calldata or operation selectors. It will price only one known executor path.
 
 The subsidy must not exceed a conservative lower bound for the cheapest valid outer transaction cost.

@@ -49,6 +49,7 @@ export async function startWithdrawalProcessor(
     portalAddress: publicConfig.portal,
     operationExecutor: publicConfig.operationExecutor,
     plainWithdrawalExecutor: publicConfig.plainWithdrawalExecutor,
+    plainWithdrawalSubsidyManager: publicConfig.plainWithdrawalSubsidyManager,
     resolveWithdrawalPayload: async (contentHash, userPayloadHash) =>
       (await state.getWithdrawalPayload(contentHash, userPayloadHash))?.payload,
     teeSigner,

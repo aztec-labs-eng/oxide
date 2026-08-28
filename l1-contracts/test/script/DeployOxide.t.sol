@@ -5,6 +5,7 @@ import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {PlainWithdrawalSubsidyManager} from "@periphery/PlainWithdrawalSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
@@ -65,6 +66,11 @@ contract DeployOxideTest is OxidePortalBase {
     assertTrue(d.plainWithdrawalExecutor.code.length > 0);
     assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
     assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));
+    PlainWithdrawalSubsidyManager plainManager = PlainWithdrawalSubsidyManager(d.plainWithdrawalSubsidyManager);
+    assertEq(plainManager.PORTAL(), d.portal);
+    assertEq(plainManager.EXECUTOR(), d.plainWithdrawalExecutor);
+    assertEq(address(plainManager.TOKEN()), address(underlying));
+    assertEq(plainManager.$plainWithdrawalConfig(), 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
   }
@@ -88,6 +94,7 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(manager.owner(), postDeployOwner);
     (uint128 approximateMinProfit,,) = manager.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18); // configured before the handover
+    assertEq(PlainWithdrawalSubsidyManager(moved.plainWithdrawalSubsidyManager).owner(), postDeployOwner);
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

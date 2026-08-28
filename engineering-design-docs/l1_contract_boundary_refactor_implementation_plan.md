@@ -439,6 +439,8 @@ Run each task's focused checks before starting its dependent task.
 **Changes:**
 
 - Add a manager pinned to Portal, asset, and `PlainWithdrawalExecutor`.
+- Price a conservative gas lower bound at the current transaction gas price.
+- Cap each payment by configuration and the manager balance.
 - Let the relayer select a compatible manager.
 - Pay the selected tip recipient directly.
 - Return zero for disabled, exhausted, or invalid-price states.

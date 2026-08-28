@@ -65,6 +65,8 @@ interface DeployManifest {
   usdtToDaiAdapter: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
+  /** The PlainWithdrawalSubsidyManager DeployOxide deploys alongside the plain executor. */
+  plainWithdrawalSubsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
@@ -76,8 +78,11 @@ interface DeployManifest {
   fpcFunder: string;
 }
 
-/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed prover subsidy manager. */
-type VerifyManifest = Partial<DeployManifest> & { proverSubsidyManager?: string };
+/** Explorer-verification targets include the managers deployed after the Portal tuple. */
+type VerifyManifest = Partial<DeployManifest> & {
+  proverSubsidyManager?: string;
+  plainWithdrawalSubsidyManager?: string;
+};
 
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -274,6 +279,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     }
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setProverSubsidyManager(proverSubsidyManager);
+    await state.setPlainWithdrawalSubsidyManager(manifest.plainWithdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setFpcFunder(manifest.fpcFunder);
@@ -309,6 +315,7 @@ export async function run(opts?: StepOpts): Promise<void> {
         `depositGateway=${manifest.depositGateway} depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `usdcToDaiAdapter=${manifest.usdcToDaiAdapter} usdtToDaiAdapter=${manifest.usdtToDaiAdapter} ` +
         `proverSubsidyManager=${proverSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
+        `plainWithdrawalSubsidyManager=${manifest.plainWithdrawalSubsidyManager} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor}`,
     );
@@ -348,6 +355,7 @@ function readManifest(): DeployManifest {
     'usdcToDaiAdapter',
     'usdtToDaiAdapter',
     'depositSubsidyManager',
+    'plainWithdrawalSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
     'unprocessedDeposit',
@@ -389,6 +397,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     usdtToDaiAdapter,
     depositSubsidyManager,
     proverSubsidyManager,
+    plainWithdrawalSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
@@ -404,6 +413,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getUsdtToDaiAdapter(),
     state.getDepositSubsidyManager(),
     state.getProverSubsidyManager(),
+    state.getPlainWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
     state.getFpcFunder(),
@@ -428,6 +438,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     usdtToDaiAdapter,
     depositSubsidyManager,
     proverSubsidyManager,
+    plainWithdrawalSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
@@ -446,6 +457,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['usdtToDaiAdapter', 'src/periphery/Curve3PoolSwapAdapter.sol:Curve3PoolSwapAdapter'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['proverSubsidyManager', 'src/periphery/ProverSubsidyManager.sol:ProverSubsidyManager'],
+    ['plainWithdrawalSubsidyManager', 'src/periphery/PlainWithdrawalSubsidyManager.sol:PlainWithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
     // The deploy script picks the funder variant by chain: mainnet gets the code-fixed DAI route.

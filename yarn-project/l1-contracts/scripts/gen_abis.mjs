@@ -26,6 +26,10 @@ const TARGETS = {
   Curve3PoolSwapAdapter: { root: FOUNDRY_OUT, rel: 'Curve3PoolSwapAdapter.sol/Curve3PoolSwapAdapter.json' },
   IWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'IWithdrawalExecutor.sol/IWithdrawalExecutor.json' },
   PlainWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json' },
+  PlainWithdrawalSubsidyManager: {
+    root: FOUNDRY_OUT,
+    rel: 'PlainWithdrawalSubsidyManager.sol/PlainWithdrawalSubsidyManager.json',
+  },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',

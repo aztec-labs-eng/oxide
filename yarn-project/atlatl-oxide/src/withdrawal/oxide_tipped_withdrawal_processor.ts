@@ -32,6 +32,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   // OperationExecutor checks each exit's realized reward against minPayout.
   operationExecutor: EthAddress;
   plainWithdrawalExecutor?: EthAddress;
+  /** Optional manager the canonical plain executor claims subsidy from. */
+  plainWithdrawalSubsidyManager?: EthAddress;
   resolveWithdrawalPayload?: (contentHash: Fr, userPayloadHash: Fr) => Promise<Buffer | undefined>;
   teeSigner: TeeSigner;
   l1TxUtils: RelayerL1TxUtils;
@@ -79,6 +81,7 @@ export class OxideTippedWithdrawalProcessor {
       config.teeSigner,
       config.plainWithdrawalExecutor?.toString() ?? EthAddress.ZERO.toString(),
       config.operationExecutor.toString(),
+      config.plainWithdrawalSubsidyManager ?? EthAddress.ZERO,
       config.resolveWithdrawalPayload ?? (() => Promise.resolve(undefined)),
     );
     let adaptor: PortalAdaptor = withdrawalAdaptor;

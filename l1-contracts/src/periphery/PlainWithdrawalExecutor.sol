@@ -6,6 +6,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IWithdrawalExecutor} from "@core/interfaces/IWithdrawalExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {IPlainWithdrawalSubsidyManager} from "@periphery/interfaces/IPlainWithdrawalSubsidyManager.sol";
 
 /// @notice Pays a committed recipient and relayer tip for one Portal withdrawal.
 /// @dev The Portal transfers the current withdrawal amount before it calls this contract.
@@ -46,6 +47,15 @@ contract PlainWithdrawalExecutor is IWithdrawalExecutor {
       tipRecipient != address(0) || (relayerTip == 0 && subsidyManager == address(0)),
       Errors.PlainWithdrawalExecutor__MissingTipRecipient()
     );
+
+    if (subsidyManager != address(0)) {
+      IPlainWithdrawalSubsidyManager manager = IPlainWithdrawalSubsidyManager(subsidyManager);
+      require(subsidyManager.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidSubsidyManager());
+      require(manager.PORTAL() == PORTAL, Errors.PlainWithdrawalExecutor__SubsidyManagerWrongPortal());
+      require(manager.EXECUTOR() == address(this), Errors.PlainWithdrawalExecutor__SubsidyManagerWrongExecutor());
+      require(manager.TOKEN() == ASSET, Errors.PlainWithdrawalExecutor__SubsidyManagerWrongToken());
+      manager.claimPlainWithdrawalSubsidy(tipRecipient);
+    }
 
     if (relayerTip > 0) {
       ASSET.safeTransfer(tipRecipient, relayerTip);

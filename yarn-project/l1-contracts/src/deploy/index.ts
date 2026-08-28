@@ -4,6 +4,7 @@ export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_dep
 export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { deployDepositGateway } from './deploy_deposit_gateway.js';
 export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
+export { deployPlainWithdrawalSubsidyManager } from './deploy_plain_withdrawal_subsidy_manager.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
 export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js';

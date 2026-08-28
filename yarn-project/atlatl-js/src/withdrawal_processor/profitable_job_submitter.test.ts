@@ -146,6 +146,16 @@ describe('ProfitableJobSubmitter', () => {
     expect(result.profitable.map((job: ProvenWithdrawalJob) => job.id)).toEqual(['profitable']);
   });
 
+  it('uses the realized executor payout when a subsidy raises a zero-tip withdrawal', async () => {
+    simulateContract.mockResolvedValueOnce({ result: 300_000n });
+    const submitter = makeSubmitter();
+
+    const result = await (submitter as any).findProfitableJobs(portalConfig(), [provenJob('subsidized', 0n)]);
+
+    expect(result.profitable.map((job: ProvenWithdrawalJob) => job.id)).toEqual(['subsidized']);
+    expect(simulateContract).toHaveBeenCalledTimes(1);
+  });
+
   it('parks an exit below the minimum tip', async () => {
     const submitter = makeSubmitter({ allowUnprofitable: true });
     const healthy = await seed(300_000n, 1n);

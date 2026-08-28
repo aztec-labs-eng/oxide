@@ -8,7 +8,26 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {PlainWithdrawalSubsidyManager} from "@periphery/PlainWithdrawalSubsidyManager.sol";
+import {IPlainWithdrawalSubsidyManager} from "@periphery/interfaces/IPlainWithdrawalSubsidyManager.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
+
+contract RevertingPlainWithdrawalSubsidyManager is IPlainWithdrawalSubsidyManager {
+  address public immutable PORTAL;
+  address public immutable EXECUTOR;
+  IERC20 public immutable TOKEN;
+
+  constructor(address _portal, address _executor, IERC20 _token) {
+    PORTAL = _portal;
+    EXECUTOR = _executor;
+    TOKEN = _token;
+  }
+
+  function claimPlainWithdrawalSubsidy(address) external pure returns (uint256) {
+    revert("manager revert");
+  }
+}
 
 contract MockWithdrawalPortal {
   IERC20 public immutable UNDERLYING;
@@ -39,11 +58,10 @@ contract PlainWithdrawalExecutorTest is Test {
   function test_GivenCurrentFunding_WhenExecuted_ThenSplitsTheExactAmount() external {
     _fund(AMOUNT);
 
-    _execute(AMOUNT, _userPayload(RECIPIENT, TIP), _relayerPayload(TIP_RECIPIENT, SUBSIDY_MANAGER));
+    _execute(AMOUNT, _userPayload(RECIPIENT, TIP), _relayerPayload(TIP_RECIPIENT, address(0)));
 
     assertEq(asset.balanceOf(RECIPIENT), AMOUNT - TIP);
     assertEq(asset.balanceOf(TIP_RECIPIENT), TIP);
-    assertEq(asset.balanceOf(SUBSIDY_MANAGER), 0);
     assertEq(asset.balanceOf(address(executor)), 0);
   }
 
@@ -59,11 +77,84 @@ contract PlainWithdrawalExecutorTest is Test {
   function test_GivenZeroTipAndNonzeroManager_WhenExecuted_ThenManagerIsInert() external {
     _fund(AMOUNT);
 
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidSubsidyManager.selector);
     _execute(AMOUNT, _userPayload(RECIPIENT, 0), _relayerPayload(TIP_RECIPIENT, SUBSIDY_MANAGER));
+  }
 
-    assertEq(asset.balanceOf(RECIPIENT), AMOUNT);
+  function test_GivenFundedCompatibleManager_WhenExecuted_ThenItPaysTheSameTipRecipientBeforeUserTip() external {
+    MockV3Aggregator feed = new MockV3Aggregator(8, 2500e8);
+    PlainWithdrawalSubsidyManager manager =
+      new PlainWithdrawalSubsidyManager(address(this), IOxidePortal(address(portal)), executor, feed);
+    manager.setPlainWithdrawalConfig(type(uint128).max);
+    asset.mint(address(manager), 1 ether);
+    _fund(AMOUNT);
+    vm.fee(1 gwei);
+    vm.txGasPrice(1 gwei);
+
+    _execute(AMOUNT, _userPayload(RECIPIENT, TIP), _relayerPayload(TIP_RECIPIENT, address(manager)));
+
+    uint256 subsidy = manager.MODELED_PLAIN_WITHDRAWAL_GAS() * 1 gwei * 2500;
+    assertEq(asset.balanceOf(RECIPIENT), AMOUNT - TIP);
+    assertEq(asset.balanceOf(TIP_RECIPIENT), TIP + subsidy);
+    assertEq(asset.balanceOf(address(manager)), 1 ether - subsidy);
+  }
+
+  function test_GivenWarmPlainFlow_WhenMeasured_ThenTheModelStaysBelowItsExecutionCost() external {
+    MockV3Aggregator feed = new MockV3Aggregator(8, 2500e8);
+    PlainWithdrawalSubsidyManager manager =
+      new PlainWithdrawalSubsidyManager(address(this), IOxidePortal(address(portal)), executor, feed);
+    manager.setPlainWithdrawalConfig(type(uint128).max);
+    asset.mint(address(manager), 1 ether);
+    _fund(AMOUNT);
+    vm.fee(1 gwei);
+    vm.txGasPrice(1 gwei);
+
+    uint256 gasBefore = gasleft();
+    _execute(AMOUNT, _userPayload(RECIPIENT, 0), _relayerPayload(TIP_RECIPIENT, address(manager)));
+    uint256 executionGas = gasBefore - gasleft();
+
+    assertLe(manager.MODELED_PLAIN_WITHDRAWAL_GAS(), executionGas);
+  }
+
+  function test_GivenIncompatibleManager_WhenExecuted_ThenItReverts() external {
+    RevertingPlainWithdrawalSubsidyManager manager =
+      new RevertingPlainWithdrawalSubsidyManager(makeAddr("other portal"), address(executor), asset);
+    _fund(AMOUNT);
+
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__SubsidyManagerWrongPortal.selector);
+    _execute(AMOUNT, _userPayload(RECIPIENT, 0), _relayerPayload(TIP_RECIPIENT, address(manager)));
+  }
+
+  function test_GivenManagerForAnotherExecutor_WhenExecuted_ThenItReverts() external {
+    RevertingPlainWithdrawalSubsidyManager manager =
+      new RevertingPlainWithdrawalSubsidyManager(address(portal), makeAddr("other executor"), asset);
+    _fund(AMOUNT);
+
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__SubsidyManagerWrongExecutor.selector);
+    _execute(AMOUNT, _userPayload(RECIPIENT, 0), _relayerPayload(TIP_RECIPIENT, address(manager)));
+  }
+
+  function test_GivenManagerForAnotherToken_WhenExecuted_ThenItReverts() external {
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    RevertingPlainWithdrawalSubsidyManager manager =
+      new RevertingPlainWithdrawalSubsidyManager(address(portal), address(executor), other);
+    _fund(AMOUNT);
+
+    vm.expectRevert(Errors.PlainWithdrawalExecutor__SubsidyManagerWrongToken.selector);
+    _execute(AMOUNT, _userPayload(RECIPIENT, 0), _relayerPayload(TIP_RECIPIENT, address(manager)));
+  }
+
+  function test_GivenRevertingManager_WhenExecuted_ThenItRevertsTheWithdrawal() external {
+    RevertingPlainWithdrawalSubsidyManager manager =
+      new RevertingPlainWithdrawalSubsidyManager(address(portal), address(executor), asset);
+    _fund(AMOUNT);
+
+    vm.expectRevert(bytes("manager revert"));
+    _execute(AMOUNT, _userPayload(RECIPIENT, TIP), _relayerPayload(TIP_RECIPIENT, address(manager)));
+
+    assertEq(asset.balanceOf(address(executor)), AMOUNT);
+    assertEq(asset.balanceOf(RECIPIENT), 0);
     assertEq(asset.balanceOf(TIP_RECIPIENT), 0);
-    assertEq(asset.balanceOf(SUBSIDY_MANAGER), 0);
   }
 
   function test_GivenDonationAndExactCurrentFunding_WhenExecuted_ThenDonationRemains() external {

@@ -211,6 +211,8 @@ export interface VersionDeployment {
   depositSubsidyManager: string;
   /** The version's ProverSubsidyManager. Absent on versions that predate Portal-owned prover claims. */
   proverSubsidyManager?: string;
+  /** The version's PlainWithdrawalSubsidyManager. Absent before plain withdrawal subsidies. */
+  plainWithdrawalSubsidyManager?: string;
   l2Token: string;
   l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
@@ -861,6 +863,13 @@ export class VersionState {
   setProverSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('prover-subsidy-manager'), address);
   }
+  /** The PlainWithdrawalSubsidyManager — pays subsidies through the canonical plain executor. */
+  getPlainWithdrawalSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('plain-withdrawal-subsidy-manager'));
+  }
+  setPlainWithdrawalSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('plain-withdrawal-subsidy-manager'), address);
+  }
   /** The permissionless OperationExecutor relayers submit broadcast L1 operations through. */
   getOperationExecutor(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('operation-executor'));
@@ -979,6 +988,7 @@ export class VersionState {
       usdtToDaiAdapter,
       depositSubsidyManager,
       proverSubsidyManager,
+      plainWithdrawalSubsidyManager,
       l2Token,
       l2SipaBroadcaster,
       verifiers,
@@ -993,6 +1003,7 @@ export class VersionState {
       this.getUsdtToDaiAdapter(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getProverSubsidyManager(),
+      this.getPlainWithdrawalSubsidyManager(),
       this.getRequired(this.versionParam('l2-token')),
       this.getRequired(this.versionParam('l2-sipa-broadcaster')),
       this.getRequired(this.versionParam('verifiers')),
@@ -1022,6 +1033,7 @@ export class VersionState {
       ...(usdtToDaiAdapter ? { usdtToDaiAdapter } : {}),
       depositSubsidyManager,
       ...(proverSubsidyManager ? { proverSubsidyManager } : {}),
+      ...(plainWithdrawalSubsidyManager ? { plainWithdrawalSubsidyManager } : {}),
       l2Token,
       l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,

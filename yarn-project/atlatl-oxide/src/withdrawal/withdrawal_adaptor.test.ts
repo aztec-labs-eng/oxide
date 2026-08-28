@@ -32,16 +32,19 @@ let l2Portal: AztecAddress;
 let siloedTag: Fr;
 let plainWithdrawalExecutor: EthAddress;
 let operationExecutor: EthAddress;
+let plainWithdrawalSubsidyManager: EthAddress;
 
 beforeAll(async () => {
   l2Portal = await AztecAddress.random();
   siloedTag = await computeSiloedWithdrawalTag(l2Portal);
   plainWithdrawalExecutor = EthAddress.random();
   operationExecutor = EthAddress.random();
+  plainWithdrawalSubsidyManager = EthAddress.ZERO;
 });
 
 beforeEach(() => {
   buildWithdrawalPortalCalldata.mockReset();
+  plainWithdrawalSubsidyManager = EthAddress.ZERO;
 });
 
 const message = ({
@@ -102,6 +105,7 @@ const createAdaptor = (
     {} as any,
     plainWithdrawalExecutor.toString(),
     operationExecutor.toString(),
+    plainWithdrawalSubsidyManager,
     resolvePayload,
   );
 
@@ -311,6 +315,43 @@ describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
     expect(decodePlainRelayerPayload(args.relayerPayload)).toEqual({
       tipRecipient: operationExecutor,
       subsidyManager: EthAddress.ZERO,
+    });
+  });
+
+  it('encodes a compatible configured plain withdrawal subsidy manager', async () => {
+    buildWithdrawalPortalCalldata.mockResolvedValue('0x1234');
+    plainWithdrawalSubsidyManager = EthAddress.random();
+    const asset = EthAddress.random();
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve({})) } as any;
+    const portal = {
+      address: EthAddress.random(),
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+      getUnderlying: () => Promise.resolve(asset),
+      client: {
+        readContract: jest.fn(({ functionName }: { functionName: string }) => {
+          if (functionName === 'PORTAL') {
+            return Promise.resolve(portal.address.toString());
+          }
+          if (functionName === 'TOKEN') {
+            return Promise.resolve(asset.toString());
+          }
+          return Promise.resolve(plainWithdrawalExecutor.toString());
+        }),
+      },
+    } as any;
+    const adaptor = await createAdaptor(node, portal, rollup, () =>
+      Promise.resolve(encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 0n })),
+    );
+
+    await adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
+
+    const [, args] = buildWithdrawalPortalCalldata.mock.calls[0];
+    expect(decodePlainRelayerPayload(args.relayerPayload)).toMatchObject({
+      tipRecipient: operationExecutor,
+      subsidyManager: plainWithdrawalSubsidyManager,
     });
   });
 

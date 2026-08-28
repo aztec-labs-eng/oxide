@@ -419,6 +419,7 @@ describe('VersionState.readDeployment', () => {
     expect('depositGateway' in deployment).toBe(false);
     expect('usdcToDaiAdapter' in deployment).toBe(false);
     expect('usdtToDaiAdapter' in deployment).toBe(false);
+    expect('plainWithdrawalSubsidyManager' in deployment).toBe(false);
   });
 
   it('includes depositGateway for a current deployment', async () => {
@@ -445,6 +446,16 @@ describe('VersionState.readDeployment', () => {
     const tuple = await st.readDeployment({ requireRelayer: false });
 
     expect(tuple.proverSubsidyManager).toBe('0xproversubsidy');
+  });
+
+  it('includes the plain withdrawal subsidy manager when the version records one', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    ssm.seed(st.versionParam('plain-withdrawal-subsidy-manager'), '0xplainwithdrawalsubsidy');
+
+    const tuple = await st.readDeployment({ requireRelayer: false });
+
+    expect(tuple.plainWithdrawalSubsidyManager).toBe('0xplainwithdrawalsubsidy');
   });
 
   it('surfaces a pointed error when the relayer key was never seeded', async () => {

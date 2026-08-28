@@ -14,6 +14,7 @@ const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000005';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000006';
+const PLAIN_WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000009';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -25,6 +26,7 @@ const CURRENT = {
   enclaveUrl: ENCLAVE_URL,
   l2SipaBroadcaster: SIPA_BROADCASTER,
   depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
+  plainWithdrawalSubsidyManager: PLAIN_WITHDRAWAL_SUBSIDY_MANAGER,
   operationExecutor: OPERATION_EXECUTOR,
   plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
   fpcFunder: FPC_FUNDER,
@@ -61,6 +63,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.sipaFactory.toString()).toBe(SIPA_FACTORY); // sourced from the shared block
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
     expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
+    expect(publicConfig.plainWithdrawalSubsidyManager.toString()).toBe(PLAIN_WITHDRAWAL_SUBSIDY_MANAGER);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
@@ -90,6 +93,17 @@ describe('resolveDeploymentEnvManifest', () => {
     });
     const { publicConfig } = await resolve(body);
     expect(publicConfig.depositSubsidyManager.isZero()).toBe(true);
+  });
+
+  it('defaults a missing plain withdrawal subsidy manager to the zero address', async () => {
+    const { plainWithdrawalSubsidyManager: _plain, ...currentWithoutSubsidy } = CURRENT;
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      versions: { v4: { current: currentWithoutSubsidy, history: [] } },
+    });
+    const { publicConfig } = await resolve(body);
+    expect(publicConfig.plainWithdrawalSubsidyManager.isZero()).toBe(true);
   });
 
   it('throws when the requested version is absent', async () => {

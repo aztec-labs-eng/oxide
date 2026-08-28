@@ -22,6 +22,8 @@ export interface DeploymentEnvManifestPublicConfig {
   depositSubsidyManager: EthAddress;
   /** ProverSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   proverSubsidyManager: EthAddress;
+  /** PlainWithdrawalSubsidyManager; the zero address when plain subsidies are disabled. */
+  plainWithdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
   plainWithdrawalExecutor: EthAddress;
   fpcFunder: EthAddress;
@@ -53,6 +55,7 @@ interface VersionEntry {
   l2SipaBroadcaster: string;
   depositSubsidyManager?: string;
   proverSubsidyManager?: string;
+  plainWithdrawalSubsidyManager?: string;
   operationExecutor: string;
   plainWithdrawalExecutor: string;
   fpcFunder: string;
@@ -87,6 +90,7 @@ export async function resolveDeploymentEnvManifest(
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
       depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
       proverSubsidyManager: parseAddressOrZero(current.proverSubsidyManager),
+      plainWithdrawalSubsidyManager: parseAddressOrZero(current.plainWithdrawalSubsidyManager),
       operationExecutor: EthAddress.fromString(current.operationExecutor),
       plainWithdrawalExecutor: EthAddress.fromString(current.plainWithdrawalExecutor),
       fpcFunder: EthAddress.fromString(current.fpcFunder),
