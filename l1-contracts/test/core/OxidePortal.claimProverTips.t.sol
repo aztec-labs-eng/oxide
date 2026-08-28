@@ -232,6 +232,42 @@ contract OxidePortalClaimProverTipsTest is ProverClaimBase {
     portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 
+  function testFuzz_GivenClaimLeafIsAlreadyTracked_WhenClaimProverTips_ThenReplayReverts(uint256 _leafIndex)
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-leaf-replay-fuzz")
+  {
+    uint256 leavesPerCheckpoint = 1 << (PATH_LENGTH - 5);
+    uint256 leafIndex = CHECKPOINT_INDEX_IN_EPOCH * leavesPerCheckpoint + bound(_leafIndex, 0, leavesPerCheckpoint - 1);
+    uint256 proverTip = 2 ether;
+    (IOxidePortal.ProverClaim memory claim, IOxidePortal.WithdrawContent memory content) = _seedClaim(proverTip, 0xF022);
+    (bytes32 root, bytes32[] memory path) = _buildPath(_expectedMessageHash(content), leafIndex, PATH_LENGTH);
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
+    claim.path = path;
+    claim.messageLeafIndex = leafIndex;
+    underlying.mint(address(portal), proverTip);
+
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
+    batch[0] = claim;
+    vm.prank(PROVER);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
+
+    uint256 leafId = (1 << PATH_LENGTH) + leafIndex;
+    assertTrue(portal.$claimed(CLAIM_EPOCH, leafId));
+
+    bytes32 replayWithdrawalId = bytes32(uint256(0xF023));
+    claim.args.withdrawalId = replayWithdrawalId;
+    claim.args.teeSignature = _signTee(
+      teePk, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, replayWithdrawalId, _expectedMessageHash(content))
+    );
+    batch[0] = claim;
+    vm.expectRevert(
+      abi.encodeWithSelector(CoreErrors.ProverClaim__ClaimAlreadyTracked.selector, address(portal), CLAIM_EPOCH, leafId)
+    );
+    vm.prank(PROVER);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
+  }
+
   function test_GivenNonCapturedProver_WhenClaimProverTips_ThenReverts()
     external
     givenPortalIsInitialized

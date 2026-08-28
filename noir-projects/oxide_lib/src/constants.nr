@@ -38,7 +38,7 @@ pub global PORTAL_CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
 
 // Per-tx deposit/transfer/withdraw cap in token base units. The client-facing deposit limit is 2500 USD; this enforced
-// cap sits above it because mainnet USDC/USDT deposits are swapped into DAI by the Pool and capped on the swap OUTPUT,
+// cap sits above it because mainnet USDC/USDT deposits are swapped into DAI by the deposit gateway and capped on the swap OUTPUT,
 // which exceeds the sent USD amount whenever DAI trades below 1 USDC. The value is deliberately non-round: it is an
 // internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
 pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
@@ -46,7 +46,7 @@ pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 // Gas the deposit subsidy prices per call: the cheapest permissionless direct deposit with warm steady-state slots.
 // The caller can be its own depositor and relayer, so SIPA deployment or validation cannot form the safety bound.
 //
-// Pool.directDepositGas measures this path. Keep this value at or below the smallest repeated warm measurement.
+// DepositGateway.directDepositGas measures this path. Keep this value at or below the smallest repeated warm measurement.
 pub global CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS: u32 = 140_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.

@@ -163,7 +163,7 @@ export async function computeWithdrawalWitness(
 /**
  * Compute the outbox membership path a prover claim needs: the burn message proven under the root
  * the claimed proof inserted, built over the epoch tree truncated to exactly `claimProofLength`
- * checkpoints (dropped checkpoints re-padded with zeros). The Pool verifies the claim's `path`
+ * checkpoints (dropped checkpoints re-padded with zeros). The Portal verifies the claim's `path`
  * against that same root, so building at the claimed depth guarantees the path matches the proof's
  * root slot. Returns the message's own epoch/checkpoint/leaf coordinates.
  */

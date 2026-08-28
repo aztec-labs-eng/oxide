@@ -1,1 +1,1 @@
-export * from './oxide_tipped_withdrawal_processor.js';
+export * from './oxide_withdrawal_processor.js';

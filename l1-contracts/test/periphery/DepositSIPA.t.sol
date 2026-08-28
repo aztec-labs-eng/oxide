@@ -44,9 +44,10 @@ contract MockDepositPortal is IOxidePortalDeposit {
   }
 }
 
-/// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and forwards it to the
-///      portal, mirroring `Pool.relayedDeposit`. It records every `relayedDeposit` argument so the equivalence gate can
-///      assert the deposit intent routes exactly as a plain sweep would. `rollupVersion` is fixed at construction so
+/// @dev Thin stand-in for the deposit gateway: pulls the swept balance from the SIPA and forwards it to the
+///      portal, mirroring `DepositGateway.relayedDeposit`. It records every `relayedDeposit` argument so the
+/// equivalence gate can assert the deposit intent routes exactly as a plain sweep would. `rollupVersion` is fixed at
+/// construction so
 ///      the SIPA's version check can be exercised without standing up a real rollup.
 contract MockDepositPool is IDepositPool {
   IOxidePortalDeposit internal immutable PORTAL;

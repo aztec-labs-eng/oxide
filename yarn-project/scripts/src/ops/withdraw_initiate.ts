@@ -19,18 +19,18 @@ async function main() {
   const fromAlias = process.argv[2];
   const recipientStr = process.argv[3];
   const amountStr = process.argv[4];
-  const processorTipStr = process.argv[5];
+  const relayerTipStr = process.argv[5];
   const proverTipStr = process.argv[6];
-  if (!fromAlias || !recipientStr || !amountStr || !processorTipStr || !proverTipStr) {
+  if (!fromAlias || !recipientStr || !amountStr || !relayerTipStr || !proverTipStr) {
     throw new Error(
       'Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount> ' +
-        '<processor-tip> <prover-tip> (tips in token base units; below the subsidy floors means no relaying)',
+        '<relayer-tip> <prover-tip> (tips in token base units)',
     );
   }
   const recipient = EthAddress.fromString(recipientStr);
   const executor = EthAddress.fromString(env.plainWithdrawalExecutorAddress());
   const amount = BigInt(amountStr);
-  const processorTip = BigInt(processorTipStr);
+  const relayerTip = BigInt(relayerTipStr);
   const proverTip = BigInt(proverTipStr);
 
   const ctx = await setupContext({
@@ -42,12 +42,12 @@ async function main() {
   const { accounts, wallet, node, teeSigner, portal, l2Token } = ctx;
   await assertPlainWithdrawalExecutorBinding(new PlainWithdrawalExecutorContract(portal.client, executor), portal);
   const from = accounts[fromAlias];
-  const userPayload = encodePlainWithdrawalPayload({ recipient, relayerTip: processorTip });
+  const userPayload = encodePlainWithdrawalPayload({ recipient, relayerTip });
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
 
   console.log(
     `Initiating withdraw of ${amount} from ${fromAlias} to ${recipient.toString()} ` +
-      `(relayerTip=${processorTip}, proverTip=${proverTip})`,
+      `(relayerTip=${relayerTip}, proverTip=${proverTip})`,
   );
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);

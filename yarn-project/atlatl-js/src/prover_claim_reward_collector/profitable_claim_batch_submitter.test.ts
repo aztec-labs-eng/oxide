@@ -24,7 +24,13 @@ const SENDER = EthAddress.random();
 // Structurally valid claim: it goes through toProverClaimArgs on the way to the quote.
 const proverClaim = () => ({
   args: {
-    content: { recipient: EthAddress.ZERO.toString(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    content: {
+      executor: EthAddress.ZERO.toString(),
+      userPayloadHash: `0x${'00'.repeat(32)}`,
+      amount: 1n,
+      proverTip: 1n,
+      randomness: 0n,
+    },
     checkpointNumber: 1n,
     withdrawalId: `0x${'00'.repeat(32)}` as const,
     teeSignature: '0x' as const,
@@ -73,7 +79,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
   };
 
   const build = (overrides: Partial<ProfitableClaimBatchSubmitterOptions> = {}) => {
-    const pool = {
+    const portalContract = {
       claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimedLeaves.has(leafId.toString())),
       getContract: () => ({
         estimateGas: { claimProverTips: (...args: any[]) => estimateGas(...args) },
@@ -86,7 +92,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
       quoteProverSubsidy: () => Promise.resolve(0n),
     } as any;
     return new ProfitableClaimBatchSubmitter({
-      portal: pool,
+      portal: portalContract,
       rollup: { getCheckpointNumber: () => Promise.resolve(CheckpointNumber(pendingCheckpoint)) } as any,
       portals: [portal],
       backlog,

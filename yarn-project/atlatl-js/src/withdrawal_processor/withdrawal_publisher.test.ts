@@ -206,7 +206,7 @@ describe('WithdrawalPublisher', () => {
     expect(call.args[3]).toBe(0n);
   });
 
-  // The subsidy is a function of `tx.gasprice`: at the default zero price the quote would report tips only.
+  // Quote and estimate with the transaction fee cap. The final minimum payout protects later subsidy changes.
   it('quotes and estimates at the max fee the tx carries, with the sender balance overridden', async () => {
     const job = await seedCandidate(1n);
 
@@ -342,7 +342,7 @@ describe('WithdrawalPublisher', () => {
 
   it('still burns retry budget on a simulation revert that is not a payout miss', async () => {
     const job = await seedCandidate(1n);
-    simulateContract.mockRejectedValueOnce(new Error('Pool__PortalContextMismatch()'));
+    simulateContract.mockRejectedValueOnce(new Error('OxidePortal__UserPayloadHashMismatch()'));
 
     await publish(job);
 

@@ -31,7 +31,7 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
-/** The deposit pool / fee-store pairs currently served, and which resolver each came from. */
+/** The DepositGateway and fee-store pairs currently served, and which resolver each supplied. */
 export class ResolverPoolSet {
   constructor(private readonly byPair: Map<string, Set<string>>) {}
 
@@ -49,8 +49,8 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA resolver registry, sourcing resolvers per
- * the configured scope, then reading each resolver's current entry.
+ * Builds the in-scope DepositGateway and fee-store pairs from the SIPA resolver registry.
+ * It selects resolvers from the configured scope, then reads each current entry.
  */
 // TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
 export class ResolverRegistryReader {

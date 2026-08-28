@@ -26,7 +26,7 @@ import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predica
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
 import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 
-export interface OxideTippedWithdrawalProcessorConfig {
+export interface OxideWithdrawalProcessorConfig {
   node: AztecNode;
   portalAddress: EthAddress;
   // OperationExecutor checks each exit's realized reward against minPayout.
@@ -57,13 +57,13 @@ export interface OxideTippedWithdrawalProcessorConfig {
   onJobReconciled?: WithdrawalProcessorCreateOptions['onJobReconciled'];
 }
 
-export class OxideTippedWithdrawalProcessor {
+export class OxideWithdrawalProcessor {
   private constructor(
     readonly processor: WithdrawalProcessor,
     private readonly withdrawalAdaptor: WithdrawalAdaptor,
   ) {}
 
-  static async create(config: OxideTippedWithdrawalProcessorConfig): Promise<OxideTippedWithdrawalProcessor> {
+  static async create(config: OxideWithdrawalProcessorConfig): Promise<OxideWithdrawalProcessor> {
     const client = config.l1TxUtils.client;
     const portalContract = new OxidePortalContract(client, config.portalAddress);
     const rollup = new RollupContract(client, await portalContract.getRollup());
@@ -112,7 +112,7 @@ export class OxideTippedWithdrawalProcessor {
       onError: config.onError,
       onJobReconciled: config.onJobReconciled,
     });
-    return new OxideTippedWithdrawalProcessor(processor, withdrawalAdaptor);
+    return new OxideWithdrawalProcessor(processor, withdrawalAdaptor);
   }
 
   start(): Promise<void> {

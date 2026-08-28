@@ -46,7 +46,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
-  'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
@@ -302,7 +301,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--allow-unprofitable [value]',
-    description: 'submit sweeps and withdrawal batches even when unprofitable',
+    description: 'submit sweeps and withdrawals even when unprofitable',
     env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),

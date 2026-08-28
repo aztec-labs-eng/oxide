@@ -155,7 +155,7 @@ describe('SIPASyncer', () => {
     });
   });
 
-  it('skips a pool that is not in scope', async () => {
+  it('skips a deposit gateway that is not in scope', async () => {
     await withStore(async store => {
       const discovered = await buildSyncer(store, fakeNode(10, 4), false).runOnce();
       expect(discovered).toBe(0);

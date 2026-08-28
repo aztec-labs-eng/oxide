@@ -54,7 +54,7 @@ describe('e2e_prover_early_submit', () => {
 
   beforeAll(async () => {
     // Routes the prover node's proof submissions through a FirstProverProofSubmitter so a partial
-    // proof atomically captures first-prover status in the Pool.
+    // proof atomically captures first-prover status in the Portal.
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover' });
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;

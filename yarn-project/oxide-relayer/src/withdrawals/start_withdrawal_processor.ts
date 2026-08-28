@@ -1,7 +1,7 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 
-import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
+import { OxideWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import {
@@ -27,7 +27,7 @@ export async function startWithdrawalProcessor(
   node: AztecNode,
   priceOracle: ChainlinkPriceOracle,
   telemetry?: RelayerTelemetry,
-): Promise<OxideTippedWithdrawalProcessor> {
+): Promise<OxideWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
     throw new Error('withdrawals mode requires enclaveUrl in the deployment env manifest public config.');
@@ -44,7 +44,7 @@ export async function startWithdrawalProcessor(
   // it exists, so this only applies on a brand-new state database.
   const fromBlock = await resolveStartBlock(node, config.withdrawalStartCheckpoint);
 
-  const processor = await OxideTippedWithdrawalProcessor.create({
+  const processor = await OxideWithdrawalProcessor.create({
     node,
     portalAddress: publicConfig.portal,
     operationExecutor: publicConfig.operationExecutor,

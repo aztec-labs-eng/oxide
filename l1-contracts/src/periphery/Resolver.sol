@@ -88,8 +88,8 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @dev Re-derives the caller's address from its own code and args against the implementations this module
   ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
   ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, added to the
-  ///      registry's module list and made the default, so the Pool's gate follows without a Pool change. Coupled to
-  ///      concrete implementations, which is exactly why it lives here and not in the registry.
+  ///      registry's module list and made the default, so the deposit gateway gate follows without a gateway change.
+  /// Coupled to concrete implementations, which is exactly why it lives here and not in the registry.
   function isSIPA(address caller) external view override returns (bool) {
     uint256 codeLength = caller.code.length;
     if (codeLength < 45 || codeLength > 24_576) return false;

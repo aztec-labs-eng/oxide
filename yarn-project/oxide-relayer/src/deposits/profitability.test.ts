@@ -48,7 +48,7 @@ describe('estimateDepositReward', () => {
     expect(reward).toBe(500_000n);
   });
 
-  // The Pool charges the fee on the post-swap amount but prices the subsidy on the route the sent token carries, so
+  // The DepositGateway charges the fee on the post-swap amount but prices the subsidy on the sent-token route, so
   // quoting both on the same token misprices every swapped deposit.
   it('quotes the fee on the portal token and the subsidy on the sent token', async () => {
     const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });

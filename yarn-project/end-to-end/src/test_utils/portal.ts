@@ -152,10 +152,10 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    processorTip: bigint = 0n,
+    relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): Promise<l1Ops.WithdrawInitiation> {
-    return await this.withdrawOps(from, l1Recipient, amount, processorTip, proverTip).submit(from);
+    return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from);
   }
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
@@ -171,14 +171,14 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    processorTip: bigint = 0n,
+    relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): this {
     this.pendingOperations.push({
       kind: 'withdraw',
       from,
       executor: this.plainWithdrawalExecutorAddress,
-      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip }),
+      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip }),
       amount,
       proverTip,
     });

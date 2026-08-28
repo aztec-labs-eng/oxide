@@ -376,7 +376,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('defers a target whose pool is no longer in scope', async () => {
+  it('defers a target whose deposit gateway is no longer in scope', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtils();
@@ -421,7 +421,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('drops a below-fee SIPA sweep after the Pool reports its terminal custom error', async () => {
+  it('drops a below-fee SIPA sweep after the DepositGateway reports its terminal custom error', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
@@ -464,7 +464,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('defers a target whose pool no longer pins the expected rollup version', async () => {
+  it('defers a target whose deposit gateway no longer pins the expected rollup version', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ rollupVersion: 5 });

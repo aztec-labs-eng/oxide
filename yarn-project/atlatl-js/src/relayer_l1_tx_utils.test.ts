@@ -75,7 +75,7 @@ describe('RelayerL1TxUtils sendInOrder', () => {
   });
 
   it('serializes a plain sendTransaction against a concurrent sendTransactionWithGasPrice', async () => {
-    // Callers sharing one signer (e.g. deposit sweeps and withdrawal batches) must flow through the same queue.
+    // Callers sharing one signer, such as deposit sweeps and withdrawal finalizations, use the same queue.
     const stub = stubBaseSendTransaction();
     stubBaseMonitorTransaction();
     const wrapper = makeWrapper();

@@ -14,6 +14,7 @@ import {
   type RunConfig,
   type SignerBackend,
 } from './config.js';
+import { exportLegacyWithdrawals } from './legacy_withdrawal_recovery.js';
 import { RUN_OPTIONS, addOptions } from './options.js';
 
 /**
@@ -37,8 +38,23 @@ export function createCliProgram(run: (config: RunConfig) => Promise<void> | voi
         const config = runOptionsToConfig(options);
         await run(config);
       }),
-    );
+    )
+    .addCommand(createRecoveryCommand());
   return program;
+}
+
+function createRecoveryCommand(): Command {
+  const recovery = new Command('recovery').description('inspect state from an earlier relayer version');
+  recovery.addCommand(
+    new Command('export-legacy-withdrawals')
+      .description('export quarantined legacy withdrawal jobs without changing the database')
+      .requiredOption('--sqlite-path <path>', 'path to the relayer SQLite database')
+      .option('--format <format>', 'output format: json or tsv', 'json')
+      .action(async (options: { sqlitePath: string; format: string }) => {
+        await exportLegacyWithdrawals(options.sqlitePath, options.format);
+      }),
+  );
+  return recovery;
 }
 
 /** Build the `run` subcommand from the declarative option table. */

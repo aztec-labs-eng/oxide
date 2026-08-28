@@ -10,8 +10,8 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice End-to-end registration-intent tests over the real Pool + Portal rail. They prove the happy path and, above
-///         all, the security properties: the SIPA address commits to the full record (no routing-key swap), consent
+/// @notice End-to-end registration-intent tests over the deposit gateway and Portal rail. They prove the happy path
+/// and, above all, the security properties: the SIPA address commits to the full record (no routing-key swap), consent
 ///         must recover to the owner's bootstrap key, a front-runner cannot brick the name, a deposit intent cannot
 ///         register, and the fee/floor/claim gates all hold — including under operator-signed terms.
 contract RegisterTest is RegistrationTestBase {

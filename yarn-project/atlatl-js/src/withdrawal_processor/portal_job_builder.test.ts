@@ -250,7 +250,7 @@ describe('PortalJobBuilder', () => {
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it('promotes a discovered job to proven, preserving the discovered operation selector', async () => {
+  it('promotes a discovered job to proven and preserves its withdrawal data', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = {
       status: 'success',

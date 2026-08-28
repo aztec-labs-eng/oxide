@@ -208,7 +208,7 @@ export const RELAYER_GAS_SPENT = defineMetric({
   optionalAttributes: [],
 });
 
-// Portal-token amounts only: deposit sweep rewards and withdrawal processor tips are both denominated in
+// Portal-token amounts only: deposit sweep rewards and withdrawal relayer tips are both denominated in
 // the portal underlying. L1 operation payouts use broadcaster-chosen tokens and stay unmetered until a
 // real price oracle lands (GK-894).
 export const RELAYER_TIPS_RECEIVED = defineMetric({

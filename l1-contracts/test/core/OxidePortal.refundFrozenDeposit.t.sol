@@ -151,6 +151,27 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
+  function testFuzz_GivenRefundNullifierIsAlreadySpent_WhenRefundFrozenDepositIsCalled(bytes32 _nullifier)
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-refund-nullifier-replay-fuzz")
+    givenPortalIsFrozen
+  {
+    vm.assume(_nullifier != bytes32(0));
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, _nullifier);
+    frozenDepositRefundVerifier.setExpected(proof, publicInputs);
+    underlying.mint(address(portal), p.amount * 2);
+    bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, _nullifier));
+
+    _refundFrozenDeposit(p, _nullifier, proof, sig);
+
+    assertTrue(portal.$isRefundNullifierSpent(_nullifier));
+    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__RefundNullifierAlreadySpent.selector, _nullifier));
+    _refundFrozenDeposit(p, _nullifier, proof, sig);
+  }
+
   function test_GivenVerifierRejectsProof_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized

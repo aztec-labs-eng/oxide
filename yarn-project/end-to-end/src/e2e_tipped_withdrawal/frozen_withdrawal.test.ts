@@ -15,22 +15,22 @@ import { RollupSetup } from '../test_utils/rollup_setup.js';
 const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
-const PROCESSOR_TIP = 30n;
+const RELAYER_TIP = 30n;
 const PROVER_TIP = 70n;
-const NET_AMOUNT = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
+const NET_AMOUNT = DEPOSIT_AMOUNT - RELAYER_TIP - PROVER_TIP;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-describe('Refund withdrawal', () => {
+describe('Frozen Portal withdrawal', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let alice: AztecAddress;
-  let processorAddress: EthAddress;
+  let relayerAddress: EthAddress;
   let receipt: TxReceipt;
   let userPayload: Buffer;
   let freezeArchiveRoot: Fr;
   let bobBalanceBefore: bigint;
-  let processorBalanceBefore: bigint;
+  let relayerBalanceBefore: bigint;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -38,7 +38,7 @@ describe('Refund withdrawal', () => {
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create({ mode: 'prover' });
     [alice] = rollupSetup.context.accounts;
-    processorAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
+    relayerAddress = EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     logger.info('Alice deposits');
@@ -49,12 +49,12 @@ describe('Refund withdrawal', () => {
     await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-    processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
+    relayerBalanceBefore = await portal.getPublicTokenBalance(relayerAddress);
 
     logger.info(
-      `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
+      `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with relayerTip=${RELAYER_TIP}, proverTip=${PROVER_TIP}`,
     );
-    const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+    const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
     userPayload = initiation.withdrawalUserPayloads[0]!;
@@ -66,7 +66,7 @@ describe('Refund withdrawal', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'pays the L1 recipient and releases the escrowed processor tip through Portal',
+    'pays the L1 recipient and releases the escrowed relayer tip through the executor',
     async () => {
       logger.info('Finalising one L1 exit through the Portal against the freeze archive');
       const request = await buildWithdrawalPortalCalldata(
@@ -82,7 +82,7 @@ describe('Refund withdrawal', () => {
           withdrawalIndex: 0,
           userPayload,
           relayerPayload: encodePlainRelayerPayload({
-            tipRecipient: processorAddress,
+            tipRecipient: relayerAddress,
             subsidyManager: EthAddress.ZERO,
           }),
         },
@@ -91,7 +91,7 @@ describe('Refund withdrawal', () => {
       await portal.submitPortalCalldata(request);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
-      expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
+      expect((await portal.getPublicTokenBalance(relayerAddress)) - relayerBalanceBefore).toBe(RELAYER_TIP);
       expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
     },
     TIMEOUT,

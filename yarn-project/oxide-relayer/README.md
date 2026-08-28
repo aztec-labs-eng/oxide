@@ -40,7 +40,7 @@ The relayer:
 
 1. Reads the broadcast SIPA parameters from L2 public logs and predicts the L1 addresses,
 2. watches those addresses for incoming token balances,
-3. deploys the SIPA contract and calls `sweep(token, relayer, subsidyManager)` on it, which moves the deposit into the pool and credits the L2 recipient.
+3. deploys the SIPA and calls `sweep(token, relayer, subsidyManager)`, which routes the deposit through `DepositGateway`.
 
 The relayer keeps the deposit fee and the subsidy that the deposit subsidy manager pays for the sweep. It only sweeps for resolvers inside the configured scope (`--resolver-scope`, `--resolver-allowlist`), and, when sanctions screening is on, only when the SIPA and recovery addresses pass the Predicate policy.
 
@@ -48,15 +48,15 @@ See [SIPA design](../../engineering-design-docs/sipa.md).
 
 ### 2. Withdrawals (`--modes withdrawals`)
 
-A user burns their L2 balance and asks to be paid on L1. The withdrawal message carries a processor tip and a prover tip, and the enclave signs the withdrawal content.
+A user burns their L2 balance and asks to be paid on L1. The withdrawal message commits an executor, a user payload hash, and a prover tip. The enclave signs the withdrawal content.
 
 The relayer:
 
-1. Reads the withdrawal messages, gets the TEE signature for each one from the enclave,
-2. groups the profitable ones into a batch (at most 100 items by default),
-3. submits the batch through the generic `OperationExecutor`, which calls the batch target and checks its payout-token balance increase against `minPayout`.
+1. Reads each withdrawal message and gets its TEE signature from the enclave,
+2. resolves the committed payload and skips a withdrawal if it is unavailable,
+3. submits one Portal call through `OperationExecutor`, which enforces the realized minimum payout.
 
-The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
+The plain executor pays the committed relayer tip and an optional configured subsidy. The relayer prices each withdrawal before submission. It defers an unprofitable withdrawal unless `--allow-unprofitable` is set. The relayer screens recipients and executors with the Predicate policy.
 
 ### 3. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 
@@ -94,17 +94,18 @@ The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal to
 
 ### Deposits, Withdrawals, L1 Operations
 
-An EIP-1559 transaction can never cost more than `gasLimit * maxFeePerGas`.
-The relayer therefore knows the worst-case cost of a transaction before it signs it.
+An EIP-1559 transaction cannot cost more than `gasLimit * maxFeePerGas`.
+The relayer therefore knows the maximum transaction cost before it signs.
 
-The gas limit is estimated using `eth_estimateGas`.
-Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
+The relayer estimates the gas limit with `eth_estimateGas`.
+It calculates `minPayout = weiToUSD(gasLimit * maxFeePerGas)` with the Chainlink ETH/USD feed.
 
-Withdrawals use the generic `OperationExecutor`. It reverts if the current call's payout balance increase misses `minPayout`.
-This is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
+The committed withdrawal executor controls its payout. The canonical plain executor pays the configured relayer tip and an optional bounded subsidy.
+`OperationExecutor` measures that payout and enforces `minPayout`. The relayer simulates the exact call before submission.
+Flashbots Protect can drop a reverted transaction.
 
-In the case of deposits we don't need to use `OperationExecutor` because we know the tip we will use ahead of time and in case someone frontruns us in relaying the deposit the tx will revert.
-In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.
+Deposits do not use `OperationExecutor`. The relayer knows their reward before submission, and a lost race reverts the deposit transaction.
+L1 operations do not promise a payout before their target call succeeds. The `OperationExecutor` protects those calls with a minimum payout.
 
 ### Early EpochProofs
 
@@ -114,3 +115,21 @@ There is no on-chain `minPayout` that can make that spend conditional, so the re
 The margin covers what can change after that decision: L1 gas can get more expensive before the claim transaction is sent, and another prover can advance the proven tip to those checkpoints first, in which case the relayer paid for compute it will never be recorded as first prover for.
 
 The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
+
+## Legacy withdrawal recovery
+
+The new relayer quarantines old withdrawal rows in `withdrawal_jobs_legacy_v1`. It never submits these rows through the new executor path.
+
+Stop the old relayer before recovery. Back up its SQLite database.
+
+Export the pending record identifiers:
+
+```sh
+oxide-relayer recovery export-legacy-withdrawals \
+  --sqlite-path /data/oxide-relayer.sqlite3 \
+  --format json
+```
+
+Use the pinned pre-cutover release and its original deployment configuration. Finalize each exported transaction hash and withdrawal index against the old Portal and Pool.
+
+Check that each old L2-to-L1 message is consumed. Keep the database backup and legacy table until every record is closed.

@@ -241,7 +241,7 @@ export class DepositSweepSubmitter {
     }
 
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
-      this.log.info('Deposit pool out of resolver scope; deferring sweep', {
+      this.log.info('Deposit gateway out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
         depositPool: known.depositPool.toString().toLowerCase(),

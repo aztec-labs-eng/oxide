@@ -472,6 +472,8 @@ Run each task's focused checks before starting its dependent task.
 - Regenerate ABIs, constants, fixtures, and schemas from canonical sources.
 - Update conceptual documentation for final behavior.
 - Keep old deployed-version operational guidance separate.
+- Keep SQLite row isolation for legacy withdrawal records. It prevents the new executor from reading old-format jobs.
+- Add a read-only legacy job exporter. Document the version-pinned manual completion procedure.
 
 **Dependencies:** Task 13.
 
@@ -481,7 +483,7 @@ Run each task's focused checks before starting its dependent task.
 - Run generated-output checks.
 - Run all affected format, lint, build, unit, and end-to-end checks.
 
-**Completion:** No transition-only surface remains in the new deployment.
+**Completion:** No transition-only surface remains in the new deployment. Operators can inspect and complete quarantined legacy jobs with the pinned old release.
 
 ## Final integration
 

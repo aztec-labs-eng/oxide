@@ -107,7 +107,7 @@ export class BatchPublisher {
   }
 
   // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a
-  // reorg that drops or reverts it throws (so the pool re-claims its batch) and a re-mine into a different block
+  // A reorg that drops or reverts it throws. The backlog then re-claims its batch. A re-mine in another block
   // restarts the depth count from there.
   private async awaitConfirmations(receipt: MinedReceipt): Promise<void> {
     if (this.options.confirmations === 0n) {

@@ -37,10 +37,10 @@ describe('FirstProverTracker', () => {
     l1BlockNumber: block,
   });
 
-  // Serves FirstProverRecorded events from a pre-sorted list, filtered like the real Pool query. Every event
+  // Serves FirstProverRecorded events from a pre-sorted list, filtered like the real Portal query. Every event
   // query's args are pushed to `recordedQueries` so a test can inspect the scan. getBlock maps block -> timestamp
   // 1:1, so a timestamp floor translates to the same block number.
-  const makePool = (events: Recorded[], head: bigint) => {
+  const makePortal = (events: Recorded[], head: bigint) => {
     const recordedQueries: any[] = [];
     let currentHead = head;
     return {
@@ -113,7 +113,7 @@ describe('FirstProverTracker', () => {
   const newTracker = (options: StartOptions) =>
     new FirstProverTracker({
       proverId: ours,
-      portal: makePool(options.events, options.head),
+      portal: makePortal(options.events, options.head),
       rollup: options.rollup ?? rollup,
       node,
       fromBlock: options.fromBlock,
@@ -212,10 +212,10 @@ describe('FirstProverTracker', () => {
     // seed scan must stop there instead of walking down to block 0.
     pendingCheckpoint = CheckpointNumber(10_000);
     const fromBlock = 100_000n;
-    const pool = makePool([], 101_000n);
+    const portalContract = makePortal([], 101_000n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      portal: pool,
+      portal: portalContract,
       rollup,
       node,
       fromBlock,
@@ -227,7 +227,7 @@ describe('FirstProverTracker', () => {
     await tracker.start({ onRange: () => Promise.resolve() });
 
     // Backward chunks are the queries reaching below fromBlock; they must not approach genesis and must be few.
-    const backwardFromBlocks = pool.recordedQueries
+    const backwardFromBlocks = portalContract.recordedQueries
       .filter((q: any) => q.fromBlock !== undefined && q.fromBlock < fromBlock)
       .map((q: any) => q.fromBlock);
     expect(backwardFromBlocks.length).toBeLessThan(10);
@@ -247,10 +247,10 @@ describe('FirstProverTracker', () => {
       getCheckpoint: (n: CheckpointNumber) => Promise.resolve({ slotNumber: SlotNumber(Number(n) * 4) }),
     };
     const fromBlock = 100_000n;
-    const pool = makePool([], 101_000n);
+    const portalContract = makePortal([], 101_000n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      portal: pool,
+      portal: portalContract,
       rollup: slowRollup,
       node,
       fromBlock,
@@ -261,7 +261,7 @@ describe('FirstProverTracker', () => {
     });
     await tracker.start({ onRange: () => Promise.resolve() });
 
-    const backwardFromBlocks = pool.recordedQueries
+    const backwardFromBlocks = portalContract.recordedQueries
       .filter((q: any) => q.fromBlock !== undefined && q.fromBlock < fromBlock)
       .map((q: any) => q.fromBlock)
       .map(Number);
@@ -293,10 +293,10 @@ describe('FirstProverTracker', () => {
     // block 997 is inside the reorgable window (995, 1000): the seed must not read it, and the poll must pick it
     // up once it buries confirmations-deep.
     const events = [capture(7, ours, 997n)];
-    const pool = makePool(events, 1010n);
+    const portalContract = makePortal(events, 1010n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      portal: pool,
+      portal: portalContract,
       rollup,
       node,
       fromBlock: 1000n,
@@ -317,14 +317,14 @@ describe('FirstProverTracker', () => {
     // Block 997 is not yet confirmed, so nothing emits and the seed never queried past the confirmed head 995.
     await new Promise(r => setTimeout(r, 50));
     expect(range).toBeUndefined();
-    for (const q of pool.recordedQueries) {
+    for (const q of portalContract.recordedQueries) {
       if (q.toBlock !== undefined) {
         expect(q.toBlock).toBeLessThanOrEqual(995n);
       }
     }
 
     // Advance the head so 997 buries 15 deep (safeHead 998); the poll now rescans the clamped-off window.
-    pool.setHead(1013n);
+    portalContract.setHead(1013n);
     while (range === undefined) {
       await new Promise(r => setTimeout(r, 10));
     }
@@ -336,10 +336,10 @@ describe('FirstProverTracker', () => {
     // Head 5 with confirmations 15 makes the confirmed head negative; the cursor must floor at -1 so no scan
     // query ever starts below block 0.
     const events = [capture(3, ours, 2n)];
-    const pool = makePool(events, 5n);
+    const portalContract = makePortal(events, 5n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      portal: pool,
+      portal: portalContract,
       rollup,
       node,
       fromBlock: 100n,
@@ -358,13 +358,13 @@ describe('FirstProverTracker', () => {
     });
 
     // Advance the head so block 2 buries 15 deep (safeHead 5); the poll scans from genesis.
-    pool.setHead(20n);
+    portalContract.setHead(20n);
     while (range === undefined) {
       await new Promise(r => setTimeout(r, 10));
     }
     expect(range.rangeStartCheckpoint).toBe(1);
     expect(range.epochCheckpoints.at(-1)!.number).toBe(3);
-    for (const q of pool.recordedQueries) {
+    for (const q of portalContract.recordedQueries) {
       if (q.fromBlock !== undefined) {
         expect(q.fromBlock).toBeGreaterThanOrEqual(0n);
       }

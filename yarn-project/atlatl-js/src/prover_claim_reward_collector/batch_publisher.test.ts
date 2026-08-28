@@ -47,7 +47,7 @@ describe('BatchPublisher', () => {
   const minedReceipt: MinedReceipt = { blockNumber: 100n, transactionHash: '0xabc', status: 'success' };
 
   const build = (overrides: Partial<BatchPublisherOptions> = {}) => {
-    const pool = {
+    const portalContract = {
       address: EthAddress.random(),
       getContract: () => ({ simulate: { claimProverTips: () => Promise.resolve() } }),
     } as any;
@@ -61,7 +61,7 @@ describe('BatchPublisher', () => {
       },
     } as any;
     const publisher = new BatchPublisher({
-      portal: pool,
+      portal: portalContract,
       l1TxUtils,
       confirmations: 3n,
       confirmationPollIntervalMs: POLL_MS,
@@ -151,7 +151,7 @@ describe('BatchPublisher', () => {
     await expect(first.confirmed).rejects.toThrow(/reorged out or reverted/);
 
     const second = await publisher.publish(portal, [claim]);
-    // Confirmations are not chained: the claim pool re-pools the first batch, so a later batch must still settle.
+    // Confirmations are not chained. The claim backlog restores the first batch, so a later batch must still settle.
     await expect(second.confirmed).resolves.toBeUndefined();
   });
 });

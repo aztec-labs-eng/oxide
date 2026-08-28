@@ -234,7 +234,9 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 `DepositGateway` handles incentivized deposits. Relayers call each typed Portal exit function directly.
 
-The Portal transfers each committed processor tip to the successful exit caller. It exposes no generic exit dispatcher.
+Normal withdrawals commit an executor and a user payload hash. Refunds keep their processor tip and pay the successful caller.
+
+The Portal exposes no generic exit dispatcher.
 
 Portal owns first-prover state and prover-tip claims. The optional prover subsidy uses a separate manager.
 
