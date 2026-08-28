@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="A plain-English overview of Oxide account registry records and resolution profiles."
+    />
+    <title>Oxide account registry and resolution profiles</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #f4f1ea;
+        --surface: #fffdf8;
+        --surface-strong: #ffffff;
+        --ink: #18201d;
+        --muted: #59645f;
+        --line: #d8d5cc;
+        --accent: #ce4a2b;
+        --accent-soft: #fae6de;
+        --blue: #276277;
+        --blue-soft: #e1f0f4;
+        --green: #286148;
+        --green-soft: #e2f1e8;
+        --shadow: 0 18px 55px rgb(26 31 28 / 10%);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background:
+          radial-gradient(circle at 15% 0%, rgb(206 74 43 / 12%), transparent 34rem),
+          radial-gradient(circle at 95% 28%, rgb(39 98 119 / 10%), transparent 30rem), var(--page);
+        color: var(--ink);
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        line-height: 1.55;
+      }
+
+      a {
+        color: var(--blue);
+      }
+
+      code {
+        padding: 0.12rem 0.35rem;
+        border: 1px solid var(--line);
+        border-radius: 0.35rem;
+        background: var(--surface-strong);
+        font-size: 0.9em;
+      }
+
+      .page {
+        width: min(1120px, calc(100% - 2rem));
+        margin: 0 auto;
+        padding: 2rem 0 5rem;
+      }
+
+      .hero {
+        position: relative;
+        overflow: hidden;
+        padding: clamp(2rem, 5vw, 4.7rem);
+        border: 1px solid var(--line);
+        border-radius: 1.5rem;
+        background: rgb(255 253 248 / 92%);
+        box-shadow: var(--shadow);
+      }
+
+      .hero::after {
+        position: absolute;
+        right: -5rem;
+        bottom: -8rem;
+        width: 20rem;
+        height: 20rem;
+        border: 3rem solid var(--accent-soft);
+        border-radius: 50%;
+        content: "";
+        opacity: 0.7;
+      }
+
+      .eyebrow {
+        margin: 0 0 0.8rem;
+        color: var(--accent);
+        font-size: 0.78rem;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin-top: 0;
+        line-height: 1.12;
+      }
+
+      h1 {
+        max-width: 15ch;
+        margin-bottom: 1.2rem;
+        font-size: clamp(2.35rem, 7vw, 5.3rem);
+        letter-spacing: -0.055em;
+      }
+
+      h2 {
+        margin-bottom: 1rem;
+        font-size: clamp(1.65rem, 3.2vw, 2.45rem);
+        letter-spacing: -0.035em;
+      }
+
+      h3 {
+        margin-bottom: 0.55rem;
+        font-size: 1.08rem;
+      }
+
+      p {
+        margin: 0 0 1rem;
+      }
+
+      .lede {
+        position: relative;
+        z-index: 1;
+        max-width: 61ch;
+        margin-bottom: 1.7rem;
+        color: var(--muted);
+        font-size: clamp(1.08rem, 2.2vw, 1.35rem);
+      }
+
+      .decision {
+        position: relative;
+        z-index: 1;
+        display: inline-block;
+        max-width: 66ch;
+        margin: 0;
+        padding: 0.9rem 1.1rem;
+        border-left: 0.3rem solid var(--accent);
+        border-radius: 0 0.6rem 0.6rem 0;
+        background: var(--accent-soft);
+        font-weight: 720;
+      }
+
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 1.25rem 0 0;
+      }
+
+      nav a {
+        padding: 0.5rem 0.8rem;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: rgb(255 253 248 / 75%);
+        color: var(--ink);
+        font-size: 0.9rem;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      nav a:hover,
+      nav a:focus-visible {
+        border-color: var(--accent);
+        outline: none;
+      }
+
+      section {
+        padding-top: 4rem;
+      }
+
+      .section-intro {
+        max-width: 68ch;
+        color: var(--muted);
+        font-size: 1.06rem;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+        margin-top: 1.5rem;
+      }
+
+      .card {
+        min-width: 0;
+        padding: 1.3rem;
+        border: 1px solid var(--line);
+        border-radius: 1rem;
+        background: rgb(255 253 248 / 88%);
+      }
+
+      .card p:last-child {
+        margin-bottom: 0;
+      }
+
+      .number {
+        display: grid;
+        width: 2rem;
+        height: 2rem;
+        margin-bottom: 1rem;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--ink);
+        color: var(--surface);
+        font-size: 0.85rem;
+        font-weight: 800;
+      }
+
+      .comparison {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        margin-top: 1.5rem;
+      }
+
+      .before,
+      .after {
+        padding: clamp(1.25rem, 3vw, 2rem);
+        border: 1px solid var(--line);
+        border-radius: 1.1rem;
+      }
+
+      .before {
+        background: var(--accent-soft);
+      }
+
+      .after {
+        background: var(--green-soft);
+      }
+
+      ul,
+      ol {
+        margin: 0;
+        padding-left: 1.25rem;
+      }
+
+      li + li {
+        margin-top: 0.55rem;
+      }
+
+      .diagram {
+        margin: 1.6rem 0 0;
+        padding: 1rem;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 1.1rem;
+        background: rgb(255 253 248 / 88%);
+      }
+
+      .diagram svg {
+        display: block;
+        width: 100%;
+        min-width: 720px;
+        height: auto;
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+
+      .diagram .zone {
+        stroke-dasharray: 9 7;
+        stroke-width: 2;
+      }
+
+      .diagram .stable-fill {
+        fill: var(--blue-soft);
+        stroke: var(--blue);
+      }
+
+      .diagram .profile-fill {
+        fill: var(--green-soft);
+        stroke: var(--green);
+      }
+
+      .diagram .action-fill {
+        fill: var(--accent-soft);
+        stroke: var(--accent);
+      }
+
+      .diagram .surface-fill {
+        fill: var(--surface-strong);
+        stroke: var(--line);
+      }
+
+      .diagram .node {
+        stroke-width: 2;
+      }
+
+      .diagram .line {
+        fill: none;
+        stroke: var(--muted);
+        stroke-width: 3;
+      }
+
+      .diagram .stable-line {
+        fill: none;
+        stroke: var(--blue);
+        stroke-width: 3;
+      }
+
+      .diagram .profile-line {
+        fill: none;
+        stroke: var(--green);
+        stroke-width: 3;
+      }
+
+      .diagram .accent-line {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 3;
+      }
+
+      .diagram .title-text {
+        fill: var(--ink);
+        font-size: 20px;
+        font-weight: 800;
+      }
+
+      .diagram .body-text {
+        fill: var(--muted);
+        font-size: 15px;
+        font-weight: 560;
+      }
+
+      .diagram .zone-text {
+        font-size: 14px;
+        font-weight: 850;
+        letter-spacing: 0.08em;
+      }
+
+      .diagram figcaption {
+        margin-top: 0.7rem;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .callout {
+        margin-top: 1.5rem;
+        padding: 1.2rem 1.3rem;
+        border: 1px solid #9dc1cd;
+        border-radius: 0.9rem;
+        background: var(--blue-soft);
+      }
+
+      .callout strong {
+        color: var(--blue);
+      }
+
+      .upgrade-steps {
+        counter-reset: upgrades;
+        display: grid;
+        gap: 0.8rem;
+        margin-top: 1.5rem;
+        padding: 0;
+        list-style: none;
+      }
+
+      .upgrade-steps li {
+        counter-increment: upgrades;
+        display: grid;
+        grid-template-columns: 2.4rem 1fr;
+        gap: 0.8rem;
+        align-items: start;
+        padding: 1rem;
+        border: 1px solid var(--line);
+        border-radius: 0.85rem;
+        background: rgb(255 253 248 / 88%);
+      }
+
+      .upgrade-steps li::before {
+        display: grid;
+        width: 2.1rem;
+        height: 2.1rem;
+        place-items: center;
+        border-radius: 0.6rem;
+        background: var(--blue);
+        color: white;
+        content: counter(upgrades);
+        font-weight: 800;
+      }
+
+      .checks {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.8rem;
+        margin-top: 1.5rem;
+      }
+
+      .check {
+        padding: 1rem 1rem 1rem 3rem;
+        border: 1px solid var(--line);
+        border-radius: 0.8rem;
+        background: rgb(255 253 248 / 88%);
+      }
+
+      .check::before {
+        float: left;
+        margin-left: -2rem;
+        color: var(--green);
+        content: "✓";
+        font-weight: 900;
+      }
+
+      .terms {
+        display: grid;
+        grid-template-columns: minmax(10rem, 0.35fr) 1fr;
+        margin-top: 1.5rem;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 1rem;
+        background: rgb(255 253 248 / 88%);
+      }
+
+      .terms dt,
+      .terms dd {
+        margin: 0;
+        padding: 1rem;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .terms dt {
+        font-weight: 800;
+      }
+
+      .terms dd {
+        color: var(--muted);
+      }
+
+      .terms dt:last-of-type,
+      .terms dd:last-of-type {
+        border-bottom: 0;
+      }
+
+      footer {
+        margin-top: 4rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      @media (max-width: 800px) {
+        .grid,
+        .comparison,
+        .checks {
+          grid-template-columns: 1fr;
+        }
+
+        .terms {
+          grid-template-columns: 1fr;
+        }
+
+        .terms dt {
+          padding-bottom: 0.25rem;
+          border-bottom: 0;
+        }
+
+        .terms dd {
+          padding-top: 0.25rem;
+        }
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #121614;
+          --surface: #181d1a;
+          --surface-strong: #202622;
+          --ink: #f0eee7;
+          --muted: #b2bbb6;
+          --line: #38413c;
+          --accent: #ff8162;
+          --accent-soft: #42271f;
+          --blue: #73bfd4;
+          --blue-soft: #18323a;
+          --green: #80cba4;
+          --green-soft: #18352a;
+          --shadow: 0 18px 55px rgb(0 0 0 / 30%);
+        }
+
+        .hero,
+        .card,
+        .diagram,
+        .upgrade-steps li,
+        .check,
+        .terms {
+          background: rgb(24 29 26 / 92%);
+        }
+      }
+
+      @media print {
+        body {
+          background: white;
+          color: black;
+        }
+
+        .page {
+          width: 100%;
+          padding: 0;
+        }
+
+        .hero,
+        .card,
+        .diagram,
+        .before,
+        .after,
+        .upgrade-steps li,
+        .check,
+        .terms {
+          break-inside: avoid;
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Plain-English engineering overview</p>
+        <h1>Keep identity stable. Let resolution change.</h1>
+        <p class="lede">
+          Oxide names must last. Key formats and proof systems will change. This design separates those two needs.
+        </p>
+        <p class="decision">
+          The account registry keeps durable identity data. Immutable profiles own key formats, validation, proofs, and
+          resolution rules.
+        </p>
+        <nav aria-label="Page sections">
+          <a href="#purpose">Purpose</a>
+          <a href="#change">What changes</a>
+          <a href="#flow">How it works</a>
+          <a href="#upgrade">Upgrades</a>
+          <a href="#safety">Safety</a>
+          <a href="#tradeoffs">Tradeoffs</a>
+        </nav>
+      </header>
+
+      <section id="purpose">
+        <p class="eyebrow">The permanent layer</p>
+        <h2>What is the account registry for?</h2>
+        <p class="section-intro">
+          The registry answers a small set of durable questions. It does not need to understand elliptic curves or proof
+          formats.
+        </p>
+        <div class="grid">
+          <article class="card">
+            <span class="number">1</span>
+            <h3>Who owns this name?</h3>
+            <p>The registry binds one name hash to one account. A domain-owner signature authorizes each claim.</p>
+          </article>
+          <article class="card">
+            <span class="number">2</span>
+            <h3>Which profile is active?</h3>
+            <p>Each account chooses one active resolution profile. The account can keep records for other profiles.</p>
+          </article>
+          <article class="card">
+            <span class="number">3</span>
+            <h3>What data was published?</h3>
+            <p>
+              The registry stores validated record bytes for users and resolver operators. Each update gets a revision.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="change">
+        <p class="eyebrow">The design change</p>
+        <h2>Move changing rules out of permanent storage</h2>
+        <p class="section-intro">
+          The old registry understood SIPA v1 keys. A new curve would change the registry contract and its data types.
+        </p>
+        <div class="comparison">
+          <article class="before">
+            <h3>Before</h3>
+            <ul>
+              <li>The registry defines secp256k1 point types.</li>
+              <li>The registry validates curve points.</li>
+              <li>The registration interface contains a SIPA-specific user structure.</li>
+              <li>A new key scheme changes the permanent contract.</li>
+            </ul>
+          </article>
+          <article class="after">
+            <h3>Now</h3>
+            <ul>
+              <li>The registry stores opaque record bytes by profile identifier.</li>
+              <li>Each immutable profile validates its own records.</li>
+              <li>Registration uses one stable envelope.</li>
+              <li>A new key scheme adds a profile, not a registry field.</li>
+            </ul>
+          </article>
+        </div>
+        <figure class="diagram">
+          <svg viewBox="0 0 1000 520" role="img" aria-labelledby="architecture-title architecture-description">
+            <title id="architecture-title">Stable core and replaceable resolution profiles</title>
+            <desc id="architecture-description">
+              The account registry and resolver router stay stable. SIPA v1 and future profiles contain replaceable key
+              and proof logic.
+            </desc>
+            <defs>
+              <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--blue)" />
+              </marker>
+              <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--green)" />
+              </marker>
+            </defs>
+
+            <rect class="zone stable-fill" x="25" y="25" width="950" height="205" rx="22" />
+            <text class="zone-text" x="55" y="62" fill="var(--blue)">STABLE ADDRESSES AND DATA</text>
+            <rect class="node stable-fill" x="105" y="95" width="300" height="95" rx="16" />
+            <text class="title-text" x="255" y="130" text-anchor="middle">Account registry</text>
+            <text class="body-text" x="255" y="158" text-anchor="middle">Names, active profile, record bytes</text>
+            <rect class="node stable-fill" x="600" y="95" width="280" height="95" rx="16" />
+            <text class="title-text" x="740" y="130" text-anchor="middle">Resolver router</text>
+            <text class="body-text" x="740" y="158" text-anchor="middle">One address for ENS</text>
+            <path class="stable-line" d="M405 143 H585" marker-end="url(#arrow-blue)" />
+
+            <rect class="zone profile-fill" x="25" y="275" width="950" height="220" rx="22" />
+            <text class="zone-text" x="55" y="312" fill="var(--green)">VERSION-SPECIFIC LOGIC</text>
+            <rect class="node profile-fill" x="90" y="355" width="240" height="95" rx="16" />
+            <text class="title-text" x="210" y="390" text-anchor="middle">SIPA v1 profile</text>
+            <text class="body-text" x="210" y="418" text-anchor="middle">secp256k1 and current proof</text>
+            <rect class="node profile-fill" x="380" y="355" width="240" height="95" rx="16" />
+            <text class="title-text" x="500" y="390" text-anchor="middle">Future profile</text>
+            <text class="body-text" x="500" y="418" text-anchor="middle">BN254 and a new proof</text>
+            <rect class="node profile-fill" x="670" y="355" width="240" height="95" rx="16" />
+            <text class="title-text" x="790" y="390" text-anchor="middle">Services</text>
+            <text class="body-text" x="790" y="418" text-anchor="middle">Profile-aware gateway and watcher</text>
+            <path class="profile-line" d="M690 190 C650 260 555 265 515 340" marker-end="url(#arrow-green)" />
+            <path class="profile-line" d="M735 190 C660 250 320 265 230 340" marker-end="url(#arrow-green)" />
+            <path class="profile-line" d="M620 403 H655" marker-end="url(#arrow-green)" />
+          </svg>
+          <figcaption>The upper contracts remain stable. New curves and proof systems live in new profiles.</figcaption>
+        </figure>
+      </section>
+
+      <section id="flow">
+        <p class="eyebrow">Normal resolution</p>
+        <h2>How a name resolves</h2>
+        <p class="section-intro">
+          ENS points to one stable router. The router loads current records and sends the request to the active profile.
+        </p>
+        <figure class="diagram">
+          <svg viewBox="0 0 1000 410" role="img" aria-labelledby="flow-title-svg flow-description-svg">
+            <title id="flow-title-svg">One name-resolution request</title>
+            <desc id="flow-description-svg">
+              A wallet asks the router. The router loads records. The profile prepares a gateway request. The callback
+              reloads the records before it returns a SIPA address.
+            </desc>
+            <defs>
+              <marker id="arrow-neutral" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--muted)" />
+              </marker>
+              <marker id="arrow-accent" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--accent)" />
+              </marker>
+              <marker id="arrow-green-flow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--green)" />
+              </marker>
+            </defs>
+
+            <rect class="node action-fill" x="30" y="55" width="190" height="90" rx="16" />
+            <text class="title-text" x="125" y="88" text-anchor="middle">1. Wallet</text>
+            <text class="body-text" x="125" y="117" text-anchor="middle">asks for a name</text>
+            <rect class="node stable-fill" x="280" y="55" width="190" height="90" rx="16" />
+            <text class="title-text" x="375" y="88" text-anchor="middle">2. Router</text>
+            <text class="body-text" x="375" y="117" text-anchor="middle">loads a snapshot</text>
+            <rect class="node profile-fill" x="530" y="55" width="190" height="90" rx="16" />
+            <text class="title-text" x="625" y="88" text-anchor="middle">3. Profile</text>
+            <text class="body-text" x="625" y="117" text-anchor="middle">prepares the request</text>
+            <rect class="node action-fill" x="780" y="55" width="190" height="90" rx="16" />
+            <text class="title-text" x="875" y="88" text-anchor="middle">4. Gateway</text>
+            <text class="body-text" x="875" y="117" text-anchor="middle">creates the proof</text>
+            <path class="line" d="M220 100 H265" marker-end="url(#arrow-neutral)" />
+            <path class="line" d="M470 100 H515" marker-end="url(#arrow-neutral)" />
+            <path class="line" d="M720 100 H765" marker-end="url(#arrow-neutral)" />
+
+            <path class="accent-line" d="M875 145 V215 H640 V245" marker-end="url(#arrow-accent)" />
+            <rect class="node stable-fill" x="460" y="250" width="360" height="95" rx="16" />
+            <text class="title-text" x="640" y="284" text-anchor="middle">5. Router callback</text>
+            <text class="body-text" x="640" y="313" text-anchor="middle">reloads owner, profile, and revisions</text>
+            <rect class="node profile-fill" x="80" y="250" width="260" height="95" rx="16" />
+            <text class="title-text" x="210" y="284" text-anchor="middle">6. Verified result</text>
+            <text class="body-text" x="210" y="313" text-anchor="middle">returns the SIPA address</text>
+            <path class="profile-line" d="M460 298 H355" marker-end="url(#arrow-green-flow)" />
+          </svg>
+          <figcaption>A record change between steps two and five makes the callback fail.</figcaption>
+        </figure>
+        <div class="callout">
+          <strong>The callback checks the snapshot again.</strong> A changed owner, profile, user record, or operator
+          record makes the request fail.
+        </div>
+        <div class="grid">
+          <article class="card">
+            <h3>The registry supplies state</h3>
+            <p>It supplies the owner, active profile, record bytes, and record revisions.</p>
+          </article>
+          <article class="card">
+            <h3>The router supplies stability</h3>
+            <p>ENS and gateways use one address during ordinary profile upgrades.</p>
+          </article>
+          <article class="card">
+            <h3>The profile supplies meaning</h3>
+            <p>It decodes keys, checks proofs, derives the recovery address, and predicts the SIPA.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="upgrade">
+        <p class="eyebrow">Future key schemes</p>
+        <h2>How a BN254 profile can arrive</h2>
+        <p class="section-intro">
+          A future SIPA version can use BN254 keys without changing the registry or router interfaces.
+        </p>
+        <ol class="upgrade-steps">
+          <li><span>Deploy an immutable profile module with the new key codec and validation rules.</span></li>
+          <li><span>Register its profile identifier, code hash, record limits, and gas limits.</span></li>
+          <li><span>Let resolver operators publish records for the new profile.</span></li>
+          <li><span>Start gateways and watchers that understand the new profile.</span></li>
+          <li><span>Recommend the new profile for registrations.</span></li>
+          <li><span>Let existing users move when they choose.</span></li>
+        </ol>
+        <figure class="diagram">
+          <svg viewBox="0 0 1000 360" role="img" aria-labelledby="migration-title migration-description">
+            <title id="migration-title">A safe profile migration</title>
+            <desc id="migration-description">
+              SIPA v1 and the new profile run together. Users move by choice. The registry and router addresses do not
+              change.
+            </desc>
+            <defs>
+              <marker id="arrow-time" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--muted)" />
+              </marker>
+            </defs>
+
+            <path class="line" d="M120 65 H900" marker-end="url(#arrow-time)" />
+            <circle cx="150" cy="65" r="7" fill="var(--muted)" />
+            <circle cx="400" cy="65" r="7" fill="var(--muted)" />
+            <circle cx="650" cy="65" r="7" fill="var(--muted)" />
+            <circle cx="870" cy="65" r="7" fill="var(--muted)" />
+            <text class="body-text" x="150" y="38" text-anchor="middle">Deploy new profile</text>
+            <text class="body-text" x="400" y="38" text-anchor="middle">Run both</text>
+            <text class="body-text" x="650" y="38" text-anchor="middle">Users choose</text>
+            <text class="body-text" x="870" y="38" text-anchor="middle">End old support</text>
+
+            <text class="title-text" x="90" y="150" text-anchor="middle">SIPA v1</text>
+            <rect class="node stable-fill" x="170" y="112" width="700" height="62" rx="16" />
+            <text class="body-text" x="520" y="150" text-anchor="middle">
+              Available throughout the announced support period
+            </text>
+            <text class="title-text" x="90" y="235" text-anchor="middle">New profile</text>
+            <rect class="node profile-fill" x="170" y="197" width="700" height="62" rx="16" />
+            <text class="body-text" x="520" y="235" text-anchor="middle">
+              Operators publish records, services start, and users migrate
+            </text>
+            <rect class="node action-fill" x="170" y="290" width="700" height="48" rx="16" />
+            <text class="body-text" x="520" y="320" text-anchor="middle">
+              Account Registry and Resolver Router keep the same addresses
+            </text>
+          </svg>
+          <figcaption>Old and new profiles coexist. Each user controls the move to the new profile.</figcaption>
+        </figure>
+        <div class="callout">
+          <strong>No ENS change is required.</strong> The registry keeps old records, and the stable router supports
+          both profiles during the migration.
+        </div>
+      </section>
+
+      <section id="safety">
+        <p class="eyebrow">Fail-closed behavior</p>
+        <h2>What protects the system?</h2>
+        <div class="checks">
+          <div class="check">A profile identifier always points to one module and one code hash.</div>
+          <div class="check">Every stored profile record passes its profile validator.</div>
+          <div class="check">Only users change their user records.</div>
+          <div class="check">Only resolver operators change their operator records.</div>
+          <div class="check">An active profile requires both a user record and an operator record.</div>
+          <div class="check">Record revisions reject stale gateway callbacks.</div>
+          <div class="check">Profile calls use fixed gas limits and static calls.</div>
+          <div class="check">The pool accepts only cataloged SIPA clones from cataloged factories.</div>
+        </div>
+      </section>
+
+      <section id="tradeoffs">
+        <p class="eyebrow">Costs and limits</p>
+        <h2>What does this design trade?</h2>
+        <div class="comparison">
+          <article class="after">
+            <h3>What improves</h3>
+            <ul>
+              <li>New curves do not change durable registry storage.</li>
+              <li>Old and new profiles can run together.</li>
+              <li>Users control their profile migration.</li>
+              <li>ENS keeps one router address.</li>
+            </ul>
+          </article>
+          <article class="before">
+            <h3>What becomes harder</h3>
+            <ul>
+              <li>Registry records are bytes instead of named fields.</li>
+              <li>SDKs must select the correct codec.</li>
+              <li>Every new profile needs a security review.</li>
+              <li>Services must support both profiles during migrations.</li>
+            </ul>
+          </article>
+        </div>
+        <div class="callout">
+          <strong>This change targets fresh deployments.</strong> It does not define a migration for a deployed typed
+          registry that already owns production names.
+        </div>
+      </section>
+
+      <section id="terms">
+        <p class="eyebrow">Short glossary</p>
+        <h2>Terms used here</h2>
+        <dl class="terms">
+          <dt>Profile</dt>
+          <dd>One complete key format, record format, proof system, and resolution policy.</dd>
+          <dt>Opaque record</dt>
+          <dd>Validated bytes whose meaning belongs to one profile.</dd>
+          <dt>Resolver operator</dt>
+          <dd>The party that runs a gateway, watcher, and profile-specific private keys.</dd>
+          <dt>Router</dt>
+          <dd>The stable ENS contract that sends each request to the active profile.</dd>
+          <dt>SIPA</dt>
+          <dd>A predictable account address that receives and later sweeps a deposit.</dd>
+        </dl>
+      </section>
+
+      <footer>
+        <p>
+          This page summarizes the engineering design. The detailed source is
+          <a href="./account_registry_resolution_profiles.md">account_registry_resolution_profiles.md</a>. Editable
+          diagrams are in
+          <a href="./account_registry_resolution_profiles_overview.excalidraw"
+            >account_registry_resolution_profiles_overview.excalidraw</a
+          >.
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>
