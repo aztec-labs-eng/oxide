@@ -1,61 +1,52 @@
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import {
-  MockVerifierAbi,
-  MockVerifierBytecode,
-  RegistryAbi,
-  deployDepositFeeStore,
-  deployRegistryAndSIPAFactory,
-} from '@oxide/l1-contracts';
+import { AccountRegistryAbi, deployDepositFeeStore } from '@oxide/l1-contracts';
 
-import type { Address, PublicClient } from 'viem';
+import type { Address } from 'viem';
 
-import { deploy, waitForL1 } from './l1.js';
+import { waitForL1 } from './l1.js';
+
+// The registry only accepts on-curve public keys. This test never resolves a name, so the resolver record just
+// needs some valid point: the secp256k1 generator.
+const SECP256K1_G = {
+  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
+};
 
 export interface DepositPeriphery {
-  verifier: Address;
-  registry: Address;
-  depositFeeStore: Address;
-  resolver: Address;
+  depositFeeStore: EthAddress;
+  resolverOperator: EthAddress;
 }
 
 export async function deployDepositPeriphery(
   l1Client: ExtendedViemWalletClient,
-  publicClient: PublicClient,
   args: {
+    accountRegistry: EthAddress;
     depositPool: EthAddress;
     resolverUrl: string;
-    verifier?: Address;
   },
 ): Promise<DepositPeriphery> {
-  const verifier = args.verifier ?? (await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode));
-  const { registry } = await deployRegistryAndSIPAFactory(l1Client, publicClient, verifier, l1Client.account.address);
-  const depositFeeStore = await deployDepositFeeStore(l1Client, EthAddress.fromString(l1Client.account.address));
-  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
+  const depositFeeStore = await deployDepositFeeStore(l1Client);
+  const resolverOperator = EthAddress.fromString(l1Client.account.address);
 
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
-      address: registry,
-      abi: RegistryAbi,
-      functionName: 'resolverSignup',
+      address: args.accountRegistry.toString() as Address,
+      abi: AccountRegistryAbi,
+      functionName: 'updateResolverOperator',
       args: [
         {
-          stealthPublicKey: { x: 1n, y: 2n },
+          publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
-          depositPool: args.depositPool.toString() as Address,
-          depositFeeStore: depositFeeStoreAddress,
+          oxidePortal: args.depositPool.toString() as Address,
+          depositFeeStore: depositFeeStore.toString() as Address,
         },
       ],
     }),
   );
 
-  return {
-    verifier,
-    registry,
-    depositFeeStore: depositFeeStoreAddress,
-    resolver: l1Client.account.address,
-  };
+  return { depositFeeStore, resolverOperator };
 }

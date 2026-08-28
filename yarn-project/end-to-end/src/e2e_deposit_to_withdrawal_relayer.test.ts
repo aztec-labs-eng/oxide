@@ -1,16 +1,26 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { deployMulticall3 } from '@aztec/ethereum/contracts';
+import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
-import { getSipaSweeps } from '@oxide/l1-contracts';
+import {
+  DepositFeeStoreAbi,
+  SIPAFactoryAbi,
+  deployDepositSubsidyManager,
+  deployOperationExecutor,
+  encodeDepositIntentData,
+  encodeIntentPayload,
+  getSipaSweeps,
+} from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
-import { DEFAULT_MULTICALL3_ADDRESS } from '@oxide/oxide-relayer';
+import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, createPublicClient, http } from 'viem';
+import { type Address, bytesToHex, createPublicClient, getContract, http, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
@@ -25,8 +35,8 @@ const TOKEN_MINT_AMOUNT = 10n ** 21n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 const PROCESSOR_TIP = 10n ** 17n;
 const PROVER_TIP = 0n;
-const NET_WITHDRAWAL_AMOUNT = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
 const RESOLVER_URL = 'http://resolver.local.invalid';
+const ENCLAVE_URL = 'http://enclave.local.invalid';
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 describe('e2e_deposit_to_withdrawal_relayer', () => {
@@ -46,7 +56,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, rollupVersion } = deployL1ContractsValues;
-      const l1RpcUrl = getL1RpcUrl(rollupSetup);
+      const readL1RpcUrl = getL1RpcUrl(rollupSetup);
       const chainId = BigInt(l1Client.chain.id);
       const relayerPrivateKeyEnvVar = 'OXIDE_E2E_FULL_FLOW_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(7);
@@ -55,7 +65,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
       await rollupSetup.context.ethCheatCodes.setBalance(EthAddress.fromString(relayerAccount.address), 10n ** 20n);
 
       await deployMulticall3(l1Client, logger);
-      await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);
+      await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
 
       const factory = new PortalFactory(rollupSetup);
       const portal = await factory.deployPortal({ mintAmount: TOKEN_MINT_AMOUNT });
@@ -63,14 +73,22 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
 
       const publicClient = createPublicClient({
         chain: l1Client.chain,
-        transport: http(l1RpcUrl),
+        transport: http(readL1RpcUrl),
         ccipRead: false,
       });
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
-      const depositPeriphery = await deployDepositPeriphery(l1Client, publicClient, {
+      const depositPeriphery = await deployDepositPeriphery(l1Client, {
+        accountRegistry: rollupSetup.accountRegistry,
         depositPool: portal.pool.address,
         resolverUrl: RESOLVER_URL,
       });
+      const depositSubsidyManager = await deployDepositSubsidyManager(
+        l1Client,
+        EthAddress.fromString(l1Client.account.address),
+        portal.portal.address,
+        rollupSetup.priceFeed,
+      );
+      const operationExecutor = await deployOperationExecutor(l1Client);
 
       let relayer: RelayerHarness | undefined;
       try {
@@ -83,29 +101,35 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
             rollupVersion: BigInt(rollupVersion),
-            registry: depositPeriphery.registry,
+            accountRegistry: rollupSetup.accountRegistry.toString(),
+            sipaFactory: rollupSetup.sipaFactory.toString(),
             sipaBroadcaster: broadcaster.address.toString(),
+            enclaveUrl: ENCLAVE_URL,
+            depositSubsidyManager: depositSubsidyManager.toString(),
+            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+            operationExecutor: operationExecutor.toString(),
+            fpcFunder: portal.fpcFunderAddress.toString(),
           },
           config: {
             version: 'local',
-            l1RpcUrl,
+            readL1RpcUrl,
+            flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
             modes: ['deposits', 'withdrawals'],
             signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
             resolverScope: 'allowlist',
-            resolverAllowlist: [EthAddress.fromString(depositPeriphery.resolver)],
+            resolverAllowlist: [depositPeriphery.resolverOperator],
             workerId: 'e2e-full-flow-deposit-relayer',
             leaseTtlMs: 30_000,
+            depositPollIntervalMs: 1_000,
             disableSubmission: false,
+            allowUnprofitable: true,
             depositSubmission: {
-              subsidyManager: portal.subsidyManagerAddress,
+              depositSubsidyManager,
               minProfit: 0n,
-              gasSafetyMultiplier: 1.2,
-              allowUnprofitable: true,
-              multicall3Address: EthAddress.fromString(DEFAULT_MULTICALL3_ADDRESS),
               retryBackoffMs: 0,
-              maxAttempts: 3,
+              batchSize: 10,
             },
-            withdrawalSubsidyManager: portal.subsidyManagerAddress,
+            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress,
           },
           runOptions: {
             teeSigner: portal.signer,
@@ -113,17 +137,36 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         });
         const runningRelayer = relayer;
 
-        const messageSecret = Fr.random();
+        const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
-        const expectedRecipientHash = computeRecipientHash(messageSecret, recipient);
+        const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
+        const implementation = EthAddress.fromString(
+          await getContract({
+            address: rollupSetup.sipaFactory.toString() as Address,
+            abi: SIPAFactoryAbi,
+            client: l1Client,
+          }).read.depositSIPAImplementation(),
+        );
+        const intentData = encodeDepositIntentData(bytesToHex(expectedRecipientCommitment.toBuffer()));
+        const intentHash = keccak256(intentData);
+        const intentHashBig = BigInt(intentHash);
+        const { bytesLen, fields } = packIntentPayload(
+          Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
+        );
 
         await broadcaster.methods
           .broadcast_sipa(
             recipient,
-            messageSecret,
+            sharedSecretSalt,
+            intentHashBig >> 128n,
+            intentHashBig & ((1n << 128n) - 1n),
+            implementation,
             recoveryAddress,
             portal.pool.address,
-            EthAddress.fromString(depositPeriphery.depositFeeStore),
+            depositPeriphery.depositFeeStore,
+            false,
+            bytesLen,
+            fields,
           )
           .send({ from: recipient });
 
@@ -138,10 +181,12 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           1,
         );
 
-        expect(known.recipientHash.toString()).toBe(expectedRecipientHash.toString());
+        expect(known.implementation.equals(implementation)).toBe(true);
+        expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
+        expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(portal.pool.address)).toBe(true);
-        expect(known.depositFeeStore.equals(EthAddress.fromString(depositPeriphery.depositFeeStore))).toBe(true);
-        await expectNoContractCode(l1Client, known.sipa.toString());
+        expect(known.depositFeeStore.equals(depositPeriphery.depositFeeStore)).toBe(true);
+        await expectNoContractCode(l1Client, known.sipa.toString() as Address);
 
         await waitForL1(
           l1Client,
@@ -159,33 +204,32 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           1,
         );
 
-        expect(sweep.amount).toBe(DEPOSIT_AMOUNT);
-        await expectContractCode(l1Client, known.sipa.toString());
+        const depositFee = await getContract({
+          address: depositPeriphery.depositFeeStore.toString() as Address,
+          abi: DepositFeeStoreAbi,
+          client: l1Client,
+        }).read.depositFee([portal.token.address]);
+        expect(sweep.amount).toBe(DEPOSIT_AMOUNT - depositFee);
+        await expectContractCode(l1Client, known.sipa.toString() as Address);
         expect(await portal.token.read.balanceOf([known.sipa.toString() as Address])).toBe(0n);
-        expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
+        expect(await portal.getPortalBalance()).toBe(sweep.amount);
 
-        await storeUnclaimedDepositFromSweep(rollupSetup, portal, {
+        await storeDepositFromSweep(rollupSetup, portal, {
           recipient,
           amount: sweep.amount,
-          messageSecret,
+          sharedSecretSalt,
           inboxIndex: sweep.index,
         });
-        expect(await portal.getPrivateBalance(recipient)).toBe(DEPOSIT_AMOUNT);
+        expect(await portal.getPrivateBalance(recipient)).toBe(sweep.amount);
 
         const recipientBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
         const processorBalanceBefore = await portal.getPublicTokenBalance(
           EthAddress.fromString(relayerAccount.address),
         );
+        const netWithdrawalAmount = sweep.amount - PROCESSOR_TIP - PROVER_TIP;
 
-        const initiation = await portal.withdraw(
-          recipient,
-          BOB_L1_RECIPIENT,
-          DEPOSIT_AMOUNT,
-          PROCESSOR_TIP,
-          PROVER_TIP,
-        );
+        const initiation = await portal.withdraw(recipient, BOB_L1_RECIPIENT, sweep.amount, PROCESSOR_TIP, PROVER_TIP);
         await rollupSetup.waitForReceiptProven(initiation.receipt);
-        await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
         await retryUntil(
           async () => {
@@ -199,11 +243,12 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         );
 
         expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - recipientBalanceBefore).toBe(
-          NET_WITHDRAWAL_AMOUNT,
+          netWithdrawalAmount,
         );
         expect(
           (await portal.getPublicTokenBalance(EthAddress.fromString(relayerAccount.address))) - processorBalanceBefore,
         ).toBe(PROCESSOR_TIP);
+        expect(await portal.getPublicTokenBalance(operationExecutor)).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(0n);
       } finally {
         await relayer?.stop();
@@ -213,20 +258,20 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
   );
 });
 
-async function storeUnclaimedDepositFromSweep(
+async function storeDepositFromSweep(
   rollupSetup: RollupSetup,
   portal: Portal,
   args: {
     recipient: AztecAddress;
     amount: bigint;
-    messageSecret: Fr;
+    sharedSecretSalt: Fr;
     inboxIndex: bigint;
   },
 ): Promise<void> {
   await retryUntil(
     async () => {
       try {
-        await portal.storeUnclaimedDeposit(args.recipient, args.amount, args.messageSecret, args.inboxIndex);
+        await portal.storeDeposit(args.recipient, args.amount, args.sharedSecretSalt, args.inboxIndex);
         return true;
       } catch (err) {
         if (!errMessage(err).includes('No L1 to L2 message found')) {

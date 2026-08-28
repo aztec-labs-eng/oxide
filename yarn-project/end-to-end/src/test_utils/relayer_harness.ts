@@ -1,7 +1,7 @@
 import {
   type RunConfig,
   type RunRelayerOptions,
-  type StateStore,
+  type SqliteStateStore,
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
@@ -19,9 +19,14 @@ export interface RelayerHarnessDeployment {
   portal: string;
   l2Token: string;
   rollupVersion: bigint;
-  registry: string;
+  accountRegistry: string;
+  sipaFactory: string;
   sipaBroadcaster: string;
-  enclaveUrl?: string;
+  enclaveUrl: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager: string;
+  operationExecutor: string;
+  fpcFunder: string;
 }
 
 export interface RelayerHarnessStartArgs {
@@ -29,7 +34,7 @@ export interface RelayerHarnessStartArgs {
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
   deployment: RelayerHarnessDeployment;
-  config: Omit<RunConfig, 'envRegistryUrl' | 'aztecNodeUrl' | 'state'>;
+  config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'aztecNodeUrl' | 'state'>;
   runOptions?: Omit<RunRelayerOptions, 'shutdownSignal'>;
 }
 
@@ -37,7 +42,7 @@ export class RelayerHarness {
   private stopped = false;
 
   private constructor(
-    readonly store: StateStore,
+    readonly store: SqliteStateStore,
     private readonly errorState: { error: unknown },
     private readonly dir: string,
     private readonly envVar: string,
@@ -50,15 +55,22 @@ export class RelayerHarness {
   static async start(args: RelayerHarnessStartArgs): Promise<RelayerHarness> {
     const dir = await mkdtemp(path.join(os.tmpdir(), args.tempDirPrefix));
     const statePath = path.join(dir, 'state.sqlite');
-    const envRegistryPath = path.join(dir, 'env-registry.json');
-    let store: StateStore | undefined;
+    const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
+    let store: SqliteStateStore | undefined;
     let nodeHttpServer: AztecNodeRpcServer | undefined;
     const envVar = args.config.signer.privateKeyEnvVar;
     const previousPrivateKey = process.env[envVar];
 
     try {
-      store = await openSqliteStateStore(statePath, args.deployment);
-      await writeRelayerEnvRegistry(envRegistryPath, args.config.version, args.deployment);
+      store = await openSqliteStateStore(statePath, {
+        chainId: args.deployment.chainId,
+        portal: args.deployment.portal,
+        l2Token: args.deployment.l2Token,
+        rollupVersion: args.deployment.rollupVersion,
+        registry: args.deployment.accountRegistry,
+        sipaBroadcaster: args.deployment.sipaBroadcaster,
+      });
+      await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.config.version, args.deployment);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
       process.env[envVar] = args.relayerPrivateKey;
 
@@ -66,7 +78,7 @@ export class RelayerHarness {
       const errorState = { error: undefined as unknown };
       const relayerConfig: RunConfig = {
         ...args.config,
-        envRegistryUrl: envRegistryPath,
+        deploymentEnvManifestUrl: deploymentEnvManifestPath,
         aztecNodeUrl: nodeHttpServer.url,
         state: { backend: 'sqlite', sqlitePath: statePath },
       };
@@ -77,7 +89,7 @@ export class RelayerHarness {
         errorState.error = err;
       });
 
-      const harness = new RelayerHarness(
+      return new RelayerHarness(
         store,
         errorState,
         dir,
@@ -87,7 +99,6 @@ export class RelayerHarness {
         shutdownRelayer,
         relayerPromise,
       );
-      return harness;
     } catch (err) {
       await cleanupRelayerHarness({
         store,
@@ -126,18 +137,19 @@ export class RelayerHarness {
   }
 }
 
-async function writeRelayerEnvRegistry(
-  envRegistryPath: string,
+async function writeRelayerDeploymentEnvManifest(
+  deploymentEnvManifestPath: string,
   version: string,
   deployment: RelayerHarnessDeployment,
 ): Promise<void> {
   await writeFile(
-    envRegistryPath,
+    deploymentEnvManifestPath,
     JSON.stringify(
       {
-        schemaVersion: '2',
+        schemaVersion: '3',
         shared: {
-          registry: deployment.registry,
+          accountRegistry: deployment.accountRegistry,
+          sipaFactory: deployment.sipaFactory,
         },
         versions: {
           [version]: {
@@ -146,8 +158,12 @@ async function writeRelayerEnvRegistry(
               portal: deployment.portal,
               l2Token: deployment.l2Token,
               rollupVersion: String(deployment.rollupVersion),
-              enclaveUrl: deployment.enclaveUrl ?? '',
+              enclaveUrl: deployment.enclaveUrl,
               l2SipaBroadcaster: deployment.sipaBroadcaster,
+              depositSubsidyManager: deployment.depositSubsidyManager,
+              withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
+              operationExecutor: deployment.operationExecutor,
+              fpcFunder: deployment.fpcFunder,
             },
             history: [],
           },
@@ -160,7 +176,7 @@ async function writeRelayerEnvRegistry(
 }
 
 async function cleanupRelayerHarness(args: {
-  store: StateStore | undefined;
+  store: SqliteStateStore | undefined;
   dir: string;
   envVar: string;
   previousPrivateKey: string | undefined;
