@@ -91,7 +91,11 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
 
     portal = new OxidePortal(
       OWNER,
-      address(new Pool(IRollup(address(rollup)), OWNER, address(deployTestAccountRegistry(OWNER)))),
+      address(
+        new Pool(
+          IRollup(address(rollup)), IERC20(address(underlying)), OWNER, address(deployTestAccountRegistry(OWNER))
+        )
+      ),
       OxidePortal.FpcFunding({funder: address(0xF9C), cut: 0}),
       awsCertManager,
       nitroValidator,

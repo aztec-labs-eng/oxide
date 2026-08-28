@@ -49,13 +49,13 @@ library ProverClaimLib {
   }
 
   /// @notice Run the full per-claim verification pipeline and, on success, mark
-  ///         `(portal, epoch, leafId)` as claimed.
+  ///         `(epoch, leafId)` as claimed.
   function verify(
     ITippedPortal _portal,
     address _prover,
     ProverClaim calldata _claim,
     ChainEnv memory _env,
-    mapping(address => mapping(uint256 => mapping(uint256 => bool))) storage _claimed,
+    mapping(uint256 => mapping(uint256 => bool)) storage _claimed,
     mapping(uint256 => address) storage _firstProver
   ) internal returns (ITippedPortal.RewardContext memory portalContext) {
     (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
@@ -83,12 +83,11 @@ library ProverClaimLib {
     // The unique id for the message. This won't change even when the epoch is extended.
     // Match the implementation in `Outbox.sol`.
     uint256 leafId = (1 << _claim.path.length) + _claim.subsidyContext.messageLeafIndex;
-    address portalAddress = address(_portal);
     require(
-      !_claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId],
-      Errors.ProverClaim__ClaimAlreadyTracked(portalAddress, _claim.subsidyContext.epochNumber, leafId)
+      !_claimed[_claim.subsidyContext.epochNumber][leafId],
+      Errors.ProverClaim__ClaimAlreadyTracked(address(_portal), _claim.subsidyContext.epochNumber, leafId)
     );
-    _claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId] = true;
+    _claimed[_claim.subsidyContext.epochNumber][leafId] = true;
   }
 
   /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify that

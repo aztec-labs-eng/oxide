@@ -93,7 +93,7 @@ export class ProfitableClaimBatchSubmitter {
         return;
       }
 
-      const unclaimed = await this.#dropAlreadyClaimed(id, live);
+      const unclaimed = await this.#dropAlreadyClaimed(live);
       if (unclaimed.length === 0) {
         return;
       }
@@ -130,16 +130,11 @@ export class ProfitableClaimBatchSubmitter {
    * claimable window on every start, so a batch that landed just before a restart comes back into the backlog.
    * `processProverClaims` reverts the whole tx on a repeated claim, so it must never reach a batch.
    */
-  async #dropAlreadyClaimed(id: string, claims: PendingProverClaim[]): Promise<PendingProverClaim[]> {
-    const portal = this.portals.get(id)!;
+  async #dropAlreadyClaimed(claims: PendingProverClaim[]): Promise<PendingProverClaim[]> {
     const checked = await Promise.all(
       claims.map(async claim => ({
         claim,
-        claimed: await this.options.pool.claimed(
-          portal.context.l1Portal,
-          claim.claim.rewardContext.epochNumber,
-          claim.claim.leafId,
-        ),
+        claimed: await this.options.pool.claimed(claim.claim.rewardContext.epochNumber, claim.claim.leafId),
       })),
     );
     const claimed = checked.filter(entry => entry.claimed).map(entry => entry.claim);
@@ -235,7 +230,6 @@ export class ProfitableClaimBatchSubmitter {
         return { totalGas: 0n, subsidy: 0n };
       }
       const args = [
-        portal.context.l1Portal.toString(),
         portal.context.subsidyManager.toString(),
         subset.map(claim => toProverClaimArgs(claim.assembled!)),
       ] as const;

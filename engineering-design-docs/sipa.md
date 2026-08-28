@@ -234,7 +234,17 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 A pool coordinates tipped withdrawals, prover claims, and incentivized deposits. See [tipped_withdrawal.md](./tipped_withdrawal.md).
 
-The pool is pinned to a single rollup version.
+During the transition, each Pool serves one Portal and one underlying token.
+
+Pool pins its underlying token in its constructor. Pool cannot pin Portal there because Portal needs the Pool address at construction.
+
+After Portal deployment, the owner calls `bindPortal` once. This function rejects a second call.
+
+`bindPortal` checks the Pool address, underlying token, Rollup address, Outbox address, and rollup version.
+
+The deployment binds Portal and renounces Pool ownership in one deployment step.
+
+Pool does not keep a Portal registry. Exit and prover calls do not accept a Portal argument.
 
 The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver trust model).
 
@@ -324,7 +334,7 @@ contract SIPA {
             swept = true;
         }
 
-        // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
+        // Deposit the full balance of a supported input token.
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
 
@@ -357,7 +367,7 @@ contract SIPA {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA does actually hold funds in one of the input tokens the Pool accepts (DAI, USDC or USDT).
+The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA holds funds in a supported input token, DAI, USDC, or USDT.
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 

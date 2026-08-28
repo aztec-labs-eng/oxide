@@ -205,7 +205,7 @@ export class WithdrawalPublisher {
     return encodeFunctionData({
       abi: PoolAbi,
       functionName: 'relayExit',
-      args: [job.portal.l1Portal.toString(), job.portal.subsidyManager.toString(), toWithdrawalRequest(job)],
+      args: [job.portal.subsidyManager.toString(), toWithdrawalRequest(job)],
     });
   }
 

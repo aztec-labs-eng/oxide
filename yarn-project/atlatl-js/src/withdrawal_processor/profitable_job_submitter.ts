@@ -167,7 +167,7 @@ export class ProfitableJobSubmitter {
       const relayData = encodeFunctionData({
         abi: PoolAbi,
         functionName: 'relayExit',
-        args: [context.l1Portal.toString(), context.subsidyManager.toString(), toWithdrawalRequest(job)],
+        args: [context.subsidyManager.toString(), toWithdrawalRequest(job)],
       });
       const args = [this.options.pool.address.toString(), relayData, context.token.toString(), 0n] as const;
       let reward: bigint;

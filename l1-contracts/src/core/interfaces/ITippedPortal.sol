@@ -3,6 +3,8 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
+import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 
 /**
  * @title ITippedPortal
@@ -35,6 +37,12 @@ interface ITippedPortal {
   /// @notice Pool the Portal pins as the only caller allowed to drive tipped-withdrawal
   ///         finalisation and prover-reward releases. Checked at Pool registration.
   function POOL() external view returns (address);
+
+  function ROLLUP() external view returns (IRollup);
+
+  function OUTBOX() external view returns (IOutbox);
+
+  function ROLLUP_VERSION() external view returns (uint256);
 
   /// @notice L2 portal address paired with this Portal. It must never change.
   ///         The Pool reads it when rebuilding the `L2ToL1Msg` envelope a prover claim is against.

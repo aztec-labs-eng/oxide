@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {Pool} from "@periphery/Pool.sol";
@@ -130,7 +131,9 @@ contract FirstProverProofSubmitterTest is Test {
     rollup = new MockSubmittingRollup();
     rollup.setVersion(7);
 
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(deployTestAccountRegistry(OWNER)));
+    pool = new Pool(
+      IRollup(address(rollup)), new TestERC20("Test", "TST", OWNER), OWNER, address(deployTestAccountRegistry(OWNER))
+    );
     submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), pool);
 
     // Wire the rollup so a successful capture is reachable: END sits in EPOCH, its predecessor

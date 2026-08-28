@@ -27,20 +27,14 @@ IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
 /**
  * @title Pool
- * @notice Atlatl reward Pool. Permissionless entry point for every tipped operation on a
- *         registered Portal: deposit forwarding, processor withdrawal finalisation, and prover
- *         claims.
- *
- *         One Portal per underlying ERC20 — governance registers each Portal before deposits,
- *         processors, or provers can target it, and the Pool refuses double-registration so two
- *         Portals can't claim the same token's escrow.
+ * @notice Permissionless entry point for deposit forwarding, exit rewards, and prover claims.
+ *         Each Pool serves one Portal and one immutable underlying token.
  *
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  *
  *         On Ethereum mainnet `relayedDeposit` also accepts USDC and USDT, swapping them into DAI through
- *         the hardcoded Curve 3pool before depositing. On every other chain only tokens with a registered Portal
- *         can deposit.
+ *         the hardcoded Curve 3pool before depositing into a DAI Portal.
  */
 contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   using SafeERC20 for IERC20;
@@ -54,6 +48,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Registry exposed for registration SIPAs. Deposit routing does not use it for caller authorization.
   address public immutable ACCOUNT_REGISTRY;
 
+  /// @notice The only underlying token this Pool serves.
+  IERC20 public immutable TOKEN;
+
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
@@ -64,12 +61,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   uint256 internal constant MAINNET_CHAIN_ID = 1;
   // ##################################
 
-  /// @notice At most one Portal per token.
-  mapping(IERC20 token => ITippedPortal portal) public $portalFor;
-  mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
-  /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Each message pays out exactly
+  /// @notice The only Portal this Pool serves. The owner binds it once after deployment.
+  ITippedPortal public $portal;
+  /// @notice True once the reward for `(epoch, leafId)` has been collected. Each message pays out exactly
   ///         once, to the prover captured for the earliest checkpoint covering it via `recordFirstProver`.
-  mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => bool claimed))) public $claimed;
+  mapping(uint256 epoch => mapping(uint256 leafId => bool claimed)) public $claimed;
 
   /// @notice First prover to prove `checkpointNumber`, or `address(0)` if none captured. Only the prover captured
   ///         for the earliest checkpoint covering a message may claim its prover reward.
@@ -84,12 +80,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     ITippedPortal.RewardContext subsidyContext;
   }
 
-  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
+  constructor(IRollup _rollup, IERC20 _token, address _owner, address _accountRegistry) Ownable(_owner) {
     require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
+    require(address(_token) != address(0), Errors.Pool__InvalidToken());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
     ACCOUNT_REGISTRY = _accountRegistry;
+    TOKEN = _token;
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
@@ -100,21 +98,21 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   // ─── registration ───
 
   /**
-   * @notice Bind `_portal` to its underlying ERC20 so processors and provers can target it
-   *         through this Pool. Reverts if the Portal points at a different Pool, claims the zero
-   *         token, or shares a token with an already-registered Portal.
+   * @notice Bind the Portal once. The Portal must use this Pool, token, Rollup, Outbox, and version.
    */
-  function registerPortal(ITippedPortal _portal) external onlyOwner {
-    IERC20 token = _portal.UNDERLYING();
-    require(address(token) != address(0), Errors.Pool__InvalidToken());
-    require(address($portalFor[token]) == address(0), Errors.Pool__PortalAlreadyRegisteredForToken());
+  function bindPortal(ITippedPortal _portal) external onlyOwner {
+    require(address(_portal) != address(0), Errors.Pool__InvalidPortal());
+    require(address($portal) == address(0), Errors.Pool__PortalAlreadyBound());
     require(_portal.POOL() == address(this), Errors.Pool__WrongRewardPool());
+    require(_portal.UNDERLYING() == TOKEN, Errors.Pool__WrongToken());
+    require(_portal.ROLLUP() == ROLLUP, Errors.Pool__WrongRollup());
+    require(_portal.OUTBOX() == OUTBOX, Errors.Pool__WrongOutbox());
+    require(_portal.ROLLUP_VERSION() == ROLLUP_VERSION, Errors.Pool__WrongRollupVersion());
 
-    $portalFor[token] = _portal;
-    $tokenOf[_portal] = token;
+    $portal = _portal;
 
     // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
-    token.forceApprove(address(_portal), type(uint256).max);
+    TOKEN.forceApprove(address(_portal), type(uint256).max);
   }
 
   // ─── deposit flow ───
@@ -160,8 +158,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     internal
     returns (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount)
   {
-    portal = IOxidePortalDeposit(address($portalFor[_tokenIn]));
-    if (address(portal) != address(0)) {
+    portal = IOxidePortalDeposit(address($portal));
+    require(address(portal) != address(0), Errors.Pool__PortalNotRegistered());
+    if (_tokenIn == TOKEN) {
       _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
       return (portal, _tokenIn, _amount);
     }
@@ -169,12 +168,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     // There is no supported portal for the _tokenIn so we check if we are dealing with USDC or USDT on mainnet and
     // if yes we swap to DAI.
     require(
-      block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT)),
+      block.chainid == MAINNET_CHAIN_ID && TOKEN == DAI
+        && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT)),
       Errors.Pool__NoPortalForToken(address(_tokenIn))
     );
     depositToken = DAI;
-    portal = IOxidePortalDeposit(address($portalFor[DAI]));
-    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(address(DAI)));
     _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
     depositAmount = _swapToDai(_tokenIn, _amount);
   }
@@ -207,8 +205,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 _fee,
     address _relayer
   ) internal {
-    uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
-      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
+    uint256 subsidy = IDepositSubsidyManager(_subsidyManager).depositSubsidy(address($portal), _sentToken, _fee);
     if (_fee > 0) {
       _depositToken.safeTransfer(_relayer, _fee);
     }
@@ -222,33 +219,31 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Relay one withdrawal or refund and settle its processor reward.
   /// @dev The subsidy quote remains batch-shaped until the exit subsidy is replaced. This call always quotes one
   /// successful operation. The return value lets relayers inspect the subsidy through `eth_call`.
-  function relayExit(
-    address _portal,
-    IWithdrawalSubsidyManager _subsidyManager,
-    ProcessWithdrawalRequest calldata _request
-  ) external returns (uint256 subsidy) {
+  function relayExit(IWithdrawalSubsidyManager _subsidyManager, ProcessWithdrawalRequest calldata _request)
+    external
+    returns (uint256 subsidy)
+  {
     uint256 startGas = gasleft();
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
+    ITippedPortal portal = $portal;
+    require(address(portal) != address(0), Errors.Pool__PortalNotRegistered());
 
-    ITippedPortal.RewardContext memory portalContext = ITippedPortal(_portal).processWithdrawal(_request.processData);
+    ITippedPortal.RewardContext memory portalContext = portal.processWithdrawal(_request.processData);
     _assertContextsMatch(portalContext, _request.subsidyContext);
-    subsidy = _subsidyManager.batchWithdrawalSubsidy(_portal, 1, portalContext.pathLength, startGas - gasleft());
+    subsidy = _subsidyManager.batchWithdrawalSubsidy(address(portal), 1, portalContext.pathLength, startGas - gasleft());
 
-    _settleTo(
-      ITippedPortal(_portal), _subsidyManager, $tokenOf[ITippedPortal(_portal)], msg.sender, portalContext.tip, subsidy
-    );
+    _settleTo(portal, _subsidyManager, TOKEN, msg.sender, portalContext.tip, subsidy);
   }
 
   // ─── prover flow ───
 
   function processProverClaims(
-    ITippedPortal _portal,
     IWithdrawalSubsidyManager _subsidyManager,
     ProverClaimLib.ProverClaim[] calldata _claims
   ) external returns (uint256 totalSubsidy) {
     uint256 totalTip;
-    IERC20 token = $tokenOf[_portal];
-    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
+    ITippedPortal portal = $portal;
+    require(address(portal) != address(0), Errors.Pool__PortalNotRegistered());
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
@@ -257,7 +252,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
       ITippedPortal.RewardContext memory portalContext =
-        ProverClaimLib.verify(_portal, msg.sender, c, chainEnv, $claimed, $firstProver);
+        ProverClaimLib.verify(portal, msg.sender, c, chainEnv, $claimed, $firstProver);
       _assertContextsMatch(portalContext, c.subsidyContext);
 
       totalTip += portalContext.tip;
@@ -265,7 +260,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
     totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
 
-    _settleTo(_portal, _subsidyManager, token, msg.sender, totalTip, totalSubsidy);
+    _settleTo(portal, _subsidyManager, TOKEN, msg.sender, totalTip, totalSubsidy);
   }
 
   // ─── first-prover capture ───

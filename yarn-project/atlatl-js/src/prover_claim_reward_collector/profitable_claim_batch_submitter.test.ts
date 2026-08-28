@@ -81,8 +81,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
 
   const build = (overrides: Partial<ProfitableClaimBatchSubmitterOptions> = {}) => {
     const pool = {
-      claimed: (_portal: EthAddress, _epoch: EpochNumber, leafId: bigint) =>
-        Promise.resolve(claimedLeaves.has(leafId.toString())),
+      claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimedLeaves.has(leafId.toString())),
       getContract: () => ({
         estimateGas: { processProverClaims: (...args: any[]) => estimateGas(...args) },
         simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
@@ -115,7 +114,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     claimedLeaves = new Set();
     buildProverClaimData = jest.fn(() => Promise.resolve({ status: 'success', proverClaim: proverClaim() }));
     publish = jest.fn(() => Promise.resolve({ confirmed: Promise.resolve() }));
-    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[2].length)));
+    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)));
   });
 
   it('drops a claim past its deadline and never submits it', async () => {

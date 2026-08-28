@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {console2} from "forge-std/console2.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
@@ -106,7 +107,9 @@ contract FirstProverProofSubmitterGasTest is Test {
 
   function setUp() external {
     rollup = new StubRollup();
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(deployTestAccountRegistry(OWNER)));
+    pool = new Pool(
+      IRollup(address(rollup)), new TestERC20("Test", "TST", OWNER), OWNER, address(deployTestAccountRegistry(OWNER))
+    );
     submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), IFirstProverCapture(address(pool)));
 
     _configRange(START_A);

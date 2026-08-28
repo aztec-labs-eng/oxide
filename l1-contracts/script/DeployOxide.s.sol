@@ -120,7 +120,7 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner, i.accountRegistry);
+    Pool poolContract = new Pool(rollup, i.token, i.owner, i.accountRegistry);
     d.pool = address(poolContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());
@@ -165,7 +165,7 @@ contract DeployOxide is Script {
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
 
-    poolContract.registerPortal(ITippedPortal(d.portal));
+    poolContract.bindPortal(ITippedPortal(d.portal));
     // We currently only support one portal, so we can renounce ownership after setting it up.
     poolContract.renounceOwnership();
 

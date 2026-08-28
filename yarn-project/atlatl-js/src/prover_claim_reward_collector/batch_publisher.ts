@@ -86,11 +86,7 @@ export class BatchPublisher {
   }
 
   private async prepareAndSubmit(portal: ProverPortalConfig, claims: ProverClaim[], sender: L1SubmissionBatchSender) {
-    const args = [
-      portal.context.l1Portal.toString(),
-      portal.context.subsidyManager.toString(),
-      claims.map(toProverClaimArgs),
-    ] as const;
+    const args = [portal.context.subsidyManager.toString(), claims.map(toProverClaimArgs)] as const;
 
     const contract = this.options.pool.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();

@@ -21,7 +21,7 @@ contract PoolRelayExitTest is OxidePortalBase {
     underlying.mint(address(portal), 100 ether);
 
     vm.prank(PROCESSOR);
-    uint256 subsidy = pool.relayExit(address(portal), withdrawalSubsidyManager, request);
+    uint256 subsidy = pool.relayExit(withdrawalSubsidyManager, request);
 
     assertEq(subsidy, 0);
     assertEq(underlying.balanceOf(RECIPIENT), 92 ether);
@@ -39,7 +39,7 @@ contract PoolRelayExitTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__MissingSubsidyManager.selector);
     vm.prank(PROCESSOR);
-    pool.relayExit(address(portal), IWithdrawalSubsidyManager(address(0)), request);
+    pool.relayExit(IWithdrawalSubsidyManager(address(0)), request);
   }
 
   function test_GivenPortalFailure_WhenRelayExit_ThenCompleteCallReverts()
@@ -53,7 +53,7 @@ contract PoolRelayExitTest is OxidePortalBase {
 
     vm.expectRevert();
     vm.prank(PROCESSOR);
-    pool.relayExit(address(portal), withdrawalSubsidyManager, request);
+    pool.relayExit(withdrawalSubsidyManager, request);
 
     assertEq(underlying.balanceOf(RECIPIENT), 0);
     assertEq(underlying.balanceOf(PROCESSOR), 0);
@@ -72,7 +72,7 @@ contract PoolRelayExitTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROCESSOR);
-    pool.relayExit(address(portal), withdrawalSubsidyManager, request);
+    pool.relayExit(withdrawalSubsidyManager, request);
 
     assertEq(underlying.balanceOf(RECIPIENT), 0);
     assertEq(underlying.balanceOf(PROCESSOR), 0);

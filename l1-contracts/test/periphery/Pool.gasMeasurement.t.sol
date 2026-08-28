@@ -39,7 +39,7 @@ contract PoolGasMeasurementTest is ProverClaimBase {
 
     vm.prank(PROCESSOR);
     uint256 before = gasleft();
-    uint256 measured = pool.relayExit(address(portal), echoGas, request);
+    uint256 measured = pool.relayExit(echoGas, request);
     uint256 usedByCall = before - gasleft();
 
     assertLe(measured, usedByCall, "measured gas exceeds the complete call");
@@ -59,7 +59,7 @@ contract PoolGasMeasurementTest is ProverClaimBase {
     uint256 managerBefore = underlying.balanceOf(address(echoCount));
 
     vm.prank(PROCESSOR);
-    uint256 subsidy = pool.relayExit(address(portal), echoCount, request);
+    uint256 subsidy = pool.relayExit(echoCount, request);
 
     assertEq(subsidy, 1, "legacy manager must receive one successful operation");
     assertEq(underlying.balanceOf(PROCESSOR) - processorBefore, 2 ether + subsidy);
@@ -76,7 +76,7 @@ contract PoolGasMeasurementTest is ProverClaimBase {
     underlying.mint(address(portal), 100 ether);
 
     vm.prank(PROCESSOR);
-    uint256 subsidy = pool.relayExit(address(portal), echoZero, request);
+    uint256 subsidy = pool.relayExit(echoZero, request);
 
     assertEq(subsidy, 0);
     assertEq(underlying.balanceOf(PROCESSOR), 2 ether);
@@ -94,7 +94,7 @@ contract PoolGasMeasurementTest is ProverClaimBase {
     claims[0] = claim;
 
     vm.prank(PROVER);
-    uint256 subsidy = pool.processProverClaims(portal, echoCount, claims);
+    uint256 subsidy = pool.processProverClaims(echoCount, claims);
 
     assertEq(subsidy, 1, "subsidy must equal the claim count");
   }

@@ -74,7 +74,7 @@ describe('Regular withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.relayExit(portal.portal.address, portal.withdrawalSubsidyManagerAddress, request, {
+      await portal.pool.relayExit(portal.withdrawalSubsidyManagerAddress, request, {
         waitForReceipt: true,
       });
 
@@ -103,12 +103,9 @@ describe('Regular withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
       );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(
-        portal.portal.address,
-        portal.withdrawalSubsidyManagerAddress,
-        [proverClaim],
-        { waitForReceipt: true },
-      );
+      await proverPool.processProverClaims(portal.withdrawalSubsidyManagerAddress, [proverClaim], {
+        waitForReceipt: true,
+      });
 
       expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
       expect(await portal.getPortalBalance()).toBe(0n);

@@ -309,8 +309,8 @@ export class PortalFactory {
       );
     }
 
-    await pool.registerPortal(portal.address, { waitForReceipt: true });
-    logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
+    await pool.bindPortal(portal.address, { waitForReceipt: true });
+    logger.info(`Bound portal ${portal.address} to pool ${pool.address}`);
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
     const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({

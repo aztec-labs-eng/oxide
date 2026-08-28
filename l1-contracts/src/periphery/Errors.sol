@@ -23,9 +23,14 @@ library Errors {
 
   // ── Pool ──
   error Pool__InvalidToken();
+  error Pool__InvalidPortal();
   error Pool__InvalidProver();
-  error Pool__PortalAlreadyRegisteredForToken();
+  error Pool__PortalAlreadyBound();
   error Pool__WrongRewardPool();
+  error Pool__WrongToken();
+  error Pool__WrongRollup();
+  error Pool__WrongOutbox();
+  error Pool__WrongRollupVersion();
   error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);

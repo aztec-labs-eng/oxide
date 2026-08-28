@@ -509,7 +509,7 @@ async function deployDepositL1(
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
-  await pool.registerPortal(portal.address, { waitForReceipt: true });
+  await pool.bindPortal(portal.address, { waitForReceipt: true });
   const depositSubsidyManager = (
     await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), args.priceFeed)
   ).toString() as Address;

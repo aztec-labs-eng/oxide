@@ -181,7 +181,7 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    pool = new Pool(IRollup(address(rollup)), IERC20(address(underlying)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
       address(pool),
@@ -205,7 +205,7 @@ abstract contract OxidePortalBase is Test {
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 
     vm.prank(OWNER);
-    pool.registerPortal(ITippedPortal(address(portal)));
+    pool.bindPortal(ITippedPortal(address(portal)));
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);

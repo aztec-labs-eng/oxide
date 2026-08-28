@@ -189,11 +189,10 @@ describe('WithdrawalPublisher', () => {
     expect(decoded.target.toLowerCase()).toBe(poolAddress.toString());
     expect(decoded.payoutToken.toLowerCase()).toBe(context.token.toString());
     expect(decoded.minPayout).toBe(123n);
-    // The wrapped calldata is the singular Pool call for this Portal.
+    // The wrapped calldata is the singular Pool call.
     const inner = decodeFunctionData({ abi: PoolAbi, data: decoded.data });
     expect(inner.functionName).toBe('relayExit');
-    expect((inner.args![0] as string).toLowerCase()).toBe(context.l1Portal.toString());
-    expect((inner.args![1] as string).toLowerCase()).toBe(context.subsidyManager.toString());
+    expect((inner.args![0] as string).toLowerCase()).toBe(context.subsidyManager.toString());
   });
 
   it('quotes the payout through the executor with minPayout 0 before sending', async () => {

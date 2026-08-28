@@ -80,8 +80,7 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
   }
 
   function _assertUnderRealCost(Pool.ProcessWithdrawalRequest memory _request) internal {
-    bytes memory callData =
-      abi.encodeCall(Pool.relayExit, (address(portal), IWithdrawalSubsidyManager(address(manager)), _request));
+    bytes memory callData = abi.encodeCall(Pool.relayExit, (IWithdrawalSubsidyManager(address(manager)), _request));
 
     vm.prank(PROCESSOR);
     uint256 before = gasleft();

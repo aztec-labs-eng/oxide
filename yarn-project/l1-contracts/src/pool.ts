@@ -71,8 +71,8 @@ export class PoolContract {
     return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)], options));
   }
 
-  async claimed(portal: EthAddress, epoch: EpochNumber, leafId: bigint): Promise<boolean> {
-    return await this.pool.read.$claimed([portal.toString(), BigInt(epoch), leafId]);
+  async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
+    return await this.pool.read.$claimed([BigInt(epoch), leafId]);
   }
 
   async getFirstProverRecordedEvents({
@@ -102,35 +102,29 @@ export class PoolContract {
     }));
   }
 
-  async registerPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
+  async bindPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this._writeToPool(cw => cw.bindPortal([portal.toString()]), options);
   }
 
   /** Relay one withdrawal or refund through Pool. */
   async relayExit(
-    portal: EthAddress,
     subsidyManager: EthAddress,
     request: ProcessWithdrawalRequest,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      (cw, txOptions) =>
-        cw.relayExit(
-          [portal.toString(), subsidyManager.toString(), toProcessWithdrawalRequestArgs(request)],
-          txOptions,
-        ),
+      (cw, txOptions) => cw.relayExit([subsidyManager.toString(), toProcessWithdrawalRequestArgs(request)], txOptions),
       options,
     );
   }
 
   async processProverClaims(
-    portal: EthAddress,
     subsidyManager: EthAddress,
     claims: ProverClaim[],
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      cw => cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs)]),
+      cw => cw.processProverClaims([subsidyManager.toString(), claims.map(toProverClaimArgs)]),
       options,
     );
   }

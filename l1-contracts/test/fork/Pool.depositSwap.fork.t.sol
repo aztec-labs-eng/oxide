@@ -55,9 +55,10 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
+    pool = new Pool(IRollup(address(rollup)), DAI, OWNER, address(accountRegistry));
     daiPortal = _buildPortal(address(DAI));
     vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    pool.bindPortal(ITippedPortal(address(daiPortal)));
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
@@ -115,7 +116,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = 224_000 * 1e12;
+    uint256 subsidy = 190_000 * 1e12;
     deal(address(DAI), address(sm), subsidy);
 
     _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));
@@ -153,27 +154,28 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
-    OxidePortal usdcPortal = _buildPortal(address(USDC));
+    Pool usdcPool = new Pool(IRollup(address(rollup)), USDC, OWNER, address(accountRegistry));
+    OxidePortal usdcPortal = _buildPortalFor(address(usdcPool), address(USDC));
     vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(usdcPortal)));
+    usdcPool.bindPortal(ITippedPortal(address(usdcPortal)));
     usdcPortal.initialize(L2_PORTAL);
     vm.stopPrank();
     ZeroFeeStore zeroFee = new ZeroFeeStore();
-    uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
+    uint256 threePoolUsdcBefore = USDC.balanceOf(address(usdcPool.THREE_POOL()));
 
-    _sweep(_sipa(address(pool), address(zeroFee)), USDC, AMOUNT_6DEC, address(zeroSubsidy));
+    _sweep(_sipa(address(usdcPool), address(zeroFee)), USDC, AMOUNT_6DEC, address(zeroSubsidy));
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC);
-    assertEq(USDC.balanceOf(address(pool.THREE_POOL())), threePoolUsdcBefore);
+    assertEq(USDC.balanceOf(address(usdcPool.THREE_POOL())), threePoolUsdcBefore);
     assertEq(DAI.balanceOf(address(daiPortal)), 0);
   }
 
-  function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+  function test_GivenUnboundPool_WhenUsdcDeposited_ThenReverts() external {
+    Pool freshPool = new Pool(IRollup(address(rollup)), DAI, OWNER, address(accountRegistry));
     DepositSIPA sipa = _sipa(address(freshPool), address(feeStore));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(DAI)));
+    vm.expectRevert(Errors.Pool__PortalNotRegistered.selector);
     sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
   }
 
@@ -211,9 +213,13 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
+    return _buildPortalFor(address(pool), _underlying);
+  }
+
+  function _buildPortalFor(address _pool, address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      address(pool),
+      _pool,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,

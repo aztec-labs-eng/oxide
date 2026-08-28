@@ -412,7 +412,7 @@ export class Portal {
 
   /** Relay one exit. A Portal failure reverts the complete transaction. */
   private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    await this.pool.relayExit(this.portal.address, this.withdrawalSubsidyManagerAddress, request, {
+    await this.pool.relayExit(this.withdrawalSubsidyManagerAddress, request, {
       waitForReceipt: true,
     });
   }

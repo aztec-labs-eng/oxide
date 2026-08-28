@@ -6,6 +6,7 @@ import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
@@ -58,6 +59,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
+    pool = new Pool(IRollup(address(rollup)), DAI, OWNER, address(accountRegistry));
     daiPortal = new OxidePortal(
       OWNER,
       address(pool),
@@ -76,7 +78,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
       GLOBAL_LIMIT
     );
     vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    pool.bindPortal(ITippedPortal(address(daiPortal)));
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
