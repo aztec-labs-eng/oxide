@@ -115,8 +115,8 @@ export class DepositSyncer {
 
   /**
    * Matches ingested transfer recipients against known SIPAs with one indexed DB lookup for the whole batch, and
-   * screens each matching transfer's sender. Deposits arriving after discovery are outside the window the funder
-   * screen reads before a sweep, so this is the only place their sender is seen.
+   * screens each matching transfer's sender. This is the earliest gate: it blocks a listed sender before a sweep
+   * is queued. The funder scan at sweep time reads the same transfers again, because its window follows the tip.
    * @returns how many matching transfers were acted on: queued for a sweep, or blocked.
    */
   private async recordMatches(events: TransferEvent[]): Promise<number> {
@@ -130,6 +130,11 @@ export class DepositSyncer {
     for (const event of events) {
       const recipientKey = event.recipient.toString().toLowerCase();
       if (!matchedKeys.has(recipientKey)) {
+        continue;
+      }
+      // The funder gates only count transfers with value > 0; a zero-value transfer forged from a listed
+      // address must not block the SIPA, and it funds nothing, so it queues nothing.
+      if (event.value === 0n) {
         continue;
       }
       if (this.deps.sanctionsList.isListed(event.sender)) {

@@ -51,8 +51,9 @@ function transfer(
   logIndex: number,
   blockNumber: bigint,
   from: EthAddress = OTHER,
+  value: bigint = 1n,
 ) {
-  return { token, transactionHash: txHash, blockNumber, logIndex, args: { from: from.toString(), to, value: 1n } };
+  return { token, transactionHash: txHash, blockNumber, logIndex, args: { from: from.toString(), to, value } };
 }
 
 /** Balances are keyed by token as well as SIPA, so a token-blind implementation cannot pass these tests. */
@@ -271,8 +272,6 @@ describe('DepositSyncer', () => {
     });
   });
 
-  // The funder screen at sweep time reads a window that ends at discovery, so a deposit arriving later is only
-  // ever seen here.
   it('blocks a known SIPA that a listed address deposits into, instead of queueing the sweep', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
@@ -292,6 +291,24 @@ describe('DepositSyncer', () => {
       await expect(store.listBlockedSIPAs()).resolves.toEqual([SIPA]);
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
       expect(sweepOutcome).toHaveBeenCalledWith('blocked');
+    });
+  });
+
+  // The funder gates only count transfers with value > 0, so a zero-value transfer forged from a listed
+  // address must not brick the SIPA here either.
+  it('ignores a zero-value transfer from a listed address instead of blocking the SIPA', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
+      const client = fakeClient({
+        head: 12n,
+        logs: [transfer(TOKEN, SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n, LISTED, 0n)],
+      });
+
+      await buildSyncer({ publicClient: client as any, store }).runOnce();
+
+      await expect(store.listBlockedSIPAs()).resolves.toHaveLength(0);
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
     });
   });
 
