@@ -15,6 +15,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
+import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import {
@@ -326,19 +327,19 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
  * set of senders is owner-blessed; a miss costs at most three `eth_call`s.
  */
 async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promise<void> {
-  const key = sender.toLowerCase();
+  const key = addressKey(sender);
   if (deps.knownSenders.has(key)) {
     return;
   }
   let listed: boolean;
   try {
     const registry = deps.config.accountRegistryAddress.toString();
-    listed = (await readLatestResolver(deps.publicClient, registry)).toLowerCase() === key;
+    listed = addressKey(await readLatestResolver(deps.publicClient, registry)) === key;
     if (!listed) {
       const userAddress = await readUserAddress(deps.publicClient, registry, nameHash);
       listed =
         userAddress !== zeroAddress &&
-        (await getUser(deps.publicClient, registry, userAddress)).resolver.toLowerCase() === key;
+        addressKey((await getUser(deps.publicClient, registry, userAddress)).resolver) === key;
     }
   } catch (err) {
     deps.log.error(`sender membership check failed: ${(err as Error).message}`);

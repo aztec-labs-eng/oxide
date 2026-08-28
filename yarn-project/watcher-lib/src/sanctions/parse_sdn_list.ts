@@ -1,5 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
+import { addressKey } from '../address_key.js';
+
 export interface SdnList {
   addresses: ReadonlySet<string>;
 }
@@ -38,7 +40,7 @@ export function parseSdnList(xml: string): SdnList {
         typeof id.idNumber === 'string' &&
         EVM_ADDRESS.test(id.idNumber)
       ) {
-        addresses.add(id.idNumber.toLowerCase());
+        addresses.add(addressKey(id.idNumber));
       }
     }
   }

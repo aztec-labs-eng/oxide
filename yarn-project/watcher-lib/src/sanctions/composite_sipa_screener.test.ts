@@ -29,6 +29,9 @@ describe('CompositeSipaScreener', () => {
 
     await expect(new CompositeSipaScreener([clean, clean]).isSanctioned(ADDRESSES)).resolves.toBe(false);
     await expect(new CompositeSipaScreener([clean, listed]).isSanctioned(ADDRESSES)).resolves.toBe(true);
-    await expect(new CompositeSipaScreener([]).isSanctioned(ADDRESSES)).resolves.toBe(false);
+  });
+
+  it('refuses an empty screener list, which would pass everything', () => {
+    expect(() => new CompositeSipaScreener([])).toThrow('at least one screener');
   });
 });

@@ -220,10 +220,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    if (!(await this.passesScreening(target, known, summary))) {
-      return;
-    }
-
+    // The cached scope check costs nothing; the screen behind it can scan the chain. Cheap gate first.
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
       this.log.info('Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
@@ -233,6 +230,10 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
+      return;
+    }
+
+    if (!(await this.passesScreening(target, known, summary))) {
       return;
     }
 
