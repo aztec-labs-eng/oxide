@@ -155,7 +155,7 @@ describe('RelayerL1SubmissionBatcher', () => {
     await batcher.stop();
   });
 
-  it('promotes a failed type ahead of SIPA sweeps in the next snapshot', async () => {
+  it('does not promote a later submission from a failed type', async () => {
     const fake = fakeL1TxUtils();
     const batcher = new RelayerL1SubmissionBatcher({
       l1TxUtils: fake.l1TxUtils,
@@ -169,7 +169,7 @@ describe('RelayerL1SubmissionBatcher', () => {
     const withdrawalRetry = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'withdrawal retry');
     await Promise.all([sipa, withdrawalRetry]);
 
-    expect(fake.sends.map(send => send.label)).toEqual(['failed withdrawal', 'withdrawal retry', 'sipa']);
+    expect(fake.sends.map(send => send.label)).toEqual(['failed withdrawal', 'sipa', 'withdrawal retry']);
     await batcher.stop();
   });
 

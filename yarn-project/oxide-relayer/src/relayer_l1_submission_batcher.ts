@@ -29,11 +29,6 @@ interface QueuedSubmission {
   reject(error: unknown): void;
 }
 
-interface RecordedTransaction {
-  kind: L1SubmissionType;
-  transaction: SentL1Tx;
-}
-
 /**
  * Coordinates every relayer L1 submission through an application-wide batch.
  *
@@ -46,7 +41,6 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
   private readonly statusPollIntervalMs: number;
   private readonly log: Logger;
   private readonly queue: QueuedSubmission[] = [];
-  private readonly retryKinds = new Set<L1SubmissionType>();
   private readonly stoppedSignal: Promise<void>;
   private resolveStoppedSignal = () => {};
   private worker: Promise<void> | undefined;
@@ -120,48 +114,35 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
       // Collect callbacks enqueued in the same turn before closing this batch's fixed snapshot.
       await Promise.resolve();
       const snapshot = this.queue.splice(0);
-      this.applyRetryKinds(snapshot);
       snapshot.sort(compareQueuedSubmissions);
       if (this.resetBeforeNextBatch) {
         this.l1TxUtils.resetNonce();
         this.resetBeforeNextBatch = false;
       }
 
-      const sent: RecordedTransaction[] = [];
+      const sent: SentL1Tx[] = [];
       for (const submission of snapshot) {
         if (this.stopped) {
           submission.reject(new Error('L1 submission batcher stopped before queued work could run'));
           continue;
         }
         try {
-          submission.resolve(await submission.submit(this.batchSender(sent, submission.kind)));
+          submission.resolve(await submission.submit(this.batchSender(sent)));
         } catch (error) {
           submission.reject(error);
         }
       }
 
       if (sent.length > 0 && this.l1TxUtils.hasProtectTxStatusEndpoint() && !this.stopped) {
-        const failedKinds = await this.waitForProtectWindow(sent);
-        failedKinds.forEach(kind => this.retryKinds.add(kind));
+        await this.waitForProtectWindow(sent);
         this.resetBeforeNextBatch = true;
       }
     }
   }
 
-  private applyRetryKinds(snapshot: QueuedSubmission[]): void {
-    const matchedKinds = new Set<L1SubmissionType>();
-    for (const submission of snapshot) {
-      if (this.retryKinds.has(submission.kind)) {
-        submission.retry = true;
-        matchedKinds.add(submission.kind);
-      }
-    }
-    matchedKinds.forEach(kind => this.retryKinds.delete(kind));
-  }
-
-  private batchSender(sent: RecordedTransaction[], kind: L1SubmissionType): L1SubmissionBatchSender {
+  private batchSender(sent: SentL1Tx[]): L1SubmissionBatchSender {
     const record = (transaction: SentL1Tx): SentL1Tx => {
-      sent.push({ kind, transaction });
+      sent.push(transaction);
       return transaction;
     };
     return {
@@ -170,7 +151,7 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
     };
   }
 
-  private async waitForProtectWindow(sent: RecordedTransaction[]): Promise<Set<L1SubmissionType>> {
+  private async waitForProtectWindow(sent: SentL1Tx[]): Promise<void> {
     // Protect accepts through `submissionBlock + 1 + blockRange`; only a later block proves every tx was dropped.
     const expiresAfterBlock = (await this.l1TxUtils.client.getBlockNumber()) + 1n + this.blockWindow;
     let reportedStatusError = false;
@@ -179,13 +160,11 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
     while (!this.stopped) {
       let statuses: Array<ProtectTxStatus | undefined> | undefined;
       try {
-        statuses = await Promise.all(
-          sent.map(({ transaction }) => this.l1TxUtils.getProtectTxStatus(transaction.txHash)),
-        );
+        statuses = await Promise.all(sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)));
         if (
           statuses.every((status): status is ProtectTxStatus => status !== undefined && isTerminalProtectStatus(status))
         ) {
-          return failedSubmissionKinds(sent, statuses);
+          return;
         }
       } catch (error) {
         if (!reportedStatusError) {
@@ -199,7 +178,7 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
 
       try {
         if ((await this.l1TxUtils.client.getBlockNumber()) > expiresAfterBlock) {
-          return statuses ? failedSubmissionKinds(sent, statuses) : new Set(sent.map(({ kind }) => kind));
+          return;
         }
       } catch (error) {
         if (!reportedBlockError) {
@@ -213,7 +192,7 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
 
       await Promise.race([sleep(this.statusPollIntervalMs), this.stoppedSignal]);
     }
-    return new Set();
+    return;
   }
 
   private rejectQueued(error: Error): void {
@@ -246,19 +225,6 @@ function isTerminalProtectStatus(status: ProtectTxStatus): boolean {
     status.isRevert === true ||
     status.simError === 'ExecutionReverted'
   );
-}
-
-function failedSubmissionKinds(
-  sent: RecordedTransaction[],
-  statuses: Array<ProtectTxStatus | undefined>,
-): Set<L1SubmissionType> {
-  const failedKinds = new Set<L1SubmissionType>();
-  for (const [index, status] of statuses.entries()) {
-    if (status?.status !== 'INCLUDED') {
-      failedKinds.add(sent[index].kind);
-    }
-  }
-  return failedKinds;
 }
 
 function errMessage(error: unknown): string {
