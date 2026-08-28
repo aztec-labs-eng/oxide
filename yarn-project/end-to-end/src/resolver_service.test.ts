@@ -222,35 +222,42 @@ describe('resolver service e2e', () => {
     await publicClient.waitForTransactionReceipt({ hash });
   };
 
-  /** The SIPAs broadcast on L2 since `fromBlock`, recomputed from each broadcast log's fields. */
+  /** The SIPAs broadcast on L2 since `fromBlock`, recomputed from each broadcast tx's recovered intent fields. */
   const broadcastSipasSince = async (fromBlock: number): Promise<string[]> => {
     const node = rollupSetup.context.aztecNode;
     const head = await node.getBlockNumber();
-    const referenceBlock = (await node.getBlock(head))?.hash;
-    if (head <= fromBlock || !referenceBlock) {
+    if (head <= fromBlock) {
       return [];
     }
-    const logs = await fetchSipaBroadcastLogs(node, {
-      sipaBroadcaster: broadcasterAddress,
-      fromBlock,
-      toBlock: head,
-      referenceBlock,
+    const selector = await sipaBroadcastEventSelector();
+    const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.SIPABroadcast, {
+      contractAddress: broadcasterAddress,
+      fromBlock: BlockNumber(fromBlock),
+      toBlock: BlockNumber(head + 1),
     });
-    const sipas = await Promise.all(
-      logs.map(log =>
-        predictSIPA(
+    const sipas: string[] = [];
+    for (const event of events) {
+      const eventTxHash = event.metadata.txHash;
+      if (!eventTxHash) {
+        continue;
+      }
+      const tx = await node.getTxByHash(eventTxHash);
+      for (const broadcast of tx ? extractSipaBroadcasts(tx, selector) : []) {
+        const sipa = await predictSIPA(
           publicClient,
-          registryAddress,
-          log.recipientCommitment.toString(),
-          log.recoveryAddress.toString(),
+          sipaFactoryAddress,
+          broadcast.implementation.toString(),
+          keccak256(broadcast.intentData),
+          broadcast.recoveryAddress.toString(),
           ROLLUP_VERSION,
-          log.depositPool.toString(),
-          depositFeeStoreAddress,
-          log.resweepable,
-        ),
-      ),
-    );
-    return sipas.map(sipa => sipa.toLowerCase());
+          broadcast.depositPool.toString(),
+          broadcast.depositFeeStore.toString(),
+          broadcast.resweepable,
+        );
+        sipas.push(sipa.toLowerCase());
+      }
+    }
+    return sipas;
   };
 
   it(
