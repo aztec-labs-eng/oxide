@@ -364,7 +364,6 @@ function startL1OperationRelayer(
     l1TxUtils,
     l1SubmissionBatcher,
     priceOracle,
-    allowUnprofitable: config.allowUnprofitable,
     telemetry,
     pollIntervalMs: config.l1OperationsPollIntervalMs,
   });

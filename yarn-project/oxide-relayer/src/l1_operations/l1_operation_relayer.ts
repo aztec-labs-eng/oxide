@@ -30,7 +30,6 @@ export interface L1OperationRelayerConfig {
   l1TxUtils?: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
-  allowUnprofitable: boolean;
   telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
   logger?: Logger;
@@ -76,7 +75,6 @@ export class L1OperationRelayer {
         l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         priceOracle: config.priceOracle,
-        allowUnprofitable: config.allowUnprofitable,
         config: config.l1OperationsSubmission,
         telemetry: config.telemetry,
         logger: log.createChild('l1-operation-submitter'),

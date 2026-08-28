@@ -16,7 +16,7 @@ This was driven by the need to cheaply publish refund proofs (honk).
 
 ## OperationExecutor
 
-Relayers execute operations through the `OperationExecutor`, a small permissionless L1 contract: it calls `target` with the calldata, requires its resulting `payoutToken` balance to be at least the relayer-supplied `minPayout`, and transfers the full balance to `msg.sender`. Relayers pass their break even point as `minPayout`, so a lost race or a smaller than expected payout reverts. Transactions must go through a Flashbots Protect relay, so the operator does not pay for reverts.
+Relayers execute operations through the `OperationExecutor`, a small permissionless L1 contract: it calls `target` with the calldata, requires its resulting `payoutToken` balance to be at least the relayer-supplied `minPayout`, and transfers the full balance to `msg.sender`. Relayers pass their break even point as `minPayout`, so a lost race or a smaller than expected payout reverts. Transactions must go through a Flashbots Protect relay, so the operator does not pay for reverts. `--allow-unprofitable` does not apply to this mode: the target, calldata, and payout token are broadcaster-chosen, so the break-even floor is always enforced.
 
 ## Trust model
 

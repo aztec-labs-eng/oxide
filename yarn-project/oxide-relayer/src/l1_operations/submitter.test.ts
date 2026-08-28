@@ -113,7 +113,6 @@ function buildSubmitter(
     l1TxUtils: l1.l1TxUtils,
     store,
     priceOracle: identityOracle,
-    allowUnprofitable: false,
     config: {
       retryBackoffMs: 0,
       maxRetries: 2,
@@ -205,6 +204,22 @@ describe('L1OperationSubmitter', () => {
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
         status: 'pending',
         attempts: 0,
+        lastReason: 'unprofitable',
+      });
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('defers a zero-payout quote even below the retry budget (OX-905: no zero-floor bypass)', async () => {
+    await withStore(async store => {
+      // A break-even floor above zero, from a nonzero gas price, always applies regardless of caller intent —
+      // there is no config knob that pins `minPayout` to 0 for this unauthenticated broadcast channel.
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        quote: () => Promise.resolve({ result: 0n }),
+      });
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
         lastReason: 'unprofitable',
       });
       expect(sendTransaction).not.toHaveBeenCalled();

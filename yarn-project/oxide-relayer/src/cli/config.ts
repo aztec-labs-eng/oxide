@@ -87,7 +87,7 @@ export interface RunConfig {
   /** Blocks per L1 `eth_getLogs` call, for transfer discovery and funder screening alike. */
   logScanWindow?: bigint;
   disableSubmission: boolean;
-  /** Submit sweeps and withdrawal batches even when unprofitable. */
+  /** Submit sweeps and withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
