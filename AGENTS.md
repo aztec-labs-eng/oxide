@@ -29,10 +29,6 @@ Do not symlink dependencies, submodules, generated files, or build outputs betwe
 Use ASD-STE100 (Simplified Technical English).
 This applies to both markdown docs and code docs.
 
-### Style
-
-- **File names**: name a file after the primary class/type it contains (snake_case of the symbol — `RateLimiter` → `rate_limiter.ts`). When a file has no single dominant export, name it for its role instead.
-
 ## Markdown style
 
 Markdown is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap.
