@@ -42,6 +42,10 @@ deps() {
   (cd yarn-project && corepack enable && yarn install)
 }
 
+lint() {
+  (cd yarn-project && ./bootstrap.sh lint "$@")
+}
+
 # Hard reset to a state equivalent to a fresh `git clone`. Removes every untracked path,
 # including ignored ones (`-x`), directories (`-d`), nested git repos / submodules (`-ff`).
 # Re-running `./bootstrap.sh` afterwards is the only way back.
@@ -103,12 +107,13 @@ case "$cmd" in
   "")         build ;;
   deps)       deps ;;
   format)     format "$@" ;;
+  lint)       lint "$@" ;;
   test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [deps|format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [deps|format [--check]|lint [<package-dir>...]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
