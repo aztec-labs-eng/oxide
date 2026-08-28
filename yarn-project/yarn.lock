@@ -6652,6 +6652,7 @@ __metadata:
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
     "@types/node": "npm:^22.15.17"
+    fast-xml-parser: "npm:^5.3.4"
     jest: "npm:^30.0.0"
     sqlite: "npm:^5.1.1"
     sqlite3: "npm:^5.1.7"
