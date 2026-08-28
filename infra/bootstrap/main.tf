@@ -12,6 +12,8 @@ locals {
   # state isolated from the legacy `oxide-tfstate-*` bucket during migration.
   state_bucket_name = var.state_bucket_name != "" ? var.state_bucket_name : "oxide-infra-tfstate-${var.account_id}"
 
+  registration_ui_bucket_name = var.registration_ui_bucket_name != "" ? var.registration_ui_bucket_name : "oxide-registration-ui-${var.deployment_env_name}"
+
   # Naming.
   host_name         = "tee-${var.deployment_env_name}"     # → oxide-tee-<deployment-env>-host
   svc_host_name     = "svc-${var.deployment_env_name}"     # → oxide-svc-<deployment-env>-host
@@ -466,7 +468,7 @@ module "registration_ui" {
   source              = "../modules/static-site"
   deployment_env_name = var.deployment_env_name
   purpose             = "registration-ui"
-  bucket_name         = "oxide-registration-ui-${var.deployment_env_name}"
+  bucket_name         = local.registration_ui_bucket_name
   kms_key_arn         = module.app_kms.arn
   writer_role_arn     = local.deploy_role_arn
 }
@@ -664,6 +666,8 @@ module "service_host" {
   name     = local.svc_host_name
   key_name = var.ec2_key_name
 
+  deployment_env_name = var.deployment_env_name
+
   instance_type = var.svc_host_instance_type
 
   vpc_id = data.aws_vpc.default.id
@@ -690,6 +694,9 @@ module "relayer_host" {
   source   = "../modules/relayer-host"
   name     = local.relayer_host_name
   key_name = var.ec2_key_name
+
+  deployment_env_name = var.deployment_env_name
+  region              = var.region
 
   vpc_id = data.aws_vpc.default.id
 
@@ -767,6 +774,16 @@ resource "aws_route" "resolver_to_default" {
 
 resource "aws_route" "default_to_resolver" {
   route_table_id            = data.aws_vpc.default.main_route_table_id
+  destination_cidr_block    = module.resolver_vpc.cidr_block
+  vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
+}
+
+# The gateway Lambda sends OTLP exports to the OTel collector through the resolver VPC peering. The collector ENIs
+# are in the tee-fleet private subnets. Those subnets use their own route table, not the default VPC's main table.
+# This route sends the collector's reply traffic back through the peering connection. Without this route, the reply
+# traffic goes to the NAT gateway and never arrives.
+resource "aws_route" "fleet_private_to_resolver" {
+  route_table_id            = module.tee_fleet.private_route_table_id
   destination_cidr_block    = module.resolver_vpc.cidr_block
   vpc_peering_connection_id = aws_vpc_peering_connection.resolver.id
 }
@@ -904,6 +921,8 @@ module "resolver_gateway" {
   account_id = var.account_id
   region     = var.region
 
+  deployment_env_name = var.deployment_env_name
+
   vpc_id      = module.resolver_vpc.vpc_id
   kms_key_arn = module.app_kms.arn
 
@@ -978,9 +997,10 @@ module "otel_collector" {
   subnet_ids = module.tee_fleet.private_subnet_ids
 
   producer_security_group_ids = {
-    tee-router   = module.tee_fleet.router_security_group_id
-    svc-host     = module.service_host.security_group_id
-    relayer-host = module.relayer_host.security_group_id
+    tee-router    = module.tee_fleet.router_security_group_id
+    tee-registrar = module.tee_fleet.registrar_security_group_id
+    svc-host      = module.service_host.security_group_id
+    relayer-host  = module.relayer_host.security_group_id
   }
 
   peer_vpcs = {

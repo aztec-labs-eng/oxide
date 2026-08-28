@@ -1,4 +1,7 @@
-import { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
+import { createLogger } from '@aztec/foundation/log';
+
+import { initTelemetry } from '@oxide/telemetry';
+
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
@@ -7,7 +10,10 @@ import { createServer } from 'node:http';
 import { ByteBudget } from './byte_budget.js';
 import { intEnv, requireEnv } from './env.js';
 import { Router } from './router.js';
+import { RouterTelemetry } from './router_telemetry.js';
 import { TargetRegistry } from './target_registry.js';
+
+const log = createLogger('oxide:tee-router');
 
 const HTTP_PORT = intEnv('OXIDE_ROUTER_HTTP_PORT', 8080, 1, 65535);
 const NAMESPACE = requireEnv('OXIDE_ROUTER_CLOUDMAP_NAMESPACE');
@@ -19,8 +25,6 @@ const DISCOVERY_INTERVAL_MS = intEnv('OXIDE_ROUTER_DISCOVERY_INTERVAL_MS', 10_00
 const TIMEOUT_MS = intEnv('OXIDE_ROUTER_TIMEOUT_MS', 190_000, 1000, 600_000);
 // A terminated host's IP black-holes SYNs; fail fast instead of stalling until the kernel gives up.
 const CONNECT_TIMEOUT_MS = intEnv('OXIDE_ROUTER_CONNECT_TIMEOUT_MS', 10_000, 100, 60_000);
-const METRIC_DEPLOYMENT_ENV = requireEnv('OXIDE_ROUTER_METRIC_DEPLOYMENT_ENV');
-const METRIC_VERSION = requireEnv('OXIDE_ROUTER_METRIC_VERSION');
 const IP_BUDGET_TABLE = requireEnv('OXIDE_ROUTER_IP_BUDGET_TABLE');
 const IP_BUDGET_MB_PARAM = requireEnv('OXIDE_ROUTER_IP_BUDGET_MB_PARAM');
 // Sized so the largest legal operation (~146 MB sealed) fits several times over.
@@ -28,7 +32,17 @@ const IP_BUDGET_DEFAULT_MB = 2048;
 const IP_BUDGET_WINDOW_MS = intEnv('OXIDE_ROUTER_IP_BUDGET_WINDOW_MS', 3_600_000, 60_000, 86_400_000);
 const IP_BUDGET_REFRESH_MS = 60_000;
 
+// Bounded shutdown, inside the ECS 30 s container stop timeout: active connections get a drain window
+// before they are force-closed, and the final telemetry flush gets a short deadline of its own.
+const SHUTDOWN_DRAIN_MS = 10_000;
+const TELEMETRY_STOP_MS = 5_000;
+
 const MB = 1024 * 1024;
+
+// Endpoint and version arrive through the standard OTel env vars set by the deploy
+// (OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, OTEL_RESOURCE_ATTRIBUTES=service.version=<v>). Locally nothing
+// is set and telemetry is a no-op. The collector stamps the deployment environment authoritatively.
+const telemetryClient = await initTelemetry({ serviceName: 'oxide-tee-router' });
 
 const budget = new ByteBudget(new DynamoDBClient({}), IP_BUDGET_TABLE, IP_BUDGET_DEFAULT_MB * MB, IP_BUDGET_WINDOW_MS);
 
@@ -47,12 +61,20 @@ const refreshLimit = async (): Promise<void> => {
 void refreshLimit();
 setInterval(() => void refreshLimit(), IP_BUDGET_REFRESH_MS).unref();
 
-const registry = new TargetRegistry(new ServiceDiscoveryClient({}), NAMESPACE, SERVICE, DISCOVERY_INTERVAL_MS);
+const telemetry = new RouterTelemetry(telemetryClient);
+const registry = new TargetRegistry(
+  new ServiceDiscoveryClient({}),
+  NAMESPACE,
+  SERVICE,
+  DISCOVERY_INTERVAL_MS,
+  telemetry,
+);
+telemetry.observeFleet(registry);
 const router = new Router(registry, {
   timeoutMs: TIMEOUT_MS,
   connectTimeoutMs: CONNECT_TIMEOUT_MS,
   budget,
-  metrics: { client: new CloudWatchClient({}), deploymentEnvName: METRIC_DEPLOYMENT_ENV, version: METRIC_VERSION },
+  telemetry,
 });
 
 const server = createServer((req, res) => void router.handle(req, res));
@@ -62,12 +84,35 @@ const server = createServer((req, res) => void router.handle(req, res));
 await registry.start();
 
 server.listen(HTTP_PORT, () => {
-  console.log(
-    `[oxide-tee router] listening on :${HTTP_PORT} → ${NAMESPACE}/${SERVICE} ` +
-      `(${registry.routable().length} routable, discovery every ${DISCOVERY_INTERVAL_MS}ms)`,
-  );
+  log.info(`listening on :${HTTP_PORT} → ${NAMESPACE}/${SERVICE}`, {
+    routable: registry.routable().length,
+    discoveryIntervalMs: DISCOVERY_INTERVAL_MS,
+  });
 });
 server.on('error', err => {
-  console.error('[oxide-tee router] server error:', err);
+  log.error(`server error`, err);
   process.exit(1);
 });
+
+let shuttingDown = false;
+const shutdown = async (signal: string): Promise<void> => {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  log.info(`${signal} received, draining`);
+  registry.stop();
+  const closed = new Promise<void>(resolve => server.close(() => resolve()));
+  server.closeIdleConnections();
+  const drainTimer = setTimeout(() => server.closeAllConnections(), SHUTDOWN_DRAIN_MS);
+  await closed;
+  clearTimeout(drainTimer);
+  // stop() with a timeout so shutdown does not hang if the exporter stalls.
+  await Promise.race([
+    telemetryClient.stop(),
+    new Promise<void>(resolve => setTimeout(resolve, TELEMETRY_STOP_MS).unref()),
+  ]);
+  process.exit(0);
+};
+process.once('SIGINT', () => void shutdown('SIGINT'));
+process.once('SIGTERM', () => void shutdown('SIGTERM'));

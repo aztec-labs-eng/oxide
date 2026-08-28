@@ -1,12 +1,12 @@
 import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { type Attributes as OtelAttributes, type Meter as OtelMeter, ValueType } from '@opentelemetry/api';
-import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
+import { AggregationTemporalityPreference, OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import type { IResource } from '@opentelemetry/resources';
 import { MeterProvider, type MetricReader, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 
 import type { ResolvedTelemetryConfig } from './config.js';
-import { MeasurementValidator } from './meter.js';
+import { MeasurementValidator } from './measurement_validator.js';
 import type {
   AnyMetricDefinition,
   CounterMetricDefinition,
@@ -281,11 +281,13 @@ export function createOpenTelemetryClient(
   dependencies: OpenTelemetryDependencies = {},
 ): TelemetryClient {
   const log = dependencies.logger ?? createLogger('oxide:telemetry');
+  // Delta temporality for CloudWatch EMF. Up-down counters still export cumulatively per the OTel spec.
   const exporter = dependencies.reader
     ? undefined
-    : new OTLPMetricExporter(
-        config.programmaticMetricsEndpoint ? { url: config.programmaticMetricsEndpoint } : undefined,
-      );
+    : new OTLPMetricExporter({
+        temporalityPreference: AggregationTemporalityPreference.DELTA,
+        ...(config.programmaticMetricsEndpoint ? { url: config.programmaticMetricsEndpoint } : {}),
+      });
   const reader =
     dependencies.reader ??
     new PeriodicExportingMetricReader({

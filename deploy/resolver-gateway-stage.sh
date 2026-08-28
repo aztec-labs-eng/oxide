@@ -21,14 +21,22 @@
 #   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
 #                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
+#   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
+#                                waits on the account-concurrency quota increase (new accounts start at 10, which
+#                                admits no reservation at all). Set the cap by hand when the increase lands:
+#                                  aws lambda put-function-concurrency --function-name <fn> \
+#                                    --reserved-concurrent-executions <n>
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
-#   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
+#   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
+#   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
-#   MEMORY_SIZE_MB               default 5307 (3 vCPU; the proving budget)
+#   MEMORY_SIZE_MB               default 3008 (~1.7 vCPU; the proving budget). New AWS accounts cap Lambda
+#                                memory at 3008 MB until a quota increase, so the default must stay at or
+#                                below that mark or create-function fails on a fresh account
 #   TIMEOUT_S                    default 30 (the HTTP API ceiling)
-#   PROVER_THREADS               default 3 (one per vCPU at the memory above)
+#   PROVER_THREADS               default 2 (one per vCPU at the memory above, rounded up)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 
 set -euo pipefail
@@ -40,15 +48,16 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
-MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-5307}"
+MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
-PROVER_THREADS="${PROVER_THREADS:-3}"
+PROVER_THREADS="${PROVER_THREADS:-2}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
   API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
-  OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
+  OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
+  OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
 done
 for t in aws docker jq git curl; do
@@ -79,25 +88,31 @@ oxide::build_and_push "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
 # the key never sits in readable function config.
 lambda_env="$(jq -n \
   --arg registry "$OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS" \
+  --arg sipa_factory "$OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS" \
   --arg rpc "$OXIDE_RESOLVER_L1_RPC_URL" \
   --arg tokens "$OXIDE_RESOLVER_DEPOSIT_TOKENS" \
   --arg key_secret "$SECRET_ID_PRIVATE_KEY" \
   --arg db_secret "$SECRET_ID_DB_URL" \
   --arg redis_secret "$SECRET_ID_REDIS_URL" \
   --arg threads "$PROVER_THREADS" \
-  '{Variables: {
+  --arg otel_endpoint "${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}" \
+  --arg otel_attrs "${OTEL_RESOURCE_ATTRIBUTES:-}" \
+  '{Variables: ({
       OXIDE_RESOLVER_MODE: "gateway",
       OXIDE_RESOLVER_HTTP_HOST: "127.0.0.1",
       OXIDE_RESOLVER_HTTP_PORT: "8081",
       OXIDE_RESOLVER_PROXY_KIND: "cloudfront",
       OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: $registry,
+      OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: $sipa_factory,
       OXIDE_RESOLVER_L1_RPC_URL: $rpc,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: $tokens,
       OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID: $key_secret,
       OXIDE_RESOLVER_DB_URL_SECRET_ID: $db_secret,
       OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret,
       OXIDE_RESOLVER_PROVER_THREADS: $threads
-   }}')"
+   }
+   + (if $otel_endpoint != "" then {OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: $otel_endpoint} else {} end)
+   + (if $otel_attrs != "" then {OTEL_RESOURCE_ATTRIBUTES: $otel_attrs} else {} end))}')"
 
 vpc_config="SubnetIds=${SUBNET_IDS},SecurityGroupIds=${SECURITY_GROUP_ID}"
 
@@ -139,10 +154,14 @@ else
 fi
 
 # The spend cap. Set after the function exists so a create failure never leaves an unbounded function.
-oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
-aws lambda put-function-concurrency \
-  --function-name "$FUNCTION_NAME" \
-  --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+if [ "${SKIP_RESERVED_CONCURRENCY:-false}" = true ]; then
+  oxide::log "== SKIPPING reserved concurrency — the function has NO spend cap; set it by hand (see header) =="
+else
+  oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
+  aws lambda put-function-concurrency \
+    --function-name "$FUNCTION_NAME" \
+    --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+fi
 
 # Let the API invoke the function. Already-present is the normal case on a re-run — but Lambda rejects a duplicate
 # statement id whatever the rest of the statement says, so a statement left over from a replaced API (whose id matches

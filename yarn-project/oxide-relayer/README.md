@@ -82,6 +82,12 @@ The `OperationExecutor` transfers the whole resulting `payoutToken` balance to t
 
 See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
+## L1 submission batches
+
+All modes share one L1 signer and one application-wide submission batcher. A batch is a collection queued L1 operations. The relayer sends prioritizes retries first, SIPA sweeps second, and all other operations last. It broadcasts every transaction in the batch before it waits for the entire batch to settle.
+
+On a network with Flashbots Protect, no new batch can broadcast until the active batch is terminal or its configured block range has expired. The relayer then resets its cached nonce before the next batch. This bounds a nonce gap caused by a rejected private transaction without reducing a deposit batch to one transaction at a time.
+
 ## Economic model
 
 The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal token.

@@ -224,7 +224,9 @@ contract SIPABroadcaster {
 
 With that operation, the recipient will receive a SIPA note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
 
-The resolver can't possibly wait forever until a token transfer happens for the addresses he's watching. He'll wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
+Before it broadcasts a funded SIPA, the resolver screens it against the OFAC SDN list: every sender in its local, reorg-aware deposit-token transfer index, and the SIPA's recovery address, must be absent from the list. A match moves the resolution to a durable blocked state without a broadcast, so the deposit stays in the SIPA and the recipient's only path to it is the recovery kit. A resolution reaches the funded state only because the index saw a transfer into it, so an index that supplies no funder is a gap in the evidence and not a clean SIPA: the screen refuses, and the SIPA waits unbroadcast until the index can answer. The list is downloaded at startup and refreshed daily; either fetch failing terminates the process for its supervisor to restart. The watcher records a shared heartbeat after each completed L1 scan, and gateways refuse new resolutions when that heartbeat is older than ten poll intervals.
+
+The resolver service can't possibly wait forever until a token transfer happens for the addresses it is watching. It will wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
 
 Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 

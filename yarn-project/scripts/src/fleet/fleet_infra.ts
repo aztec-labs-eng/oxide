@@ -11,7 +11,12 @@ import {
   PutLifecycleHookCommand,
   UpdateAutoScalingGroupCommand,
 } from '@aws-sdk/client-auto-scaling';
-import { CloudWatchClient, DeleteAlarmsCommand, PutMetricAlarmCommand } from '@aws-sdk/client-cloudwatch';
+import {
+  CloudWatchClient,
+  DeleteAlarmsCommand,
+  DescribeAlarmsCommand,
+  PutMetricAlarmCommand,
+} from '@aws-sdk/client-cloudwatch';
 import {
   CreateLaunchTemplateCommand,
   CreateLaunchTemplateVersionCommand,
@@ -603,8 +608,10 @@ export async function ensureRouterService(
               name: 'OXIDE_ROUTER_CLOUDMAP_SERVICE',
               value: fleetNames(opts.deploymentEnvName, opts.version).cloudMapService,
             },
-            { name: 'OXIDE_ROUTER_METRIC_DEPLOYMENT_ENV', value: opts.deploymentEnvName },
-            { name: 'OXIDE_ROUTER_METRIC_VERSION', value: opts.version },
+            // Standard OTel producer wiring: the private collector's OTLP endpoint plus the version
+            // resource attribute. The collector stamps deployment.environment.name itself.
+            { name: 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', value: shared.otelCollectorEndpoint },
+            { name: 'OTEL_RESOURCE_ATTRIBUTES', value: `service.version=${opts.version}` },
             // Bootstrap-created substrate (modules/tee-fleet); names by convention, like l1LockTable().
             { name: 'OXIDE_ROUTER_IP_BUDGET_TABLE', value: `oxide-tee-ip-budget-${opts.deploymentEnvName}` },
             {
@@ -675,6 +682,7 @@ export async function ensureRegistrarLambda(
     cloudMapServiceId: string;
     subnetIds: string[];
     securityGroupId: string;
+    otelCollectorEndpoint: string;
   },
 ): Promise<string> {
   // In-VPC so it can reach hosts on their private IPs; its own egress (L1 RPC, Aztec node, CRS) goes
@@ -685,6 +693,8 @@ export async function ensureRegistrarLambda(
       OXIDE_DEPLOYMENT_ENV: opts.deploymentEnvName,
       OXIDE_VERSION: opts.version,
       OXIDE_CLOUDMAP_SERVICE_ID: opts.cloudMapServiceId,
+      // The private collector's OTLP endpoint, for the balance gauges.
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: opts.otelCollectorEndpoint,
       HOME: '/tmp',
       CRS_PATH: '/tmp/.bb-crs',
     },
@@ -733,8 +743,9 @@ export async function ensureRegistrarLambda(
       Code: { ImageUri: opts.image },
       Role: opts.roleArn,
       // Proving the L2 consume runs bb.js WASM in-process; give it real memory. Registration can
-      // outlive one invocation — the flow is resumable and EventBridge retries continue it.
-      MemorySize: 4096,
+      // outlive one invocation — the flow is resumable and EventBridge retries continue it. 3008 MB is the
+      // Lambda memory quota on a new AWS account, so this must stay at or below that mark or the create fails.
+      MemorySize: 3008,
       Timeout: 900,
       EphemeralStorage: { Size: 2048 },
       Environment: environment,
@@ -958,23 +969,48 @@ export async function setFleetCapacity(c: FleetClients, asgName: string, min: nu
 export function fleetAlarmNames(env: string, version: string) {
   const prefix = `oxide-tee-${env}-${version}`;
   return {
-    unroutable: `${prefix}-unroutable`,
-    staleDiscovery: `${prefix}-stale-discovery`,
     registrarErrors: `${prefix}-registrar-errors`,
     belowFloor: `${prefix}-below-floor`,
     alb5xx: `${prefix}-alb-5xx`,
     feeJuiceLow: `${prefix}-fee-juice-low`,
+    teeRoutable: `${prefix}-tee-routable`,
+    discoveryStale: `${prefix}-discovery-stale`,
   };
 }
 
+/** A version's service metrics in the `Oxide` namespace carry these dimensions (the awsemf base set;
+ *  see infra/modules/otel-collector/config.yaml.tftpl). */
+function serviceMetricDims(serviceName: string, env: string, version: string) {
+  return [
+    { Name: 'service.name', Value: serviceName },
+    { Name: 'deployment.environment.name', Value: env },
+    { Name: 'service.version', Value: version },
+  ];
+}
+
+/** Cutover sweep for the retired router custom-metric alarms (`-unroutable`, `-stale-discovery`): the
+ *  router exports OTel metrics now, their Oxide/TeeFleet source metrics are gone, and with
+ *  `TreatMissingData: ignore` the deployed instances would freeze in their last state forever. Sweeps
+ *  every version in the env, so versions still running the old router are cleaned too. */
+async function deleteRetiredRouterAlarms(c: FleetClients, env: string): Promise<void> {
+  const { MetricAlarms } = await c.cw.send(
+    new DescribeAlarmsCommand({ AlarmNamePrefix: `oxide-tee-${env}-`, MaxRecords: 100 }),
+  );
+  const retired = (MetricAlarms ?? [])
+    .map(alarm => alarm.AlarmName!)
+    .filter(name => name.endsWith('-unroutable') || name.endsWith('-stale-discovery'));
+  if (retired.length > 0) {
+    await c.cw.send(new DeleteAlarmsCommand({ AlarmNames: retired }));
+  }
+}
+
 /**
- * Version-scoped alarms on the router metrics, the registrar Lambda, the ALB, and the version's fee
- * payer. PutMetricAlarm is an upsert, so re-running converges.
+ * Version-scoped alarms on the registrar Lambda, the ALB, and the version's fee payer. PutMetricAlarm
+ * is an upsert, so re-running converges.
  *
- * Missing-data policy: the router metrics flow continuously while any task lives, and the fee-juice
- * gauge's last reading stands until a registrar runs again — keep the alarm's last state (`ignore`).
- * Lambda Errors and ALB 5xx publish nothing when idle, so `ignore` would freeze an ALARM forever
- * after one burst — those recover via `notBreaching`.
+ * Missing-data policy: the fee-juice gauge's last reading stands until a registrar runs again — keep
+ * the alarm's last state (`ignore`). Lambda Errors and ALB 5xx publish nothing when idle, so `ignore`
+ * would freeze an ALARM forever after one burst — those recover via `notBreaching`.
  */
 export async function ensureFleetAlarms(
   c: FleetClients,
@@ -987,46 +1023,11 @@ export async function ensureFleetAlarms(
     feeJuiceLowThreshold: number;
   },
 ): Promise<void> {
+  await deleteRetiredRouterAlarms(c, opts.deploymentEnvName);
+
   const names = fleetAlarmNames(opts.deploymentEnvName, opts.version);
-  const versionDims = [
-    { Name: 'DeploymentEnv', Value: opts.deploymentEnvName },
-    { Name: 'Version', Value: opts.version },
-  ];
   const actions = { ActionsEnabled: true, AlarmActions: [opts.topicArn], OKActions: [opts.topicArn] };
 
-  await c.cw.send(
-    new PutMetricAlarmCommand({
-      ...actions,
-      AlarmName: names.unroutable,
-      AlarmDescription: 'No healthy non-draining enclave in the fleet; round-robin requests fail no-tee-routable.',
-      Namespace: 'Oxide/TeeFleet',
-      MetricName: 'RoutableTargets',
-      Dimensions: versionDims,
-      Statistic: 'Maximum',
-      Period: 60,
-      EvaluationPeriods: 3,
-      Threshold: 1,
-      ComparisonOperator: 'LessThanThreshold',
-      TreatMissingData: 'ignore',
-    }),
-  );
-  await c.cw.send(
-    new PutMetricAlarmCommand({
-      ...actions,
-      AlarmName: names.staleDiscovery,
-      AlarmDescription:
-        'A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead IPs.',
-      Namespace: 'Oxide/TeeFleet',
-      MetricName: 'TargetsAgeSeconds',
-      Dimensions: versionDims,
-      Statistic: 'Maximum',
-      Period: 60,
-      EvaluationPeriods: 3,
-      Threshold: 60,
-      ComparisonOperator: 'GreaterThanThreshold',
-      TreatMissingData: 'ignore',
-    }),
-  );
   await c.cw.send(
     new PutMetricAlarmCommand({
       ...actions,
@@ -1063,18 +1064,77 @@ export async function ensureFleetAlarms(
   await c.cw.send(
     new PutMetricAlarmCommand({
       ...actions,
+      AlarmName: names.discoveryStale,
+      AlarmDescription:
+        'A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead ' +
+        'IPs. First response: read the router logs for discovery errors and check Cloud Map API health.',
+      Namespace: 'Oxide',
+      MetricName: 'oxide.tee_router.discovery.age',
+      Dimensions: serviceMetricDims('oxide-tee-router', opts.deploymentEnvName, opts.version),
+      Statistic: 'Maximum',
+      Period: 60,
+      EvaluationPeriods: 3,
+      Threshold: 60,
+      ComparisonOperator: 'GreaterThanThreshold',
+      // Absent telemetry pages through the tee-routable alarm (breaching); notBreaching here avoids a second
+      // page for the same outage and cannot freeze in ALARM the way the retired `ignore` alarms could.
+      TreatMissingData: 'notBreaching',
+    }),
+  );
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ...actions,
       AlarmName: names.feeJuiceLow,
       AlarmDescription:
         "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing.",
-      Namespace: 'Oxide/TeeFleet',
-      MetricName: 'FeeJuiceBalance',
-      Dimensions: versionDims,
+      Namespace: 'Oxide',
+      MetricName: 'oxide.tee_registrar.fee_juice_balance',
+      Dimensions: serviceMetricDims('oxide-tee-registrar', opts.deploymentEnvName, opts.version),
       Statistic: 'Minimum',
       Period: 300,
       EvaluationPeriods: 1,
       Threshold: opts.feeJuiceLowThreshold,
       ComparisonOperator: 'LessThanThreshold',
       TreatMissingData: 'ignore',
+    }),
+  );
+}
+
+/**
+ * No routable enclave, as the routers themselves see it. Created by 04-register only after
+ * waitForInService, so a first deploy does not page during the up-to-45-minute ramp.
+ *
+ * TreatMissingData breaching is deliberate: the router exports this gauge every minute even with zero
+ * traffic, so a missing datapoint means the version's telemetry is gone (router down, exporter broken,
+ * or collector unreachable) — this alarm doubles as the per-version missing-telemetry alert.
+ *
+ * Known and accepted: on a redeploy of an existing version the alarm already exists, and the deploy
+ * drains the fleet to zero before bringing it back, so the alarm fires during that window. The retired
+ * `unroutable` alarm behaved the same way; treat it as expected during a redeploy.
+ */
+export async function ensureTeeRoutableAlarm(
+  c: FleetClients,
+  opts: { deploymentEnvName: string; version: string; topicArn: string },
+): Promise<void> {
+  await c.cw.send(
+    new PutMetricAlarmCommand({
+      ActionsEnabled: true,
+      AlarmActions: [opts.topicArn],
+      OKActions: [opts.topicArn],
+      AlarmName: fleetAlarmNames(opts.deploymentEnvName, opts.version).teeRoutable,
+      AlarmDescription:
+        'No healthy non-draining enclave in the fleet, or router telemetry is missing; round-robin requests fail ' +
+        'no-tee-routable. Expected during a redeploy of this version. First response: check the ASG and the router ' +
+        'service, then the OTel collector if the routers are healthy.',
+      Namespace: 'Oxide',
+      MetricName: 'oxide.tee_router.target.routable',
+      Dimensions: serviceMetricDims('oxide-tee-router', opts.deploymentEnvName, opts.version),
+      Statistic: 'Maximum',
+      Period: 60,
+      EvaluationPeriods: 3,
+      Threshold: 1,
+      ComparisonOperator: 'LessThanThreshold',
+      TreatMissingData: 'breaching',
     }),
   );
 }

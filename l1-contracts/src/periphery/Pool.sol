@@ -8,7 +8,6 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
@@ -20,6 +19,7 @@ import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {IResolver} from "./interfaces/IResolver.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,9 +53,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// The following 2 values are here such that we can check a caller is a SIPA contract.
+  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
+  ///         module whether a `relayedDeposit` caller is one.
   address public immutable ACCOUNT_REGISTRY;
-  address public immutable SIPA_IMPLEMENTATION;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
@@ -108,7 +108,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
     ACCOUNT_REGISTRY = _accountRegistry;
-    SIPA_IMPLEMENTATION = AccountRegistry(_accountRegistry).sipaImplementation();
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
@@ -175,17 +174,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * Rejects any caller other than a registry-deployed SIPA contract.
+   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
+   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
+   * plus a registry re-point — no Pool change.
    */
   function _requireSIPACaller() private view {
-    uint256 codeLength = msg.sender.code.length;
-    require(codeLength >= 45 && codeLength <= 24_576, Errors.Pool__CallerNotSIPA(msg.sender));
-    bytes memory args = Clones.fetchCloneArgs(msg.sender);
-    require(
-      msg.sender
-        == Clones.predictDeterministicAddressWithImmutableArgs(SIPA_IMPLEMENTATION, args, bytes32(0), ACCOUNT_REGISTRY),
-      Errors.Pool__CallerNotSIPA(msg.sender)
-    );
+    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
+    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
   /**

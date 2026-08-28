@@ -1,4 +1,8 @@
+import { createLogger } from '@aztec/foundation/log';
+
 import { ConditionalCheckFailedException, type DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
+
+const log = createLogger('oxide:tee-router:ip-budget');
 
 export type ReserveResult = { allowed: true; settle: (actualBytes: number) => void } | { allowed: false };
 
@@ -64,7 +68,7 @@ export class ByteBudget {
             ':headroom': { N: String(budget - bytes) },
             ':expiry': { N: String(expiry) },
           },
-          // The old item rides back on the refusal, so the deny cache learns the headroom for free.
+          // ConditionalCheckFailed returns the current item so denyCache can update without another read.
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         }),
       );
@@ -108,7 +112,7 @@ export class ByteBudget {
   private logFailure(op: string, err: unknown): void {
     this.failures++;
     if (this.failures === 1) {
-      console.error(`[oxide-tee router] ip budget ${op} failed (fail-open):`, err);
+      log.error(`ip budget ${op} failed (fail-open)`, err);
     }
   }
 }

@@ -10,10 +10,10 @@ export const HTTP_REQUEST_METHOD = defineAttribute({
 
 export const HTTP_ROUTE = defineAttribute({
   name: 'http.route',
-  description: 'Normalized route template handled by an Oxide service.',
+  description: 'Fixed HTTP endpoint label handled by an Oxide service.',
   valueType: 'string',
   allowedValues: ['/rpc', '/health', 'other'] as const,
-  privacy: 'Only reviewed route templates are allowed; raw paths and query strings are excluded.',
+  privacy: 'Only fixed endpoint labels (/rpc, /health, other); raw paths and query strings are excluded.',
 });
 
 export const HTTP_RESPONSE_STATUS_CODE = defineAttribute({
@@ -35,6 +35,7 @@ export const TEE_ROUTER_OUTCOME = defineAttribute({
     'no_tee_routable',
     'tee_unreachable',
     'request_too_large',
+    'budget_denied',
     'client_aborted',
     'invalid_request',
     'internal_error',
@@ -64,6 +65,82 @@ export const TEE_ROUTER_UPSTREAM_FAILURE_KIND = defineAttribute({
   privacy: 'A fixed failure enum; upstream addresses, TEE identities, and error messages are excluded.',
 });
 
+export const RELAYER_SUBSYSTEM = defineAttribute({
+  name: 'oxide.relayer.subsystem',
+  description: 'Relayer subsystem that produced the measurement.',
+  valueType: 'string',
+  allowedValues: ['deposit_sweep', 'l1_operation', 'withdrawal'] as const,
+  privacy: 'A fixed subsystem enum; it contains no user or transaction identifiers.',
+});
+
+export const RELAYER_OUTCOME = defineAttribute({
+  name: 'oxide.relayer.outcome',
+  description: 'Normalized outcome of one relayer work item check.',
+  valueType: 'string',
+  allowedValues: ['submitted', 'confirmed', 'settled', 'deferred', 'failed', 'dropped'] as const,
+  privacy: 'A fixed operational enum; SIPA, operation, and withdrawal identifiers are excluded.',
+});
+
+export const RELAYER_DEFER_REASON = defineAttribute({
+  name: 'oxide.relayer.defer_reason',
+  description: 'Persisted reason a deferred relayer work item stayed pending.',
+  valueType: 'string',
+  allowedValues: ['unprofitable', 'gas_too_high', 'screening_error', 'simulation_reverted', 'other'] as const,
+  privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',
+});
+
+export const RELAYER_STREAM = defineAttribute({
+  name: 'oxide.relayer.stream',
+  description: 'Watched log stream behind a relayer cursor heartbeat.',
+  valueType: 'string',
+  allowedValues: ['sipa_broadcaster', 'l1_transfer_discovery', 'l1_operation_broadcaster'] as const,
+  privacy: 'A fixed stream enum matching the persisted cursor sources; addresses are excluded.',
+});
+
+export const RELAYER_JOB_STATUS = defineAttribute({
+  name: 'oxide.relayer.job_status',
+  description: 'Withdrawal job status in the relayer job store.',
+  valueType: 'string',
+  allowedValues: ['discovered', 'proven', 'candidate', 'retrying', 'unqualified', 'failed'] as const,
+  privacy: 'A fixed status enum; job and transaction identifiers are excluded.',
+});
+
+export const RESOLVER_OUTCOME = defineAttribute({
+  name: 'oxide.resolver.outcome',
+  description: 'Normalized outcome of one CCIP resolve request.',
+  valueType: 'string',
+  allowedValues: [
+    'success',
+    'invalid_request',
+    'rate_limited',
+    'limiter_unavailable',
+    'watcher_unavailable',
+    'unknown_name',
+    'nonce_exhausted',
+    'proof_error',
+    'store_error',
+    'internal_error',
+  ] as const,
+  privacy: 'A fixed operational enum; names, addresses, IPs, and error messages are excluded.',
+});
+
+export const RESOLVER_BROADCAST_OUTCOME = defineAttribute({
+  name: 'oxide.resolver.broadcast_outcome',
+  description:
+    'Outcome of one attempt to process a funded SIPA: a broadcast on L2, a sanctions block, or a screen that cannot complete.',
+  valueType: 'string',
+  allowedValues: ['sent', 'failed', 'dropped', 'blocked', 'unscreenable'] as const,
+  privacy: 'A fixed operational enum; SIPA addresses and tx hashes are excluded.',
+});
+
+export const RESOLVER_SIPA_STATE = defineAttribute({
+  name: 'oxide.resolver.sipa_state',
+  description: 'Lifecycle state of a resolution in the resolver store.',
+  valueType: 'string',
+  allowedValues: ['unfunded', 'funded', 'broadcasted', 'blocked'] as const,
+  privacy: 'A fixed state enum; resolution identifiers are excluded.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -71,4 +148,12 @@ export const ATTRIBUTE_DEFINITIONS = [
   TEE_ROUTER_OUTCOME,
   TEE_ROUTER_DISCOVERY_FAILURE_KIND,
   TEE_ROUTER_UPSTREAM_FAILURE_KIND,
+  RELAYER_SUBSYSTEM,
+  RELAYER_OUTCOME,
+  RELAYER_DEFER_REASON,
+  RELAYER_STREAM,
+  RELAYER_JOB_STATUS,
+  RESOLVER_OUTCOME,
+  RESOLVER_BROADCAST_OUTCOME,
+  RESOLVER_SIPA_STATE,
 ] as const;

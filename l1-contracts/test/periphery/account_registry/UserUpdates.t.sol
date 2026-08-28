@@ -2,13 +2,14 @@
 pragma solidity >=0.8.27;
 
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract UserUpdatesTest is AccountRegistryTestBase {
   function setUp() public override {
     super.setUp();
-    _signupDefaultUser();
+    _registerDefaultUser();
   }
 
   // ---------------------------------------------------------------------------
@@ -19,8 +20,12 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     bytes32 newL2 = keccak256("alice-l2-v2");
     uint256 newVersion = ROLLUP_VERSION + 1;
 
+    AccountRegistry.User memory expected = registry.getUser(userAddr);
+    expected.l2Address = newL2;
+    expected.rollupVersion = newVersion;
+
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserL2AddressChange(userAddr, USER_L2_ADDRESS, newL2, ROLLUP_VERSION, newVersion);
+    emit AccountRegistry.UserUpdated(userAddr, expected);
     vm.prank(userAddr);
     registry.updateUserL2Address(newL2, newVersion);
 
@@ -42,12 +47,15 @@ contract UserUpdatesTest is AccountRegistryTestBase {
 
   function test_updateNameHash_movesReverseMapping() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
-    AccountRegistry.DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
+    DomainAuth memory domainAuth = _domainAuth(newNameHash, userAddr, 1, block.timestamp + 1 days);
+
+    AccountRegistry.User memory expected = registry.getUser(userAddr);
+    expected.nameHash = newNameHash;
 
     vm.expectEmit(address(registry));
     emit AccountRegistry.NameClaimed(userAddr, newNameHash, domainAuth.nonce, domainAuth.deadline, domainAuth.signature);
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserNameHashChange(userAddr, NAME_HASH, newNameHash);
+    emit AccountRegistry.UserUpdated(userAddr, expected);
     vm.prank(userAddr);
     registry.updateUserNameHash(newNameHash, domainAuth);
 
@@ -56,10 +64,10 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     assertEq(registry.userByNameHash(NAME_HASH), address(0)); // old name is freed
     assertTrue(registry.usedDomainOwnerNonces(1));
 
-    // The freed name is claimable again by a fresh signup.
+    // The freed name is claimable again by a fresh registration.
     AccountRegistry.User memory user2 = _userFixture2();
     user2.nameHash = NAME_HASH;
-    _signupUser(userAddr2, user2);
+    _registerUser(userAddr2, user2);
     assertEq(registry.userByNameHash(NAME_HASH), userAddr2);
   }
 
@@ -77,7 +85,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   function test_updateNameHash_revertsOnTakenNameHash() public {
-    _signupUser(userAddr2, _userFixture2());
+    _registerUser(userAddr2, _userFixture2());
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__NameHashAlreadyRegistered.selector);
     registry.updateUserNameHash(NAME_HASH_2, _emptyDomainAuth());
@@ -100,7 +108,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
 
   function test_updateNameHash_revertsOnReusedDomainNonce() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
-    // Nonce 1000 was consumed by the signup in setUp (the base helper's counter starts there).
+    // Nonce 1000 was consumed by the registration in setUp (the base helper's counter starts there).
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountRegistry__DomainNonceAlreadyUsed.selector);
     registry.updateUserNameHash(newNameHash, _domainAuth(newNameHash, userAddr, 1000, block.timestamp + 1 days));
@@ -117,15 +125,17 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   // ---------------------------------------------------------------------------
-  // updateUserPublicKey / updateUserResolver
+  // updateUserPublicKey / updateUserResolverOperator
   // ---------------------------------------------------------------------------
 
   function test_updatePublicKey_updatesStateAndEmits() public {
-    AccountRegistry.K1Point memory oldKey = AccountRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
     AccountRegistry.K1Point memory newKey = AccountRegistry.K1Point(G_X, G_Y);
 
+    AccountRegistry.User memory expected = registry.getUser(userAddr);
+    expected.publicKey = newKey;
+
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserPublicKeyChange(userAddr, oldKey, newKey);
+    emit AccountRegistry.UserUpdated(userAddr, expected);
     vm.prank(userAddr);
     registry.updateUserPublicKey(newKey);
 
@@ -171,20 +181,23 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
   }
 
-  function test_updateResolver_updatesStateAndEmits() public {
-    address newResolver = makeAddr("newResolver");
+  function test_updateUserResolverOperator_updatesStateAndEmits() public {
+    address newResolverOperator = makeAddr("newResolverOperator");
+
+    AccountRegistry.User memory expected = registry.getUser(userAddr);
+    expected.resolverOperator = newResolverOperator;
 
     vm.expectEmit(address(registry));
-    emit AccountRegistry.UserResolverChange(userAddr, resolverAddr, newResolver);
+    emit AccountRegistry.UserUpdated(userAddr, expected);
     vm.prank(userAddr);
-    registry.updateUserResolver(newResolver);
+    registry.updateUserResolverOperator(newResolverOperator);
 
-    assertEq(registry.getUser(userAddr).resolver, newResolver);
+    assertEq(registry.getUser(userAddr).resolverOperator, newResolverOperator);
   }
 
-  function test_updateResolver_revertsWhenNotOwner() public {
+  function test_updateUserResolverOperator_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
     vm.expectRevert(Errors.AccountRegistry__UserNotFound.selector);
-    registry.updateUserResolver(makeAddr("newResolver"));
+    registry.updateUserResolverOperator(makeAddr("newResolverOperator"));
   }
 }

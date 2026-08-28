@@ -4,7 +4,16 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import {
+  type ChainlinkPriceOracle,
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  type RelayerL1TxUtils,
+  type SentL1Tx,
+  enqueueL1Submission,
+} from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
@@ -13,7 +22,8 @@ export interface FpcFunderCallerConfig {
   fpcFunder: EthAddress;
   /** OperationExecutor the call is wrapped in, so a raced call reverts on its payout floor. */
   executor: EthAddress;
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
   /** Call whenever the quote is nonzero, skipping the break-even check. */
   allowUnprofitable: boolean;
@@ -28,6 +38,7 @@ export interface FpcFunderCallerConfig {
 export class FpcFunderCaller {
   private readonly runningPromise: RunningPromise;
   private inputToken?: EthAddress;
+  private retryNextBatch = false;
 
   private constructor(
     private readonly config: FpcFunderCallerConfig,
@@ -55,6 +66,25 @@ export class FpcFunderCaller {
 
   /** One poll cycle: quote, gate, and submit. Public so tests can drive it without the loop. */
   public async runOnce(): Promise<void> {
+    const retry = this.retryNextBatch;
+    this.retryNextBatch = false;
+    const sent = await enqueueL1Submission(this.config.l1SubmissionBatcher, this.config.l1TxUtils, {
+      kind: L1SubmissionType.FpcFunding,
+      retry,
+      submit: sender => this.prepareAndSubmit(sender),
+    });
+    if (!sent) {
+      return;
+    }
+    try {
+      await sent.settled;
+    } catch (error) {
+      this.retryNextBatch = true;
+      throw error;
+    }
+  }
+
+  private async prepareAndSubmit(sender: L1SubmissionBatchSender): Promise<SentL1Tx | undefined> {
     const l1TxUtils = this.config.l1TxUtils;
     const to = this.config.executor.toString();
     const inputToken = await this.getInputToken();
@@ -98,11 +128,12 @@ export class FpcFunderCaller {
       return;
     }
 
-    const { txHash, state, settled } = await l1TxUtils.sendTransactionWithGasPrice(
+    const sent = await sender.sendTransactionWithGasPrice(
       { to, data: this.executeCalldata(inputToken, floor) },
       { gasLimit },
       { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas },
     );
+    const { txHash, state } = sent;
     this.log.info('Submitted FPC funding call', {
       event: 'fpc_funding_submitted',
       txHash,
@@ -111,8 +142,7 @@ export class FpcFunderCaller {
       minPayout: floor.toString(),
       gasLimit: gasLimit.toString(),
     });
-    // Wait for the tx to settle so the next poll quotes post-call state and cannot double-submit.
-    await settled;
+    return sent;
   }
 
   /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout)` calldata. */

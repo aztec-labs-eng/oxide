@@ -42,14 +42,10 @@ pub fn publish_withdrawal(
 global OXIDE_TOKEN_WITHDRAWAL_SIGNATURE_CAPSULE_SLOT: Field =
     sha256_to_field("OXIDE_TOKEN::WITHDRAWAL_SIGNATURE".as_bytes());
 
-unconstrained fn load_withdrawal_signature(
-    contract_address: AztecAddress,
-    content_hash: Field,
-) -> Signature {
-    let signature_capsule_slot = poseidon2_hash([
-        OXIDE_TOKEN_WITHDRAWAL_SIGNATURE_CAPSULE_SLOT,
-        content_hash,
-    ]);
+unconstrained fn load_withdrawal_signature(contract_address: AztecAddress, content_hash: Field) -> Signature {
+    let signature_capsule_slot = poseidon2_hash(
+        [OXIDE_TOKEN_WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, content_hash],
+    );
 
     let signature: Option<Signature> = capsules::load::<Signature>(
         contract_address,

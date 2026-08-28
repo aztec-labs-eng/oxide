@@ -16,13 +16,17 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  deployAccountRegistryAndSIPAFactory,
+  SIPAFactoryAbi,
+  deployAccountRegistryStack,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
+  encodeDepositIntentData,
+  encodeIntentPayload,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
@@ -31,7 +35,16 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, getContract, http, parseAbiItem } from 'viem';
+import {
+  type Address,
+  type Hex,
+  bytesToHex,
+  createPublicClient,
+  getContract,
+  http,
+  keccak256,
+  parseAbiItem,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -66,10 +79,11 @@ interface DeployedDepositL1 {
   token: Address;
   verifier: Address;
   registry: Address;
+  sipaFactory: Address;
   depositPool: Address;
   depositFeeStore: Address;
   portal: Address;
-  resolver: Address;
+  resolverOperator: Address;
   depositSubsidyManager: Address;
 }
 
@@ -134,6 +148,7 @@ describe('e2e_deposit_relayer_submission', () => {
           portal: l1.portal,
           rollupVersion: BigInt(rollupVersion),
           registry: l1.registry,
+          sipaFactory: l1.sipaFactory,
           sipaBroadcaster: broadcaster.address.toString(),
         });
 
@@ -147,7 +162,7 @@ describe('e2e_deposit_relayer_submission', () => {
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: statePath },
           resolverScope: 'allowlist',
-          resolverAllowlist: [EthAddress.fromString(l1.resolver)],
+          resolverAllowlist: [EthAddress.fromString(l1.resolverOperator)],
           workerId: 'e2e-deposit-relayer',
           leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
@@ -157,6 +172,7 @@ describe('e2e_deposit_relayer_submission', () => {
             depositSubsidyManager: EthAddress.fromString(l1.depositSubsidyManager),
             minProfit: 0n,
             retryBackoffMs: 0,
+            batchSize: 10,
           },
         };
 
@@ -168,15 +184,36 @@ describe('e2e_deposit_relayer_submission', () => {
         const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
         const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
+        const implementation = EthAddress.fromString(
+          await getContract({
+            address: l1.sipaFactory,
+            abi: SIPAFactoryAbi,
+            client: l1Client,
+          }).read.depositSIPAImplementation(),
+        );
+
+        // A received deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to
+        // its keccak carried as two big-endian u128 limbs, and the opaque payload rides the broadcast for the sweep.
+        const intentData = encodeDepositIntentData(bytesToHex(expectedRecipientCommitment.toBuffer()));
+        const intentHash = keccak256(intentData);
+        const intentHashBig = BigInt(intentHash);
+        const { bytesLen, fields } = packIntentPayload(
+          Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
+        );
 
         await broadcaster.methods
           .broadcast_sipa(
             recipient,
             sharedSecretSalt,
+            intentHashBig >> 128n,
+            intentHashBig & ((1n << 128n) - 1n),
+            implementation,
             recoveryAddress,
             EthAddress.fromString(l1.depositPool),
             EthAddress.fromString(l1.depositFeeStore),
             true, // Resweepable: the warm re-sweep below is the cheapest-path regime the gas constant prices.
+            bytesLen,
+            fields,
           )
           .send({ from: recipient });
 
@@ -191,7 +228,8 @@ describe('e2e_deposit_relayer_submission', () => {
           1,
         );
 
-        expect(known.recipientCommitment.toString()).toBe(expectedRecipientCommitment.toString());
+        expect(known.implementation.equals(implementation)).toBe(true);
+        expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
@@ -323,6 +361,7 @@ async function writeRelayerDeploymentEnvManifest(
     portal: Address;
     rollupVersion: bigint;
     registry: Address;
+    sipaFactory: Address;
     sipaBroadcaster: string;
   },
 ): Promise<void> {
@@ -333,6 +372,7 @@ async function writeRelayerDeploymentEnvManifest(
         schemaVersion: '3',
         shared: {
           accountRegistry: args.registry,
+          sipaFactory: args.sipaFactory,
         },
         versions: {
           local: {
@@ -417,7 +457,9 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+  // Deposit-relayer e2e: registration-by-deposit is not exercised, so no RegistrationController is deployed or
+  // blessed.
+  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryStack(
     l1Client,
     publicClient,
     verifier,
@@ -474,13 +516,15 @@ async function deployDepositL1(
     await l1Client.writeContract({
       address: registry,
       abi: AccountRegistryAbi,
-      functionName: 'resolverSignup',
+      functionName: 'updateResolverOperator',
       args: [
         {
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          depositPool: depositPoolAddress,
+          // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
+          // relayer's scope check must agree on it.
+          oxidePortal: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,
         },
       ],
@@ -491,10 +535,11 @@ async function deployDepositL1(
     token,
     verifier,
     registry,
+    sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
-    resolver: l1Client.account.address,
+    resolverOperator: l1Client.account.address,
     depositSubsidyManager,
   };
 }

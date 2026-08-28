@@ -1,9 +1,15 @@
 // Cloud Map-backed view of the TEE fleet. Presence + HEALTHY here means "safe to hand out to users".
+import { createLogger } from '@aztec/foundation/log';
+
 import {
   DiscoverInstancesCommand,
   type HttpInstanceSummary,
   ServiceDiscoveryClient,
 } from '@aws-sdk/client-servicediscovery';
+
+import type { RouterTelemetry } from './router_telemetry.js';
+
+const log = createLogger('oxide:tee-router:discovery');
 
 /** Custom attributes: the registrar writes the identity at admission, the drain agent sets DRAINING. */
 export const ATTR_TEE_ADDRESS = 'TEE_ADDRESS';
@@ -40,6 +46,7 @@ export class TargetRegistry {
     private readonly namespace: string,
     private readonly service: string,
     private readonly intervalMs: number,
+    private readonly telemetry?: RouterTelemetry,
   ) {}
 
   /** Fetches once, then polls. Never rejects: a failed first fetch leaves the registry unready. */
@@ -83,14 +90,16 @@ export class TargetRegistry {
     try {
       await this.fetchTargets();
       if (this.failures > 0) {
-        console.log(`[oxide-tee router] discovery recovered after ${this.failures} failure(s)`);
+        // Log recovery; discovery-age gauge also reflects lastSuccessAt.
+        log.info(`discovery recovered`, { failures: this.failures });
         this.failures = 0;
       }
     } catch (err) {
       this.failures++;
-      // Every failure until the first success (nothing is served yet), then only the start of a streak.
+      this.telemetry?.discoveryFailed('cloud_map_error');
+      // Before first success, log every failure; after that, log only the first failure in a streak.
       if (!this.ready() || this.failures === 1) {
-        console.error(`[oxide-tee router] discovery failed (${this.failures}):`, err);
+        log.error(`discovery failed`, err, { failures: this.failures });
       }
     }
     this.schedule();
@@ -115,7 +124,11 @@ export class TargetRegistry {
       }),
     );
     // Assigned only on success, so a failed fetch keeps the previous snapshot and its age.
-    this.targets = (Instances ?? []).flatMap(instance => toTarget(instance) ?? []);
+    const instances = Instances ?? [];
+    const targets = instances.flatMap(instance => toTarget(instance) ?? []);
+    // One aggregate count is enough: the metric has a single invalid_instance category.
+    this.telemetry?.discoveryFailed('invalid_instance', instances.length - targets.length);
+    this.targets = targets;
     this.lastSuccessAt = Date.now();
   }
 }

@@ -11,6 +11,7 @@ export enum SIPAState {
   FUNDED = 'funded',
   /** `broadcast_sipa` landed on L2. */
   BROADCASTED = 'broadcasted',
+  BLOCKED = 'blocked',
   // Finalized is not a "real" state as when a SIPA's broadcast L2 tx is finalized we just drop the record.
   // FINALIZED = 'finalized',
 }
@@ -35,6 +36,14 @@ export type ResolutionRecord = {
 /** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
 export const EXPIRATION_TIME_DAYS = 1;
 
+const WATCHER_HEARTBEAT_MAX_AGE_POLLS = 10;
+
+export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: number, now = new Date()): boolean {
+  return (
+    heartbeat !== undefined && now.getTime() - heartbeat.getTime() <= WATCHER_HEARTBEAT_MAX_AGE_POLLS * pollIntervalMs
+  );
+}
+
 /**
  * Shared state of the resolution lifecycle: per-(user, day) nonce counters, resolution records, the watcher's scan
  * cursor, and the pinned deposit-token set. Backed by LMDB (single-process dev/e2e) or Postgres (prod, shared between
@@ -58,16 +67,25 @@ export interface ResolverStore {
 
   getResolution(sipa: EthAddress): Promise<ResolutionRecord | undefined>;
 
+  blockResolution(sipa: EthAddress): Promise<void>;
+
   getUnfundedSIPAs(): Promise<EthAddress[]>;
 
   getFundedResolutions(): Promise<ResolutionRecord[]>;
 
   getBroadcastedResolutions(): Promise<ResolutionRecord[]>;
 
+  /** Counts resolutions per lifecycle state; states with no rows are absent. Feeds the resolutions gauge. */
+  countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>>;
+
   setLastScannedBlock(block: bigint, hash: Hex): Promise<void>;
 
   /** The scan cursor, or undefined before the first completed poll. */
   getLastScannedBlock(): Promise<{ block: bigint; hash: Hex } | undefined>;
+
+  setWatcherHeartbeat(at: Date): Promise<void>;
+
+  getWatcherHeartbeat(): Promise<Date | undefined>;
 
   /**
    * Pins the deposit token set on first use and rejects any later change: blocks below the scan cursor were only

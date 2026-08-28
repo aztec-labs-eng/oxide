@@ -29,9 +29,21 @@ build() {
   # bootstrap is self-contained. yarn-project's full bootstrap (codegen + workspace build) runs at
   # the end once the contract JSON exists.
   (cd yarn-project && corepack enable && yarn install)
-  ./noir-projects/bootstrap.sh
+  if [ "${NOIR_BUILD_CACHE_HIT:-false}" != "true" ]; then
+    ./noir-projects/bootstrap.sh
+  fi
   ./l1-contracts/bootstrap.sh
-  (cd yarn-project && ./bootstrap.sh)
+  (cd yarn-project && ./bootstrap.sh build --skip-install)
+}
+
+deps() {
+  git submodule update --init --recursive l1-contracts/lib/nitro-validator
+  (cd l1-contracts && corepack enable && yarn install)
+  (cd yarn-project && corepack enable && yarn install)
+}
+
+lint() {
+  (cd yarn-project && ./bootstrap.sh lint "$@")
 }
 
 # Hard reset to a state equivalent to a fresh `git clone`. Removes every untracked path,
@@ -93,13 +105,15 @@ shift || true
 
 case "$cmd" in
   "")         build ;;
+  deps)       deps ;;
   format)     format "$@" ;;
+  lint)       lint "$@" ;;
   test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [deps|format [--check]|lint [<package-dir>...]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

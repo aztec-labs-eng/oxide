@@ -75,10 +75,12 @@ oxide::svc_ssm_run_host_stage() {
   local units="${_OXIDE_SVC_LIB_DIR}/../systemd"
   local stage="${_OXIDE_SVC_LIB_DIR}/host_stage.sh"
 
+  # `tr -d '\n'` rather than `base64 -w0`: BSD base64 (macOS) has no -w, and a laptop run
+  # must produce the same single-token payload as a GNU-coreutils CI runner.
   local stage_b64 unit_b64 env_b64
-  stage_b64="$(base64 -w0 "$stage")"
-  unit_b64="$(base64 -w0 "${units}/${svc}.service")"
-  env_b64="$(printf '%s' "$env_body" | base64 -w0)"
+  stage_b64="$(base64 < "$stage" | tr -d '\n')"
+  unit_b64="$(base64 < "${units}/${svc}.service" | tr -d '\n')"
+  env_b64="$(printf '%s' "$env_body" | base64 | tr -d '\n')"
 
   # Wrapper the SSM agent runs: materialise host_stage.sh + the unit into a temp
   # dir, then exec host_stage.sh against them. The env body rides in as ENV_B64 so

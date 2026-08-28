@@ -42,9 +42,10 @@ TFVARS="$BOOTSTRAP_DIR/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-# Pull a scalar value out of the tfvars file (handles `key = "value"`).
+# Pull a scalar value out of the tfvars file (handles `key = "value"`, strips trailing # comments).
 tfvar() {
   grep -E "^[[:space:]]*$1[[:space:]]*=" "$TFVARS" | head -1 \
+    | sed -E "s/[[:space:]]+#.*\$//" \
     | sed -E "s/^[^=]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*\$/\1/"
 }
 

@@ -61,9 +61,34 @@ locals {
 
 resource "aws_iam_role" "host" {
   name               = "oxide-${var.name}-host"
-  description        = "EC2 host role for per-version oxide relayers (${var.name}). SSM Run Command + ECR read."
+  description        = "EC2 host role for per-version oxide relayers (${var.name}). SSM Run Command + ECR read + container log shipping."
   assume_role_policy = data.aws_iam_policy_document.trust.json
   tags               = var.tags
+}
+
+# ---------- Container logs ----------
+#
+# The relayer container ships stdout through the awslogs docker log driver in non-blocking mode: an
+# unreachable CloudWatch can never stall the relayer.
+resource "aws_cloudwatch_log_group" "relayer" {
+  name              = "/oxide/${var.deployment_env_name}/relayer"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
+data "aws_iam_policy_document" "logs" {
+  statement {
+    sid = "ShipRelayerContainerLogs"
+    # CreateLogGroup covers the awslogs-create-group fallback on an env whose group is not applied yet.
+    actions   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = [aws_cloudwatch_log_group.relayer.arn, "${aws_cloudwatch_log_group.relayer.arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "logs" {
+  name   = "container-logs"
+  role   = aws_iam_role.host.id
+  policy = data.aws_iam_policy_document.logs.json
 }
 
 resource "aws_iam_role_policy_attachment" "host" {

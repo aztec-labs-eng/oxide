@@ -2,9 +2,9 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
-import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import type { AttestationProvider } from '@oxide/oxide-lib/attestation_provider.js';
 import {
   type EnclaveEncryptionKeypair,
   P256PublicKey,

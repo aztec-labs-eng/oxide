@@ -2,6 +2,7 @@ name: ci-noir
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
     paths:
       - "noir-projects/**"
       - ".github/workflows/ci-noir.yml"
@@ -14,12 +15,18 @@ on:
 permissions: read-all
 
 concurrency:
-  group: ci-noir-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}ci-noir-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   noir:
     name: noir check + test
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
+       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
+       github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

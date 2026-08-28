@@ -66,17 +66,23 @@ export interface L2LogCursor extends BaseLogCursor {
 export type LogCursor = L1LogCursor | L2LogCursor;
 
 /**
- * SIPA discovered from the SIPA broadcast log.
+ * SIPA discovered from a SIPA broadcast. Intent-agnostic: the relayer never decodes the intent, it just carries the
+ * opaque `(intentData, proofs)` payload from the broadcast to the sweep.
  *
- * This is deposit metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from chain
- * each time the relayer evaluates a sweep.
+ * This is discovery metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from
+ * chain each time the relayer evaluates a sweep.
  */
 export interface KnownSIPA {
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
   l2LogId: string;
   resolver?: EthAddress;
-  recipientCommitment: Buffer32;
+  /** The intent implementation the clone proxies (deposit, registration, ...); the intent type, from the broadcast. */
+  implementation: EthAddress;
+  /** keccak256(intentData); the single word the SIPA address commits to. */
+  intentHash: Buffer32;
+  /** The opaque abi-encoded `(intentData, proofs)` the sweep reveals, recovered from the broadcast's public call args. */
+  intentPayload: Buffer;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;

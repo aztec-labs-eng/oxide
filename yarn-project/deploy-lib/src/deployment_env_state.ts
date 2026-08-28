@@ -14,11 +14,13 @@ import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './sta
 /** Canonical ERC-4337 v0.8 EntryPoint */
 export const CANONICAL_ENTRY_POINT_V08 = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
 
-/** Sentinel non-zero pool the resolver record is signed up with before any version re-points it. */
+/** Sentinel non-zero pool the resolver-operator record is signed up with before any version re-points it. */
 export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
 
-/** Sentinel non-zero L2 address the resolver record is signed up with; each version cutover sets the real one. */
-export const PLACEHOLDER_RESOLVER_L2_ADDRESS = '0x0000000000000000000000000000000000000000000000000000000000000001';
+/** Sentinel non-zero L2 address the resolver-operator record is signed up with; each version cutover sets the real
+ * one. */
+export const PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS =
+  '0x0000000000000000000000000000000000000000000000000000000000000001';
 
 /** The EIP-3668 CCIP gateway URL template the AccountRegistry hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
@@ -32,15 +34,22 @@ const DEFAULT_REGION = 'us-east-1';
  * + resolver steps. */
 export interface DeploymentEnvContracts {
   accountRegistry: string;
+  /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, signed terms) blessed by the
+   *  registry via `updateRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
+   *  have it until re-deployed. */
+  registrationController?: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
-  /** Linked libraries (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
-   *  source verification can pass `--libraries`. Optional: deployment envs deployed before this was captured
-   *  won't have them until re-deployed (or backfilled). */
-  sipaFactory?: string;
+  /** Permanent CREATE2 deployer every SIPA address commits to. */
+  sipaFactory: string;
+  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  sipaResolver: string;
+  /** Linked library (resolver verifier → ZKTranscriptLib), recorded so source verification can pass
+   *  `--libraries`. Optional: deployment envs deployed before this was captured won't have it until re-deployed
+   *  (or backfilled). */
   zkTranscriptLib?: string;
 }
 
@@ -175,6 +184,10 @@ export class DeploymentEnvState {
   }
   deploymentEnvManifestUrl(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-url'));
+  }
+  /** Optional read of the env's OTel collector OTLP metrics URL — empty until the bootstrap deploys the collector. */
+  getOtelCollectorEndpoint(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('otel/collector-endpoint'));
   }
   /** Public base URL of the elastic resolver gateway — the URL the on-chain resolver record points at. */
   resolverServiceUrl(): Promise<string> {
@@ -311,7 +324,9 @@ export class DeploymentEnvState {
       depositFeeStore,
       entryPoint,
       sipaFactory,
+      sipaResolver,
       zkTranscriptLib,
+      registrationController,
     ] = await Promise.all([
       this.getOptional(this.sharedParam('account-registry')),
       this.getOptional(this.sharedParam('paymaster')),
@@ -320,15 +335,21 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('deposit-fee-store')),
       this.getOptional(this.sharedParam('entry-point')),
       this.getOptional(this.sharedParam('sipa-factory')),
+      this.getOptional(this.sharedParam('sipa-resolver')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
+      this.getOptional(this.sharedParam('registration-terms')),
     ]);
+    // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
+    // contract topology and must re-run this step.
     if (
       !accountRegistry ||
       !paymaster ||
       !accountFactory ||
       !resolverProofVerifier ||
       !depositFeeStore ||
-      !entryPoint
+      !entryPoint ||
+      !sipaFactory ||
+      !sipaResolver
     ) {
       return undefined;
     }
@@ -340,7 +361,9 @@ export class DeploymentEnvState {
       depositFeeStore,
       entryPoint,
       sipaFactory,
+      sipaResolver,
       zkTranscriptLib,
+      registrationController,
     };
   }
 
@@ -351,11 +374,13 @@ export class DeploymentEnvState {
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
     await this.put(this.sharedParam('deposit-fee-store'), c.depositFeeStore);
     await this.put(this.sharedParam('entry-point'), c.entryPoint);
-    if (c.sipaFactory) {
-      await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
-    }
+    await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
+    await this.put(this.sharedParam('sipa-resolver'), c.sipaResolver);
     if (c.zkTranscriptLib) {
       await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
+    }
+    if (c.registrationController) {
+      await this.put(this.sharedParam('registration-terms'), c.registrationController);
     }
   }
 
@@ -371,6 +396,8 @@ export class DeploymentEnvState {
   paymasterSignerKey(): Promise<string> {
     return this.requireHexKey('paymaster-signer-key');
   }
+  /** Owner key of the on-chain resolver-operator record. The secret name predates the ResolverOperator rename and
+   * stays as persisted state. */
   resolverRecordOwnerKey(): Promise<string> {
     return this.requireHexKey('resolver-record-owner-key');
   }

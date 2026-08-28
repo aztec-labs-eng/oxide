@@ -118,6 +118,20 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       await expect(store.pruneFinalized(unknown)).rejects.toThrow(/not in BROADCASTED state/);
     });
 
+    it('retains a blocked funded resolution in its terminal state', async () => {
+      await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+
+      await store.blockResolution(SIPA_A);
+
+      expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BLOCKED);
+    });
+
+    it('rejects blocking a non-funded or unknown resolution', async () => {
+      await seed(store, record(SIPA_A, { sipaState: SIPAState.UNFUNDED }));
+      await expect(store.blockResolution(SIPA_A)).rejects.toThrow(/not in FUNDED state/);
+      await expect(store.blockResolution(SIPA_B)).rejects.toThrow(/not in FUNDED state/);
+    });
+
     it('drops stale unfunded resolutions but keeps recent ones and mid-flight funded ones', async () => {
       await seed(store, record(SIPA_A, { day: 90 }));
       await seed(store, record(SIPA_B, { day: 100 }));
@@ -192,6 +206,13 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       await store.setLastScannedBlock(90n, '0x5a' as Hex);
       expect((await store.getLastScannedBlock())!.block).toBe(90n);
     });
+
+    it('round-trips the watcher heartbeat, undefined before the first successful poll', async () => {
+      expect(await store.getWatcherHeartbeat()).toBeUndefined();
+      const heartbeat = new Date('2026-08-22T12:34:56.789Z');
+      await store.setWatcherHeartbeat(heartbeat);
+      expect(await store.getWatcherHeartbeat()).toEqual(heartbeat);
+    });
   });
 
   describe(`${name} deposit tokens`, () => {
@@ -252,7 +273,7 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
   describeResolverStoreContract('PgResolverStore', {
     openStore: async () => {
       const store = await PgResolverStore.open(PG_URL!, { poolMax: 5 });
-      await pool.query('TRUNCATE nonces, resolutions, last_scanned_block, deposit_tokens');
+      await pool.query('TRUNCATE nonces, resolutions, last_scanned_block, deposit_tokens, watcher_heartbeat');
       return store;
     },
     setNonceCount: async (_store, user, day, n) => {

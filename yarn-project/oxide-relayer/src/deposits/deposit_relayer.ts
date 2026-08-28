@@ -7,9 +7,10 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
@@ -23,9 +24,12 @@ export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
   /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
-  l1TxUtils?: QueuedL1TxUtils;
+  l1TxUtils?: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   registry: EthAddress;
+  /** SIPAFactory — SIPA address derivation and sweep deploys target it; record reads stay on the registry. */
+  sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
@@ -43,6 +47,7 @@ export interface DepositRelayerConfig {
   allowUnprofitable: boolean;
   /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
   sanctionsScreening?: PredicateScreenerConfig;
+  telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -58,10 +63,13 @@ export class DepositRelayer {
     private readonly depositSyncer: DepositSyncer,
     /** Undefined runs sync-only: SIPAs and deposits are discovered but never swept. */
     private readonly submitter: DepositSweepSubmitter | undefined,
+    private readonly telemetry: RelayerTelemetry | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
     this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
+    this.telemetry?.watcherStarted('sipa_broadcaster');
+    this.telemetry?.watcherStarted('l1_transfer_discovery');
   }
 
   static async create(config: DepositRelayerConfig): Promise<DepositRelayer> {
@@ -96,6 +104,7 @@ export class DepositRelayer {
       store: config.store,
       resolverReader,
       registry: config.registry,
+      sipaFactory: config.sipaFactory,
       sipaBroadcaster: config.sipaBroadcaster,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
@@ -121,9 +130,10 @@ export class DepositRelayer {
       submitter = new DepositSweepSubmitter({
         publicClient: config.publicClient,
         l1TxUtils: config.l1TxUtils,
+        l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         resolverReader,
-        registry: config.registry,
+        sipaFactory: config.sipaFactory,
         portal: config.portal,
         portalToken,
         depositSubsidyManager,
@@ -135,12 +145,13 @@ export class DepositRelayer {
           ? async ({ sipa, recoveryAddress }) =>
               (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
           : undefined,
+        telemetry: config.telemetry,
         logger: log.createChild('deposit-submitter'),
       });
     }
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS;
-    return new DepositRelayer(sipaSyncer, depositSyncer, submitter, log, pollIntervalMs);
+    return new DepositRelayer(sipaSyncer, depositSyncer, submitter, config.telemetry, log, pollIntervalMs);
   }
 
   public start(): void {
@@ -165,7 +176,9 @@ export class DepositRelayer {
   /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
     const sipasDiscovered = await this.sipaSyncer.runOnce();
+    this.telemetry?.watcherPolled('sipa_broadcaster');
     const depositsObserved = await this.depositSyncer.runOnce();
+    this.telemetry?.watcherPolled('l1_transfer_discovery');
     const sweepSummary = await this.submitter?.runOnce();
     const activity =
       sipasDiscovered > 0 ||

@@ -1,13 +1,19 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { type AztecNode, createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
+import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+
+import { keccak256 } from 'viem';
 
 import type { SipaBroadcasterConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
@@ -20,9 +26,14 @@ export class SipaBroadcaster {
   private readonly log = createLogger('oxide:resolver:sipa-broadcaster');
   private wallet?: EmbeddedWallet;
   private account?: AccountManager;
+  private node?: AztecNode;
   private initPromise?: Promise<void>;
 
-  constructor(private readonly config: SipaBroadcasterConfig) {}
+  constructor(
+    private readonly config: SipaBroadcasterConfig,
+    /** The deposit SIPA implementation every CCIP-resolution intent clones. */
+    private readonly depositSIPAImplementation: EthAddress,
+  ) {}
 
   private async init(): Promise<void> {
     const node = createAztecNodeClient(this.config.aztecNodeUrl);
@@ -52,24 +63,41 @@ export class SipaBroadcaster {
 
     this.wallet = wallet;
     this.account = account;
+    this.node = node;
   }
 
   private ensureInit(): Promise<void> {
     return (this.initPromise ??= this.init());
   }
 
+  /** Fee-juice balance of the broadcast account, in base units. Initializes the wallet on first call. */
+  async feeJuiceBalance(): Promise<bigint> {
+    await this.ensureInit();
+    return getFeeJuiceBalance(this.account!.address, this.node!);
+  }
+
   /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */
   async broadcast(record: ResolutionRecord): Promise<TxHash> {
     await this.ensureInit();
+    // A CCIP resolution's deposit intent is the recipient commitment alone, with no proofs. The SIPA address commits
+    // to the intent hash carried as two big-endian u128 limbs; the opaque payload rides the broadcast for the sweep.
+    const intentData = encodeDepositIntentData(record.recipientCommitment);
+    const intentHash = BigInt(keccak256(intentData));
+    const { bytesLen, fields } = packIntentPayload(Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'));
     const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
     const { receipt } = await broadcaster.methods
       .broadcast_sipa(
         AztecAddress.fromStringUnsafe(record.recipientL2Address),
         Fr.fromString(record.sharedSecretSalt),
+        intentHash >> 128n,
+        intentHash & ((1n << 128n) - 1n),
+        this.depositSIPAImplementation,
         record.recoveryAddress,
         record.depositPool,
         record.depositFeeStore,
         true, // CCIP resolutions always produce resweepable SIPAs.
+        bytesLen,
+        fields,
       )
       .send({ from: this.account!.address });
     this.log.info(`broadcast sipa ${record.sipa}`);

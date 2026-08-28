@@ -4,12 +4,14 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import {
+  AccountRegistryAbi,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployContract,
   deployOxideAccountFactory,
   deployOxidePaymaster,
+  deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
 } from '@oxide/l1-contracts';
 
@@ -29,7 +31,8 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 /**
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
- * ZKTranscriptLib, AccountRegistry + SIPAFactory, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
+ * ZKTranscriptLib, SIPAFactory + AccountRegistry + SIPAResolver wired as the registry's resolution module,
+ * DepositFeeStore) on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
  * version-scoped and deployed by the per-version `01-l1` step, not here.
@@ -71,8 +74,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`deployment-env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // domainOwner signs AccountRegistry NameClaims; the AccountRegistry immutable binds to it.
-  const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
+  // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationController contract. The stack deploy
+  // writes it straight into the registry constructor (the initial resolver is a constructor arg too, so no
+  // domain-owner tx is needed at deploy time and the hot key can hold no ETH). Its hot key sends the
+  // `updateRegistrationController` tx below (the same key the resolver-signup step later uses to hand ownership to the
+  // multisig).
+  const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
+  const domainOwner = domainOwnerAccount.address;
 
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
@@ -81,17 +89,52 @@ export async function run(opts?: StepOpts): Promise<void> {
     wallet,
     publicClient,
   );
-  const { accountRegistry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
+
+  // The registration path deploys each owner's 4337 account through this factory and the RegistrationController's
+  // constructor binds to it, so the factory is deployed first and on every profile — even where account abstraction
+  // is otherwise not provisioned. The paymaster below reuses this same factory.
+  const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
+
+  const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
     wallet,
     publicClient,
     resolverProofVerifier,
     domainOwner,
   );
+
+  // Registration-fee wiring. Payment policy lives in a separate RegistrationController contract the registry blesses, so
+  // the fee schedule can roll without redeploying the registry or re-pinning names. The fee is paid in the shared
+  // bridge underlying (the funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and
+  // the operator adds the real FPC funder via `addBeneficiary` once the per-version funder exists. Floor/fee amounts
+  // come from flags (default 0).
+  const feeToken = (await state.token()) as Address;
+  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
+  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
+  const registrationController = await deployRegistrationController(
+    wallet,
+    publicClient,
+    accountRegistry,
+    sipaFactory,
+    accountFactory,
+    feeToken,
+    registrationMin,
+    registrationFee,
+    domainOwner,
+  );
+  // Bless the terms contract as the registry's sole registration writer (domain-owner gated).
+  const domainOwnerWallet = createWalletClient({ account: domainOwnerAccount, chain, transport: http(l1RpcUrl) });
+  const setTermsHash = await domainOwnerWallet.writeContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'updateRegistrationController',
+    args: [registrationController],
+  });
+  await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
+
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
-  let accountFactory: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
   if (profile.deploysAccountAbstraction) {
     entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
@@ -110,28 +153,30 @@ export async function run(opts?: StepOpts): Promise<void> {
     const bundler = privateKeyToAccount(bundlerKey as Hex).address;
 
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
-    accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   } else {
     console.error(
-      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address sentinels.`,
+      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address paymaster/entryPoint sentinels.`,
     );
   }
 
   await state.writeContracts({
     accountRegistry,
+    registrationController,
     paymaster,
     accountFactory,
     resolverProofVerifier,
     depositFeeStore,
     entryPoint,
     sipaFactory,
+    sipaResolver,
     zkTranscriptLib,
   });
 
   console.error(
-    `\nEnv contracts deployed: registry=${accountRegistry} paymaster=${paymaster} accountFactory=${accountFactory} ` +
+    `\nEnv contracts deployed: registry=${accountRegistry} registrationController=${registrationController} ` +
+      `paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
-      `sipaFactory=${sipaFactory} zkTranscriptLib=${zkTranscriptLib}`,
+      `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
   );
 
   if (verify) {
@@ -140,20 +185,21 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 /**
- * Source verification of the deployment env contracts on the explorer with explicit constructor args. The two
- * library-linked contracts (AccountRegistry → SIPAFactory, resolver verifier → ZKTranscriptLib) get the
- * library address — persisted at deploy time — passed via `--libraries`. `--guess-constructor-args`
- * is avoided: its strict local bytecode match rejects the link-patched code.
+ * Source verification of the deployment env contracts on the explorer with explicit constructor args. The one
+ * library-linked contract (resolver verifier → ZKTranscriptLib) gets the library address — persisted at deploy
+ * time — passed via `--libraries`. `--guess-constructor-args` is avoided: its strict local bytecode match rejects
+ * the link-patched code.
  */
 async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: DeploymentEnvProfile): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded to verify — run 01-contracts first.');
   }
-  const [chainId, l1RpcUrl, etherscanKey, domainOwnerKey] = await Promise.all([
+  const [chainId, l1RpcUrl, etherscanKey, deployerKey, domainOwnerKey] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
+    state.deployerKey(),
     state.domainOwnerKey(),
   ]);
   if (chainId === '31337') {
@@ -166,13 +212,35 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  const twoAddr = (a: Address, b: Address): Hex =>
-    encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
+  // RegistrationController ctor: (registry, sipaFactory, feeToken, registrationMin, registrationFee,
+  // initialBeneficiary).
+  const registrationControllerCtorArgs = (
+    registry: Address,
+    factory: Address,
+    token: Address,
+    min: bigint,
+    fee: bigint,
+    beneficiary: Address,
+  ): Hex =>
+    encodeAbiParameters(
+      [
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'address' },
+        { type: 'uint256' },
+        { type: 'uint256' },
+        { type: 'address' },
+      ],
+      [registry, factory, token, min, fee, beneficiary],
+    );
+  const deployer = privateKeyToAccount(deployerKey as Hex).address;
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
+  const feeToken = (await state.token()) as Address;
+  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
+  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
 
-  const SIPA_FACTORY = 'src/periphery/SIPAFactory.sol:SIPAFactory';
   const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
 
   console.error('== Verify deployment-env contracts on the explorer (best-effort; re-run with --verify to retry) ==');
@@ -195,24 +263,50 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
-  // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
-  if (contracts.sipaFactory) {
-    forgeVerify(forgeEnv, chainId, contracts.sipaFactory, SIPA_FACTORY);
-    forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
-      ctorArgs: twoAddr(contracts.resolverProofVerifier as Address, domainOwner),
-      library: `${SIPA_FACTORY}:${contracts.sipaFactory}`,
-    });
+  // RegistrationController: a plain (un-linked) contract holding the registration payment policy.
+  if (contracts.registrationController) {
+    forgeVerify(
+      forgeEnv,
+      chainId,
+      contracts.registrationController,
+      'src/periphery/RegistrationController.sol:RegistrationController',
+      {
+        ctorArgs: registrationControllerCtorArgs(
+          contracts.accountRegistry as Address,
+          contracts.sipaFactory as Address,
+          feeToken,
+          registrationMin,
+          registrationFee,
+          domainOwner,
+        ),
+      },
+    );
   }
+
+  // The SIPA resolution stack: factory, registry, and the current resolution module.
+  forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory');
+  forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
+    // AccountRegistry ctor: (owner, domainOwner, initialResolver), with the deployer as the owner.
+    ctorArgs: threeAddr(deployer, domainOwner, contracts.sipaResolver as Address),
+  });
+  forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/Resolver.sol:Resolver', {
+    ctorArgs: threeAddr(
+      contracts.accountRegistry as Address,
+      contracts.sipaFactory as Address,
+      contracts.resolverProofVerifier as Address,
+    ),
+  });
+
+  // Library-linked contract: verify the library, then the contract with the persisted --libraries.
   if (contracts.zkTranscriptLib) {
     forgeVerify(forgeEnv, chainId, contracts.zkTranscriptLib, ZK_TRANSCRIPT_LIB);
     forgeVerify(forgeEnv, chainId, contracts.resolverProofVerifier, 'src/generated/ResolverVerifier.sol:HonkVerifier', {
       library: `${ZK_TRANSCRIPT_LIB}:${contracts.zkTranscriptLib}`,
     });
-  }
-  if (!contracts.sipaFactory || !contracts.zkTranscriptLib) {
+  } else {
     console.error(
-      '  NOTE: linked-library addresses not recorded for this deployment env — re-deploy 01-contracts (or backfill ' +
-        'shared/sipa-factory + shared/zk-transcript-lib) to verify the AccountRegistry + resolver verifier.',
+      '  NOTE: ZKTranscriptLib address not recorded for this deployment env — re-deploy 01-contracts (or backfill ' +
+        'shared/zk-transcript-lib) to verify the resolver verifier.',
     );
   }
 }

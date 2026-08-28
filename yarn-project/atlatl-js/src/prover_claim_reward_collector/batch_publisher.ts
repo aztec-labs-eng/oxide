@@ -7,8 +7,14 @@ import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contract
 
 import { type Hex, encodeFunctionData } from 'viem';
 
+import {
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  enqueueL1Submission,
+} from '../l1_submission_batcher.js';
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
-import type { QueuedL1TxUtils } from '../queued_l1_tx_utils.js';
+import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
@@ -16,7 +22,8 @@ export interface BatchPublisherOptions {
   pool: PoolContract;
   // Must sign with the prover's key: `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it
   // to be the address captured in `$firstProver`.
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   // Block depth a claim tx must reach before its `confirmed` promise resolves. 0n confirms at the first mined receipt
   // (dev/e2e).
   confirmations: bigint;
@@ -30,6 +37,7 @@ export class BatchPublisher {
   private readonly queue = new SerialQueue();
   private readonly log: Logger;
   private stopped = false;
+  private retryNextBatch = false;
 
   constructor(private readonly options: BatchPublisherOptions) {
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
@@ -55,6 +63,29 @@ export class BatchPublisher {
   }
 
   private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
+    const retry = this.retryNextBatch;
+    this.retryNextBatch = false;
+    const sent = await enqueueL1Submission(this.options.l1SubmissionBatcher, this.options.l1TxUtils, {
+      kind: L1SubmissionType.ProverClaim,
+      retry,
+      submit: sender => this.prepareAndSubmit(portal, claims, sender),
+    });
+    const receipt = await sent.settled.catch(error => {
+      this.retryNextBatch = true;
+      throw error;
+    });
+    // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+    if (receipt.status === 'reverted') {
+      throw new Error(`Prover claim tx ${receipt.transactionHash} reverted`);
+    }
+    return {
+      blockNumber: receipt.blockNumber,
+      transactionHash: receipt.transactionHash,
+      status: receipt.status,
+    };
+  }
+
+  private async prepareAndSubmit(portal: ProverPortalConfig, claims: ProverClaim[], sender: L1SubmissionBatchSender) {
     const args = [
       portal.context.l1Portal.toString(),
       portal.context.subsidyManager.toString(),
@@ -69,21 +100,10 @@ export class BatchPublisher {
     const data: Hex = encodeFunctionData({ abi: PoolAbi, functionName: 'processProverClaims', args });
 
     this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portal.context.l1Portal}`);
-    const { settled } = await this.options.l1TxUtils.sendTransaction({
+    return await sender.sendTransaction({
       to: this.options.pool.address.toString(),
       data,
     });
-    const receipt = await settled;
-    // `settled` resolves with the receipt whatever its status, so a mined revert must throw here: reported as
-    // success it would resolve the batch's claims out of the backlog and the tips would be lost.
-    if (receipt.status === 'reverted') {
-      throw new Error(`Prover claim tx ${receipt.transactionHash} reverted`);
-    }
-    return {
-      blockNumber: receipt.blockNumber,
-      transactionHash: receipt.transactionHash,
-      status: receipt.status,
-    };
   }
 
   // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a

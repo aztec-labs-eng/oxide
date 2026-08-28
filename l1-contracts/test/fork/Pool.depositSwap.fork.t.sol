@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {SIPA} from "@periphery/SIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
@@ -41,8 +41,10 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   address internal relayer = makeAddr("relayer");
 
-  /// @dev Bumped per SIPA so each one gets a distinct commitment, hence a distinct clone address.
+  /// @dev Bumped per SIPA so each one gets a distinct recovery address, hence a distinct clone address.
   uint256 internal sipaNonce;
+  /// @dev The deposit recipient every SIPA here commits to; fixed so `_sweep` can rebuild the intent data.
+  bytes32 internal constant RECIPIENT = keccak256("swap-recipient");
 
   OxidePortal internal daiPortal;
   ZeroSubsidyManager internal zeroSubsidy;
@@ -113,7 +115,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = 211_000 * 1e12;
+    uint256 subsidy = 224_000 * 1e12;
     deal(address(DAI), address(sm), subsidy);
 
     _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));
@@ -125,29 +127,29 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function test_GivenSwapOutputBelowFee_WhenDeposited_ThenReverts() external {
     // 0.2 USDC swaps to ~0.2 DAI, below the 0.25 DAI fee.
-    SIPA sipa = _sipa(address(pool), address(feeStore));
+    DepositSIPA sipa = _sipa(address(pool), address(feeStore));
     deal(address(USDC), address(sipa), 2e5);
 
     vm.expectPartialRevert(Errors.Pool__DepositBelowFee.selector);
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy));
+    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
   }
 
   function test_GivenTokenOutsideRoute_WhenDeposited_ThenReverts() external {
-    SIPA sipa = _sipa(address(pool), address(feeStore));
+    DepositSIPA sipa = _sipa(address(pool), address(feeStore));
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
-    sipa.sweep(address(other), relayer, address(zeroSubsidy));
+    sipa.sweep(address(other), relayer, address(zeroSubsidy), _depositIntent(), "");
   }
 
   function test_GivenNonMainnetChain_WhenUsdcDeposited_ThenReverts() external {
-    SIPA sipa = _sipa(address(pool), address(feeStore));
+    DepositSIPA sipa = _sipa(address(pool), address(feeStore));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
     vm.chainId(31_337);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(USDC)));
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy));
+    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
   }
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
@@ -168,11 +170,11 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
     Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    SIPA sipa = _sipa(address(freshPool), address(feeStore));
+    DepositSIPA sipa = _sipa(address(freshPool), address(feeStore));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(DAI)));
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy));
+    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
   }
 
   function test_HardcodedCoinIndicesMatchMainnetPools() external view {
@@ -181,18 +183,31 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     assertEq(pool.THREE_POOL().coins(2), address(USDT));
   }
 
-  /// @dev A registry-deployed SIPA — the only depositor the Pool admits — bound to `_pool` and `_feeStore`.
-  function _sipa(address _pool, address _feeStore) internal returns (SIPA) {
-    return SIPA(
-      accountRegistry.deploySIPAContract(
-        keccak256(abi.encode("sipa", sipaNonce++)), makeAddr("recovery"), ROLLUP_VERSION, _pool, _feeStore, true
+  /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
+  function _depositIntent() internal pure returns (bytes memory) {
+    return abi.encode(RECIPIENT);
+  }
+
+  /// @dev A factory-deployed deposit SIPA — the only depositor the Pool admits — bound to `_pool` and `_feeStore`.
+  /// A
+  ///      per-SIPA recovery address keeps clone addresses distinct across calls.
+  function _sipa(address _pool, address _feeStore) internal returns (DepositSIPA) {
+    return DepositSIPA(
+      sipaFactory.deploySIPA(
+        sipaFactory.depositSIPAImplementation(),
+        keccak256(_depositIntent()),
+        makeAddr(string.concat("recovery", vm.toString(sipaNonce++))),
+        ROLLUP_VERSION,
+        _pool,
+        _feeStore,
+        true
       )
     );
   }
 
-  function _sweep(SIPA _sipaContract, IERC20 _token, uint256 _amount, address _subsidyManager) internal {
+  function _sweep(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount, address _subsidyManager) internal {
     deal(address(_token), address(_sipaContract), _amount);
-    _sipaContract.sweep(address(_token), relayer, _subsidyManager);
+    _sipaContract.sweep(address(_token), relayer, _subsidyManager, _depositIntent(), "");
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

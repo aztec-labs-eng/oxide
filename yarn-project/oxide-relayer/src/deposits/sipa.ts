@@ -1,12 +1,15 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
+import type { Buffer32 } from '@aztec/foundation/buffer';
 
-import { predictSIPA as predictSIPAFromRegistry } from '@oxide/l1-contracts';
+import { predictSIPA as predictSIPAFromFactory } from '@oxide/l1-contracts';
 
 import type { PublicClient } from 'viem';
 
 export interface SIPAConstructorArgs {
-  recipientCommitment: Fr;
+  /** The intent implementation the clone proxies; the intent type. */
+  implementation: EthAddress;
+  /** keccak256(intentData); the single word the SIPA address commits to. */
+  intentHash: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
@@ -16,13 +19,14 @@ export interface SIPAConstructorArgs {
 
 export async function predictSIPA(
   publicClient: PublicClient,
-  registry: EthAddress,
+  sipaFactory: EthAddress,
   args: SIPAConstructorArgs,
 ): Promise<EthAddress> {
-  const address = await predictSIPAFromRegistry(
+  const address = await predictSIPAFromFactory(
     publicClient,
-    registry.toString(),
-    args.recipientCommitment.toString(),
+    sipaFactory.toString(),
+    args.implementation.toString(),
+    args.intentHash.toString(),
     args.recoveryAddress.toString(),
     args.rollupVersion,
     args.depositPool.toString(),

@@ -1,9 +1,12 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
+import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
+import { OfacSdnList, SanctionsListScreener } from '@oxide/watcher-lib/sanctions';
 
 import path from 'node:path';
 import { createPublicClient, http } from 'viem';
@@ -13,7 +16,9 @@ import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
 import { type RunningHealthServer, startHealthServer } from './health_server.js';
 import { RedisRateLimiter } from './redis_rate_limiter.js';
-import type { ResolverStore } from './resolver_store.js';
+import { requireIndexedFunders } from './require_indexed_funders.js';
+import { type ResolverStore, isWatcherReady } from './resolver_store.js';
+import type { ResolverTelemetry } from './resolver_telemetry.js';
 import { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 
@@ -28,21 +33,27 @@ export class ResolverService {
     private readonly transferStore_: TransferEventStore,
     private readonly listener: RunningGateway | RunningHealthServer,
     private readonly watcher: SIPAWatcher,
+    private readonly sdn: OfacSdnList,
     private readonly rateLimiter?: RedisRateLimiter,
   ) {}
 
-  static async create(config: ResolverConfig): Promise<ResolverService> {
+  static async create(config: ResolverConfig, telemetry?: ResolverTelemetry): Promise<ResolverService> {
     if (config.mode === 'gateway') {
       throw new Error('gateway mode runs via gateway_runner, not ResolverService');
     }
-    if (!config.sipaBroadcaster || !config.dataDir) {
+    const { sipaBroadcaster, dataDir } = config;
+    if (!sipaBroadcaster || !dataDir) {
       throw new Error(`${config.mode} mode requires the SIPA broadcaster config and a data dir`);
     }
+    const sdn = await OfacSdnList.start(config.sdnUrl);
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
+    const depositSIPAImplementation = EthAddress.fromString(
+      await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString()),
+    );
     const store = await createStore(config);
-    const transferStore = await SqliteTransferEventStore.open(path.join(config.dataDir, 'transfers.sqlite3'));
-    const broadcaster = new SipaBroadcaster(config.sipaBroadcaster);
-    const node = createAztecNodeClient(config.sipaBroadcaster.aztecNodeUrl);
+    const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
+    const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositSIPAImplementation);
+    const node = createAztecNodeClient(sipaBroadcaster.aztecNodeUrl);
 
     const cursorStore: CursorStore = {
       get: () => store.getLastScannedBlock(),
@@ -68,37 +79,51 @@ export class ResolverService {
       transferStore,
       transferIngester,
       getTxStatus: txHash => node.getTxReceipt(txHash).then(r => r.status),
+      sipaScreener: new SanctionsListScreener(sdn, requireIndexedFunders(transferStore, config.depositTokens)),
+      telemetry,
       log: createLogger('oxide:resolver:watcher'),
     });
+    // Store-backed gauges live on the watcher process; the gateway fleet's single-connection pools
+    // must not spend their capacity on periodic counts.
+    telemetry?.observeResolutions(() => store.countResolutionsByState());
+    telemetry?.observeFeeJuice(() => broadcaster.feeJuiceBalance());
+    telemetry?.observeSdnListAge(() => sdn.lastRefreshedAt);
 
     try {
       await store.assertDepositTokensUnchanged(config.depositTokens);
       // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
       await watcher.initScanCursor();
       if (config.mode === 'watcher') {
-        const health = await startHealthServer(config.httpHost, config.httpPort);
-        return new ResolverService(store, transferStore, health, watcher);
+        const health = await startHealthServer(config.httpHost, config.httpPort, async () =>
+          isWatcherReady(await store.getWatcherHeartbeat(), config.pollIntervalMs),
+        );
+        return new ResolverService(store, transferStore, health, watcher, sdn);
       }
       if (!config.redisUrl) {
         throw new Error('the CCIP gateway requires a shared rate-limiter store');
       }
       const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
-      const gateway = await startGateway(config, store, rateLimiter, publicClient);
-      return new ResolverService(store, transferStore, gateway, watcher, rateLimiter);
+      const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
+      return new ResolverService(store, transferStore, gateway, watcher, sdn, rateLimiter);
     } catch (err) {
+      sdn.stop();
       await transferStore.close();
       await store.close();
       throw err;
     }
   }
 
-  /** Starts the watcher background loop; the gateway already listens after `create()`. */
-  start(): void {
-    this.watcher.start();
+  /**
+   * Runs the watcher's first poll and starts its background loop. The gateway has listened since `create()`, but it
+   * refuses to resolve until that first poll writes the heartbeat, so this is what makes the service live.
+   */
+  async start(): Promise<void> {
+    await this.watcher.start();
   }
 
   async stop(): Promise<void> {
     await this.watcher.stop();
+    this.sdn.stop();
     await this.listener.close();
     this.rateLimiter?.close();
     await this.transferStore_.close();

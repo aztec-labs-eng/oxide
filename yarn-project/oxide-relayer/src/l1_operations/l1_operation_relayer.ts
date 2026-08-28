@@ -4,10 +4,11 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { l2NetworkName } from '../deposits/l1_utils.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import { L1OperationSubmitter } from './submitter.js';
@@ -26,8 +27,10 @@ export interface L1OperationRelayerConfig {
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
   executor?: EthAddress;
-  l1TxUtils?: QueuedL1TxUtils;
+  l1TxUtils?: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
+  telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -42,10 +45,12 @@ export class L1OperationRelayer {
     private readonly syncer: L1OperationSyncer,
     /** Undefined runs sync-only: operations are discovered but never executed. */
     private readonly submitter: L1OperationSubmitter | undefined,
+    private readonly telemetry: RelayerTelemetry | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
     this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
+    this.telemetry?.watcherStarted('l1_operation_broadcaster');
   }
 
   static create(config: L1OperationRelayerConfig): L1OperationRelayer {
@@ -67,15 +72,17 @@ export class L1OperationRelayer {
       submitter = new L1OperationSubmitter({
         executor: config.executor,
         l1TxUtils: config.l1TxUtils,
+        l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         priceOracle: config.priceOracle,
         config: config.l1OperationsSubmission,
+        telemetry: config.telemetry,
         logger: log.createChild('l1-operation-submitter'),
       });
     }
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS;
-    return new L1OperationRelayer(syncer, submitter, log, pollIntervalMs);
+    return new L1OperationRelayer(syncer, submitter, config.telemetry, log, pollIntervalMs);
   }
 
   public start(): void {
@@ -100,6 +107,7 @@ export class L1OperationRelayer {
   /** Run one full poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
     const discovered = await this.syncer.runOnce();
+    this.telemetry?.watcherPolled('l1_operation_broadcaster');
     const summary = await this.submitter?.runOnce();
     const activity =
       discovered > 0 ||

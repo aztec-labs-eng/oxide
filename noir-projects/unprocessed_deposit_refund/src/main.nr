@@ -2,9 +2,7 @@
 
 mod tests;
 
-use std::embedded_curve_ops::{
-    EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
-};
+use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key};
 
 use schnorr::assert_valid_signature;
 
@@ -17,9 +15,7 @@ use aztec::protocol::{
     scalar::Scalar,
     traits::ToField,
 };
-use oxide_token_lib::deposit_message_hashing::{
-    compute_deposit_message_hash, compute_deposit_message_nullifier,
-};
+use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
 use refund_lib::assert_is_frozen_tip;
 
 // Domain separator for the per-deposit authorization signature under `fbpk_m`.
@@ -66,8 +62,7 @@ fn main(
     // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
     // the tree of the provided block header.
     assert(
-        message_leaf_index as u128
-            >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
+        message_leaf_index as u128 >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
         "attempting to spend a processed message via the unprocessed deposit refund",
     );
 
@@ -85,14 +80,10 @@ fn main(
         amount,
         message_leaf_index,
     );
-    assert(
-        recomputed_message_hash == message_hash,
-        "recomputed message hash does not match public input",
-    );
+    assert(recomputed_message_hash == message_hash, "recomputed message hash does not match public input");
 
     // 2.2 Constrain that the provided public keys correspond to the `l2_recipient`.
-    let derived_recipient =
-        AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
+    let derived_recipient = AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to
@@ -119,8 +110,7 @@ fn main(
         l2_recipient_public_keys.npk_m_hash,
         "l2_recipient_nhk_m does not match l2_recipient's npk_m_hash",
     );
-    let nhk_app =
-        compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
+    let nhk_app = compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
     let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }

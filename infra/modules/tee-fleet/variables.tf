@@ -78,7 +78,7 @@ variable "container_insights" {
 }
 
 variable "registrar_eth_low_threshold" {
-  description = "RegistrarEthBalance alarm threshold, in ETH."
+  description = "Registrar ETH balance alarm threshold, in ETH."
   type        = number
   default     = 1
 }

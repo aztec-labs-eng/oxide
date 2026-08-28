@@ -82,6 +82,32 @@ resource "aws_iam_instance_profile" "this" {
   tags = var.tags
 }
 
+# ---------- Container logs ----------
+
+resource "aws_cloudwatch_log_group" "resolver_watcher" {
+  name              = "/oxide/${var.deployment_env_name}/resolver-watcher"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
+data "aws_iam_policy_document" "logs" {
+  statement {
+    sid = "ShipResolverWatcherContainerLogs"
+    # CreateLogGroup covers the awslogs-create-group fallback on an env whose group is not applied yet.
+    actions = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = [
+      aws_cloudwatch_log_group.resolver_watcher.arn,
+      "${aws_cloudwatch_log_group.resolver_watcher.arn}:*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "logs" {
+  name   = "container-logs"
+  role   = aws_iam_role.host.id
+  policy = data.aws_iam_policy_document.logs.json
+}
+
 # ---------- Security group ----------
 #
 # account-service is reached directly on its port via the host's stable EIP — a

@@ -1,14 +1,25 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
+import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
+import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import {
+  type ChainlinkPriceOracle,
+  type L1SubmissionBatchSender,
+  type L1SubmissionBatcher,
+  L1SubmissionType,
+  type RelayerL1TxUtils,
+  type SentL1Tx,
+  enqueueL1Submission,
+} from '@atlatl/atlatl-js';
+import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
 import {
@@ -17,7 +28,7 @@ import {
   estimateDepositReward,
   evaluateProfit,
 } from './profitability.js';
-import type { ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
 /** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
@@ -25,15 +36,23 @@ const DepositPoolAbi = [
   { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
 ] as const;
 
+const PoolDepositBelowFeeError = getAbiItem({ abi: PoolAbi, name: 'Pool__DepositBelowFee' });
+const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
+  abi: OxidePortalAbi,
+  name: 'OxidePortal__AmountNotAboveFpcFundingCut',
+});
+
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
 const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
 
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
-  l1TxUtils: QueuedL1TxUtils;
+  l1TxUtils: RelayerL1TxUtils;
+  l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
-  registry: EthAddress;
+  /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
+  sipaFactory: EthAddress;
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
@@ -45,6 +64,7 @@ export interface DepositSweepSubmitterDeps {
   allowUnprofitable: boolean;
   config: DepositSubmissionConfig;
   isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
+  telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
   dateProvider?: DateProvider;
@@ -58,6 +78,21 @@ export interface SweepRunSummary {
   deferred: number;
 }
 
+interface PreparedSweep {
+  target: PendingSIPASweep;
+  known: KnownSIPA;
+  call: SweepCall;
+  gasLimit: bigint;
+  gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+  balance: bigint;
+  deployed: boolean;
+}
+
+interface BroadcastSweep {
+  monitor: Promise<void>;
+  pending: boolean;
+}
+
 /**
  * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
  * SIPAs go through Multicall3; deployed ones are swept directly.
@@ -65,6 +100,8 @@ export interface SweepRunSummary {
 export class DepositSweepSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
+  private readonly backgroundSummary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
+  private retryNextBatch = false;
 
   constructor(private readonly deps: DepositSweepSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:deposit-submitter');
@@ -72,7 +109,17 @@ export class DepositSweepSubmitter {
   }
 
   async runOnce(): Promise<SweepRunSummary> {
-    const summary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
+    const retry = this.retryNextBatch;
+    this.retryNextBatch = false;
+    return await enqueueL1Submission(this.deps.l1SubmissionBatcher, this.deps.l1TxUtils, {
+      kind: L1SubmissionType.SipaSweep,
+      retry,
+      submit: sender => this.runBatch(sender),
+    });
+  }
+
+  private async runBatch(sender: L1SubmissionBatchSender): Promise<SweepRunSummary> {
+    const summary = this.drainBackgroundSummary();
     const due = await this.deps.store.listPendingSIPASweeps({ dueAt: this.now() });
     if (due.length === 0) {
       return summary;
@@ -84,17 +131,41 @@ export class DepositSweepSubmitter {
     });
 
     const pools = await this.deps.resolverReader.inScopePools();
+    const prepared: PreparedSweep[] = [];
+    const batchSize = this.deps.config.batchSize;
     for (const target of due) {
-      await this.processTarget(target, pools, summary);
+      if (prepared.length >= batchSize) {
+        break;
+      }
+      const sweep = await this.prepareTarget(target, pools, summary);
+      if (sweep) {
+        prepared.push(sweep);
+      }
     }
+    if (prepared.length === 0) {
+      return summary;
+    }
+
+    const broadcasts = prepared.map(sweep => this.broadcast(sender, sweep, summary));
+    const results = (await Promise.all(broadcasts)).filter((result): result is BroadcastSweep => result !== undefined);
+    await Promise.all(results.filter(result => !result.pending).map(result => result.monitor));
     return summary;
   }
 
-  private async processTarget(
+  private drainBackgroundSummary(): SweepRunSummary {
+    const summary = { ...this.backgroundSummary };
+    this.backgroundSummary.confirmed = 0;
+    this.backgroundSummary.submitted = 0;
+    this.backgroundSummary.deleted = 0;
+    this.backgroundSummary.deferred = 0;
+    return summary;
+  }
+
+  private async prepareTarget(
     target: PendingSIPASweep,
-    pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
+    pools: ResolverPoolSet,
     summary: SweepRunSummary,
-  ): Promise<void> {
+  ): Promise<PreparedSweep | undefined> {
     const known = await this.deps.store.getKnownSIPA(target.sipa);
     if (!known) {
       this.log.warn('Dropping sweep target with no known SIPA metadata', {
@@ -198,12 +269,13 @@ export class DepositSweepSubmitter {
     try {
       gasLimit = await this.estimateGas(call, sender);
     } catch (err) {
-      // A Pool fee-floor revert is permanent until a later transfer tops the SIPA up. Drop this work item rather
-      // than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
-      if (isDepositBelowFeeRevert(err)) {
-        this.log.info('Sweep is below the deposit fee; dropping sweep target until it is topped up', {
+      // A fee-floor or FPC-cut revert is permanent until a later transfer tops the SIPA up. Drop this work item
+      // rather than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
+      const depositFloorCause = depositFloorRevertCause(err);
+      if (depositFloorCause) {
+        this.log.info('Sweep is below the deposit floor; dropping sweep target until it is topped up', {
           event: 'deposit_sweep_dropped',
-          cause: 'below_fee',
+          cause: depositFloorCause,
           balance: balance.toString(),
           ...sweepLogFields(target),
         });
@@ -286,26 +358,18 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    await this.broadcast(target, known, call, gasLimit, gasPrice, summary, balance, deployed);
+    return { target, known, call, gasLimit, gasPrice, balance, deployed };
   }
 
   private async broadcast(
-    target: PendingSIPASweep,
-    known: KnownSIPA,
-    call: SweepCall,
-    gasLimit: bigint,
-    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+    sender: L1SubmissionBatchSender,
+    prepared: PreparedSweep,
     summary: SweepRunSummary,
-    balance: bigint,
-    deployed: boolean,
-  ): Promise<void> {
-    let sent: Awaited<ReturnType<QueuedL1TxUtils['sendTransactionWithGasPrice']>>;
+  ): Promise<BroadcastSweep | undefined> {
+    const { target, call, gasLimit, gasPrice, balance, deployed } = prepared;
+    let sent: SentL1Tx;
     try {
-      sent = await this.deps.l1TxUtils.sendTransactionWithGasPrice(
-        { to: call.to, data: call.data },
-        { gasLimit },
-        gasPrice,
-      );
+      sent = await sender.sendTransactionWithGasPrice({ to: call.to, data: call.data }, { gasLimit }, gasPrice);
     } catch (err) {
       this.log.warn('Sweep broadcast failed; deferring', {
         event: 'deposit_sweep_deferred',
@@ -330,8 +394,22 @@ export class DepositSweepSubmitter {
       ...sweepLogFields(target),
     });
     summary.submitted++;
+    this.deps.telemetry?.sweepOutcome('submitted');
+    const pendingMarker = Symbol('pending');
+    let pending = false;
+    try {
+      pending = (await Promise.race([settled, Promise.resolve(pendingMarker)])) === pendingMarker;
+    } catch {
+      // An already rejected monitor is terminal and must be processed before this run returns.
+    }
+    const monitor = this.monitorBroadcast(sent, prepared, pending ? this.backgroundSummary : summary);
+    return { monitor, pending };
+  }
 
-    let receipt: Awaited<typeof settled>;
+  private async monitorBroadcast(sent: SentL1Tx, prepared: PreparedSweep, summary: SweepRunSummary): Promise<void> {
+    const { target, known } = prepared;
+    const { txHash, state, settled } = sent;
+    let receipt: TransactionReceipt;
     try {
       receipt = await settled;
     } catch (err) {
@@ -344,7 +422,13 @@ export class DepositSweepSubmitter {
         error: errMessage(err),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      // An expired tx died for free in the private relay, so no gas is spent to record here.
+      this.deps.telemetry?.sweepOutcome('failed');
+      this.retryNextBatch = true;
+      await this.defer(target, undefined, summary, {
+        countDeferred: false,
+        backoffMs: err instanceof TimeoutError ? 0 : undefined,
+      });
       return;
     }
     if (receipt.status !== 'success') {
@@ -356,11 +440,22 @@ export class DepositSweepSubmitter {
         receiptStatus: receipt.status,
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      this.deps.telemetry?.gasSpentWei('deposit_sweep', receipt.gasUsed * receipt.effectiveGasPrice);
+      this.deps.telemetry?.sweepOutcome('failed');
+      await this.defer(target, undefined, summary, {
+        countDeferred: false,
+        backoffMs: 0,
+      });
       return;
     }
 
     summary.confirmed++;
+    this.deps.telemetry?.sweepOutcome('confirmed');
+    this.deps.telemetry?.gasSpentWei('deposit_sweep', receipt.gasUsed * receipt.effectiveGasPrice);
+    this.deps.telemetry?.tipReceived(
+      'deposit_sweep',
+      rewardPaidTo(receipt, this.deps.portalToken, this.relayerAddress()),
+    );
     const remainingBalance = await this.readBalance(target);
     this.log.info('Deposit sweep confirmed on L1', {
       event: 'deposit_sweep_confirmed',
@@ -395,13 +490,17 @@ export class DepositSweepSubmitter {
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
+    // The intent is opaque to the relayer: decode `(intentData, proofs)` out of the stored payload and feed them
+    // straight to `sweep`. The SIPA base re-checks `keccak256(intentData) == intentHash` and the impl decodes the rest.
+    const { intentData, proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
     return buildSweepCall({
       deployed,
-      registry: this.deps.registry,
+      sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
-        recipientCommitment: known.recipientCommitment.toString(),
+        implementation: known.implementation.toString(),
+        intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),
@@ -412,6 +511,8 @@ export class DepositSweepSubmitter {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
         subsidyManager: this.deps.depositSubsidyManager.toString(),
+        intentData,
+        proofs,
       },
     });
   }
@@ -456,17 +557,22 @@ export class DepositSweepSubmitter {
     target: PendingSIPASweep,
     reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
+    opts: { countDeferred?: boolean; backoffMs?: number } = {},
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingSIPASweepRetry(
       { sipa: target.sipa, token: target.token },
       {
         lastCheckedAt: now,
-        nextCheckAt: new Date(now.getTime() + this.deps.config.retryBackoffMs),
+        nextCheckAt: new Date(now.getTime() + (opts.backoffMs ?? this.deps.config.retryBackoffMs)),
         lastReason: reason,
       },
     );
     summary.deferred++;
+    // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
+    if (opts.countDeferred !== false) {
+      this.deps.telemetry?.sweepOutcome('deferred', reason ?? 'other');
+    }
   }
 
   private txSenderAddress(): EthAddress {
@@ -482,18 +588,30 @@ export class DepositSweepSubmitter {
   }
 }
 
-/**
- * Viem exposes decoded custom errors either on `data.errorName` or in the cause-chain message, depending on the RPC
- * provider and whether the sweep was sent directly or through Multicall3.
- */
-function isDepositBelowFeeRevert(error: unknown): boolean {
+/** Portal-token amount the sweep paid the reward receiver, read from the mined receipt's Transfer logs. */
+export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, receiver: EthAddress): bigint {
+  const tokenAddress = token.toString().toLowerCase();
+  const receiverAddress = receiver.toString().toLowerCase();
+  try {
+    return parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: receipt.logs, strict: false })
+      .filter(log => log.address.toLowerCase() === tokenAddress && log.args.to?.toLowerCase() === receiverAddress)
+      .reduce((sum, log) => sum + (log.args.value ?? 0n), 0n);
+  } catch {
+    return 0n;
+  }
+}
+
+/** Viem exposes decoded custom errors in the cause chain when the RPC returns revert data. */
+function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' | undefined {
   for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
-    const text = `${current.data?.errorName ?? ''} ${current.message ?? ''}`;
-    if (text.includes('Pool__DepositBelowFee')) {
-      return true;
+    if (current.data?.errorName === PoolDepositBelowFeeError.name) {
+      return 'below_fee';
+    }
+    if (current.data?.errorName === OxidePortalAmountNotAboveFpcFundingCutError.name) {
+      return 'below_fpc_cut';
     }
   }
-  return false;
+  return undefined;
 }
 
 function errMessage(err: unknown): string {

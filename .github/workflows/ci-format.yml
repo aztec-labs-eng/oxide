@@ -6,18 +6,25 @@ name: ci-format
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main]
 
 permissions: read-all
 
 concurrency:
-  group: ci-format-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}ci-format-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   forge-fmt:
     name: forge fmt --check
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
+       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
+       github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -34,6 +41,12 @@ jobs:
 
   prettier:
     name: prettier --check (yarn-project)
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
+       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
+       github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -56,7 +69,7 @@ jobs:
 
       - name: yarn install
         working-directory: yarn-project
-        run: yarn install --immutable
+        run: yarn workspaces focus oxide-poc-yarn-project
 
       - name: prettier --check
         working-directory: yarn-project
@@ -64,6 +77,12 @@ jobs:
 
   nargo-fmt:
     name: nargo fmt --check (noir-projects)
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
+       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
+       github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

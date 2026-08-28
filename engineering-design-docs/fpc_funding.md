@@ -48,3 +48,5 @@ A relayer that finds the call unprofitable does nothing and tries again later.
 The funder bridges the fee asset through the fee juice portal to its fixed L2 beneficiary, and uses the public constant secret for the claim. The claim is therefore permissionless: anyone can complete it, and it can only credit the beneficiary.
 
 This needs no new L2 contract. The beneficiary can be any FPC, and the claim is the standard fee juice claim protocol mechanism.
+
+The beneficiary is a counterfactual address. The deploy derives it from three deployment-env inputs (the ClaimFPC contract class id, the password hash, and a salt) and records the address and the salt in the version manifest, so the FPC is deployed at that address after the funder exists. The FPC binds the `AccountRegistry` and its domain owner once, at configuration. When the deploy finds that the address was already used with a registry or domain owner that has since changed, it refuses to continue, because that FPC can not be configured again. The operator seeds a new salt, and the deploy derives a new address.

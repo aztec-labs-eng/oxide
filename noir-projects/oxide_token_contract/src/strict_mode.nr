@@ -6,8 +6,7 @@
 
 use aztec::{oracle::capsules, protocol::{address::AztecAddress, hash::sha256_to_field}};
 
-global STRICT_MODE_CAPSULE_SLOT: Field =
-    sha256_to_field("OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT".as_bytes());
+global STRICT_MODE_CAPSULE_SLOT: Field = sha256_to_field("OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT".as_bytes());
 
 pub unconstrained fn is_strict_mode(contract_address: AztecAddress) -> bool {
     capsules::load(

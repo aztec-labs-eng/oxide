@@ -23,7 +23,9 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   registry: EthAddress.random(),
   sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
   l2LogId,
-  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  implementation: EthAddress.random(),
+  intentHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  intentPayload: Buffer.from('abcdef', 'hex'),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
@@ -37,7 +39,7 @@ const KNOWN_SIPA = knownSipaFixture(SIPA, '5:0xtx:0');
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
 function transfer(token: EthAddress, to: string, txHash: Hex, logIndex: number, blockNumber: bigint) {
-  return { token, transactionHash: txHash, blockNumber, logIndex, args: { to, value: 1n } };
+  return { token, transactionHash: txHash, blockNumber, logIndex, args: { from: OTHER.toString(), to, value: 1n } };
 }
 
 /** Balances are keyed by token as well as SIPA, so a token-blind implementation cannot pass these tests. */

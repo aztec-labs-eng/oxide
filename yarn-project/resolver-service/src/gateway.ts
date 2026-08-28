@@ -3,7 +3,14 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { predictSIPA } from '@oxide/l1-contracts';
+import {
+  encodeDepositIntentData,
+  getUser,
+  predictSIPA,
+  readDepositSIPAImplementation,
+  readLatestResolver,
+  readUserAddress,
+} from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -11,22 +18,26 @@ import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import {
+  type Address,
   type Hex,
   type PublicClient,
   bytesToHex,
   decodeFunctionData,
   encodeAbiParameters,
   getAbiItem,
-  isAddressEqual,
+  keccak256,
   parseAbi,
   parseAbiParameters,
+  zeroAddress,
 } from 'viem';
 
 import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration } from './registry_reads.js';
-import type { ResolverStore } from './resolver_store.js';
+import { type ResolverStore, isWatcherReady } from './resolver_store.js';
+import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
+import { sendJson } from './send_json.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
@@ -41,19 +52,92 @@ export type GatewayDeps = {
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
   /**
-   * Latches true once the watcher's scan cursor has been observed; the cursor row is only ever upserted, so a warm
-   * instance never needs to re-check.
+   * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
+   * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
+   * the life of the instance. Misses re-check the chain (and sit behind the rate limiter, so unknown-sender spam
+   * cannot farm RPC calls).
    */
-  cursorSeen: boolean;
+  knownSenders: Set<string>;
+  now: () => Date;
+  telemetry?: ResolverTelemetry;
+  /**
+   * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
+   * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
+   */
+  flushAfterEachRequest: boolean;
+  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
+  depositSIPAImplementation?: Address;
 };
 
-class GatewayError extends Error {
+/** Reads and memoizes the deployment-constant deposit SIPA implementation the resolution SIPA commits to. */
+async function depositImplementation(deps: GatewayDeps): Promise<Address> {
+  return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
+    deps.publicClient,
+    deps.config.sipaFactoryAddress.toString(),
+  ));
+}
+
+export class GatewayError extends Error {
   constructor(
     readonly status: number,
     message: string,
   ) {
     super(message);
   }
+}
+
+/** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
+export class ResolveStageError extends Error {
+  constructor(
+    readonly stage: 'proof' | 'store',
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+/** Maps errors to the fixed {@link ResolveOutcome} values recorded in metrics. */
+export function classifyResolveError(err: unknown): ResolveOutcome {
+  if (err instanceof GatewayError) {
+    if (err.status === 429) {
+      return 'rate_limited';
+    }
+    if (err.message === 'rate limiter unavailable') {
+      return 'limiter_unavailable';
+    }
+    if (err.message === 'watcher unavailable') {
+      return 'watcher_unavailable';
+    }
+    if (err.status < 500) {
+      return 'invalid_request';
+    }
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.startsWith('name not registered')) {
+    return 'unknown_name';
+  }
+  if (message.startsWith('nonce space exhausted') || message.includes('nonce out of range')) {
+    return 'nonce_exhausted';
+  }
+  if (err instanceof ResolveStageError) {
+    return err.stage === 'proof' ? 'proof_error' : 'store_error';
+  }
+  return 'internal_error';
+}
+
+// Candidate tokens: any whitespace-delimited token that mentions infura — deliberately coarse so no key format,
+// subdomain, path, or query-param variant slips through. The replace callback keeps non-URL prose.
+const INFURA_TOKEN_RE = /\S*infura\S*/gi;
+
+/**
+ * Redacts anything that looks like an Infura URL from a message before it goes into a client-visible error body. A
+ * viem transport error formats the full RPC URL, key included, and viem's own sanitizer (wevm/viem#4564) strips only
+ * basic-auth credentials, not path-embedded keys. Only URL-shaped tokens (containing a path separator) are redacted;
+ * prose that merely says "infura" stays, so client errors remain specific enough for users to report. The key is the
+ * only leakable secret the resolver holds, so this redaction only targets Infura URLs.
+ */
+export function redactInfuraKeys(message: string): string {
+  return message.replace(INFURA_TOKEN_RE, token => (token.includes('/') ? '<infura-url>' : token));
 }
 
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
@@ -66,10 +150,10 @@ export function decodeNameHash(callData: Hex): Hex {
 
 /**
  * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
  * `resolveWithProof` consumes.
  *
- * @dev `expectedSIPA` is the address persisted for the deposit watcher; the AccountRegistry reverts if its own
+ * @dev `expectedSIPA` is the address persisted for the deposit watcher; the SIPAResolver reverts if its own
  * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
  * address.
  */
@@ -78,13 +162,15 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolver }, block] = await Promise.all([
+  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
     readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
 
   const day = dayFromTimestamp(block.timestamp);
-  const nonce = await store.nextNonce(userAddress, day);
+  const nonce = await store.nextNonce(userAddress, day).catch(err => {
+    throw new ResolveStageError('store', err);
+  });
 
   const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
@@ -94,42 +180,61 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
 
+  // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
+  const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
+  const proofStart = performance.now();
+  const proofPromise = generateResolutionProof(
+    {
+      day,
+      nonce,
+      userPublicKey,
+      resolverPublicKey: config.resolverPublicKey,
+      userL2Address,
+      resolverPrivateKey: config.resolverPrivateKey,
+    },
+    { threads: config.proverThreads, acvmBinaryPath: config.acvmBinaryPath },
+  ).then(
+    result => {
+      deps.telemetry?.proofGenerated((performance.now() - proofStart) / 1000);
+      return result;
+    },
+    err => {
+      throw new ResolveStageError('proof', err);
+    },
+  );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
-    generateResolutionProof(
-      {
-        day,
-        nonce,
-        userPublicKey,
-        resolverPublicKey: config.resolverPublicKey,
-        userL2Address,
-        resolverPrivateKey: config.resolverPrivateKey,
-      },
-      { threads: config.proverThreads, acvmBinaryPath: config.acvmBinaryPath },
-    ),
-    predictSIPA(
-      publicClient,
-      config.accountRegistryAddress.toString(),
-      recipientCommitment,
-      recoveryAddress.toString(),
-      user.rollupVersion,
-      resolver.depositPool,
-      resolver.depositFeeStore,
-      true, // CCIP resolutions always produce resweepable SIPAs.
+    proofPromise,
+    depositImplementation(deps).then(implementation =>
+      predictSIPA(
+        publicClient,
+        config.sipaFactoryAddress.toString(),
+        implementation,
+        intentHash,
+        recoveryAddress.toString(),
+        user.rollupVersion,
+        resolverOperator.oxidePortal,
+        resolverOperator.depositFeeStore,
+        true, // CCIP resolutions always produce resweepable SIPAs.
+      ),
     ),
   ]);
 
-  await store.putResolution({
-    recipientCommitment,
-    sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
-    recoveryAddress,
-    recipientL2Address: user.l2Address,
-    rollupVersion: user.rollupVersion,
-    depositPool: EthAddress.fromString(resolver.depositPool),
-    depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
-    sipa: EthAddress.fromString(sipa),
-    day,
-    nonce,
-  });
+  await store
+    .putResolution({
+      recipientCommitment,
+      sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
+      recoveryAddress,
+      recipientL2Address: user.l2Address,
+      rollupVersion: user.rollupVersion,
+      depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
+      depositFeeStore: EthAddress.fromString(resolverOperator.depositFeeStore),
+      sipa: EthAddress.fromString(sipa),
+      day,
+      nonce,
+    })
+    .catch(err => {
+      throw new ResolveStageError('store', err);
+    });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
@@ -199,14 +304,6 @@ export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex;
   throw new GatewayError(405, 'method not allowed');
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const buf = Buffer.from(JSON.stringify(body), 'utf8');
-  res.statusCode = status;
-  res.setHeader('content-type', 'application/json');
-  res.setHeader('content-length', String(buf.length));
-  res.end(buf);
-}
-
 /** Spends one rate-limit token. Limiter errors are 503, not 429 — no limit was exceeded, the check was unavailable. */
 async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Promise<void> {
   let allowed: boolean;
@@ -223,42 +320,78 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
 }
 
 /**
- * Refuses to hand out SIPAs until the watcher has seeded its scan cursor — a resolution predating the cursor could
- * receive a deposit nothing ever scans for. Checked per request rather than at init or /health, so instances come up
- * healthy during a cutover and start resolving the moment the cursor appears.
+ * Accepts the registry's `latestResolver` or the module stamped on the record of the name being resolved, so a
+ * module swap never strands anyone: ENS points fresh lookups at the latest module while records still pinned to an
+ * older module keep resolving through it. Records are only ever stamped from `latestResolver`, so the reachable
+ * set of senders is owner-blessed; a miss costs at most three `eth_call`s.
  */
-async function checkWatcherInitialized(deps: GatewayDeps): Promise<void> {
-  if (deps.cursorSeen) {
+async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promise<void> {
+  const key = sender.toLowerCase();
+  if (deps.knownSenders.has(key)) {
     return;
   }
-  if ((await deps.store.getLastScannedBlock()) === undefined) {
-    throw new GatewayError(503, 'watcher not initialized');
+  let listed: boolean;
+  try {
+    const registry = deps.config.accountRegistryAddress.toString();
+    listed = (await readLatestResolver(deps.publicClient, registry)).toLowerCase() === key;
+    if (!listed) {
+      const userAddress = await readUserAddress(deps.publicClient, registry, nameHash);
+      listed =
+        userAddress !== zeroAddress &&
+        (await getUser(deps.publicClient, registry, userAddress)).resolver.toLowerCase() === key;
+    }
+  } catch (err) {
+    deps.log.error(`sender membership check failed: ${(err as Error).message}`);
+    // Fail closed: an unreachable registry must never become a sender-check bypass.
+    throw new GatewayError(503, 'sender check unavailable');
   }
-  deps.cursorSeen = true;
+  if (!listed) {
+    throw new GatewayError(400, `unexpected sender ${sender}`);
+  }
+  deps.knownSenders.add(key);
+}
+
+async function checkWatcherReady(deps: GatewayDeps): Promise<void> {
+  const heartbeat = await deps.store.getWatcherHeartbeat();
+  if (!isWatcherReady(heartbeat, deps.config.pollIntervalMs, deps.now())) {
+    throw new GatewayError(503, 'watcher unavailable');
+  }
 }
 
 async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === 'GET' && req.url === '/health') {
     return sendJson(res, 200, { status: 'ok' });
   }
+  const startedAt = performance.now();
+  let status: number;
+  let body: unknown;
+  let outcome: ResolveOutcome;
   try {
     const { sender, data } = await parseRequest(req);
-    if (!isAddressEqual(sender, deps.config.accountRegistryAddress.toString())) {
-      throw new GatewayError(400, `unexpected sender ${sender}`);
-    }
     const nameHash = decodeNameHash(data);
-    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
+    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
+    // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
-    await checkWatcherInitialized(deps);
+    await checkSender(deps, sender, nameHash);
+    await checkWatcherReady(deps);
     const response = await deps.resolve(deps, nameHash);
-    sendJson(res, 200, { data: response });
+    status = 200;
+    body = { data: response };
+    outcome = 'success';
   } catch (err) {
-    const status = err instanceof GatewayError ? err.status : 500;
+    status = err instanceof GatewayError ? err.status : 500;
+    outcome = classifyResolveError(err);
     if (status >= 500) {
       deps.log.error(`gateway error: ${(err as Error).message}`);
     }
-    sendJson(res, status, { message: (err as Error).message });
+    body = { message: redactInfuraKeys((err as Error).message) };
   }
+  deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
+  // Flush here, before the response. After sendJson the Lambda can freeze and a later flush would be lost.
+  if (deps.flushAfterEachRequest) {
+    await deps.telemetry?.flushBounded();
+  }
+  sendJson(res, status, body);
 }
 
 export type RunningGateway = {
@@ -273,7 +406,7 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
@@ -285,14 +418,18 @@ export async function startGateway(
     rateLimiter,
     log,
     resolve: computeResolveResponse,
-    cursorSeen: false,
+    knownSenders: new Set<string>(),
+    now: () => new Date(),
+    // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
+    flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,
   };
 
   const server = createServer((req, res) => {
     void handle(deps, req, res).catch(err => {
+      log.error(`gateway error: ${(err as Error).message}`);
       try {
-        sendJson(res, 500, { message: (err as Error).message });
+        sendJson(res, 500, { message: redactInfuraKeys((err as Error).message) });
       } catch {
         // response already sent
       }

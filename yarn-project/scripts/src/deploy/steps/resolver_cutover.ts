@@ -3,12 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
-import {
-  readResolver,
-  updateResolverDepositPool,
-  updateResolverL2Address,
-  updateResolverUrl,
-} from '@oxide/l1-contracts';
+import { readResolverOperator, updateResolverOperator } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -78,26 +73,28 @@ export async function run(opts?: StepOpts): Promise<void> {
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
 
-  const record = await readResolver(publicClient, registry as Address, owner.address);
+  const record = await readResolverOperator(publicClient, registry as Address, owner.address);
   if (!record.url) {
     throw new Error(`no resolver record for ${owner.address} — run the deployment-env 03-resolver-signup step first.`);
   }
 
-  if (record.depositPool.toLowerCase() === pool.toLowerCase()) {
-    console.error(`Resolver record already points at pool ${pool}.`);
+  // The record is replaced wholesale (`updateResolverOperator` is an upsert), so patch the read-back record and
+  // rewrite it. The L2 address is the account the resolver broadcasts SIPA notes from; recipients register it as a
+  // note sender.
+  if (
+    record.oxidePortal.toLowerCase() === pool.toLowerCase() &&
+    record.l2Address.toLowerCase() === l2Account.address.toLowerCase()
+  ) {
+    console.error(`Resolver record already points at portal ${pool} and L2 address ${l2Account.address}.`);
   } else {
-    console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${pool}`);
-    await updateResolverDepositPool(wallet, publicClient, registry as Address, pool as Address);
+    console.error(
+      `Re-pointing resolver ${owner.address}: portal ${record.oxidePortal} -> ${pool}, ` +
+        `L2 address ${record.l2Address} -> ${l2Account.address}`,
+    );
+    record.oxidePortal = pool as Address;
+    record.l2Address = l2Account.address as Hex;
+    await updateResolverOperator(wallet, publicClient, registry as Address, record);
     console.error('Re-point confirmed.');
-  }
-
-  // The resolver broadcasts SIPA notes from this account; recipients register it as a note sender.
-  if (record.l2Address.toLowerCase() === l2Account.address.toLowerCase()) {
-    console.error(`Resolver record already points at L2 address ${l2Account.address}.`);
-  } else {
-    console.error(`Setting resolver ${owner.address} L2 address ${record.l2Address} -> ${l2Account.address}`);
-    await updateResolverL2Address(wallet, publicClient, registry as Address, l2Account.address as Hex);
-    console.error('L2 address update confirmed.');
   }
 
   // 3. Cut the resolver over to this version's SIPABroadcaster config. It broadcasts from the same
@@ -118,12 +115,13 @@ export async function run(opts?: StepOpts): Promise<void> {
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
+      version,
     },
   });
 
   // 4. Gateway fleet, after the watcher: until the watcher has seeded its scan cursor the gateway refuses to hand out
   // SIPAs, since a resolution predating the cursor could receive a deposit nothing ever scans for.
-  await stageResolverGateway(deploymentEnvState, { force });
+  await stageResolverGateway(deploymentEnvState, { force, serviceVersion: version });
 
   // 5. Point the resolver record at whichever gateway the deployment env's infra currently publishes.
   //    Idempotent, and it is this write that performs (or rolls back) the cutover: on prod an unsequenced flip
@@ -133,7 +131,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(`Resolver record already points at ${url}.`);
   } else {
     console.error(`Setting resolver ${owner.address} URL ${record.url} -> ${url}`);
-    await updateResolverUrl(wallet, publicClient, registry as Address, url);
+    record.url = url;
+    await updateResolverOperator(wallet, publicClient, registry as Address, record);
     console.error('URL update confirmed.');
   }
 

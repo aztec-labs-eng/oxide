@@ -4,7 +4,9 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { TimeoutError } from '@aztec/foundation/error';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
-import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
+import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
+
+import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -15,10 +17,12 @@ import type { DepositSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
+import type { ResolverRegistryReader } from './resolver_registry.js';
 import { DepositSweepSubmitter, type DepositSweepSubmitterDeps } from './submitter.js';
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
+const SIPA_FACTORY = EthAddress.random();
 const PORTAL = EthAddress.random();
 const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
@@ -27,11 +31,17 @@ const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
+// A deposit intent: intentData is the abi-encoded recipient commitment, proofs are empty.
+const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
+const INTENT_PAYLOAD = Buffer.from(encodeIntentPayload(INTENT_DATA, '0x').slice(2), 'hex');
+
 const KNOWN_SIPA: KnownSIPA = {
   registry: REGISTRY,
   sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
-  recipientCommitment: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  implementation: EthAddress.random(),
+  intentHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  intentPayload: INTENT_PAYLOAD,
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: POOL,
@@ -50,6 +60,7 @@ function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSu
     rewardReceiver: undefined,
     minProfit: 0n,
     retryBackoffMs: 30_000,
+    batchSize: 10,
     ...overrides,
   };
 }
@@ -63,15 +74,21 @@ interface FakeClientOpts {
   rollupVersion?: number;
   depositFee?: bigint;
   depositSubsidy?: bigint;
+  blockNumber?: bigint;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
   let balanceReads = 0;
+  let blockNumber = opts.blockNumber ?? 100n;
   const balances = [opts.balance ?? 1_000n, opts.balanceAfter ?? opts.balance ?? 1_000n];
   /** Tokens `balanceOf` was read against, so tests can pin the read to the target's token. */
   const balanceTokens: string[] = [];
   return {
     balanceTokens,
+    setBlockNumber(value: bigint) {
+      blockNumber = value;
+    },
+    getBlockNumber: jest.fn(() => Promise.resolve(blockNumber)),
     readContract: jest.fn((args: { functionName: string; address: string }) => {
       if (args.functionName === 'balanceOf') {
         balanceTokens.push(args.address.toLowerCase());
@@ -106,10 +123,16 @@ interface GasPrice {
 
 interface FakeL1TxUtilsOpts {
   sendError?: Error;
-  estimateGas?: bigint | Error;
+  estimateGas?: bigint | Error | Promise<bigint>;
   gasPrice?: GasPrice;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
+  /** Per-send terminal outcomes. */
+  outcomes?: Array<'success' | 'reverted' | 'timeout'>;
+  /** Per-send monitor results. These let a test keep a batch active. */
+  settled?: Promise<TransactionReceipt>[];
+  /** Per-send gates that delay RPC acceptance. */
+  sendDelays?: Promise<void>[];
 }
 
 function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
@@ -119,11 +142,12 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
   const gasPrice = opts.gasPrice ?? { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
 
   const sendTransactionWithGasPrice = jest.fn(
-    (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
+    async (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
       if (opts.sendError) {
-        return Promise.reject(opts.sendError);
+        throw opts.sendError;
       }
       const id = nextId++;
+      await opts.sendDelays?.[id];
       const nonce = nextNonce++;
       const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
       const state: L1TxState = {
@@ -141,14 +165,15 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
         blobInputs: undefined,
       };
       states.push(state);
-      const outcome = opts.outcome ?? 'success';
+      const outcome = opts.outcomes?.[id] ?? opts.outcome ?? 'success';
       const settled =
-        outcome === 'timeout'
+        opts.settled?.[id] ??
+        (outcome === 'timeout'
           ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${nonce} expired without a receipt`))
-          : Promise.resolve({ status: outcome } as unknown as TransactionReceipt);
-      // Pre-handled branch, like the real QueuedL1TxUtils provides.
+          : Promise.resolve({ status: outcome } as unknown as TransactionReceipt));
+      // Pre-handled branch, like the real RelayerL1TxUtils provides.
       settled.catch(() => undefined);
-      return Promise.resolve({ txHash, state, settled });
+      return { txHash, state, settled };
     },
   );
 
@@ -156,20 +181,52 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
     if (opts.estimateGas instanceof Error) {
       return Promise.reject(opts.estimateGas);
     }
-    return Promise.resolve(typeof opts.estimateGas === 'bigint' ? opts.estimateGas : 100_000n);
+    return Promise.resolve(opts.estimateGas ?? 100_000n);
   });
 
   const getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
-
   const l1TxUtils = {
     sendTransaction: sendTransactionWithGasPrice,
     sendTransactionWithGasPrice,
     estimateGas,
     getGasPrice,
     getSenderAddress: () => SENDER,
-  } as unknown as QueuedL1TxUtils;
+  } as unknown as RelayerL1TxUtils;
 
-  return { l1TxUtils, sendTransaction: sendTransactionWithGasPrice, states };
+  return {
+    l1TxUtils,
+    sendTransaction: sendTransactionWithGasPrice,
+    estimateGas,
+    states,
+  };
+}
+
+function createDeferred<T>() {
+  let resolve: (value: T) => void;
+  const promise = new Promise<T>(res => {
+    resolve = res;
+  });
+  return { promise, resolve: resolve! };
+}
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (condition()) {
+      return;
+    }
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error('Condition was not met');
+}
+
+async function waitForAsync(condition: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await condition()) {
+      return;
+    }
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error('Condition was not met');
 }
 
 function fakeResolver(inScope = true) {
@@ -202,7 +259,7 @@ function makeSubmitter(
     l1TxUtils: l1.l1TxUtils,
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
-    registry: REGISTRY,
+    sipaFactory: SIPA_FACTORY,
     portal: PORTAL,
     portalToken: TOKEN,
     depositSubsidyManager: SUBSIDY_MANAGER,
@@ -379,6 +436,34 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('drops a sweep after the portal reports the FPC funding cut floor', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const simulationError = new Error('execution reverted') as Error & { cause: unknown };
+      simulationError.cause = { data: { errorName: 'OxidePortal__AmountNotAboveFpcFundingCut' } };
+      const l1 = fakeL1TxUtils({ estimateGas: simulationError });
+
+      const summary = await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(summary.deferred).toBe(0);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('defers when an undecoded simulation message names a deposit-floor error', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: Pool__DepositBelowFee') });
+
+      const summary = await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(summary.deleted).toBe(0);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
   it('defers a target whose pool no longer pins the expected rollup version', async () => {
     await withStore(async store => {
       await seedTarget(store);
@@ -501,9 +586,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('submits every due target in one pass', async () => {
-    // The fake resolves each send at broadcast; the real QueuedL1TxUtils serializes the broadcasts so the second
-    // one waits until the first tx is terminal, but the submitter itself fires every due target in one runOnce.
+  it('submits no more than batchSize targets in one batch', async () => {
     await withStore(async store => {
       const other = EthAddress.random();
       await store.upsertKnownSIPA(KNOWN_SIPA);
@@ -512,11 +595,227 @@ describe('DepositSweepSubmitter', () => {
       await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
       const l1 = fakeL1TxUtils();
 
-      const summary = await makeSubmitter(store, { l1 }).runOnce();
+      const config = { ...makeConfig(), batchSize: 1 } as DepositSubmissionConfig;
+      const summary = await makeSubmitter(store, { l1, config }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      expect(l1.states.map(s => s.nonce)).toEqual([0]);
+      expect(await store.listPendingSIPASweeps({ dueAt: new Date(NOW.getTime() + 1) })).toHaveLength(1);
+    });
+  });
+
+  it('fills invalid candidate slots with later valid targets', async () => {
+    await withStore(async store => {
+      const invalid = EthAddress.fromString('0x0000000000000000000000000000000000000001');
+      const validA = EthAddress.fromString('0x0000000000000000000000000000000000000002');
+      const validB = EthAddress.fromString('0x0000000000000000000000000000000000000003');
+      const invalidPool = EthAddress.random();
+      await store.upsertKnownSIPA({
+        ...KNOWN_SIPA,
+        l2LogId: '5:0xtx:0',
+        sipa: invalid,
+        depositPool: invalidPool,
+      });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: validA });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: validB });
+      await store.upsertPendingSIPASweep({ sipa: invalid, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: validA, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: validB, token: TOKEN });
+      const l1 = fakeL1TxUtils();
+      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
+      const resolver = {
+        inScopePools: jest.fn(() =>
+          Promise.resolve({
+            match: (pool: EthAddress) => ({ inScope: !pool.equals(invalidPool) }),
+          }),
+        ),
+      } as unknown as ResolverRegistryReader;
+
+      const summary = await makeSubmitter(store, { l1, config, resolver }).runOnce();
 
       expect(summary.submitted).toBe(2);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
-      expect(l1.states.map(s => s.nonce)).toEqual([0, 1]);
+    });
+  });
+
+  it('does not interleave another sender transaction inside a prepared deposit batch', async () => {
+    await withStore(async store => {
+      const first = EthAddress.fromString('0x0000000000000000000000000000000000000001');
+      const second = EthAddress.fromString('0x0000000000000000000000000000000000000002');
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: first });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: second });
+      await store.upsertPendingSIPASweep({ sipa: first, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: second, token: TOKEN });
+      const secondEstimate = createDeferred<bigint>();
+      const l1 = fakeL1TxUtils();
+      l1.estimateGas.mockReset();
+      l1.estimateGas.mockResolvedValueOnce(100_000n).mockReturnValueOnce(secondEstimate.promise);
+      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, { l1, config });
+
+      const batch = submitter.runOnce();
+      await waitFor(() => l1.estimateGas.mock.calls.length === 2);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      const interloper = l1.l1TxUtils.sendTransactionWithGasPrice(
+        { to: '0x00000000000000000000000000000000000000ff', data: '0x' },
+        { gasLimit: 21_000n },
+        { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
+      );
+      secondEstimate.resolve(100_000n);
+      await Promise.all([batch, interloper]);
+
+      const destinations = l1.sendTransaction.mock.calls.map(call => call[0].to?.toLowerCase());
+      const depositIndices = destinations
+        .map((destination, index) => (destination === MULTICALL3.toLowerCase() ? index : undefined))
+        .filter((index): index is number => index !== undefined);
+      expect(depositIndices).toHaveLength(2);
+      expect(depositIndices[1] - depositIndices[0]).toBe(1);
+    });
+  });
+
+  it('returns after broadcasting while transaction monitors remain pending', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const receipt = createDeferred<TransactionReceipt>();
+      const l1 = fakeL1TxUtils({ settled: [receipt.promise] });
+      const config = { ...makeConfig(), batchSize: 1 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, { l1, config });
+      let completed = false;
+
+      const run = submitter.runOnce().then(() => {
+        completed = true;
+      });
+      await waitFor(() => l1.sendTransaction.mock.calls.length === 1);
+
+      try {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(completed).toBe(true);
+      } finally {
+        receipt.resolve({ status: 'success' } as TransactionReceipt);
+        await run;
+        await waitForAsync(async () => (await store.getPendingSIPASweep(SWEEP_TARGET))?.lastCheckedAt !== undefined);
+      }
+    });
+  });
+
+  it('reports background monitor outcomes in the next run summary', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const receipt = createDeferred<TransactionReceipt>();
+      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n });
+      const l1 = fakeL1TxUtils({ settled: [receipt.promise] });
+      const submitter = makeSubmitter(store, { client, l1, config: makeConfig({ batchSize: 1 }) });
+
+      const first = await submitter.runOnce();
+      expect(first).toMatchObject({ submitted: 1, confirmed: 0, deleted: 0 });
+      receipt.resolve({ status: 'success' } as TransactionReceipt);
+      await waitForAsync(async () => (await store.getPendingSIPASweep(SWEEP_TARGET)) === undefined);
+
+      const second = await submitter.runOnce();
+
+      expect(first).toMatchObject({ submitted: 1, confirmed: 0, deleted: 0 });
+      expect(second).toMatchObject({ submitted: 0, confirmed: 1, deleted: 1 });
+    });
+  });
+
+  it('limits nonce-dropped retries and newly collected targets to one batchSize', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtils({ outcomes: ['timeout', 'success', 'success'] });
+      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, { l1, config });
+
+      await submitter.runOnce();
+
+      const other = EthAddress.random();
+      const third = EthAddress.random();
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: third });
+      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: third, token: TOKEN });
+
+      await submitter.runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(3);
+      expect(l1.states.map(s => s.nonce)).toEqual([0, 1, 2]);
+      expect(await store.listPendingSIPASweeps({ dueAt: new Date(NOW.getTime() + 1) })).toHaveLength(1);
+    });
+  });
+
+  it('drops a nonce-dropped target that is swept before the next batch', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n });
+      const l1 = fakeL1TxUtils({ outcomes: ['timeout', 'success'] });
+      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, { client, l1, config });
+
+      await submitter.runOnce();
+      await submitter.runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      expect(await store.getPendingSIPASweep(SWEEP_TARGET)).toBeUndefined();
+    });
+  });
+
+  it('defers a nonce-dropped target that becomes unprofitable before the next batch', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      let usdPerWei = 1n;
+      const priceOracle = {
+        weiToUSD: (wei: bigint) => Promise.resolve(wei * usdPerWei),
+      } as unknown as ChainlinkPriceOracle;
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtils({ outcomes: ['timeout'] });
+      const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, {
+        client,
+        l1,
+        config,
+        allowUnprofitable: false,
+        priceOracle,
+      });
+
+      await submitter.runOnce();
+      usdPerWei = 3n;
+      await submitter.runOnce();
+
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('unprofitable');
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('revalidates and retries a reverted target that remains available', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtils({ outcomes: ['reverted', 'success'] });
+      const config = { ...makeConfig(), batchSize: 1 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, { l1, config });
+
+      await submitter.runOnce();
+      await submitter.runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
+      expect(await store.getPendingSIPASweep(SWEEP_TARGET)).toBeDefined();
+    });
+  });
+
+  it('drops a reverted target only after revalidation shows that it is already done', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n });
+      const l1 = fakeL1TxUtils({ outcome: 'reverted' });
+      const config = { ...makeConfig(), batchSize: 1 } as DepositSubmissionConfig;
+      const submitter = makeSubmitter(store, { client, l1, config });
+
+      await submitter.runOnce();
+      await submitter.runOnce();
+
+      expect(client.balanceTokens).toHaveLength(2);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      expect(await store.getPendingSIPASweep(SWEEP_TARGET)).toBeUndefined();
     });
   });
 

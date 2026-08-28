@@ -13,10 +13,12 @@
     "./event-store": "./dest/event_store.js",
     "./cursor": "./dest/cursor.js",
     "./ingester": "./dest/ingester.js",
+    "./sanctions": "./dest/sanctions/index.js",
     "./*": "./dest/*"
   },
   "dependencies": {
     "@aztec/foundation": "5.2.0",
+    "fast-xml-parser": "^5.3.4",
     "sqlite": "^5.1.1",
     "sqlite3": "^5.1.7",
     "viem": "npm:@aztec/viem@2.38.2"
