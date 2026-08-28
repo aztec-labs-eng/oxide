@@ -35,9 +35,9 @@ transfer into it, so an index with no funder for it is missing evidence, not pro
 the record waits. Startup fails while the list cannot be fetched, and a failed refresh exits so the service supervisor can
 restart it.
 
-A screen that repeats `transfer index holds no funder` means the index lost the blocks that funded the SIPA
-(a wiped data dir, or a longer outage than the retention window); refill it by moving `last_scanned_block` back to a
-block below the funding transfer, which makes the next poll re-ingest that range.
+A screen that repeats `cannot have its funders screened` (the `unscreenable` broadcast outcome in telemetry) means the
+index lost the blocks that funded the SIPA (a wiped data dir, or a longer outage than the retention window); refill it by
+moving `last_scanned_block` back to a block below the funding transfer, which makes the next poll re-ingest that range.
 
 The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503)
 rather than admitted unchecked. Gateway instances also refuse to resolve unless the shared store holds a watcher

@@ -5,12 +5,13 @@ import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
-import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
+import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
+import type { ResolverTelemetry } from './resolver_telemetry.js';
 import { SECONDS_PER_DAY } from './day.js';
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
@@ -123,6 +124,7 @@ describe('SIPAWatcher', () => {
     transferIngester: TransferIngester;
     txStatus?: (txHash: TxHash) => Promise<TxStatus>;
     sipaScreener?: SipaScreener;
+    telemetry?: ResolverTelemetry;
     now?: () => Date;
   }) =>
     new SIPAWatcher({
@@ -134,6 +136,7 @@ describe('SIPAWatcher', () => {
       transferIngester: opts.transferIngester,
       getTxStatus: opts.txStatus ?? pending,
       sipaScreener: opts.sipaScreener ?? clean,
+      telemetry: opts.telemetry,
       now: opts.now ?? (() => NOW),
       log: createLogger('test'),
     });
@@ -227,6 +230,32 @@ describe('SIPAWatcher', () => {
 
     await w.pollOnce();
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
+  });
+
+  it('reports an unscreenable SIPA with its own outcome and keeps it funded', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const broadcastOutcome = jest.fn();
+    const telemetry = {
+      broadcastOutcome,
+      scanLag: jest.fn(),
+      watcherPolled: jest.fn(),
+      sipasFunded: jest.fn(),
+      sipasExpired: jest.fn(),
+    } as unknown as ResolverTelemetry;
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+      sipaScreener: { isSanctioned: () => Promise.reject(new UnscreenableSipaError(SIPA_A, 'no funder')) },
+      telemetry,
+    }).pollOnce();
+
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.FUNDED);
+    expect(broadcaster.broadcasted).toEqual([]);
+    expect(broadcastOutcome).toHaveBeenCalledWith('unscreenable');
   });
 
   it('records the heartbeat from a completed scan even when every broadcast fails', async () => {

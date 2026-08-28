@@ -5,7 +5,7 @@ import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
-import type { SipaScreener } from '@oxide/watcher-lib/sanctions';
+import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import type { PublicClient } from 'viem';
 
@@ -158,8 +158,15 @@ export class SIPAWatcher {
         await store.flipToBroadcasted(record.sipa, broadcastTxHash);
         telemetry?.broadcastOutcome('sent');
       } catch (err) {
-        telemetry?.broadcastOutcome('failed');
-        log.error(`processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+        // An unscreenable SIPA means the index has no funder for it: an operator must refill the index (see the
+        // README), so it gets its own outcome for an alarm rather than blending into transient failures.
+        if (err instanceof UnscreenableSipaError) {
+          telemetry?.broadcastOutcome('unscreenable');
+          log.error(`${err.message}; will retry every poll until the index holds its funders`);
+        } else {
+          telemetry?.broadcastOutcome('failed');
+          log.error(`processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+        }
       }
     }
   }

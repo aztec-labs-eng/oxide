@@ -126,9 +126,10 @@ export const RESOLVER_OUTCOME = defineAttribute({
 
 export const RESOLVER_BROADCAST_OUTCOME = defineAttribute({
   name: 'oxide.resolver.broadcast_outcome',
-  description: 'Outcome of one attempt to process a funded SIPA: a broadcast on L2, or a sanctions block.',
+  description:
+    'Outcome of one attempt to process a funded SIPA: a broadcast on L2, a sanctions block, or a screen that cannot complete.',
   valueType: 'string',
-  allowedValues: ['sent', 'failed', 'dropped', 'blocked'] as const,
+  allowedValues: ['sent', 'failed', 'dropped', 'blocked', 'unscreenable'] as const,
   privacy: 'A fixed operational enum; SIPA addresses and tx hashes are excluded.',
 });
 
