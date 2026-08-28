@@ -12,8 +12,6 @@ export interface ScanFundersInRangeOptions {
   toBlock: bigint;
   /** Max blocks per `eth_getLogs` call. */
   blocksPerQuery: bigint;
-  /** Max blocks the whole scan may cover. A wider range is a caller bug and is rejected before any RPC. */
-  maxBlocks: bigint;
 }
 
 /** Distinct senders of every positive-value Transfer of `tokens` into `sipa` within `[fromBlock, toBlock]`. */
@@ -24,13 +22,9 @@ export async function scanFundersInRange({
   fromBlock,
   toBlock,
   blocksPerQuery,
-  maxBlocks,
 }: ScanFundersInRangeOptions): Promise<EthAddress[]> {
   if (blocksPerQuery <= 0n) {
     throw new Error('blocks per query must be positive');
-  }
-  if (toBlock - fromBlock >= maxBlocks) {
-    throw new Error(`block range ${fromBlock}-${toBlock} exceeds the ${maxBlocks} block scan limit`);
   }
   if (tokens.length === 0 || fromBlock > toBlock) {
     return [];

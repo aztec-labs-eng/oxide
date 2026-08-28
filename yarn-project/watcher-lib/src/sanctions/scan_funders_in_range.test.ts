@@ -30,7 +30,7 @@ function fakeClient(logs: TransferLog[] = [], rpcBlockLimit?: bigint) {
 function find(
   client: PublicClient,
   tokens = [TOKEN_A],
-  range = { fromBlock: 1n, toBlock: 10n, blocksPerQuery: 5n, maxBlocks: 1_000n },
+  range = { fromBlock: 1n, toBlock: 10n, blocksPerQuery: 5n },
 ) {
   return scanFundersInRange({ client, tokens, sipa: SIPA, ...range });
 }
@@ -65,23 +65,14 @@ describe('scanFundersInRange', () => {
   it('keeps every RPC request within the configured blocks per query', async () => {
     const { client, getLogs } = fakeClient([transferLog(FUNDER_A, 1n, 13n)], 5n);
 
-    await expect(
-      find(client, [TOKEN_A], { fromBlock: 3n, toBlock: 13n, blocksPerQuery: 5n, maxBlocks: 1_000n }),
-    ).resolves.toEqual([FUNDER_A]);
+    await expect(find(client, [TOKEN_A], { fromBlock: 3n, toBlock: 13n, blocksPerQuery: 5n })).resolves.toEqual([
+      FUNDER_A,
+    ]);
     expect(getLogs.mock.calls.map(([options]) => [options.fromBlock, options.toBlock])).toEqual([
       [3n, 7n],
       [8n, 12n],
       [13n, 13n],
     ]);
-  });
-
-  it('refuses a range wider than maxBlocks before issuing any query', async () => {
-    const { client, getLogs } = fakeClient();
-
-    await expect(
-      find(client, [TOKEN_A], { fromBlock: 0n, toBlock: 500n, blocksPerQuery: 5n, maxBlocks: 100n }),
-    ).rejects.toThrow('block range 0-500 exceeds the 100 block scan limit');
-    expect(getLogs).not.toHaveBeenCalled();
   });
 
   it('does not issue an unscoped query when no tokens are watched', async () => {
@@ -92,9 +83,9 @@ describe('scanFundersInRange', () => {
 
   it('rejects a non-positive blocks per query', async () => {
     const { client, getLogs } = fakeClient();
-    await expect(
-      find(client, [TOKEN_A], { fromBlock: 1n, toBlock: 2n, blocksPerQuery: 0n, maxBlocks: 1_000n }),
-    ).rejects.toThrow('blocks per query must be positive');
+    await expect(find(client, [TOKEN_A], { fromBlock: 1n, toBlock: 2n, blocksPerQuery: 0n })).rejects.toThrow(
+      'blocks per query must be positive',
+    );
     expect(getLogs).not.toHaveBeenCalled();
   });
 
