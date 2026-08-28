@@ -14,11 +14,6 @@ import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 
-export interface StartWithdrawalProcessorOptions {
-  /** Test-only seam for running against an in-process enclave signer. */
-  teeSigner?: TeeSigner;
-}
-
 /** Start the Atlatl withdrawal processor for the configured portal and enclave. */
 export async function startWithdrawalProcessor(
   config: RunConfig,
@@ -29,7 +24,7 @@ export async function startWithdrawalProcessor(
   node: AztecNode,
   priceOracle: ChainlinkPriceOracle,
   telemetry?: RelayerTelemetry,
-  opts: StartWithdrawalProcessorOptions = {},
+  teeSigner?: TeeSigner,
 ): Promise<OxideTippedWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
@@ -43,7 +38,7 @@ export async function startWithdrawalProcessor(
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
-  const teeSigner = opts.teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
+  const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
   // it exists, so this only applies on a brand-new state database.
@@ -55,7 +50,7 @@ export async function startWithdrawalProcessor(
     portalAddress: publicConfig.portal,
     subsidyManagerAddress: subsidyManager,
     operationExecutor: publicConfig.operationExecutor,
-    teeSigner,
+    teeSigner: signer,
     l1TxUtils,
     l1SubmissionBatcher,
     priceOracle,

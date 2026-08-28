@@ -41,7 +41,6 @@ import { startWithdrawalProcessor } from './withdrawals/index.js';
  */
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
-  /** Test-only seam for running against an in-process enclave signer. */
   teeSigner?: TeeSigner;
 }
 
@@ -177,7 +176,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
             node,
             priceOracle,
             telemetry,
-            { teeSigner: opts.teeSigner },
+            opts.teeSigner,
           )
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {

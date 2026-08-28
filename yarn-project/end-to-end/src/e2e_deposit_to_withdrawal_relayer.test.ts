@@ -34,7 +34,7 @@ const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 const PROCESSOR_TIP = 10n ** 17n;
-const PROVER_TIP = 0n;
+const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_FULL_FLOW_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const ENCLAVE_URL = 'http://enclave.local.invalid';
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -58,7 +58,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
       const { l1Client, rollupVersion } = deployL1ContractsValues;
       const readL1RpcUrl = getL1RpcUrl(rollupSetup);
       const chainId = BigInt(l1Client.chain.id);
-      const relayerPrivateKeyEnvVar = 'OXIDE_E2E_FULL_FLOW_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(7);
       const relayerAccount = privateKeyToAccount(relayerPrivateKey);
 
@@ -115,7 +114,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             readL1RpcUrl,
             flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
             modes: ['deposits', 'withdrawals'],
-            signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
+            signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
             resolverScope: 'allowlist',
             resolverAllowlist: [depositPeriphery.resolverOperator],
             workerId: 'e2e-full-flow-deposit-relayer',
@@ -124,16 +123,12 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             disableSubmission: false,
             allowUnprofitable: true,
             depositSubmission: {
-              depositSubsidyManager,
               minProfit: 0n,
               retryBackoffMs: 0,
               batchSize: 10,
             },
-            withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress,
           },
-          runOptions: {
-            teeSigner: portal.signer,
-          },
+          teeSigner: portal.signer,
         });
         const runningRelayer = relayer;
 
@@ -226,25 +221,23 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         const processorBalanceBefore = await portal.getPublicTokenBalance(
           EthAddress.fromString(relayerAccount.address),
         );
-        const netWithdrawalAmount = sweep.amount - PROCESSOR_TIP - PROVER_TIP;
+        const netWithdrawalAmount = sweep.amount - PROCESSOR_TIP;
 
-        const initiation = await portal.withdraw(recipient, BOB_L1_RECIPIENT, sweep.amount, PROCESSOR_TIP, PROVER_TIP);
+        const initiation = await portal.withdraw(recipient, BOB_L1_RECIPIENT, sweep.amount, PROCESSOR_TIP);
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-        await retryUntil(
+        const recipientBalanceAfter = await retryUntil(
           async () => {
             runningRelayer.assertHealthy();
             const balance = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-            return balance > recipientBalanceBefore ? true : undefined;
+            return balance > recipientBalanceBefore ? balance : undefined;
           },
           'withdrawal finalized through Atlatl processor',
           120,
           1,
         );
 
-        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - recipientBalanceBefore).toBe(
-          netWithdrawalAmount,
-        );
+        expect(recipientBalanceAfter - recipientBalanceBefore).toBe(netWithdrawalAmount);
         expect(
           (await portal.getPublicTokenBalance(EthAddress.fromString(relayerAccount.address))) - processorBalanceBefore,
         ).toBe(PROCESSOR_TIP);
@@ -274,7 +267,7 @@ async function storeDepositFromSweep(
         await portal.storeDeposit(args.recipient, args.amount, args.sharedSecretSalt, args.inboxIndex);
         return true;
       } catch (err) {
-        if (!errMessage(err).includes('No L1 to L2 message found')) {
+        if (!(err instanceof Error ? err.message : String(err)).includes('No L1 to L2 message found')) {
           throw err;
         }
         await rollupSetup.advanceL2Block();
@@ -285,8 +278,4 @@ async function storeDepositFromSweep(
     120,
     1,
   );
-}
-
-function errMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
