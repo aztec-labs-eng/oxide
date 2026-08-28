@@ -4,7 +4,7 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
-import { type SweepEvent, TestERC20Abi, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
+import { type SweepEvent, TestERC20Abi, getSipaSweeps, readLatestResolver, resolveName } from '@oxide/l1-contracts';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
@@ -56,7 +56,7 @@ async function main() {
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
   console.log(`Resolving ${name} via CCIP-Read on AccountRegistry ${registry}...`);
-  const sipa = await resolveName(l1Public, registry, name);
+  const sipa = await resolveName(l1Public, await readLatestResolver(l1Public, registry), name);
   console.log(`  → deposit address (SIPA): ${sipa}`);
 
   // Snapshot the L1 tip so we only match the Sweep this deposit causes.

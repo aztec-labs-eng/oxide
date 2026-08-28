@@ -22,7 +22,11 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 YARN_NM="$ROOT/yarn-project/node_modules"
 
-# Prefer aztec-nargo (Aztec toolchain); fall back to plain nargo for pure-noir circuits.
+# The aztec-up toolchain release this repo builds with.
+AZTEC_TOOLCHAIN_VERSION="5.2.0"
+
+# Prefer aztec-nargo (Aztec toolchain); fall back to plain nargo for pure-noir circuits. require_nargo gates
+# whichever binary wins on the pinned toolchain release.
 NARGO="${NARGO:-$(command -v aztec-nargo || command -v nargo || true)}"
 # bb comes from yarn-project's @aztec/bb.js so write_vk here and write_solidity_verifier in
 # l1-contracts use the same version; fall back to a bb on PATH.
@@ -32,7 +36,18 @@ BB="${BB:-$([ -x "$YARN_NM/.bin/bb" ] && echo "$YARN_NM/.bin/bb" || command -v b
 AZTEC_CLI="$YARN_NM/@aztec/aztec/dest/bin/index.js"
 AZTEC_BIN="${AZTEC:-$(command -v aztec || true)}"
 
-require_nargo() { test -x "$NARGO" || { echo "aztec-nargo/nargo not found on PATH (install via 'aztec-up') or set NARGO=" >&2; exit 1; }; }
+require_nargo() {
+  test -x "$NARGO" || { echo "aztec-nargo/nargo not found on PATH (install via 'aztec-up') or set NARGO=" >&2; exit 1; }
+  # The compiled bytecode — and so every on-chain contract class id — follows the toolchain release, so a
+  # drifted toolchain must fail here and never produce artifacts.
+  local real_nargo
+  real_nargo="$(readlink -f "$NARGO")"
+  if [[ "$real_nargo" != *"/.aztec/versions/${AZTEC_TOOLCHAIN_VERSION}/"* ]]; then
+    echo "aztec toolchain mismatch: $NARGO -> $real_nargo is not release ${AZTEC_TOOLCHAIN_VERSION}." >&2
+    echo "Fix: aztec-up install ${AZTEC_TOOLCHAIN_VERSION} && aztec-up use ${AZTEC_TOOLCHAIN_VERSION}" >&2
+    exit 1
+  fi
+}
 require_bb() { test -x "$BB" || { echo "bb not found; run 'yarn install' in yarn-project/ (for @aztec/bb.js) or set BB=" >&2; exit 1; }; }
 require_aztec() { [ -f "$AZTEC_CLI" ] || [ -x "$AZTEC_BIN" ] || { echo "aztec CLI not found; run 'yarn install' in yarn-project/ (for @aztec/aztec), install via 'aztec-up', or set AZTEC=" >&2; exit 1; }; }
 
@@ -43,6 +58,7 @@ pkg_type() { sed -n 's/^[[:space:]]*type[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\
 # env when we drive the pinned node_modules CLI; the PATH `aztec` binary uses its own toolchain.
 build_contract() {
   local name="$1"
+  require_nargo
   require_aztec
   echo "==> aztec compile $name (contract)"
   (

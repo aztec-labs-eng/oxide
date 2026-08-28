@@ -7,8 +7,8 @@ import type { StepOpts } from '../cli_args.js';
 
 /**
  * Assemble the published `shared` block from env SSM: deployment env contracts, shared L1 handles (chain id,
- * token, certManager, nitroValidator), and the ENS + service endpoints. Linked-lib addresses fall
- * back to the zero address on deployment envs deployed before they were captured; ENS/URL fields are empty
+ * token, certManager, nitroValidator), and the ENS + service endpoints. The ZKTranscriptLib linked-lib address
+ * falls back to the zero address on deployment envs deployed before it was captured; ENS/URL fields are empty
  * until provisioned.
  */
 async function buildSharedConfig(state: DeploymentEnvState): Promise<SharedConfig> {
@@ -36,7 +36,8 @@ async function buildSharedConfig(state: DeploymentEnvState): Promise<SharedConfi
     resolverProofVerifier: contracts.resolverProofVerifier,
     depositFeeStore: contracts.depositFeeStore,
     entryPoint: contracts.entryPoint,
-    sipaFactory: contracts.sipaFactory ?? ZERO_ADDRESS,
+    sipaFactory: contracts.sipaFactory,
+    sipaResolver: contracts.sipaResolver,
     zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
     token,
     certManager,

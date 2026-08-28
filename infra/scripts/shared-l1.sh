@@ -109,6 +109,7 @@ TFVARS="$INFRA_DIR/bootstrap/deployment-envs/${DEPLOYMENT_ENV_NAME}.tfvars"
 # Pull a scalar out of the tfvars file (handles `key = "value"`).
 tfvar() {
   grep -E "^[[:space:]]*$1[[:space:]]*=" "$TFVARS" | head -1 \
+    | sed -E "s/[[:space:]]+#.*\$//" \
     | sed -E "s/^[^=]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*\$/\1/"
 }
 

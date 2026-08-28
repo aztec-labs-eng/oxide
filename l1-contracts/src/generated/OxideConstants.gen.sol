@@ -23,7 +23,7 @@ library OxideConstants {
   uint256 internal constant PORTAL_CONSTANT_SECRET = 0;
   bytes32 internal constant PORTAL_CONSTANT_SECRET_HASH = bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
   uint128 internal constant TX_AMOUNT_CAP = 0x8c06536eadf1fc0000;
-  uint32 internal constant CHEAPEST_SIPA_SWEEP_GAS = 161000;
+  uint32 internal constant CHEAPEST_SIPA_SWEEP_GAS = 174000;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;
   uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 18;
   uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
@@ -33,7 +33,6 @@ library OxideConstants {
   bytes32 internal constant TEE_METADATA_DA_TAG = bytes32(0x00453ff5b333f498780c42037544b6a0a4561886207890e10106952b2b868ac9);
   bytes32 internal constant TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG = bytes32(0x00cb3d7f234efeab2a65548e05b7f10c29a4f8896cc19f8699382c673308a059);
   bytes32 internal constant WITHDRAWAL_PUBLISHING_TAG = bytes32(0x0085e74767b01d55b2716ec36164e11a5bda3d9085c63c7058bd61057040517f);
-  bytes32 internal constant SIPA_BROADCAST_TAG = bytes32(0x0007a8d140a8f0d00558b1c437d3bbca03eae9d3aab7f55bde1e5e6c18e369e7);
   bytes32 internal constant DOM_SEP__STEALTH_K = bytes32(0x008b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3);
   uint32 internal constant MAX_NONCE = 1000000;
   uint128 internal constant K1_N_HI = 0xfffffffffffffffffffffffffffffffe;
@@ -45,4 +44,6 @@ library OxideConstants {
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_32K = 1058;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_64K = 2115;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_128K = 4229;
+  uint32 internal constant SIPA_INTENT_BROADCAST_METADATA_FIELDS = 6;
+  uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS = 40;
 }

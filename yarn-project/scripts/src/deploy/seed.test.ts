@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import type { SeedArgs } from './cli_args.js';
-import { validateFpcBeneficiary, validateRelayerKey, validateSeedInputs } from './seed.js';
+import { validateClaimFpcInputs, validateRelayerKey, validateSeedInputs } from './seed.js';
 
 function args(overrides: Partial<SeedArgs>): SeedArgs {
   return { version: 'v4', plan: false, force: false, ...overrides };
@@ -61,17 +61,22 @@ describe('validateRelayerKey', () => {
   });
 });
 
-describe('validateFpcBeneficiary', () => {
-  it('is a no-op without --fpc-beneficiary', () => {
-    expect(validateFpcBeneficiary(args({}))).toBeUndefined();
+describe('validateClaimFpcInputs', () => {
+  const full = { claimFpcClassId: '0x01', claimFpcPasswordHash: '0x02', claimFpcSalt: '0x03' };
+
+  it('is a no-op without any --claim-fpc-* flag', () => {
+    expect(validateClaimFpcInputs(args({}))).toBeUndefined();
   });
 
-  it('accepts a bytes32 value', () => {
-    const value = `0x${'11'.repeat(32)}`;
-    expect(validateFpcBeneficiary(args({ fpcBeneficiary: value }))).toBe(value);
+  it('accepts the three hex field elements', () => {
+    expect(validateClaimFpcInputs(args(full))).toEqual({ classId: '0x01', passwordHash: '0x02', salt: '0x03' });
   });
 
-  it('rejects a malformed value', () => {
-    expect(() => validateFpcBeneficiary(args({ fpcBeneficiary: '0x1234' }))).toThrow(/bytes32/);
+  it('rejects a partial set', () => {
+    expect(() => validateClaimFpcInputs(args({ claimFpcSalt: '0x03' }))).toThrow(/together/);
+  });
+
+  it('rejects a non-hex value', () => {
+    expect(() => validateClaimFpcInputs(args({ ...full, claimFpcSalt: '3' }))).toThrow(/hex/);
   });
 });

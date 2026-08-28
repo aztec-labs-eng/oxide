@@ -5,13 +5,21 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
-import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
+import {
+  encodeDepositIntentData,
+  getSipaSweeps,
+  getUser,
+  predictAccountAddressLocally,
+  predictSIPA,
+  readDepositSIPAImplementation,
+  readResolverOperator,
+} from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import { type Address, type Hex, createPublicClient, http } from 'viem';
+import { type Address, type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { deriveBootstrapKey, deriveUserKey } from './account_keys.js';
 
@@ -36,21 +44,22 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const registry = env.accountRegistryAddress();
+  const sipaFactory = env.sipaFactoryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the AccountRegistry
-  // record is keyed by it. A zero resolver means no record, so the account holds no SIPA deposits.
+  // record is keyed by it. A zero resolver operator means no record, so the account holds no SIPA deposits.
   const bootstrap = deriveBootstrapKey(secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
   const user = await getUser(publicClient, registry, l1Account);
-  if (/^0x0+$/i.test(user.resolver)) {
+  if (/^0x0+$/i.test(user.resolverOperator)) {
     console.log(`  [sync] ${alias} has no AccountRegistry record; skipping SIPA discovery.`);
     return;
   }
-  const resolver = await readResolver(publicClient, registry, user.resolver);
+  const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
 
   // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's
   // L2 publishing account to discover them. Overridable by env variable, for the cases where the resolver has moved on.
-  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolver.l2Address);
+  const sender = env.resolverL2Address() ?? AztecAddress.fromStringUnsafe(resolverOperator.l2Address);
   await ctx.wallet.registerSender(sender, `resolver:${alias}`).catch(() => {});
 
   const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, env.sipaBroadcasterAddress());
@@ -70,18 +79,22 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = env.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
+  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak.
+  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory);
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
     const recoveryAddress = deriveRecoveryAddress(publicKey, note.sharedSecretSalt);
+    const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,
-      registry,
-      recipientCommitment.toString() as Hex,
+      sipaFactory,
+      implementation,
+      intentHash,
       recoveryAddress.toString() as Address,
       rollupVersion,
-      resolver.depositPool,
-      resolver.depositFeeStore,
+      resolverOperator.oxidePortal,
+      resolverOperator.depositFeeStore,
       note.resweepable,
     );
 

@@ -6,7 +6,7 @@ import { ResolverRegistryReader } from './resolver_registry.js';
 
 interface ResolverEntry {
   url: string;
-  depositPool: string;
+  oxidePortal: string;
   depositFeeStore: string;
 }
 
@@ -15,27 +15,31 @@ type FakeClientOpts = {
   resolverList?: EthAddress[];
 };
 
-function entry(depositPool: EthAddress, depositFeeStore: EthAddress): ResolverEntry {
+function entry(oxidePortal: EthAddress, depositFeeStore: EthAddress): ResolverEntry {
   return {
     url: 'https://resolver.example',
-    depositPool: depositPool.toString(),
+    oxidePortal: oxidePortal.toString(),
     depositFeeStore: depositFeeStore.toString(),
   };
 }
 
 const EMPTY: ResolverEntry = {
   url: '',
-  depositPool: EthAddress.ZERO.toString(),
+  oxidePortal: EthAddress.ZERO.toString(),
   depositFeeStore: EthAddress.ZERO.toString(),
 };
 
 function fakeClient(opts: FakeClientOpts) {
   return {
-    readContract: jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
-      if (functionName === 'getResolvers') {
-        return Promise.resolve((opts.resolverList ?? []).map(r => r.toString()));
-      }
+    readContract: jest.fn(({ args }: { functionName: string; args?: readonly unknown[] }) => {
       return Promise.resolve(opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY);
+    }),
+    getContractEvents: jest.fn(() => {
+      // One ResolverOperatorUpdated log per (re-)registration; duplicates are expected and deduped by the reader.
+      const addresses = (opts.resolverList ?? []).map(r => r.toString());
+      return Promise.resolve(
+        [...addresses, ...addresses].map(address => ({ args: { resolverOperatorAddress: address } })),
+      );
     }),
   } as any;
 }
@@ -82,7 +86,7 @@ describe('ResolverRegistryReader', () => {
     });
   });
 
-  it('all scope reads resolvers from the registry getter', async () => {
+  it('all scope discovers resolvers from ResolverOperatorUpdated events, deduped', async () => {
     const r1 = EthAddress.random();
     const client = fakeClient({
       resolvers: { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) },
@@ -96,7 +100,11 @@ describe('ResolverRegistryReader', () => {
 
     const pools = await reader.inScopePools();
     expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-    expect(client.readContract).toHaveBeenCalledWith(expect.objectContaining({ functionName: 'getResolvers' }));
+    expect(client.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
+    );
+    // The fake emits two logs for r1 (re-registration); the record is still read once.
+    expect(client.readContract).toHaveBeenCalledTimes(1);
   });
 
   it('all scope refreshes the resolver list after the in-memory cache expires', async () => {
@@ -134,15 +142,9 @@ describe('ResolverRegistryReader', () => {
       const pools = await reader.inScopePools();
       expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
       expect(pools.match(poolB, feeStoreB)).toEqual({ inScope: true, resolver: r2.toString().toLowerCase() });
-      expect(getResolversCallCount(client)).toBe(2);
+      expect(client.getContractEvents).toHaveBeenCalledTimes(2);
     } finally {
       nowSpy.mockRestore();
     }
   });
 });
-
-function getResolversCallCount(client: ReturnType<typeof fakeClient>): number {
-  return client.readContract.mock.calls.filter(
-    (mockCall: [{ functionName: string }]) => mockCall[0].functionName === 'getResolvers',
-  ).length;
-}

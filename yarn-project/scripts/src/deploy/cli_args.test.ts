@@ -192,9 +192,19 @@ describe('parseSeedArgs', () => {
       feeJuiceAmount: '100000000000000000000',
     });
   });
-  it('parses --fpc-beneficiary', () => {
-    const value = `0x${'11'.repeat(32)}`;
-    expect(parseSeedArgs(['--version', 'v4', '--fpc-beneficiary', value])).toMatchObject({ fpcBeneficiary: value });
+  it('parses the --claim-fpc-* flags', () => {
+    expect(
+      parseSeedArgs([
+        '--version',
+        'v4',
+        '--claim-fpc-class-id',
+        '0x01',
+        '--claim-fpc-password-hash',
+        '0x02',
+        '--claim-fpc-salt',
+        '0x03',
+      ]),
+    ).toMatchObject({ claimFpcClassId: '0x01', claimFpcPasswordHash: '0x02', claimFpcSalt: '0x03' });
   });
   it('requires --version', () => {
     expect(() => parseSeedArgs(['--aztec-node-url', 'https://n/'])).toThrow(/--version is required/);

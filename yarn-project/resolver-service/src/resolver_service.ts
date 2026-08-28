@@ -1,6 +1,8 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
+import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
@@ -40,9 +42,12 @@ export class ResolverService {
       throw new Error(`${config.mode} mode requires the SIPA broadcaster config and a data dir`);
     }
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
+    const depositSIPAImplementation = EthAddress.fromString(
+      await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString()),
+    );
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(config.dataDir, 'transfers.sqlite3'));
-    const broadcaster = new SipaBroadcaster(config.sipaBroadcaster);
+    const broadcaster = new SipaBroadcaster(config.sipaBroadcaster, depositSIPAImplementation);
     const node = createAztecNodeClient(config.sipaBroadcaster.aztecNodeUrl);
 
     const cursorStore: CursorStore = {

@@ -456,20 +456,77 @@ describe('VersionState FPC beneficiary', () => {
 
   it('round-trips the value', async () => {
     const { st } = newState('v9');
-    await st.writeFpcBeneficiary(value);
+    await st.writeFpcBeneficiary(value, '0x07');
     expect(await st.fpcBeneficiary()).toBe(value);
+    expect(await st.getFpcBeneficiarySalt()).toBe('0x07');
   });
 
-  it('points at the seed command when the value is missing', async () => {
+  it('points at 01-l1 when the value is missing', async () => {
     const { st } = newState('v9');
     expect(await st.getFpcBeneficiary()).toBeUndefined();
-    await expect(st.fpcBeneficiary()).rejects.toThrow(/seed --deployment-env dev --version v9 --fpc-beneficiary/);
+    await expect(st.fpcBeneficiary()).rejects.toThrow(/01-l1 derives it/);
+  });
+
+  it('round-trips the ClaimFPC inputs on the shared scope, hash as a SecureString', async () => {
+    const { st, ssm } = newState('v9');
+    expect(await st.getClaimFpcInputs()).toBeUndefined();
+    await expect(st.claimFpcInputs()).rejects.toThrow(/--claim-fpc-class-id/);
+    const inputs = { classId: '0x01', passwordHash: '0x02', salt: '0x03' };
+    await st.writeClaimFpcInputs(inputs);
+    expect(await st.claimFpcInputs()).toEqual(inputs);
+    expect(ssm.puts.find(p => p.name.endsWith('/claim-fpc/password-hash'))).toMatchObject({ type: 'SecureString' });
+    expect(ssm.puts.find(p => p.name.endsWith('/claim-fpc/class-id'))).toMatchObject({ type: 'String' });
+    expect(ssm.puts.find(p => p.name.endsWith('/claim-fpc/salt'))).toMatchObject({ type: 'String' });
   });
 
   it('rejects a malformed stored value', async () => {
     const { st, ssm } = newState('v9');
     ssm.seed(st.versionParam('fpc-beneficiary'), '0xdead');
     await expect(st.getFpcBeneficiary()).rejects.toThrow(/bytes32/);
+  });
+});
+
+describe('VersionState FPC beneficiary burn log', () => {
+  const value = `0x${'11'.repeat(32)}`;
+  const rec = { beneficiary: value, portal: '0xp1', fpcFunder: '0xf1', version: 'v9' };
+
+  it('is empty before the first 01-l1', async () => {
+    const { st } = newState('v9');
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([]);
+  });
+
+  it('round-trips a burn including the eligibility constants', async () => {
+    const { st } = newState('v9');
+    await st.recordFpcBeneficiaryBurn({ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' });
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' }]);
+  });
+
+  it('is env-scoped, so a teardown of the version params cannot clear it', async () => {
+    const { st, ssm } = newState('v9');
+    await st.recordFpcBeneficiaryBurn(rec);
+    expect(ssm.puts.map(p => p.name)).toContain(st.sharedParam('fpc-beneficiary-burns'));
+    await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
+    expect(await st.getFpcBeneficiaryBurns()).toHaveLength(1);
+  });
+
+  it('is idempotent on (beneficiary, portal)', async () => {
+    const { st } = newState('v9');
+    await st.recordFpcBeneficiaryBurn(rec);
+    await st.recordFpcBeneficiaryBurn({ ...rec, beneficiary: value.toUpperCase().replace('0X', '0x') });
+    expect(await st.getFpcBeneficiaryBurns()).toHaveLength(1);
+  });
+
+  it('keeps both records when the same beneficiary is reused on a new portal', async () => {
+    const { st } = newState('v9');
+    await st.recordFpcBeneficiaryBurn(rec);
+    await st.recordFpcBeneficiaryBurn({ ...rec, portal: '0xp2', fpcFunder: '0xf2', version: 'v10' });
+    expect(await st.getFpcBeneficiaryBurns()).toHaveLength(2);
+  });
+
+  it('rejects a stored value that is not a JSON array', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed(st.sharedParam('fpc-beneficiary-burns'), '{}');
+    await expect(st.getFpcBeneficiaryBurns()).rejects.toThrow(/not a JSON array/);
   });
 });
 

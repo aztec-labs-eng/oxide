@@ -38,8 +38,11 @@ export interface SharedConfig {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
-  /** Linked libraries the deployment env contracts were deployed against (for source verification). */
+  /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
+  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  sipaResolver: string;
+  /** Linked library the resolver-proof verifier was deployed against (for source verification). */
   zkTranscriptLib: string;
   /** Shared L1 handles every version's portal binds to. */
   token: string;
@@ -83,6 +86,7 @@ export function zeroShared(): SharedConfig {
     depositFeeStore: ZERO_ADDRESS,
     entryPoint: ZERO_ADDRESS,
     sipaFactory: ZERO_ADDRESS,
+    sipaResolver: ZERO_ADDRESS,
     zkTranscriptLib: ZERO_ADDRESS,
     token: ZERO_ADDRESS,
     certManager: ZERO_ADDRESS,

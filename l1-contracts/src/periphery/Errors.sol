@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 /**
  * @title Errors
  * @notice Custom errors for the periphery contracts, prefixed by the contract that raises them.
- * @dev `AccountRegistry.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
- *      exact name and selector, so it stays declared inline in `AccountRegistry`.
+ * @dev `Resolver.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
+ *      exact name and selector, so it stays declared inline in `Resolver`.
  */
 library Errors {
   // ── OperationExecutor ──
@@ -54,30 +54,54 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
+  // ── RegistrationRouter ──
+  error RegistrationRouter__ZeroAmount();
+
+  // ── Resolver ──
+  error Resolver__UnsupportedResolverFunction(bytes4 selector);
+  error Resolver__MalformedResolveData();
+  error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
+  error Resolver__InvalidProof();
+  error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
+  error Resolver__UserRecordMismatch();
+  error Resolver__ResolverOperatorRecordMismatch();
+  error Resolver__SIPAMismatch(address expected, address actual);
+  error Resolver__UserNotFound();
+  error Resolver__ResolverOperatorNotFound(address resolverOperator);
+
   // ── AccountRegistry ──
-  error AccountRegistry__UnsupportedResolverFunction(bytes4 selector);
-  error AccountRegistry__MalformedResolveData();
-  error AccountRegistry__RollupVersionMismatch(uint256 resolverVersion, uint256 userVersion);
-  error AccountRegistry__InvalidProof();
-  error AccountRegistry__StaleProof(uint32 proofDay, uint32 currentDay);
-  error AccountRegistry__UserRecordMismatch();
-  error AccountRegistry__ResolverRecordMismatch();
   error AccountRegistry__InvalidPublicKey();
-  error AccountRegistry__SIPAMismatch(address expected, address actual);
   error AccountRegistry__EmptyNameHash();
   error AccountRegistry__UserAlreadyExists();
   error AccountRegistry__NameHashAlreadyRegistered();
-  error AccountRegistry__EmptyResolverURL();
-  error AccountRegistry__EmptyDepositPool();
+  error AccountRegistry__EmptyResolverOperatorURL();
+  error AccountRegistry__EmptyOxidePortal();
   error AccountRegistry__EmptyDepositFeeStore();
-  error AccountRegistry__EmptyResolverL2Address();
-  error AccountRegistry__ResolverAlreadyExists(address resolver);
-  error AccountRegistry__ResolverNotFound(address resolver);
+  error AccountRegistry__EmptyResolverOperatorL2Address();
   error AccountRegistry__UserNotFound();
   error AccountRegistry__DomainAuthExpired();
   error AccountRegistry__DomainNonceAlreadyUsed();
   error AccountRegistry__InvalidDomainSignature();
-  error AccountRegistry__NotDomainOwner();
+  error AccountRegistry__CallerNotRegistrationController(address caller);
+  error AccountRegistry__ZeroRegistrationController();
+  error AccountRegistry__ZeroResolver();
+
+  // ── RegistrationController ──
+  error RegistrationController__ZeroRegistry();
+  error RegistrationController__ZeroSIPAFactory();
+  error RegistrationController__ZeroAccountFactory();
+  error RegistrationController__ZeroFeeToken();
+  error RegistrationController__InvalidConsent(address recovered, address owner);
+  error RegistrationController__ZeroBeneficiary();
+  error RegistrationController__NotDomainOwner();
+  error RegistrationController__CallerNotSIPA(address caller);
+  error RegistrationController__RegistrationDataMismatch();
+  error RegistrationController__FeeTokenMismatch(address token, address feeToken);
+  error RegistrationController__BalanceBelowFloor(uint256 balance, uint256 required);
+  error RegistrationController__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
+  error RegistrationController__TermsExpired();
+  error RegistrationController__TermsNonceAlreadyUsed();
+  error RegistrationController__InvalidTermsSignature();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
@@ -87,6 +111,7 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
+  error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__UnauthorizedPool();

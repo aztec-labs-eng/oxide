@@ -1,7 +1,9 @@
 import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { getPublicEvents } from '@aztec/aztec.js/events';
 import { Fr } from '@aztec/aztec.js/fields';
+import { BlockNumber } from '@aztec/foundation/branded-types';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
@@ -9,7 +11,7 @@ import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-import { fetchSipaBroadcastLogs } from '@oxide/oxide-relayer/deposits/sipa_broadcaster_log.js';
+import { extractSipaBroadcasts, sipaBroadcastEventSelector } from '@oxide/oxide-relayer/deposits/sipa_broadcast.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -26,6 +28,7 @@ import {
   decodeAbiParameters,
   encodeFunctionData,
   http,
+  keccak256,
   parseAbi,
   parseAbiParameters,
 } from 'viem';
@@ -42,7 +45,7 @@ import {
   ROLLUP_VERSION,
   USER_PRIVATE_KEY,
   deployResolverStack,
-  registerResolverAndUser,
+  registerResolverOperatorAndUser,
 } from './test_utils/name_resolution.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -58,8 +61,9 @@ describe('resolver service e2e', () => {
 
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
-  let userWallet: WalletClient;
   let registryAddress: Address;
+  let sipaFactoryAddress: Address;
+  let sipaResolverAddress: Address;
   let depositPoolAddress: Address;
   let depositFeeStoreAddress: Address;
   let depositToken: Address;
@@ -76,7 +80,6 @@ describe('resolver service e2e', () => {
     }
     publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-    userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
     // The resolver pays for every broadcast from its own L2 account, so that account needs fee juice before it can
     // send anything. On a real chain the deploy bridges it from L1; here genesis credits it directly, which needs its
@@ -115,12 +118,13 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
-      deployerWallet,
-      publicClient,
-      deployer,
-      domainOwner,
-    }));
+    ({ depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
+      await deployResolverStack({
+        deployerWallet,
+        publicClient,
+        deployer,
+        domainOwner,
+      }));
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -139,6 +143,7 @@ describe('resolver service e2e', () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS = registryAddress;
+    process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
@@ -153,13 +158,12 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
 
-    await registerResolverAndUser({
+    await registerResolverOperatorAndUser({
       deployerWallet,
       publicClient,
       deployer,
       domainOwner,
       user,
-      userWallet,
       registryAddress,
       depositPoolAddress,
       depositFeeStoreAddress,
@@ -183,7 +187,7 @@ describe('resolver service e2e', () => {
       // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
       const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
       const result = await publicClient.readContract({
-        address: registryAddress,
+        address: sipaResolverAddress,
         abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
         functionName: 'resolve',
         args: [NAME, resolveData],
@@ -203,43 +207,55 @@ describe('resolver service e2e', () => {
       });
       await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
-      // A single SIPA is broadcast once, so the broadcast tag match is unique.
-      const [broadcast] = await retryUntil(
+      // A single SIPA is broadcast once. The `SIPABroadcast` log is only a signal; the intent rides the broadcast tx's
+      // public call arguments, recovered the same way the relayer's syncer does.
+      const selector = await sipaBroadcastEventSelector();
+      const { broadcast, txHash } = await retryUntil(
         async () => {
           const head = await node.getBlockNumber();
-          const referenceBlock = (await node.getBlock(head))?.hash;
-          if (head <= fromBlock || !referenceBlock) {
+          if (head <= fromBlock) {
             return undefined;
           }
-          const logs = await fetchSipaBroadcastLogs(node, {
-            sipaBroadcaster: broadcasterAddress,
-            fromBlock,
-            toBlock: head,
-            referenceBlock,
+          const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.SIPABroadcast, {
+            contractAddress: broadcasterAddress,
+            fromBlock: BlockNumber(fromBlock),
+            toBlock: BlockNumber(head + 1),
           });
-          return logs.length > 0 ? logs : undefined;
+          for (const event of events) {
+            const eventTxHash = event.metadata.txHash;
+            if (!eventTxHash) {
+              continue;
+            }
+            const tx = await node.getTxByHash(eventTxHash);
+            const [broadcast] = tx ? extractSipaBroadcasts(tx, selector) : [];
+            if (broadcast) {
+              return { broadcast, txHash: eventTxHash };
+            }
+          }
+          return undefined;
         },
         'SIPA broadcast to L2',
         120,
         1,
       );
 
-      // Recomputing the SIPA from the broadcast log's fields must reproduce the resolved SIPA, tying the L2 broadcast
-      // back to the CCIP resolution.
+      // Recomputing the SIPA from the recovered broadcast fields must reproduce the resolved SIPA, tying the L2
+      // broadcast back to the CCIP resolution. The relayer never decodes the intent; the SIPA commits to its keccak.
       const predicted = await predictSIPA(
         publicClient,
-        registryAddress,
-        broadcast.recipientCommitment.toString(),
+        sipaFactoryAddress,
+        broadcast.implementation.toString(),
+        keccak256(broadcast.intentData),
         broadcast.recoveryAddress.toString(),
         ROLLUP_VERSION,
         broadcast.depositPool.toString(),
-        depositFeeStoreAddress,
+        broadcast.depositFeeStore.toString(),
         broadcast.resweepable,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
 
       // The recipient's SIPANote was inserted in the broadcasting tx.
-      const txEffect = await node.getTxEffect(broadcast.txHash);
+      const txEffect = await node.getTxEffect(txHash);
       expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
     },
     TIMEOUT,

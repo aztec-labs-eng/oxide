@@ -34,6 +34,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 tfvar() {
   grep -E "^[[:space:]]*$1[[:space:]]*=" "$TFVARS" | head -1 \
+    | sed -E "s/[[:space:]]+#.*\$//" \
     | sed -E "s/^[^=]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*\$/\1/"
 }
 

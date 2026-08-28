@@ -4,10 +4,10 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxidePortalAbi, PoolAbi, TestERC20Abi, readSipaSwept } from '@oxide/l1-contracts';
+import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
-import { type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
+import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -41,7 +41,8 @@ export interface DepositSweepSubmitterDeps {
   l1TxUtils: QueuedL1TxUtils;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
-  registry: EthAddress;
+  /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
+  sipaFactory: EthAddress;
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
@@ -416,13 +417,17 @@ export class DepositSweepSubmitter {
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
+    // The intent is opaque to the relayer: decode `(intentData, proofs)` out of the stored payload and feed them
+    // straight to `sweep`. The SIPA base re-checks `keccak256(intentData) == intentHash` and the impl decodes the rest.
+    const { intentData, proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
     return buildSweepCall({
       deployed,
-      registry: this.deps.registry,
+      sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
-        recipientCommitment: known.recipientCommitment.toString(),
+        implementation: known.implementation.toString(),
+        intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),
@@ -433,6 +438,8 @@ export class DepositSweepSubmitter {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
         subsidyManager: this.deps.depositSubsidyManager.toString(),
+        intentData,
+        proofs,
       },
     });
   }

@@ -40,11 +40,7 @@ unconstrained fn slope_hint(
     (lambda, lambda * lambda - x2 - x1)
 }
 
-unconstrained fn chain_add_hint(
-    acc: ChainAcc,
-    x2: Secp256k1_Fq,
-    y2: Secp256k1_Fq,
-) -> (Secp256k1_Fq, Secp256k1_Fq) {
+unconstrained fn chain_add_hint(acc: ChainAcc, x2: Secp256k1_Fq, y2: Secp256k1_Fq) -> (Secp256k1_Fq, Secp256k1_Fq) {
     slope_hint(acc.x, acc.implicit_y(), x2, y2)
 }
 
@@ -140,11 +136,7 @@ fn fixed_base_mul_acc(digits: [u8; COMB_WINDOWS]) -> ChainAcc {
 }
 
 fn comb_entry(window: u32, digit: u8) -> Secp256k1 {
-    Secp256k1 {
-        x: COMB_X[window][digit as u32],
-        y: COMB_Y[window][digit as u32],
-        is_infinity: false,
-    }
+    Secp256k1 { x: COMB_X[window][digit as u32], y: COMB_Y[window][digit as u32], is_infinity: false }
 }
 
 /// Little-endian base-16 digits of a big-endian value, zero-padded to a full set of windows. The

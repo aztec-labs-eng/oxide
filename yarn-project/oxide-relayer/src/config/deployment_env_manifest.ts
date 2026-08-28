@@ -15,6 +15,8 @@ export interface DeploymentEnvManifestPublicConfig {
   rollupVersion: bigint;
   enclaveUrl: string;
   registry: EthAddress;
+  /** SIPAFactory — the CREATE2 deployer every SIPA address commits to; sweep deploys target it. */
+  sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   /** DepositSubsidyManager; the zero address if the manifest hasn't provisioned one yet. */
   depositSubsidyManager: EthAddress;
@@ -39,7 +41,7 @@ export interface ResolveDeploymentEnvManifestOptions {
 /** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
 interface DeploymentEnvManifestDocument {
   schemaVersion?: unknown;
-  shared: { accountRegistry: string };
+  shared: { accountRegistry: string; sipaFactory: string };
   versions?: Record<string, { current?: VersionEntry }>;
 }
 interface VersionEntry {
@@ -79,6 +81,7 @@ export async function resolveDeploymentEnvManifest(
       rollupVersion: BigInt(current.rollupVersion),
       enclaveUrl: current.enclaveUrl,
       registry: EthAddress.fromString(doc.shared.accountRegistry),
+      sipaFactory: EthAddress.fromString(doc.shared.sipaFactory),
       sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
       depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
       withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),

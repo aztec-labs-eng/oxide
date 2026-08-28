@@ -26,7 +26,8 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 /**
  * How the reader sources resolvers:
  * - `allowlist`: serve a fixed set, configured by the operator.
- * - `all`: discover ALL resolvers from the L1 registry's `getResolvers`, cached for `resolverRefreshMs`.
+ * - `all`: discover ALL resolvers from the registry's `ResolverOperatorUpdated` events (the registry keeps no
+ *   on-chain enumeration), cached for `resolverRefreshMs`.
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
@@ -51,6 +52,7 @@ export class ResolverPoolSet {
  * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA resolver registry, sourcing resolvers per
  * the configured scope, then reading each resolver's current entry.
  */
+// TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
 export class ResolverRegistryReader {
   private resolverCache?: { resolvers: string[]; expiresAtMs: number };
 
@@ -81,12 +83,16 @@ export class ResolverRegistryReader {
       return this.resolverCache.resolvers;
     }
 
-    const resolvers = await deps.publicClient.readContract({
+    const logs = await deps.publicClient.getContractEvents({
       address: deps.registry.toString(),
       abi: AccountRegistryAbi,
-      functionName: 'getResolvers',
+      eventName: 'ResolverOperatorUpdated',
+      fromBlock: 'earliest',
+      toBlock: 'latest',
     });
-    const normalized = resolvers.map(resolver => resolver.toLowerCase());
+    const normalized = [...new Set(logs.map(log => log.args.resolverOperatorAddress).filter(a => !!a) as string[])].map(
+      resolver => resolver.toLowerCase(),
+    );
     this.resolverCache = {
       resolvers: normalized,
       expiresAtMs: now + Math.max(0, deps.resolverRefreshMs ?? DEFAULT_RESOLVER_REFRESH_MS),
@@ -100,15 +106,16 @@ export class ResolverRegistryReader {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: AccountRegistryAbi,
-      functionName: 'getResolver',
+      functionName: 'getResolverOperator',
       args: [resolver],
     });
     // An unregistered address returns a zero-initialized struct (empty url).
     if (entry.url.length === 0) {
       return undefined;
     }
+    // TODO(benesjan): the record field is now `oxidePortal`; the relayer-side "depositPool" naming is stale.
     return {
-      depositPool: EthAddress.fromString(entry.depositPool),
+      depositPool: EthAddress.fromString(entry.oxidePortal),
       depositFeeStore: EthAddress.fromString(entry.depositFeeStore),
     };
   }
