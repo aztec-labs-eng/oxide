@@ -42,7 +42,7 @@ function build {
   # @oxide/noir-contracts.js codegens its L2 contract bindings from noir-projects artifacts as its
   # own `build` step; the topological `foreach` below builds it before @oxide/end-to-end consumes it.
   echo "→ Building all scoped TS workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
-  yarn workspaces foreach -At --include '@*/*' run build
+  yarn workspaces foreach -A --parallel --topological-dev --include '@*/*' run build
 }
 
 # Runs prettier across each workspace's `src/`.
