@@ -4,10 +4,10 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
+import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
 
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, erc20Abi, parseEventLogs } from 'viem';
+import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -26,6 +26,12 @@ import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 const DepositPoolAbi = [
   { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
 ] as const;
+
+const PoolDepositBelowFeeError = getAbiItem({ abi: PoolAbi, name: 'Pool__DepositBelowFee' });
+const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
+  abi: OxidePortalAbi,
+  name: 'OxidePortal__AmountNotAboveFpcFundingCut',
+});
 
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
 const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
@@ -202,12 +208,13 @@ export class DepositSweepSubmitter {
     try {
       gasLimit = await this.estimateGas(call, sender);
     } catch (err) {
-      // A Pool fee-floor revert is permanent until a later transfer tops the SIPA up. Drop this work item rather
-      // than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
-      if (isDepositBelowFeeRevert(err)) {
-        this.log.info('Sweep is below the deposit fee; dropping sweep target until it is topped up', {
+      // A fee-floor or FPC-cut revert is permanent until a later transfer tops the SIPA up. Drop this work item
+      // rather than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
+      const depositFloorCause = depositFloorRevertCause(err);
+      if (depositFloorCause) {
+        this.log.info('Sweep is below the deposit floor; dropping sweep target until it is topped up', {
           event: 'deposit_sweep_dropped',
-          cause: 'below_fee',
+          cause: depositFloorCause,
           balance: balance.toString(),
           ...sweepLogFields(target),
         });
@@ -521,18 +528,17 @@ export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, rec
   }
 }
 
-/**
- * Viem exposes decoded custom errors either on `data.errorName` or in the cause-chain message, depending on the RPC
- * provider and whether the sweep was sent directly or through Multicall3.
- */
-function isDepositBelowFeeRevert(error: unknown): boolean {
+/** Viem exposes decoded custom errors in the cause chain when the RPC returns revert data. */
+function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' | undefined {
   for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
-    const text = `${current.data?.errorName ?? ''} ${current.message ?? ''}`;
-    if (text.includes('Pool__DepositBelowFee')) {
-      return true;
+    if (current.data?.errorName === PoolDepositBelowFeeError.name) {
+      return 'below_fee';
+    }
+    if (current.data?.errorName === OxidePortalAmountNotAboveFpcFundingCutError.name) {
+      return 'below_fpc_cut';
     }
   }
-  return false;
+  return undefined;
 }
 
 function errMessage(err: unknown): string {
