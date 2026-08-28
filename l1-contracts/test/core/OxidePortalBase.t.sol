@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
@@ -42,6 +43,7 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
+  DepositGateway internal depositGateway;
   AccountRegistry internal accountRegistry;
   RegistrationController internal registrationController;
   IOxideAccountFactory internal accountFactory;
@@ -181,7 +183,7 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), IERC20(address(underlying)), OWNER, address(accountRegistry));
+    pool = new Pool(IRollup(address(rollup)), IERC20(address(underlying)), OWNER);
     portal = new OxidePortal(
       OWNER,
       address(pool),
@@ -201,7 +203,8 @@ abstract contract OxidePortalBase is Test {
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
+    depositGateway = new DepositGateway(portal, address(accountRegistry));
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, depositGateway, feed);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 
     vm.prank(OWNER);

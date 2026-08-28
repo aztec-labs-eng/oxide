@@ -9,7 +9,8 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
+import {Pool} from "@periphery/Pool.sol";
+import {DepositGateway, DAI, USDC, USDT} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -59,7 +60,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
-    pool = new Pool(IRollup(address(rollup)), DAI, OWNER, address(accountRegistry));
+    pool = new Pool(IRollup(address(rollup)), DAI, OWNER);
     daiPortal = new OxidePortal(
       OWNER,
       address(pool),
@@ -81,11 +82,12 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     pool.bindPortal(ITippedPortal(address(daiPortal)));
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
+    depositGateway = new DepositGateway(daiPortal, address(accountRegistry));
 
     feeStore = new DepositFeeStore();
     uint128 fee = uint128(feeStore.depositFee(DAI));
 
-    sm = new DepositSubsidyManager(OWNER, address(daiPortal), ETH_USD_FEED);
+    sm = new DepositSubsidyManager(OWNER, depositGateway, ETH_USD_FEED);
     vm.prank(OWNER);
     sm.setDepositConfig(fee, type(uint128).max, fee);
     deal(address(DAI), address(sm), 10_000e18);
@@ -99,7 +101,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(depositGateway),
         address(feeStore),
         true
       )

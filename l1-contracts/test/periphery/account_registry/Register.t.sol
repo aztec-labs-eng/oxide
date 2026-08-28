@@ -113,7 +113,7 @@ contract RegisterTest is RegistrationTestBase {
         keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(depositGateway),
         address(feeStore),
         true
       )

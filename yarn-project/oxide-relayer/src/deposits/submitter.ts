@@ -5,7 +5,13 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
+import {
+  DepositGatewayAbi,
+  OxidePortalAbi,
+  TestERC20Abi,
+  decodeIntentPayload,
+  readSipaSwept,
+} from '@oxide/l1-contracts';
 
 import {
   type ChainlinkPriceOracle,
@@ -36,7 +42,7 @@ const DepositPoolAbi = [
   { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
 ] as const;
 
-const PoolDepositBelowFeeError = getAbiItem({ abi: PoolAbi, name: 'Pool__DepositBelowFee' });
+const DepositGatewayBelowFeeError = getAbiItem({ abi: DepositGatewayAbi, name: 'DepositGateway__DepositBelowFee' });
 const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
   abi: OxidePortalAbi,
   name: 'OxidePortal__AmountNotAboveFpcFundingCut',
@@ -604,7 +610,7 @@ export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, rec
 /** Viem exposes decoded custom errors in the cause chain when the RPC returns revert data. */
 function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' | undefined {
   for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
-    if (current.data?.errorName === PoolDepositBelowFeeError.name) {
+    if (current.data?.errorName === DepositGatewayBelowFeeError.name) {
       return 'below_fee';
     }
     if (current.data?.errorName === OxidePortalAmountNotAboveFpcFundingCutError.name) {

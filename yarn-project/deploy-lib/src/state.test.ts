@@ -413,6 +413,25 @@ describe('VersionState.readDeployment', () => {
     });
   });
 
+  it('omits depositGateway for a historical deployment', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+
+    const deployment = await st.readDeployment({ requireRelayer: false });
+
+    expect('depositGateway' in deployment).toBe(false);
+  });
+
+  it('includes depositGateway for a current deployment', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    ssm.seed(st.versionParam('deposit-gateway'), '0xgateway');
+
+    const deployment = await st.readDeployment({ requireRelayer: false });
+
+    expect(deployment.depositGateway).toBe('0xgateway');
+  });
+
   it('includes the prover subsidy manager when the version records one', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);

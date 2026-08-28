@@ -62,6 +62,7 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 interface DeployManifest {
   portal: string;
   pool: string;
+  depositGateway: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -266,6 +267,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
+    await state.setDepositGateway(manifest.depositGateway);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setProverSubsidyManager(proverSubsidyManager);
@@ -300,7 +302,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
-        `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
+        `depositGateway=${manifest.depositGateway} depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} proverSubsidyManager=${proverSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor}`,
@@ -337,6 +339,7 @@ function readManifest(): DeployManifest {
   for (const field of [
     'portal',
     'pool',
+    'depositGateway',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
@@ -377,6 +380,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     etherscanKey,
     portal,
     pool,
+    depositGateway,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     proverSubsidyManager,
@@ -390,6 +394,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.etherscanApiKey(),
     state.getPortal(),
     state.getPool(),
+    state.getDepositGateway(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getProverSubsidyManager(),
@@ -412,6 +417,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   verifyContracts(forgeEnv, chainId, {
     portal,
     pool,
+    depositGateway,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     proverSubsidyManager,
@@ -428,6 +434,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
+    ['depositGateway', 'src/periphery/DepositGateway.sol:DepositGateway'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['proverSubsidyManager', 'src/periphery/ProverSubsidyManager.sol:ProverSubsidyManager'],

@@ -12,14 +12,15 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
+  DepositGatewayAbi,
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
-  PoolAbi,
   PoolContract,
   SIPAFactoryAbi,
   deployAccountRegistryStack,
   deployDepositFeeStore,
+  deployDepositGateway,
   deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
@@ -316,7 +317,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
         expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
-        const poolContract = getContract({ address: l1.depositPool, abi: PoolAbi, client: l1Client });
+        const poolContract = getContract({ address: l1.depositPool, abi: DepositGatewayAbi, client: l1Client });
         await waitForL1(l1Client, await token.write.approve([l1.depositPool, MAX_UINT256]));
         const directDeposit = async () => {
           const hash = await poolContract.write.relayedDeposit([
@@ -478,18 +479,17 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(
+  const exitPool = await deployPool(
     l1Client,
     EthAddress.fromString(args.aztec.rollup),
+    EthAddress.fromString(token),
     owner,
-    EthAddress.fromString(registry),
   );
-  const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    pool: depositPool,
+    pool: exitPool,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
@@ -508,10 +508,12 @@ async function deployDepositL1(
 
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
-  const pool = new PoolContract(l1Client, depositPool);
+  const pool = new PoolContract(l1Client, exitPool);
   await pool.bindPortal(portal.address, { waitForReceipt: true });
+  const depositGateway = await deployDepositGateway(l1Client, portal.address, EthAddress.fromString(registry));
+  const depositGatewayAddress = depositGateway.toString() as Address;
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), args.priceFeed)
+    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(depositGatewayAddress), args.priceFeed)
   ).toString() as Address;
   await waitForL1(
     l1Client,
@@ -536,7 +538,7 @@ async function deployDepositL1(
           url: RESOLVER_URL,
           // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
           // relayer's scope check must agree on it.
-          oxidePortal: depositPoolAddress,
+          oxidePortal: depositGatewayAddress,
           depositFeeStore: depositFeeStoreAddress,
         },
       ],
@@ -548,7 +550,7 @@ async function deployDepositL1(
     verifier,
     registry,
     sipaFactory,
-    depositPool: depositPoolAddress,
+    depositPool: depositGatewayAddress,
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,

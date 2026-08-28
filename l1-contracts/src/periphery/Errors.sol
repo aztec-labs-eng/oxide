@@ -31,12 +31,16 @@ library Errors {
   error Pool__WrongOutbox();
   error Pool__WrongRollupVersion();
   error Pool__PortalNotRegistered();
-  error Pool__NoPortalForToken(address token);
-  error Pool__DepositBelowFee(uint256 amount, uint256 fee);
-  error Pool__MissingAccountRegistry();
   error Pool__MissingSubsidyManager();
-  error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
+
+  // ── DepositGateway ──
+  error DepositGateway__InvalidPortal();
+  error DepositGateway__MissingAccountRegistry();
+  error DepositGateway__UnsupportedToken(address token);
+  error DepositGateway__DepositBelowFee(uint256 amount, uint256 fee);
+  error DepositGateway__MissingSubsidyManager();
+  error DepositGateway__MissingDepositFeeStore();
 
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
@@ -98,7 +102,8 @@ library Errors {
   error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
-  error DepositSubsidyManager__UnauthorizedPool();
+  error DepositSubsidyManager__UnauthorizedGateway();
+  error DepositSubsidyManager__InvalidGateway();
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();

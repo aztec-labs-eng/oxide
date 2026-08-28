@@ -230,9 +230,9 @@ The resolver service can't possibly wait forever until a token transfer happens 
 
 Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 
-### Pool
+### Deposit Gateway and exit Pool
 
-A pool coordinates tipped withdrawals, prover claims, and incentivized deposits. See [tipped_withdrawal.md](./tipped_withdrawal.md).
+`DepositGateway` handles incentivized deposits. The temporary Pool handles tipped exits. See [tipped_withdrawal.md](./tipped_withdrawal.md).
 
 During the transition, each Pool serves one Portal and one underlying token.
 
@@ -248,6 +248,12 @@ Pool does not keep a Portal registry. Exit calls do not accept a Portal argument
 
 Portal owns first-prover state and prover-tip claims. The optional prover subsidy uses a separate manager.
 
+Each Deposit Gateway serves one Portal. Its constructor pins Portal and Account Registry and derives the Portal token and rollup version.
+
+The gateway has no owner. It calls the permissionless Portal deposit function and cannot release Portal escrow.
+
+New SIPAs use Deposit Gateway as their `depositPool` immutable argument. Existing SIPAs keep their original Pool address.
+
 The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver trust model).
 
 Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
@@ -260,7 +266,7 @@ These bounds prevent a self-relayer from earning a positive return. The modeled 
 
 For more details on how the subsidy is computed see `depositSubsidy` function of [`DepositSubsidyManager`](../l1-contracts/src/periphery/DepositSubsidyManager.sol).
 
-A SIPA contract hands its complete balance to the pool's `relayedDeposit`. Any caller can also deposit its approved funds directly.
+A SIPA contract hands its complete balance to the gateway's `relayedDeposit`. Any caller can also deposit its approved funds directly.
 
 ```solidity
 interface IDepositPool {
@@ -288,8 +294,11 @@ interface IDepositFeeStore {
 
 The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
 
-The portal escrows a single token (mainnet: DAI) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
-This functionality lives in Pool rather than SIPA. Pool can change without a new SIPA implementation or Account Registry deployment.
+The portal escrows a single token. Mainnet uses DAI. Senders can pay SIPAs in any supported stablecoin.
+
+`relayedDeposit` swaps the swept balance into the Portal token before it deposits. This functionality lives in Deposit Gateway rather than SIPA.
+
+The gateway can change for new SIPAs without a new SIPA implementation or Account Registry deployment.
 
 ### SIPA contract
 
@@ -323,11 +332,11 @@ contract SIPA {
     // alone — see "Deposit spending" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    // The relayer picks the subsidy manager the pool draws the tip subsidy from.
+    // The relayer picks the subsidy manager that the gateway uses.
     function sweep(address token, address relayer, address subsidyManager) {
         Args memory args = fetch_clone_args();
 
-        // The pool must still target the rollup version the recipient registered for.
+        // The deposit route must still target the recipient's registered rollup version.
         assert(args.depositPool.rollupVersion() == args.rollupVersion);
 
         // A non-resweepable SIPA sweeps exactly once.
@@ -371,7 +380,7 @@ contract SIPA {
 
 The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, it checks on L1 that the resulting SIPA holds funds in a supported input token, DAI, USDC, or USDT.
 
-If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the SIPA contract and then calls `sweep` with the token the SIPA holds (the Pool swaps USDC/USDT into the portal token during the deposit) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+If the tip covers the L1 submission cost, the relayer deploys the SIPA and calls `sweep` in one multicall. Deposit Gateway swaps supported input tokens into the Portal token. The selected subsidy manager can add to the relayer payment.
 
 ### Recipient
 

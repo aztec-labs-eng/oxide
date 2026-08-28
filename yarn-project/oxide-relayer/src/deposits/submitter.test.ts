@@ -425,7 +425,7 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
-      simulationError.cause = { data: { errorName: 'Pool__DepositBelowFee' } };
+      simulationError.cause = { data: { errorName: 'DepositGateway__DepositBelowFee' } };
       const l1 = fakeL1TxUtils({ estimateGas: simulationError });
 
       const summary = await makeSubmitter(store, { l1 }).runOnce();
@@ -454,7 +454,7 @@ describe('DepositSweepSubmitter', () => {
   it('defers when an undecoded simulation message names a deposit-floor error', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: Pool__DepositBelowFee') });
+      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: DepositGateway__DepositBelowFee') });
 
       const summary = await makeSubmitter(store, { l1 }).runOnce();
 

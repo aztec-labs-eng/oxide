@@ -9,12 +9,12 @@ import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
-/// @notice Guards the gas a SIPA sweep burns on its way through Pool into Portal.
+/// @notice Guards the gas a SIPA sweep burns on its way through DepositGateway into Portal.
 ///
 ///         The figure is harness-local: the mocked Inbox insert and rollup reads are cheaper than the real ones.
 ///         `CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS`, which the deposit subsidy uses, is measured against the
 ///         real portal instead.
-contract PoolDepositSweepGasTest is OxidePortalBase {
+contract DepositGatewayDepositSweepGasTest is OxidePortalBase {
   uint256 internal constant SWEEP_AMOUNT = 100 ether;
   bytes32 internal constant RECIPIENT = keccak256("recipient");
 
@@ -43,7 +43,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(depositGateway),
         address(feeStore),
         true
       )
@@ -51,7 +51,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
     // Funded here, in a separate tx, so the SIPA's balance slot is already non-zero when a measured sweep starts —
     // the state a relayer sweeping pre-funded SIPAs actually meets.
     underlying.mint(address(sipa), SWEEP_AMOUNT);
-    underlying.approve(address(pool), type(uint256).max);
+    underlying.approve(address(depositGateway), type(uint256).max);
   }
 
   function test_SteadyStateSweepGas() external {
@@ -87,7 +87,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
 
   function _directDeposit() internal returns (uint256) {
     underlying.mint(address(this), SWEEP_AMOUNT);
-    pool.relayedDeposit(
+    depositGateway.relayedDeposit(
       address(underlying), relayer, SWEEP_AMOUNT, RECIPIENT, address(depositSubsidyManager), address(feeStore)
     );
     Vm.Gas memory g = vm.lastCallGas();

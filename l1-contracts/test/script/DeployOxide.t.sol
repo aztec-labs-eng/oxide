@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
@@ -54,6 +55,11 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.25e18);
     assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
+    DepositGateway gateway = DepositGateway(d.depositGateway);
+    assertEq(gateway.PORTAL(), d.portal);
+    assertEq(gateway.ACCOUNT_REGISTRY(), address(accountRegistry));
+    assertEq(address(gateway.TOKEN()), address(underlying));
+    assertEq(DepositSubsidyManager(d.depositSubsidyManager).GATEWAY(), d.depositGateway);
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);

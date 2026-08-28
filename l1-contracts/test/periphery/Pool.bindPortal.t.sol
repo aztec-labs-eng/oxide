@@ -24,7 +24,7 @@ contract PoolBindPortalTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     poolToken = new TestERC20("Pool", "POOL", OWNER);
-    unregisteredPool = new Pool(IRollup(address(rollup)), poolToken, OWNER, address(accountRegistry));
+    unregisteredPool = new Pool(IRollup(address(rollup)), poolToken, OWNER);
   }
 
   function test_GivenOwnerCallsBind_WhenPortalMatches_ThenBinds() external {

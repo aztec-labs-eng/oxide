@@ -184,7 +184,6 @@ describe('e2e_frozen_notes_refund', () => {
     portalC = await factory.deployPortal({
       token: portalA.token,
       signer: portalA.signer,
-      pool: await rollupSetup.deployPool(),
     });
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;

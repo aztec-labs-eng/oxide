@@ -113,6 +113,7 @@ export const L2_ACCOUNT_KEYS = [
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'pool',
+  'deposit-gateway',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'prover-subsidy-manager',
@@ -199,6 +200,8 @@ export interface CachedL2Account {
 export interface VersionDeployment {
   portal: string;
   pool: string;
+  /** The version's DepositGateway. Absent on versions that predate the gateway split. */
+  depositGateway?: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   /** The version's ProverSubsidyManager. Absent on versions that predate Portal-owned prover claims. */
@@ -817,6 +820,13 @@ export class VersionState {
   setPool(address: string): Promise<void> {
     return this.put(this.versionParam('pool'), address);
   }
+  /** The version's DepositGateway, which SIPAs use as their deposit pool. */
+  getDepositGateway(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-gateway'));
+  }
+  setDepositGateway(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-gateway'), address);
+  }
   /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getDepositSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-subsidy-manager'));
@@ -951,6 +961,7 @@ export class VersionState {
     const [
       portal,
       pool,
+      depositGateway,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       proverSubsidyManager,
@@ -963,6 +974,7 @@ export class VersionState {
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
       this.getRequired(this.versionParam('pool')),
+      this.getDepositGateway(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getProverSubsidyManager(),
@@ -990,6 +1002,7 @@ export class VersionState {
     return {
       portal,
       pool,
+      ...(depositGateway ? { depositGateway } : {}),
       depositSubsidyManager,
       withdrawalSubsidyManager,
       ...(proverSubsidyManager ? { proverSubsidyManager } : {}),

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+/// @notice Compatibility interface for SIPAs that route deposits through a DepositGateway.
 interface IDepositPool {
-  // Deposits `amount` of `token` into the portal on behalf of `recipientCommitment` while charging a fee for `relayer`
-  // and subsidizing the deposit with `subsidyManager`. Deposit fee is defined by resolver at resolution time
-  // by providing the `depositFeeStore` address. The function pulls only the current caller's approved funds.
+  /// @notice Deposit the caller's approved funds for `_recipientCommitment`. The route pays the relayer fee and
+  /// subsidy.
   function relayedDeposit(
     address token,
     address relayer,
@@ -14,6 +14,6 @@ interface IDepositPool {
     address depositFeeStore
   ) external returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
-  // A rollup version to which the deposit pool is linked.
+  /// @notice Return the rollup version that the deposit route serves.
   function rollupVersion() external view returns (uint256);
 }

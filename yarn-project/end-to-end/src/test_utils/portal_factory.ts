@@ -5,12 +5,14 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
+  DepositGatewayContract,
   OxidePortalContract,
   PoolContract,
   ProverSubsidyManagerAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
+  deployDepositGateway,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -141,6 +143,8 @@ export interface DeployedPortalL1Contracts {
   portal: OxidePortalContract;
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
+  /** High-level wrapper around the Portal's SIPA deposit gateway. */
+  depositGateway: DepositGatewayContract;
   withdrawalSubsidyManagerAddress: EthAddress;
   proverSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -196,7 +200,6 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
-    pool: existingPool,
     subsidyPricing,
     subsidyBudget = 0n,
     fpcFundingCut = 0n,
@@ -220,12 +223,6 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: TeeSigner;
-    /**
-     * Pool to register the portal on instead of the suite's shared `rollupSetup.pool`. Required when the
-     * portal reuses another portal's token — the Pool binds one portal per token; get a fresh one from
-     * `rollupSetup.deployPool()`.
-     */
-    pool?: PoolContract;
     /**
      * Pricing to write onto the withdrawal subsidy manager. Omitted, the manager is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
@@ -286,7 +283,7 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const pool = existingPool ?? this.rollupSetup.pool;
+    const pool = await this.rollupSetup.deployPool(EthAddress.fromString(token.address));
     // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
     const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
@@ -338,6 +335,12 @@ export class PortalFactory {
 
     await pool.bindPortal(portal.address, { waitForReceipt: true });
     logger.info(`Bound portal ${portal.address} to pool ${pool.address}`);
+    const depositGatewayAddress = await deployDepositGateway(
+      l1Client,
+      portal.address,
+      this.rollupSetup.accountRegistry,
+    );
+    const depositGateway = new DepositGatewayContract(l1Client, depositGatewayAddress);
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
     const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({
@@ -382,6 +385,7 @@ export class PortalFactory {
       unprocessedDepositRefundVerifierAddress,
       portal,
       pool,
+      depositGateway,
       withdrawalSubsidyManagerAddress,
       proverSubsidyManagerAddress,
       token,

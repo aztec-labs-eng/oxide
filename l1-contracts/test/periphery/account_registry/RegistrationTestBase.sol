@@ -10,7 +10,7 @@ import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
-/// @notice Shared fixture for the registration-by-deposit flow. Reuses `OxidePortalBase`'s real Pool + Portal +
+/// @notice Shared fixture for the registration-by-deposit flow. Reuses `OxidePortalBase`'s DepositGateway + Portal +
 ///         AccountRegistry so a registration sweep exercises the full deposit rail, and moves domain ownership to a
 ///         key the tests control so claims and signed terms can be signed. Every helper builds a coherent
 ///         registration: an owner account derived from a bootstrap key, the full record committed by the SIPA address,
@@ -214,7 +214,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
         keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(depositGateway),
         address(feeStore),
         true
       )
