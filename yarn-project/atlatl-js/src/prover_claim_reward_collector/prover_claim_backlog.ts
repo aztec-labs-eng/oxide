@@ -1,6 +1,6 @@
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 
-import { ProverClaim } from '@oxide/l1-contracts/pool.js';
+import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { DiscoveredClaim } from '../prover_claim_lib/index.js';
 

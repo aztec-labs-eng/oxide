@@ -1,9 +1,7 @@
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 
-import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
-
-import { Hex } from 'viem';
+import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
@@ -11,9 +9,7 @@ export type { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export interface ProverClaimResult {
   content: Fr;
-  operationSelector: Hex;
   proverTip: bigint;
-  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
@@ -36,7 +32,7 @@ export type BuildProverClaimResult =
 
 /** Extends discovery with claim assembly. Required by the reward collector to submit claims. */
 export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdaptor {
-  /** Assemble the data to be sent to the portal contract's `consumeProverClaimContext` for the withdrawal at
+  /** Assemble the data for the Portal `claimProverTips` call for the withdrawal at
    * `withdrawalIndex` in the tx. */
   buildProverClaimData(
     tx: TxRef,
@@ -51,16 +47,17 @@ export interface ProverPortalConfig {
   adaptor: ProverClaimDiscoveryPortalAdaptor;
 }
 
-/** Portal config for the claim collector: its adaptor can also assemble claims for submission. The claim-time
- *  subsidy comes from simulating `processProverClaims`, so no subsidy quote is carried here. */
+/** Portal config for the claim collector. Its adaptor can assemble claims for submission. */
 export interface ProverClaimPortalConfig extends ProverPortalConfig {
   adaptor: ProverClaimPortalAdaptor;
+  quoteProverSubsidy: (claimCount: bigint) => Promise<bigint>;
 }
 
 export interface DiscoveredClaim {
   portalId: string;
   checkpointNumber: CheckpointNumber;
-  rewardContext: RewardContext;
+  epochNumber: EpochNumber;
+  proverTip: bigint;
   txRef: TxRef;
   withdrawalIndex: number;
   leafId: bigint;

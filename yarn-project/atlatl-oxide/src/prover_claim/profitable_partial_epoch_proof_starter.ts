@@ -20,7 +20,6 @@ export interface ProfitablePartialEpochProofStarterConfig {
   nodeUrl: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
-  poolAddress: EthAddress;
   portalAddresses: EthAddress[];
   /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`.
    *  Also the source of the forward-looking flat prover subsidy quote. */
@@ -69,7 +68,7 @@ export class ProfitablePartialEpochProofStarter {
     );
 
     const policy = await ProfitablePartialEpochPolicy.create({
-      poolAddress: config.poolAddress,
+      portalAddress: config.portalAddresses[0],
       l1Client: config.l1Client,
       portals,
       priceOracle: config.priceOracle,

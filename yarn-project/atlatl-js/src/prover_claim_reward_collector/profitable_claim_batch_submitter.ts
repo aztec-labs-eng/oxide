@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { maxUint256 } from 'viem';
 
@@ -15,7 +15,7 @@ import { BatchPublisher } from './batch_publisher.js';
 import { PendingProverClaim, ProverClaimBacklog } from './prover_claim_backlog.js';
 
 export interface ProfitableClaimBatchSubmitterOptions {
-  pool: PoolContract;
+  portal: OxidePortalContract;
   rollup: RollupContract;
   portals: ProverClaimPortalConfig[];
   backlog: ProverClaimBacklog;
@@ -25,7 +25,7 @@ export interface ProfitableClaimBatchSubmitterOptions {
   publisher: BatchPublisher;
   /**
    * Account the gas simulation runs as, and the account that must sign the batch. It must be the prover:
-   * `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it to be the address recorded in
+   * `claimProverTips` credits `msg.sender`, and `ProverClaimLib` requires it to be the address recorded in
    * `$firstProver` for the claim's checkpoint.
    */
   senderAddress: EthAddress;
@@ -77,7 +77,7 @@ export class ProfitableClaimBatchSubmitter {
 
   async pollPortal(id: string): Promise<void> {
     try {
-      // A batch already in flight holds claims that a second batch could repeat. `processProverClaims` reverts
+      // A batch already in flight holds claims that a second batch could repeat. `claimProverTips` reverts
       // the whole tx on a repeated claim, so never select while one is out.
       if (this.options.backlog.isPublishing(id)) {
         return;
@@ -116,7 +116,7 @@ export class ProfitableClaimBatchSubmitter {
     if (expired.length > 0) {
       this.log.warn(
         `Dropping ${expired.length} expired prover claim(s) at pending checkpoint ${pending}: ` +
-          expired.map(c => `${c.id} (tip ${c.claim.rewardContext.tip}, deadline ${c.deadlinePending})`).join(', '),
+          expired.map(c => `${c.id} (tip ${c.claim.proverTip}, deadline ${c.deadlinePending})`).join(', '),
       );
       this.options.backlog.resolve(expired.map(claim => claim.id));
     }
@@ -128,13 +128,13 @@ export class ProfitableClaimBatchSubmitter {
    *
    * This is what makes replay free: the collector keeps no progress across restarts and re-discovers the whole
    * claimable window on every start, so a batch that landed just before a restart comes back into the backlog.
-   * `processProverClaims` reverts the whole tx on a repeated claim, so it must never reach a batch.
+   * `claimProverTips` reverts the whole tx on a repeated claim, so it must never reach a batch.
    */
   async #dropAlreadyClaimed(claims: PendingProverClaim[]): Promise<PendingProverClaim[]> {
     const checked = await Promise.all(
       claims.map(async claim => ({
         claim,
-        claimed: await this.options.pool.claimed(claim.claim.rewardContext.epochNumber, claim.claim.leafId),
+        claimed: await this.options.portal.claimed(claim.claim.epochNumber, claim.claim.leafId),
       })),
     );
     const claimed = checked.filter(entry => entry.claimed).map(entry => entry.claim);
@@ -148,7 +148,7 @@ export class ProfitableClaimBatchSubmitter {
   async #evaluatePortal(portal: ProverClaimPortalConfig, claims: PendingProverClaim[]): Promise<void> {
     // Only the highest-tipped claims can make a batch, and assembly signs with the TEE, so bound the work to
     // what a single batch could carry.
-    const shortlist = sortByTipDescending(claims, claim => claim.claim.rewardContext.tip).slice(0, MAX_ITEMS_PER_BATCH);
+    const shortlist = sortByTipDescending(claims, claim => claim.claim.proverTip).slice(0, MAX_ITEMS_PER_BATCH);
     const assembled = await this.#assemble(portal, shortlist);
     if (assembled.length === 0) {
       return;
@@ -160,7 +160,7 @@ export class ProfitableClaimBatchSubmitter {
     // A claim whose tip does not cover its own marginal gas is left for a cheaper block rather than riding
     // along on the fat tips beside it.
     const { batch } = await selectProfitableBatch(assembled, quote, {
-      tipOf: claim => claim.claim.rewardContext.tip,
+      tipOf: claim => claim.claim.proverTip,
       minProfit: this.options.minBatchProfit,
       profitOf: async (gas, reward) => reward - (await this.options.priceOracle.weiToUSD(gas * effectiveGasPriceWei)),
     });
@@ -223,24 +223,24 @@ export class ProfitableClaimBatchSubmitter {
     portal: ProverClaimPortalConfig,
     effectiveGasPriceWei: bigint,
   ): (subset: readonly PendingProverClaim[]) => Promise<{ totalGas: bigint; subsidy: bigint }> {
-    const poolContract = this.options.pool.getContract();
+    const portalContract = this.options.portal.getContract();
     const account = this.options.senderAddress.toString();
     return async subset => {
       if (subset.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
       const args = [
-        portal.context.subsidyManager.toString(),
         subset.map(claim => toProverClaimArgs(claim.assembled!)),
+        portal.context.subsidyManager.toString(),
       ] as const;
-      const totalGas = await poolContract.estimateGas.processProverClaims(args, { account });
+      const totalGas = await portalContract.estimateGas.claimProverTips(args, { account });
       // A non-zero gas price makes the node check the sender's balance, so override it.
-      const { result } = await poolContract.simulate.processProverClaims(args, {
+      await portalContract.simulate.claimProverTips(args, {
         account,
         gasPrice: effectiveGasPriceWei,
         stateOverride: [{ address: account, balance: maxUint256 }],
       });
-      return { totalGas, subsidy: result };
+      return { totalGas, subsidy: await portal.quoteProverSubsidy(BigInt(subset.length)) };
     };
   }
 

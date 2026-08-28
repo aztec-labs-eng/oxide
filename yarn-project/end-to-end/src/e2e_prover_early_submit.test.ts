@@ -105,7 +105,6 @@ describe('e2e_prover_early_submit', () => {
     starter = await ProfitablePartialEpochProofStarter.create({
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
-      poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
       subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
@@ -142,12 +141,12 @@ describe('e2e_prover_early_submit', () => {
         2,
       );
 
-      // The proof went through the FirstProverProofSubmitter, so the Pool must have captured the
+      // The proof went through the FirstProverProofSubmitter, so the Portal must have captured the
       // prover node as first prover of the newly proven checkpoint.
-      logger.info('Verifying the Pool captured first-prover status for the proven checkpoint');
+      logger.info('Verifying the Portal captured first-prover status for the proven checkpoint');
       const proverId = rollupSetup.context.proverNode!.getProverNode()!.getProverId();
       const provenAfter = await rollupSetup.rollup.getProvenCheckpointNumber();
-      const captures = await portal.pool.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
+      const captures = await portal.portal.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
       expect(captures).toHaveLength(1);
       expect(captures[0].prover.toString()).toBe(proverId.toString());
     },

@@ -66,17 +66,4 @@ library Decoder {
       args := add(payload.offset, calldataload(payload.offset))
     }
   }
-
-  /// @notice Reinterpret `_claimData[4:]` as the calldata-encoded arguments of a withdraw-shape
-  ///         prover claim.
-  function parseProverClaimWithdraw(bytes calldata _claimData)
-    internal
-    pure
-    returns (IOxidePortal.ProverClaimArgs calldata args)
-  {
-    bytes calldata payload = _claimData[4:];
-    assembly {
-      args := add(payload.offset, calldataload(payload.offset))
-    }
-  }
 }

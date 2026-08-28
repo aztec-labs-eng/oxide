@@ -41,6 +41,26 @@ library Errors {
   error OxidePortal__DirectCallTipped();
   error OxidePortal__PoolMustUseDispatch();
   error OxidePortal__UnsupportedOperation(bytes4 selector);
+  error OxidePortal__InvalidProver();
+  error OxidePortal__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
+  error OxidePortal__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
+  error OxidePortal__CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
+  error OxidePortal__FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
+  error OxidePortal__InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
+  error OxidePortal__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
+
+  // ── ProverClaimLib ──
+  error ProverClaim__UnprovenEpoch(uint256 epochNumber);
+  error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);
+  error ProverClaim__PathTooLong(uint256 pathLength);
+  error ProverClaim__LeafIndexOutOfBounds(uint256 leafIndex, uint256 pathLength);
+  error ProverClaim__CheckpointEpochMismatch(uint256 checkpointNumber, uint256 epochNumber);
+  error ProverClaim__CheckpointNotEpochBoundary(uint256 checkpointNumber, uint256 epochNumber);
+  error ProverClaim__ProofLengthBelowMessageCheckpoint(uint256 proofLength, uint256 messageCheckpointPosition);
+  error ProverClaim__ProofCheckpointNotInEpoch(uint256 proofCheckpointNumber, uint256 epochNumber);
+  error ProverClaim__ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
+  error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
+  error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
   // ── TEERegistrationLib ──
   error TEERegistration__ZeroTEE();

@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { WithdrawalSubsidyManagerAbi } from '@oxide/l1-contracts';
+import { ProverSubsidyManagerAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { EarlySubmitPortalConfig } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
@@ -23,7 +23,14 @@ export async function createPortalConfig(
   options: CreatePortalConfigOptions,
 ): Promise<EarlySubmitPortalConfig & { adaptor: ProverClaimDiscoveryAdaptor }> {
   const client = options.portal.client;
-  const manager = { address: options.subsidyManager.toString(), abi: WithdrawalSubsidyManagerAbi } as const;
+  if (options.subsidyManager.isZero()) {
+    return {
+      context: await buildContext(options),
+      adaptor: await ProverClaimDiscoveryAdaptor.create(options),
+      quoteProverSubsidy: () => Promise.resolve(0n),
+    };
+  }
+  const manager = { address: options.subsidyManager.toString(), abi: ProverSubsidyManagerAbi } as const;
 
   const managerPortal = EthAddress.fromString(await client.readContract({ ...manager, functionName: 'PORTAL' }));
   if (!managerPortal.equals(options.portal.address)) {
@@ -35,7 +42,7 @@ export async function createPortalConfig(
     context: await buildContext(options),
     adaptor: await ProverClaimDiscoveryAdaptor.create(options),
     quoteProverSubsidy: numClaims =>
-      client.readContract({ ...manager, functionName: 'batchProverSubsidy', args: [numClaims] }),
+      client.readContract({ ...manager, functionName: 'proverSubsidy', args: [numClaims] }),
   };
 }
 
@@ -43,8 +50,18 @@ export async function createPortalConfig(
 export async function createClaimPortalConfig(
   options: CreatePortalConfigOptions & { adaptorDeps: ProverClaimAdaptorDeps },
 ): Promise<ProverClaimPortalConfig & { adaptor: ProverClaimAdaptor }> {
+  const quoteProverSubsidy = options.subsidyManager.isZero()
+    ? () => Promise.resolve(0n)
+    : (claimCount: bigint) =>
+        options.portal.client.readContract({
+          address: options.subsidyManager.toString(),
+          abi: ProverSubsidyManagerAbi,
+          functionName: 'proverSubsidy',
+          args: [claimCount],
+        });
   return {
     context: await buildContext(options),
     adaptor: await ProverClaimAdaptor.create(options.adaptorDeps),
+    quoteProverSubsidy,
   };
 }

@@ -183,13 +183,5 @@ contract MockTippedPortal is ITippedPortal {
     revert();
   }
 
-  function consumeProverClaimContext(bytes calldata, uint256, uint256)
-    external
-    pure
-    returns (bytes32, bytes4, uint256, bytes memory)
-  {
-    revert();
-  }
-
   function release(uint256, address) external pure {}
 }

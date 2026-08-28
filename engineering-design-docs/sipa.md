@@ -244,7 +244,9 @@ After Portal deployment, the owner calls `bindPortal` once. This function reject
 
 The deployment binds Portal and renounces Pool ownership in one deployment step.
 
-Pool does not keep a Portal registry. Exit and prover calls do not accept a Portal argument.
+Pool does not keep a Portal registry. Exit calls do not accept a Portal argument.
+
+Portal owns first-prover state and prover-tip claims. The optional prover subsidy uses a separate manager.
 
 The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver trust model).
 

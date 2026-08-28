@@ -23,31 +23,24 @@ const SENDER = EthAddress.random();
 
 // Structurally valid claim: it goes through toProverClaimArgs on the way to the quote.
 const proverClaim = () => ({
-  claimData: '0x' as const,
+  args: {
+    content: { recipient: EthAddress.ZERO.toString(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    checkpointNumber: 1n,
+    withdrawalId: `0x${'00'.repeat(32)}` as const,
+    teeSignature: '0x' as const,
+  },
   path: [],
   proofLength: 3n,
-  checkpointNumber: CheckpointNumber(10),
-  subsidyContext: {
-    operationSelector: '0x12345678' as const,
-    epochNumber: EpochNumber(1),
-    messageLeafIndex: 0n,
-    pathLength: 7n,
-    tip: 1n,
-    policyData: '0x' as const,
-  },
+  messageCheckpointNumber: CheckpointNumber(10),
+  epochNumber: EpochNumber(1),
+  messageLeafIndex: 0n,
 });
 
 const discovered = (withdrawalIndex: number, tip: bigint): DiscoveredClaim => ({
   portalId: PORTAL_ID,
   checkpointNumber: CheckpointNumber(10),
-  rewardContext: {
-    operationSelector: '0x12345678',
-    epochNumber: EpochNumber(1),
-    messageLeafIndex: BigInt(withdrawalIndex),
-    pathLength: 7n,
-    tip,
-    policyData: '0x',
-  },
+  epochNumber: EpochNumber(1),
+  proverTip: tip,
   txRef: {
     epochNumber: EpochNumber(1),
     checkpointNumber: CheckpointNumber(10),
@@ -83,16 +76,17 @@ describe('ProfitableClaimBatchSubmitter', () => {
     const pool = {
       claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimedLeaves.has(leafId.toString())),
       getContract: () => ({
-        estimateGas: { processProverClaims: (...args: any[]) => estimateGas(...args) },
-        simulate: { processProverClaims: () => Promise.resolve({ result: 0n }) },
+        estimateGas: { claimProverTips: (...args: any[]) => estimateGas(...args) },
+        simulate: { claimProverTips: () => Promise.resolve() },
       }),
     } as any;
     const portal = {
       context: { l1Portal: L1_PORTAL, subsidyManager: EthAddress.random() },
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
+      quoteProverSubsidy: () => Promise.resolve(0n),
     } as any;
     return new ProfitableClaimBatchSubmitter({
-      pool,
+      portal: pool,
       rollup: { getCheckpointNumber: () => Promise.resolve(CheckpointNumber(pendingCheckpoint)) } as any,
       portals: [portal],
       backlog,
@@ -114,7 +108,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     claimedLeaves = new Set();
     buildProverClaimData = jest.fn(() => Promise.resolve({ status: 'success', proverClaim: proverClaim() }));
     publish = jest.fn(() => Promise.resolve({ confirmed: Promise.resolve() }));
-    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)));
+    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[0].length)));
   });
 
   it('drops a claim past its deadline and never submits it', async () => {
@@ -166,7 +160,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
 
     const first = submitter.pollPortal(PORTAL_ID);
     await new Promise(setImmediate);
-    // A second batch could repeat a claim, and `processProverClaims` reverts the whole tx on a repeat.
+    // A second batch could repeat a claim, and `claimProverTips` reverts the whole tx on a repeat.
     await submitter.pollPortal(PORTAL_ID);
     expect(publish).toHaveBeenCalledTimes(1);
 
@@ -226,7 +220,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     expect(backlogged[0].status).toBe('pending');
   });
 
-  it('quotes as the prover, since processProverClaims credits msg.sender', async () => {
+  it('quotes as the prover, since claimProverTips credits msg.sender', async () => {
     seed([discovered(0, 500n)]);
 
     await build().pollPortal(PORTAL_ID);

@@ -3,12 +3,12 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {console2} from "forge-std/console2.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
-import {Pool} from "@periphery/Pool.sol";
-import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
-import {IFirstProverCapture} from "@periphery/interfaces/IFirstProverCapture.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
+import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 import {IRollup, SubmitEpochRootProofArgs, PublicInputArgs} from "@aztec/core/interfaces/IRollup.sol";
 import {ProposedHeader} from "@aztec/core/libraries/rollup/ProposedHeaderLib.sol";
@@ -83,12 +83,59 @@ contract StubRollup {
   }
 }
 
+contract FirstProverCaptureGasHarness is IFirstProverCapture {
+  IRollup internal immutable ROLLUP;
+  mapping(uint256 checkpointNumber => address prover) public $firstProver;
+
+  constructor(IRollup _rollup) {
+    ROLLUP = _rollup;
+  }
+
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
+    require(_prover != address(0), Errors.OxidePortal__InvalidProver());
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven < _checkpointNumber, Errors.OxidePortal__CheckpointAlreadyProven(_checkpointNumber, proven));
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    assembly {
+      tstore(slot, 1)
+    }
+  }
+
+  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    uint256 prepared;
+    assembly {
+      prepared := tload(slot)
+    }
+    require(prepared == 1, Errors.OxidePortal__FirstProverNotPrepared(_checkpointNumber, _prover));
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven == _checkpointNumber, Errors.OxidePortal__CheckpointNotJustProven(_checkpointNumber, proven));
+    address existing = $firstProver[_checkpointNumber];
+    require(existing == address(0), Errors.OxidePortal__FirstProverAlreadyRecorded(_checkpointNumber, existing));
+    require(
+      _proofLength > 0 && _proofLength <= _checkpointNumber,
+      Errors.OxidePortal__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
+    );
+    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
+    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
+    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
+    require(
+      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
+      Errors.OxidePortal__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
+    );
+    $firstProver[_checkpointNumber] = _prover;
+  }
+
+  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
+    return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
+  }
+}
+
 /// @notice Measures the gas the `FirstProverProofSubmitter` adds on top of a bare `submitEpochRootProof`
 ///         in strict mode (the partial-proof path used for prover-claim early submission). The
 ///         reported `capture overhead` is what gets added to ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS to
 ///         get ROLLUP__SUBMIT_EPOCH_PROOF_GAS in atlatl-js profitable_partial_epoch_policy/config.ts.
 contract FirstProverProofSubmitterGasTest is Test {
-  address internal constant OWNER = address(0xA11CE);
   address internal constant PROVER = address(0xBEEF);
 
   // Each measurement uses a distinct (start, end) in its own epoch so its `$firstProver` write and
@@ -102,15 +149,13 @@ contract FirstProverProofSubmitterGasTest is Test {
   uint256 internal constant LEN = 5;
 
   StubRollup internal rollup;
-  Pool internal pool;
+  FirstProverCaptureGasHarness internal portal;
   FirstProverProofSubmitter internal submitter;
 
   function setUp() external {
     rollup = new StubRollup();
-    pool = new Pool(
-      IRollup(address(rollup)), new TestERC20("Test", "TST", OWNER), OWNER, address(deployTestAccountRegistry(OWNER))
-    );
-    submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), IFirstProverCapture(address(pool)));
+    portal = new FirstProverCaptureGasHarness(IRollup(address(rollup)));
+    submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), IOxidePortal(address(portal)));
 
     _configRange(START_A);
     _configRange(START_S);
@@ -169,22 +214,22 @@ contract FirstProverProofSubmitterGasTest is Test {
     rollup.submitEpochRootProof(_args(START_A));
     uint256 stubGas = vm.lastCallGas().gasTotalUsed;
 
-    // Headline: first full submitter flow, so the Pool account is cold on first touch — matching a
+    // Headline: first full submitter flow, so the Portal account is cold on first touch — matching a
     // real standalone submission tx. This empty-proof figure is the fixed capture overhead.
     uint256 submitterGas = _measureSubmitter(START_A, "");
     uint256 overhead = submitterGas - stubGas;
 
     // Capture entry points in isolation, for the breakdown.
     rollup.setProven(START_S - 1);
-    pool.prepareFirstProver(START_S + LEN - 1, PROVER);
+    portal.prepareFirstProver(START_S + LEN - 1, PROVER);
     uint256 prepareGas = vm.lastCallGas().gasTotalUsed;
     rollup.setProven(START_S + LEN - 1);
-    pool.recordFirstProver(START_S + LEN - 1, LEN, PROVER);
+    portal.recordFirstProver(START_S + LEN - 1, LEN, PROVER);
     uint256 recordGas = vm.lastCallGas().gasTotalUsed;
 
     // Proof-forwarding term, warmth-controlled: the wrapper re-encodes `_args` into memory to forward
     // to the rollup, so a non-empty proof adds a memory-expansion + copy term. Both arms run with the
-    // Pool already warm, so their difference isolates that term from account-access noise. 8 KiB is
+    // Portal already warm, so their difference isolates that term from account-access noise. 8 KiB is
     // comfortably above a real epoch proof — its tx-level calldata cost (paid once, wrapper or not)
     // bounds the proof well below that.
     uint256 emptyWarm = _measureSubmitter(START_E, "");
@@ -195,7 +240,7 @@ contract FirstProverProofSubmitterGasTest is Test {
 
     console2.log("=== FirstProverProofSubmitter gas (strict capture) ===");
     console2.log("bare submitEpochRootProof stub:", stubGas);
-    console2.log("full submitter.submitEpochRootProof (cold Pool):", submitterGas);
+    console2.log("full submitter.submitEpochRootProof (cold Portal):", submitterGas);
     console2.log("  prepareFirstProver (standalone):", prepareGas);
     console2.log("  recordFirstProver  (standalone):", recordGas);
     console2.log("fixed capture overhead (submitter - stub):", overhead);

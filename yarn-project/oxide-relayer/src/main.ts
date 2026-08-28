@@ -258,8 +258,7 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: Deployment
       envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     }),
   };
-  const needsWithdrawalSubsidyManager =
-    (config.modes.includes('withdrawals') || config.modes.includes('epoch-proofs')) && !config.disableSubmission;
+  const needsWithdrawalSubsidyManager = config.modes.includes('withdrawals') && !config.disableSubmission;
   const withdrawalSubsidyManager = needsWithdrawalSubsidyManager
     ? resolveSubsidyManager({
         cliValue: config.withdrawalSubsidyManager,
@@ -268,7 +267,16 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: Deployment
         envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
       })
     : config.withdrawalSubsidyManager;
-  return { ...config, depositSubmission, withdrawalSubsidyManager };
+  const proverSubsidyManager =
+    config.modes.includes('epoch-proofs') && !config.disableSubmission
+      ? resolveSubsidyManager({
+          cliValue: config.proverSubsidyManager,
+          manifestValue: publicConfig.proverSubsidyManager,
+          flag: '--prover-subsidy-manager',
+          envVar: 'OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER',
+        })
+      : config.proverSubsidyManager;
+  return { ...config, depositSubmission, withdrawalSubsidyManager, proverSubsidyManager };
 }
 
 function relayerDeploymentFromConfig(

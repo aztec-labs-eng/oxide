@@ -40,6 +40,7 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'WithdrawalSubsidyManager.sol/WithdrawalSubsidyManager.json',
   },
+  ProverSubsidyManager: { root: FOUNDRY_OUT, rel: 'ProverSubsidyManager.sol/ProverSubsidyManager.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a

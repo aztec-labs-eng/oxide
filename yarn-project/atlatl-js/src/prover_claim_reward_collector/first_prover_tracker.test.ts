@@ -113,7 +113,7 @@ describe('FirstProverTracker', () => {
   const newTracker = (options: StartOptions) =>
     new FirstProverTracker({
       proverId: ours,
-      pool: makePool(options.events, options.head),
+      portal: makePool(options.events, options.head),
       rollup: options.rollup ?? rollup,
       node,
       fromBlock: options.fromBlock,
@@ -215,7 +215,7 @@ describe('FirstProverTracker', () => {
     const pool = makePool([], 101_000n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      pool,
+      portal: pool,
       rollup,
       node,
       fromBlock,
@@ -250,7 +250,7 @@ describe('FirstProverTracker', () => {
     const pool = makePool([], 101_000n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      pool,
+      portal: pool,
       rollup: slowRollup,
       node,
       fromBlock,
@@ -296,7 +296,7 @@ describe('FirstProverTracker', () => {
     const pool = makePool(events, 1010n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      pool,
+      portal: pool,
       rollup,
       node,
       fromBlock: 1000n,
@@ -339,7 +339,7 @@ describe('FirstProverTracker', () => {
     const pool = makePool(events, 5n);
     tracker = new FirstProverTracker({
       proverId: ours,
-      pool,
+      portal: pool,
       rollup,
       node,
       fromBlock: 100n,

@@ -12,13 +12,11 @@ import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Subsidy manager exists to soften the gas cost of withdrawal processing and is incentivizing early epoch
-/// proofs.
+/// @notice Subsidy manager softens the gas cost of withdrawal and refund relay calls.
 ///
 /// @dev For withdrawals and refunds the subsidy computes gas cost of submitting, and then computes how much to
 ///      subsidize based on the min tip of 0.1 USD - it tries to keep relaying profitable even at gas prices above
 ///      this threshold. Then we take this value and we cap it to a per-operation configured maxima.
-///      Prover claims are not gas-modeled: they pay a flat configured amount per claim (see `batchProverSubsidy`).
 contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
@@ -29,8 +27,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     // Max subsidy per op type
     uint256 maxSubsidyPerWithdrawal;
     uint256 maxSubsidyPerRefund;
-    // Flat subsidy paid per prover claim
-    uint256 subsidyPerProverClaim;
   }
 
   address public immutable PORTAL;
@@ -60,7 +56,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   uint256 public $refundSubsidyStartPriceWei;
   uint256 public $maxSubsidyPerWithdrawal;
   uint256 public $maxSubsidyPerRefund;
-  uint256 public $subsidyPerProverClaim;
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidyManager__FeedWithoutCode());
@@ -78,7 +73,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     $refundSubsidyStartPriceWei = _p.refundSubsidyStartPriceWei;
     $maxSubsidyPerWithdrawal = _p.maxSubsidyPerWithdrawal;
     $maxSubsidyPerRefund = _p.maxSubsidyPerRefund;
-    $subsidyPerProverClaim = _p.subsidyPerProverClaim;
   }
 
   /// @dev The quote pays the modeled gas of the batch and the subsidy kicks in at a gas price at which the minimum tip
@@ -121,12 +115,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     // A bad feed reading prices the rate at zero, which zeroes the quote rather than reverting the batch.
     uint256 quoted = Math.mulDiv(totalGas * (gasPrice - startPriceWei), _tokenWeiPerEth(), 1e18);
     quoted = Math.min(quoted, _numNonRevertedOperations * maxSubsidyPerOperation);
-    return Math.min(TOKEN.balanceOf(address(this)), quoted);
-  }
-
-  /// @notice Quote the subsidy for a batch of prover claims: a flat configured amount per claim.
-  function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {
-    uint256 quoted = _numClaims * $subsidyPerProverClaim;
     return Math.min(TOKEN.balanceOf(address(this)), quoted);
   }
 

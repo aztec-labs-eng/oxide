@@ -34,7 +34,7 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
     assertEq(p.refundSubsidyStartPriceWei, 0);
     assertEq(p.maxSubsidyPerWithdrawal, 0, "an unset cap deploys withdrawals switched off");
     assertEq(p.maxSubsidyPerRefund, 0, "an unset refund cap deploys refunds switched off");
-    assertEq(p.subsidyPerProverClaim, 0, "an unset per-claim subsidy deploys prover claims switched off");
+    assertEq(new DeployHarness().businessParams(address(this)).subsidyPerProverClaim, 0);
 
     vm.setEnv("OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI", "2000000000");
     vm.setEnv("OXIDE_REFUND_SUBSIDY_START_PRICE_WEI", "3000000000");
@@ -48,7 +48,7 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
     assertEq(p.refundSubsidyStartPriceWei, 3 gwei);
     assertEq(p.maxSubsidyPerWithdrawal, 60 ether);
     assertEq(p.maxSubsidyPerRefund, 90 ether);
-    assertEq(p.subsidyPerProverClaim, 75 ether);
+    assertEq(new DeployHarness().businessParams(address(this)).subsidyPerProverClaim, 75 ether);
   }
 
   /// `OXIDE_POST_DEPLOY_OWNER` names the account the configured manager moves to, with `OXIDE_OWNER` as the fallback

@@ -1,5 +1,5 @@
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
+import type { EpochNumber } from '@aztec/foundation/branded-types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -20,20 +20,6 @@ export interface ProcessWithdrawalRequest {
   processData: Hex;
   subsidyContext: RewardContext;
 }
-export interface ProverClaim {
-  claimData: Hex;
-  path: Hex[];
-  proofLength: bigint;
-  checkpointNumber: CheckpointNumber;
-  subsidyContext: RewardContext;
-}
-
-export interface FirstProverRecordedEvent {
-  checkpointNumber: CheckpointNumber;
-  prover: EthAddress;
-  l1BlockNumber: bigint;
-}
-
 /** TS wrapper around Pool.sol */
 export class PoolContract {
   public readonly address: EthAddress;
@@ -64,44 +50,6 @@ export class PoolContract {
     return EthAddress.fromString(await this.pool.read.OUTBOX());
   }
 
-  async firstProver(
-    checkpointNumber: CheckpointNumber,
-    options: { blockNumber?: bigint; strict?: boolean } = {},
-  ): Promise<EthAddress> {
-    return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)], options));
-  }
-
-  async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
-    return await this.pool.read.$claimed([BigInt(epoch), leafId]);
-  }
-
-  async getFirstProverRecordedEvents({
-    prover,
-    checkpointNumber,
-    fromBlock,
-    toBlock,
-  }: {
-    prover?: EthAddress;
-    checkpointNumber?: CheckpointNumber;
-    fromBlock?: bigint;
-    toBlock?: bigint;
-  } = {}): Promise<FirstProverRecordedEvent[]> {
-    const args = {
-      ...(prover ? { prover: prover.toString() } : {}),
-      ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
-    };
-    const logs = await this.pool.getEvents.FirstProverRecorded(args, {
-      fromBlock: fromBlock ?? 'earliest',
-      toBlock: toBlock ?? 'latest',
-      strict: true,
-    });
-    return logs.map(log => ({
-      checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
-      prover: EthAddress.fromString(log.args.prover!),
-      l1BlockNumber: log.blockNumber,
-    }));
-  }
-
   async bindPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this._writeToPool(cw => cw.bindPortal([portal.toString()]), options);
   }
@@ -114,17 +62,6 @@ export class PoolContract {
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       (cw, txOptions) => cw.relayExit([subsidyManager.toString(), toProcessWithdrawalRequestArgs(request)], txOptions),
-      options,
-    );
-  }
-
-  async processProverClaims(
-    subsidyManager: EthAddress,
-    claims: ProverClaim[],
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
-      cw => cw.processProverClaims([subsidyManager.toString(), claims.map(toProverClaimArgs)]),
       options,
     );
   }
@@ -156,16 +93,6 @@ function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
   return {
     processData: w.processData,
     subsidyContext: toRewardContextArgs(w.subsidyContext),
-  };
-}
-
-export function toProverClaimArgs(c: ProverClaim) {
-  return {
-    claimData: c.claimData,
-    path: c.path,
-    proofLength: c.proofLength,
-    checkpointNumber: BigInt(c.checkpointNumber),
-    subsidyContext: toRewardContextArgs(c.subsidyContext),
   };
 }
 

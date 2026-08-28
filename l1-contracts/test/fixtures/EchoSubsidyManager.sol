@@ -38,10 +38,6 @@ contract EchoSubsidyManager is IWithdrawalSubsidyManager {
     return _echo(_numNonRevertedOperations, _measuredGasUsed);
   }
 
-  function batchProverSubsidy(uint256 _numClaims) external view override returns (uint256) {
-    return _echo(_numClaims, 0);
-  }
-
   /// @dev Unauthenticated on purpose — the fixture only has to move the tokens a test funded it with, so the
   ///      Pool's settlement deltas can be checked. Fund it before quoting a non-zero subsidy.
   function release(IERC20 _token, uint256 _amount, address _to) external override {

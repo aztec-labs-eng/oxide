@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
+import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
 
 interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   /// @notice Portal-specific subsidy-policy input for every withdrawal-shape operation. `recipientAmount` is the
@@ -18,12 +19,6 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
     address recipient;
     uint256 recipientAmount;
     uint256 frozenNoteCount;
-  }
-
-  /// @notice Subsidy-policy input for prover-claim paths.
-  struct OxidePortalProverClaimPolicyData {
-    address recipient;
-    uint256 recipientAmount;
   }
 
   struct WithdrawContent {
@@ -83,6 +78,22 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
     uint256 checkpointNumber;
     bytes32 withdrawalId;
     bytes teeSignature;
+  }
+
+  /// @notice Typed evidence for one prover-tip claim.
+  /// @param args The withdrawal commitment and its archive-signature evidence.
+  /// @param path The Outbox proof for `messageLeafIndex` in `epochNumber`.
+  /// @param proofLength The length of the proof that inserted the claimed Outbox root.
+  /// @param messageCheckpointNumber The checkpoint that contains the claimed L2-to-L1 message.
+  /// @param epochNumber The claimed Outbox epoch.
+  /// @param messageLeafIndex The claimed message position in the epoch Outbox tree.
+  struct ProverClaim {
+    ProverClaimArgs args;
+    bytes32[] path;
+    uint256 proofLength;
+    uint256 messageCheckpointNumber;
+    uint256 epochNumber;
+    uint256 messageLeafIndex;
   }
 
   function approveTeePcr0(bytes32 _pcr0Hash) external;
@@ -149,6 +160,18 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
    * block before the rollup got frozen.
    */
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
+
+  /// @notice Claim prover tips for withdrawals proven by `msg.sender`.
+  /// @dev `_subsidyManager` can be the zero address when prover subsidy is disabled.
+  function claimProverTips(ProverClaim[] calldata _claims, IProverSubsidyManager _subsidyManager)
+    external
+    returns (uint256 totalSubsidy);
+
+  /// @notice Stage first-prover capture before a Rollup proof submission.
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external;
+
+  /// @notice Record first-prover capture after a Rollup proof submission.
+  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external;
 
   function isTeeActive(address _tee) external view returns (bool);
 }

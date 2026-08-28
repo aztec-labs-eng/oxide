@@ -93,6 +93,8 @@ export interface RunConfig {
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
   withdrawalSubsidyManager?: EthAddress;
+  /** Optional ProverSubsidyManager for `claimProverTips`. */
+  proverSubsidyManager?: EthAddress;
   /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
@@ -151,6 +153,7 @@ export interface CommanderRunOptions {
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
+  proverSubsidyManager?: string;
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;
   withdrawalDeferralBackoffMs?: number;

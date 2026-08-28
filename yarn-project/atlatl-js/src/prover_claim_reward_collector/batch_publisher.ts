@@ -2,8 +2,8 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -19,8 +19,8 @@ import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
 export interface BatchPublisherOptions {
-  pool: PoolContract;
-  // Must sign with the prover's key: `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it
+  portal: OxidePortalContract;
+  // Must sign with the prover's key: `claimProverTips` credits `msg.sender`, and `ProverClaimLib` requires it
   // to be the address captured in `$firstProver`.
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
@@ -54,21 +54,21 @@ export class BatchPublisher {
 
   // Resolves once the tx is MINED; submission stays serial so batch N+1 estimates against the state batch N left.
   // The returned `confirmed` resolves once the tx is `confirmations` deep.
-  async publish(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
-    const receipt = await this.queue.put(() => this.submit(portal, claims));
+  async publish(portalConfig: ProverPortalConfig, claims: ProverClaim[]): Promise<{ confirmed: Promise<void> }> {
+    const receipt = await this.queue.put(() => this.submit(portalConfig, claims));
     const confirmed = this.awaitConfirmations(receipt);
     // Keep an unawaited `confirmed` from surfacing as an unhandled rejection; the returned promise still rejects.
     void confirmed.catch(() => {});
     return { confirmed };
   }
 
-  private async submit(portal: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
+  private async submit(portalConfig: ProverPortalConfig, claims: ProverClaim[]): Promise<MinedReceipt> {
     const retry = this.retryNextBatch;
     this.retryNextBatch = false;
     const sent = await enqueueL1Submission(this.options.l1SubmissionBatcher, this.options.l1TxUtils, {
       kind: L1SubmissionType.ProverClaim,
       retry,
-      submit: sender => this.prepareAndSubmit(portal, claims, sender),
+      submit: sender => this.prepareAndSubmit(portalConfig, claims, sender),
     });
     const receipt = await sent.settled.catch(error => {
       this.retryNextBatch = true;
@@ -85,19 +85,23 @@ export class BatchPublisher {
     };
   }
 
-  private async prepareAndSubmit(portal: ProverPortalConfig, claims: ProverClaim[], sender: L1SubmissionBatchSender) {
-    const args = [portal.context.subsidyManager.toString(), claims.map(toProverClaimArgs)] as const;
+  private async prepareAndSubmit(
+    portalConfig: ProverPortalConfig,
+    claims: ProverClaim[],
+    sender: L1SubmissionBatchSender,
+  ) {
+    const args = [claims.map(toProverClaimArgs), portalConfig.context.subsidyManager.toString()] as const;
 
-    const contract = this.options.pool.getContract();
+    const contract = this.options.portal.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();
 
     // Simulate first so a batch that would revert fails before we spend gas.
-    await contract.simulate.processProverClaims(args, { account });
-    const data: Hex = encodeFunctionData({ abi: PoolAbi, functionName: 'processProverClaims', args });
+    await contract.simulate.claimProverTips(args, { account });
+    const data: Hex = encodeFunctionData({ abi: OxidePortalAbi, functionName: 'claimProverTips', args });
 
-    this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portal.context.l1Portal}`);
+    this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portalConfig.context.l1Portal}`);
     return await sender.sendTransaction({
-      to: this.options.pool.address.toString(),
+      to: this.options.portal.address.toString(),
       data,
     });
   }

@@ -34,9 +34,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   /// @dev Execution gas the Pool would hand the manager. Arbitrary: the manager only adds to it.
   uint256 internal constant MEASURED_GAS = 300_000;
 
-  /// @dev The flat token amount most prover-claim tests configure. Arbitrary: the quote only multiplies it.
-  uint256 internal constant SUBSIDY_PER_PROVER_CLAIM = 0.05 ether;
-
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
@@ -78,8 +75,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
       withdrawalSubsidyStartPriceWei: 2 gwei,
       refundSubsidyStartPriceWei: 3 gwei,
       maxSubsidyPerWithdrawal: 60 ether,
-      maxSubsidyPerRefund: 90 ether,
-      subsidyPerProverClaim: 75 ether
+      maxSubsidyPerRefund: 90 ether
     });
     vm.prank(OWNER);
     fm.setPricing(p);
@@ -88,7 +84,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.$refundSubsidyStartPriceWei(), 3 gwei);
     assertEq(fm.$maxSubsidyPerWithdrawal(), 60 ether);
     assertEq(fm.$maxSubsidyPerRefund(), 90 ether);
-    assertEq(fm.$subsidyPerProverClaim(), 75 ether);
   }
 
   // ─── defund ───
@@ -293,8 +288,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
         withdrawalSubsidyStartPriceWei: START_WEI,
         refundSubsidyStartPriceWei: SUBSIDY_OFF_WEI,
         maxSubsidyPerWithdrawal: UNBOUND_CAP,
-        maxSubsidyPerRefund: 0,
-        subsidyPerProverClaim: 0
+        maxSubsidyPerRefund: 0
       })
     );
     _setGasPrice(GAS_PRICE_WEI);
@@ -357,56 +351,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS), 3 * cap);
   }
 
-  function test_GivenFrozenPortal_ThenProverClaimPricingDoesNotSwitch() external {
-    // The freeze switches withdrawals to refund pricing; the flat prover quote never switches.
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    uint256 beforeFreeze = fm.batchProverSubsidy(2);
-
-    _freezePortal();
-    assertEq(fm.batchProverSubsidy(2), beforeFreeze);
-    assertEq(beforeFreeze, 2 * SUBSIDY_PER_PROVER_CLAIM);
-  }
-
-  // ─── prover claims: flat per-claim subsidy ───
-
-  function test_GivenProverBatch_ThenQuoteIsCountTimesFlatSubsidy() external {
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    assertEq(fm.batchProverSubsidy(3), 3 * SUBSIDY_PER_PROVER_CLAIM);
-  }
-
-  function test_GivenEmptyProverBatch_ThenZero() external {
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    assertEq(fm.batchProverSubsidy(0), 0);
-  }
-
-  function test_GivenZeroProverSubsidy_ThenZero() external {
-    _setProverPricing(0);
-    assertEq(fm.batchProverSubsidy(3), 0);
-  }
-
-  function test_GivenInsufficientBudget_WhenProverBatchQuoted_ThenCappedToReserve() external {
-    // The reserve covers two claims but not three: the quote is capped to what the reserve holds.
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    deal(address(underlying), address(fm), 2 * SUBSIDY_PER_PROVER_CLAIM);
-    assertEq(fm.batchProverSubsidy(2), 2 * SUBSIDY_PER_PROVER_CLAIM);
-    assertEq(fm.batchProverSubsidy(3), 2 * SUBSIDY_PER_PROVER_CLAIM);
-  }
-
-  function test_GivenAnyGasPrice_ThenProverQuoteDoesNotMove() external {
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    _setGasPrice(1);
-    uint256 atCheapGas = fm.batchProverSubsidy(2);
-    _setGasPrice(50 gwei);
-    assertEq(fm.batchProverSubsidy(2), atCheapGas);
-    assertEq(atCheapGas, 2 * SUBSIDY_PER_PROVER_CLAIM);
-  }
-
-  function test_GivenBadFeed_ThenProverQuoteDoesNotMove() external {
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    priceFeed.setAnswer(-1);
-    assertEq(fm.batchProverSubsidy(2), 2 * SUBSIDY_PER_PROVER_CLAIM);
-  }
-
   // ─── portal/pool guards ───
 
   function test_GivenWrongPortal_ThenReverts() external {
@@ -452,32 +396,26 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
       MEASURED_GAS + fm.TX_OVERHEAD_GAS() + _n * fm.REFUND_OP_BASE_GAS() + fm.PER_PATH_STEP_GAS() * _totalPathLength;
   }
 
-  /// @dev Open withdrawals at `_startPriceWei` and leave prover claims and refunds switched off.
+  /// @dev Open withdrawals at `_startPriceWei` and leave refunds switched off.
   function _setPricing(uint256 _startPriceWei) internal {
     _setPricingFull(_startPriceWei, UNBOUND_CAP);
   }
 
-  /// @dev Open withdrawals at `_processorStart` with the cap `_cap`; prover claims and refunds stay off.
+  /// @dev Open withdrawals at `_processorStart` with the cap `_cap`; refunds stay off.
   function _setPricingFull(uint256 _processorStart, uint256 _cap) internal {
-    _setPricingWithRefund(_processorStart, SUBSIDY_OFF_WEI, _cap, 0, 0);
+    _setPricingWithRefund(_processorStart, SUBSIDY_OFF_WEI, _cap, 0);
   }
 
-  /// @dev Open refunds at `_refundStart` and leave withdrawals and prover claims switched off.
+  /// @dev Open refunds at `_refundStart` and leave withdrawals switched off.
   function _setRefundPricing(uint256 _refundStart, uint256 _refundCap) internal {
-    _setPricingWithRefund(SUBSIDY_OFF_WEI, _refundStart, 0, _refundCap, 0);
-  }
-
-  /// @dev Set the flat prover subsidy and leave withdrawals and refunds switched off.
-  function _setProverPricing(uint256 _subsidyPerProverClaim) internal {
-    _setPricingWithRefund(SUBSIDY_OFF_WEI, SUBSIDY_OFF_WEI, 0, 0, _subsidyPerProverClaim);
+    _setPricingWithRefund(SUBSIDY_OFF_WEI, _refundStart, 0, _refundCap);
   }
 
   function _setPricingWithRefund(
     uint256 _processorStart,
     uint256 _refundStart,
     uint256 _withdrawalCap,
-    uint256 _refundCap,
-    uint256 _subsidyPerProverClaim
+    uint256 _refundCap
   ) internal {
     vm.prank(OWNER);
     fm.setPricing(
@@ -485,8 +423,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
         withdrawalSubsidyStartPriceWei: _processorStart,
         refundSubsidyStartPriceWei: _refundStart,
         maxSubsidyPerWithdrawal: _withdrawalCap,
-        maxSubsidyPerRefund: _refundCap,
-        subsidyPerProverClaim: _subsidyPerProverClaim
+        maxSubsidyPerRefund: _refundCap
       })
     );
   }

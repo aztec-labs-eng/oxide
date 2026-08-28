@@ -2,14 +2,13 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
-import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 
-import {ProverClaimBase} from "@test/periphery/ProverClaimBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {EchoSubsidyManager} from "@test/fixtures/EchoSubsidyManager.sol";
 
 /// @notice Coverage for the gas value that Pool gives the legacy subsidy manager.
-contract PoolGasMeasurementTest is ProverClaimBase {
+contract PoolGasMeasurementTest is OxidePortalBase {
   address internal constant PROCESSOR = address(0xC0FFEE);
   address internal constant RECIPIENT = address(0xA1);
 
@@ -80,22 +79,5 @@ contract PoolGasMeasurementTest is ProverClaimBase {
 
     assertEq(subsidy, 0);
     assertEq(underlying.balanceOf(PROCESSOR), 2 ether);
-  }
-
-  function test_GivenProverBatch_ThenManagerReceivesTheClaimCount()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-measure-prover")
-  {
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(4 ether, 0x1);
-    underlying.mint(address(portal), 4 ether);
-
-    ProverClaimLib.ProverClaim[] memory claims = new ProverClaimLib.ProverClaim[](1);
-    claims[0] = claim;
-
-    vm.prank(PROVER);
-    uint256 subsidy = pool.processProverClaims(echoCount, claims);
-
-    assertEq(subsidy, 1, "subsidy must equal the claim count");
   }
 }

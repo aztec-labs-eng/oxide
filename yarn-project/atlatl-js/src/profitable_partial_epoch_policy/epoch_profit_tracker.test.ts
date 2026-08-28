@@ -18,13 +18,14 @@ describe('EpochProfitTracker', () => {
   // reorgs and fresh captures.
   let covered: Map<number, bigint>;
 
-  // A single claim with a fixed tip; only `rewardContext.tip` is priced. Its checkpoint sits above the (zero)
+  // A single claim with a fixed tip. Its checkpoint sits above the zero
   // covered watermark so it survives filtering.
   const claim = (tip: bigint): DiscoveredClaim =>
     ({
       portalId: portalId(l1Portal),
       checkpointNumber: CheckpointNumber(1),
-      rewardContext: { tip } as any,
+      epochNumber: EpochNumber(1),
+      proverTip: tip,
       txRef: {} as any,
       withdrawalIndex: 0,
       leafId: 1n,
@@ -94,7 +95,7 @@ describe('EpochProfitTracker', () => {
   const makeTracker = (provingCostPerCheckpoint: bigint) =>
     new EpochProfitTracker({
       discoverer: { discover } as any,
-      pool,
+      portal: pool,
       portals: [portal],
       priceOracle,
       getEffectiveGasPriceWei,
@@ -216,7 +217,8 @@ describe('EpochProfitTracker', () => {
       ({
         portalId: portalId(p.context.l1Portal),
         checkpointNumber: CheckpointNumber(1),
-        rewardContext: { tip } as any,
+        epochNumber: EpochNumber(1),
+        proverTip: tip,
         txRef: {} as any,
         withdrawalIndex: 0,
         leafId: 1n,
@@ -228,7 +230,7 @@ describe('EpochProfitTracker', () => {
 
     const tracker = new EpochProfitTracker({
       discoverer: { discover: () => Promise.resolve(claims) } as any,
-      pool,
+      portal: pool,
       portals: [healthy, broken],
       priceOracle,
       getEffectiveGasPriceWei,

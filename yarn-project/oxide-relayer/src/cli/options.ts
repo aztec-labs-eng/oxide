@@ -47,6 +47,7 @@ export const RELAYER_ENV_VARS = [
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
+  'OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
@@ -221,6 +222,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
       'unpublished and withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
+  },
+  {
+    flags: '--prover-subsidy-manager <address>',
+    description: 'ProverSubsidyManager for Portal prover claims (defaults from the env manifest)',
+    env: 'OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER',
+    parseVal: value => parseAddress(value, 'prover subsidy manager'),
   },
   {
     flags: '--withdrawal-start-checkpoint <n>',

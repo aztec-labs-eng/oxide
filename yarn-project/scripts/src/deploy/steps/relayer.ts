@@ -48,6 +48,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const [
     depositSubsidyManager,
     withdrawalSubsidyManager,
+    proverSubsidyManager,
     operationExecutor,
     relayerKey,
     aztecNodeUrl,
@@ -56,13 +57,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   ] = await Promise.all([
     versionState.getDepositSubsidyManager(),
     versionState.getWithdrawalSubsidyManager(),
+    versionState.getProverSubsidyManager(),
     versionState.getOperationExecutor(),
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),
     versionState.getPortal(),
     versionState.getDeploymentStartCheckpoint(),
   ]);
-  if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
+  if (!depositSubsidyManager || !withdrawalSubsidyManager || !proverSubsidyManager || !operationExecutor) {
     throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
   }
   if (!portal) {
@@ -80,7 +82,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(
       `--plan: would launch-or-reuse oxide-relayer-${deploymentEnv}-${version}-host and (re)start oxide-relayer ` +
         `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, operationExecutor=${operationExecutor}, ` +
+        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, proverSubsidyManager=${proverSubsidyManager}, operationExecutor=${operationExecutor}, ` +
         `signer=${relayerAddress}). No service changes.`,
     );
     return;
@@ -109,7 +111,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
-      `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
+      `withdrawalSubsidyManager=${withdrawalSubsidyManager} proverSubsidyManager=${proverSubsidyManager} operationExecutor=${operationExecutor} ` +
       `node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {
@@ -126,6 +128,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations,fpc-funding',
     OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: depositSubsidyManager,
     OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
+    OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER: proverSubsidyManager,
     OXIDE_RELAYER_OPERATION_EXECUTOR: operationExecutor,
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',
   };

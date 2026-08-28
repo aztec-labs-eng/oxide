@@ -413,6 +413,16 @@ describe('VersionState.readDeployment', () => {
     });
   });
 
+  it('includes the prover subsidy manager when the version records one', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    ssm.seed(st.versionParam('prover-subsidy-manager'), '0xproversubsidy');
+
+    const tuple = await st.readDeployment({ requireRelayer: false });
+
+    expect(tuple.proverSubsidyManager).toBe('0xproversubsidy');
+  });
+
   it('surfaces a pointed error when the relayer key was never seeded', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);

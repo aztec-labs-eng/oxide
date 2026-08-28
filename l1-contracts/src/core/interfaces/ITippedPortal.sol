@@ -56,14 +56,6 @@ interface ITippedPortal {
   ///         `RewardContext` whose `tip` is the processor tip the message commits to.
   function processWithdrawal(bytes calldata _processData) external returns (RewardContext memory portalContext);
 
-  /// @notice Validate Portal-specific prover-claim data and return the L2->L1 message *content*
-  ///         plus the Portal-authoritative reward fields decoded from `_claimData`.
-  /// @dev `_epochNumber` and `_proofLength` are the claim's advertised outbox coordinates. The Pool binds them to
-  ///      the Outbox membership check, so the Portal may rely on them for its freeze gate without re-verifying.
-  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
-    external
-    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData);
-
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
   ///         address allowed to drain accrued processor or prover tips out of the Portal's escrow.
   function release(uint256 _amount, address _to) external;

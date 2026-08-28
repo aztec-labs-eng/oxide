@@ -2,12 +2,11 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
-import {Pool} from "@periphery/Pool.sol";
-import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
-import {Errors} from "@periphery/Errors.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IFirstProverCapture} from "@core/interfaces/IFirstProverCapture.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 import {IRollup, PublicInputArgs, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.sol";
 import {ProposedHeader} from "@aztec/core/libraries/rollup/ProposedHeaderLib.sol";
@@ -16,8 +15,8 @@ import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {CommitteeAttestations} from "@aztec/core/libraries/rollup/AttestationLib.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
-/// @dev Stand-in for the rollup surface the wrapper and Pool actually touch: the proof submission
-///      sink, the four reads the wrapper uses to derive strictness, and the reads Pool needs to
+/// @dev Stand-in for the rollup surface the wrapper and Portal actually touch: the proof submission
+///      sink, the four reads the wrapper uses to derive strictness, and the reads Portal needs to
 ///      construct itself and to authorize first-prover capture.
 contract MockSubmittingRollup {
   bool public submitReverts;
@@ -113,12 +112,34 @@ contract MockSubmittingRollup {
   }
 }
 
+contract MockFirstProverCapture is IFirstProverCapture {
+  MockSubmittingRollup internal immutable ROLLUP;
+  mapping(uint256 checkpointNumber => address prover) public $firstProver;
+  mapping(bytes32 slot => bool prepared) internal $prepared;
+
+  constructor(MockSubmittingRollup _rollup) {
+    ROLLUP = _rollup;
+  }
+
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven < _checkpointNumber, Errors.OxidePortal__CheckpointAlreadyProven(_checkpointNumber, proven));
+    $prepared[keccak256(abi.encode(_checkpointNumber, _prover))] = true;
+  }
+
+  function recordFirstProver(uint256 _checkpointNumber, uint256, address _prover) external {
+    require($prepared[keccak256(abi.encode(_checkpointNumber, _prover))]);
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven == _checkpointNumber, Errors.OxidePortal__CheckpointNotJustProven(_checkpointNumber, proven));
+    $firstProver[_checkpointNumber] = _prover;
+  }
+}
+
 contract FirstProverProofSubmitterTest is Test {
   MockSubmittingRollup internal rollup;
-  Pool internal pool;
+  MockFirstProverCapture internal portal;
   FirstProverProofSubmitter internal submitter;
 
-  address internal constant OWNER = address(0xC0FFEE);
   address internal constant PROVER = address(0xBEEF);
 
   uint256 internal constant EPOCH = 3;
@@ -131,10 +152,8 @@ contract FirstProverProofSubmitterTest is Test {
     rollup = new MockSubmittingRollup();
     rollup.setVersion(7);
 
-    pool = new Pool(
-      IRollup(address(rollup)), new TestERC20("Test", "TST", OWNER), OWNER, address(deployTestAccountRegistry(OWNER))
-    );
-    submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), pool);
+    portal = new MockFirstProverCapture(rollup);
+    submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), IOxidePortal(address(portal)));
 
     // Wire the rollup so a successful capture is reachable: END sits in EPOCH, its predecessor
     // sits in an earlier epoch (so the boundary check in `assertFirstCheckpointInEpoch` passes),
@@ -188,7 +207,7 @@ contract FirstProverProofSubmitterTest is Test {
 
   // ─── happy path: capture succeeds, $firstProver is bound ───
 
-  function test_WhenCaptureSucceeds_ThenWritesFirstProverToPool() external {
+  function test_WhenCaptureSucceeds_ThenWritesFirstProverToPortal() external {
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END - 1); // prepare's `proven < end` check passes
     rollup.setAdvanceProvenTo(END); // submitEpochRootProof advances proven to END for record
@@ -199,23 +218,23 @@ contract FirstProverProofSubmitterTest is Test {
     assertEq(rollup.lastStart(), START, "start forwarded unchanged");
     assertEq(rollup.lastEnd(), END, "end forwarded unchanged");
     assertEq(rollup.lastProverId(), PROVER, "proverId forwarded unchanged");
-    assertEq(pool.$firstProver(END), PROVER, "Pool bound PROVER as first-prover for END");
+    assertEq(portal.$firstProver(END), PROVER, "Portal bound PROVER as first-prover for END");
   }
 
   // ─── strictness on prepareFirstProver: triggered by checkpoint already proven ───
 
-  function test_GivenPartialProof_AndPoolPrepareReverts_ThenWrapperReverts() external {
-    // Proven tip is already at END → Pool.prepareFirstProver reverts with CheckpointAlreadyProven.
+  function test_GivenPartialProof_AndPortalPrepareReverts_ThenWrapperReverts() external {
+    // Proven tip is already at END → Portal.prepareFirstProver reverts with CheckpointAlreadyProven.
     // Partial proof → wrapper is strict → revert propagates.
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CheckpointAlreadyProven.selector, END, END));
+    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__CheckpointAlreadyProven.selector, END, END));
     submitter.submitEpochRootProof(_buildArgs());
   }
 
-  function test_GivenCompleteProof_CaseA_AndPoolPrepareReverts_ThenProofStillLands() external {
-    // Complete proof via Case A → wrapper swallows Pool.prepareFirstProver revert and the proof
+  function test_GivenCompleteProof_CaseA_AndPortalPrepareReverts_ThenProofStillLands() external {
+    // Complete proof via Case A → wrapper swallows Portal.prepareFirstProver revert and the proof
     // still reaches the rollup. No capture state is written.
     _wireCompleteCaseA();
     rollup.setProvenCheckpointNumber(END);
@@ -223,57 +242,57 @@ contract FirstProverProofSubmitterTest is Test {
     submitter.submitEpochRootProof(_buildArgs());
 
     assertEq(rollup.submitCount(), 1, "complete-epoch proof must reach the rollup");
-    assertEq(pool.$firstProver(END), address(0), "capture failed; no first-prover bound");
+    assertEq(portal.$firstProver(END), address(0), "capture failed; no first-prover bound");
   }
 
-  function test_GivenCompleteProof_CaseB_AndPoolPrepareReverts_ThenProofStillLands() external {
+  function test_GivenCompleteProof_CaseB_AndPortalPrepareReverts_ThenProofStillLands() external {
     _wireCompleteCaseB();
     rollup.setProvenCheckpointNumber(END);
 
     submitter.submitEpochRootProof(_buildArgs());
 
     assertEq(rollup.submitCount(), 1);
-    assertEq(pool.$firstProver(END), address(0));
+    assertEq(portal.$firstProver(END), address(0));
   }
 
   // ─── isProofComplete Case A partial branch (covered via prepare-revert path) ───
 
-  function test_GivenPartialProof_CaseA_AndPoolPrepareReverts_ThenWrapperReverts() external {
+  function test_GivenPartialProof_CaseA_AndPortalPrepareReverts_ThenWrapperReverts() external {
     // Sibling to the Case B partial test, exercising the `nextEpoch == endEpoch` branch.
     _wirePartialCaseA();
     rollup.setProvenCheckpointNumber(END);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CheckpointAlreadyProven.selector, END, END));
+    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__CheckpointAlreadyProven.selector, END, END));
     submitter.submitEpochRootProof(_buildArgs());
   }
 
   // ─── strictness on recordFirstProver: triggered by proven tip not advancing ───
 
-  function test_GivenPartialProof_AndPoolRecordReverts_ThenWrapperReverts() external {
+  function test_GivenPartialProof_AndPortalRecordReverts_ThenWrapperReverts() external {
     // Prepare succeeds (proven < END), but the rollup mock doesn't advance the proven tip when
     // submitEpochRootProof runs. recordFirstProver's `proven == end` check fails. Partial proof →
     // strict → revert propagates.
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CheckpointNotJustProven.selector, END, END - 1));
+    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__CheckpointNotJustProven.selector, END, END - 1));
     submitter.submitEpochRootProof(_buildArgs());
   }
 
-  function test_GivenCompleteProof_AndPoolRecordReverts_ThenProofStillLands() external {
+  function test_GivenCompleteProof_AndPortalRecordReverts_ThenProofStillLands() external {
     _wireCompleteCaseB();
     rollup.setProvenCheckpointNumber(END - 1);
 
     submitter.submitEpochRootProof(_buildArgs());
 
     assertEq(rollup.submitCount(), 1);
-    assertEq(pool.$firstProver(END), address(0), "record failed; no first-prover bound");
+    assertEq(portal.$firstProver(END), address(0), "record failed; no first-prover bound");
   }
 
   // ─── rollup-side revert short-circuits record ───
 
   function test_WhenRollupReverts_ThenRecordIsNotAttempted() external {
-    // If the wrapper ever reached `_recordCapture` after a failed `submitEpochRootProof`, Pool's
+    // If the wrapper ever reached `_recordCapture` after a failed `submitEpochRootProof`, Portal's
     // `recordFirstProver` would revert with `CheckpointNotJustProven` (proven didn't advance).
     // Seeing the rollup's `SubmitFailed` propagate instead is direct evidence that control never
     // crossed the proof submission point.

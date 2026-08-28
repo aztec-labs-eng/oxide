@@ -102,8 +102,8 @@ describe('Regular withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
       );
-      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(portal.withdrawalSubsidyManagerAddress, [proverClaim], {
+      const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
+      await proverPortal.claimProverTips([proverClaim], portal.proverSubsidyManagerAddress, {
         waitForReceipt: true,
       });
 

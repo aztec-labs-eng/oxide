@@ -2,7 +2,7 @@ import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { ProverClaim } from '@oxide/l1-contracts/pool.js';
+import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -11,20 +11,19 @@ import { BatchPublisher, BatchPublisherOptions } from './batch_publisher.js';
 
 const POLL_MS = 5;
 
-// Structurally valid claim: goes through toProverClaimArgs + encodeFunctionData with the real PoolAbi.
+// Structurally valid claim: goes through toProverClaimArgs and the real Portal ABI.
 const claim: ProverClaim = {
-  claimData: '0x',
+  args: {
+    content: { recipient: EthAddress.ZERO.toString(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    checkpointNumber: 1n,
+    withdrawalId: `0x${'00'.repeat(32)}`,
+    teeSignature: '0x',
+  },
   path: [],
   proofLength: 1n,
-  checkpointNumber: CheckpointNumber(1),
-  subsidyContext: {
-    operationSelector: '0x12345678',
-    epochNumber: 1n as any,
-    messageLeafIndex: 0n,
-    pathLength: 0n,
-    tip: 1n,
-    policyData: '0x',
-  },
+  messageCheckpointNumber: CheckpointNumber(1),
+  epochNumber: 1n as any,
+  messageLeafIndex: 0n,
 };
 
 const portal = {
@@ -44,7 +43,7 @@ describe('BatchPublisher', () => {
   const build = (overrides: Partial<BatchPublisherOptions> = {}) => {
     const pool = {
       address: EthAddress.random(),
-      getContract: () => ({ simulate: { processProverClaims: () => Promise.resolve() } }),
+      getContract: () => ({ simulate: { claimProverTips: () => Promise.resolve() } }),
     } as any;
     const l1TxUtils = {
       getSenderAddress: () => EthAddress.random(),
@@ -56,7 +55,7 @@ describe('BatchPublisher', () => {
       },
     } as any;
     const publisher = new BatchPublisher({
-      pool,
+      portal: pool,
       l1TxUtils,
       confirmations: 3n,
       confirmationPollIntervalMs: POLL_MS,

@@ -115,6 +115,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
+  'prover-subsidy-manager',
   'operation-executor',
   'first-prover-proof-submitter',
   'fpc-funder',
@@ -200,6 +201,8 @@ export interface VersionDeployment {
   pool: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
+  /** The version's ProverSubsidyManager. Absent on versions that predate Portal-owned prover claims. */
+  proverSubsidyManager?: string;
   l2Token: string;
   l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
@@ -215,7 +218,7 @@ export interface VersionDeployment {
    *  versions that predate it. */
   operationExecutor?: string;
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
-   *  status in the Pool. Absent on versions that predate it. */
+   *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
@@ -821,12 +824,19 @@ export class VersionState {
   setDepositSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('deposit-subsidy-manager'), address);
   }
-  /** The WithdrawalSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
+  /** The WithdrawalSubsidyManager — pays the fixed profit on withdrawal batches. */
   getWithdrawalSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('withdrawal-subsidy-manager'));
   }
   setWithdrawalSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('withdrawal-subsidy-manager'), address);
+  }
+  /** The ProverSubsidyManager — pays the fixed reward after Portal prover claims. */
+  getProverSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('prover-subsidy-manager'));
+  }
+  setProverSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('prover-subsidy-manager'), address);
   }
   /** The permissionless OperationExecutor relayers submit broadcast L1 operations through. */
   getOperationExecutor(): Promise<string | undefined> {
@@ -943,6 +953,7 @@ export class VersionState {
       pool,
       depositSubsidyManager,
       withdrawalSubsidyManager,
+      proverSubsidyManager,
       l2Token,
       l2SipaBroadcaster,
       verifiers,
@@ -954,6 +965,7 @@ export class VersionState {
       this.getRequired(this.versionParam('pool')),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
+      this.getProverSubsidyManager(),
       this.getRequired(this.versionParam('l2-token')),
       this.getRequired(this.versionParam('l2-sipa-broadcaster')),
       this.getRequired(this.versionParam('verifiers')),
@@ -980,6 +992,7 @@ export class VersionState {
       pool,
       depositSubsidyManager,
       withdrawalSubsidyManager,
+      ...(proverSubsidyManager ? { proverSubsidyManager } : {}),
       l2Token,
       l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,

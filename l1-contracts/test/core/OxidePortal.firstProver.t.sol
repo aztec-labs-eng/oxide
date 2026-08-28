@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Pool} from "@periphery/Pool.sol";
-import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
 
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
-import {Errors} from "@periphery/Errors.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 /// @notice Coverage for the first-prover capture pathway: the `prepareFirstProver` /
 ///         `recordFirstProver` pair that binds the prover entitled to the prover rewards for
 ///         messages made consumable by a specific checkpoint, plus the eligibility gate it enforces
 ///         on subsequent prover-claim batches.
-contract PoolFirstProverTest is OxidePortalBase {
+contract OxidePortalFirstProverTest is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
   address internal constant OTHER_PROVER = address(0xC0DE);
   address internal constant L1_RECIPIENT = address(0xA1);
@@ -33,7 +32,7 @@ contract PoolFirstProverTest is OxidePortalBase {
 
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
-  // ─── helpers reused / adapted from Pool.processProverClaims.t.sol ───
+  // ─── helpers reused / adapted from OxidePortal.claimProverTips.t.sol ───
 
   function _expectedMessageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
@@ -71,7 +70,7 @@ contract PoolFirstProverTest is OxidePortalBase {
 
   function _seedClaim(uint256 _proverTip, uint256 _randomness, address _prover)
     internal
-    returns (ProverClaimLib.ProverClaim memory claim)
+    returns (IOxidePortal.ProverClaim memory claim)
   {
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH);
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH - 1);
@@ -86,32 +85,15 @@ contract PoolFirstProverTest is OxidePortalBase {
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
     bytes memory sig = _signTee(teePk, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash));
 
-    bytes memory claimData = abi.encodePacked(
-      IOxidePortal.withdraw.selector,
-      abi.encode(
-        IOxidePortal.ProverClaimArgs({
-          content: content, checkpointNumber: CHECKPOINT_NUMBER, withdrawalId: WITHDRAWAL_ID, teeSignature: sig
-        })
-      )
-    );
-
-    claim = ProverClaimLib.ProverClaim({
-      claimData: claimData,
+    claim = IOxidePortal.ProverClaim({
+      args: IOxidePortal.ProverClaimArgs({
+        content: content, checkpointNumber: CHECKPOINT_NUMBER, withdrawalId: WITHDRAWAL_ID, teeSignature: sig
+      }),
       path: path,
       proofLength: PROOF_LENGTH,
-      checkpointNumber: CHECKPOINT_NUMBER,
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: CLAIM_EPOCH,
-        messageLeafIndex: LEAF_INDEX,
-        pathLength: path.length,
-        tip: _proverTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalProverClaimPolicyData({
-            recipient: L1_RECIPIENT, recipientAmount: 100 ether - _proverTip
-          })
-        )
-      })
+      messageCheckpointNumber: CHECKPOINT_NUMBER,
+      epochNumber: CLAIM_EPOCH,
+      messageLeafIndex: LEAF_INDEX
     });
   }
 
@@ -137,15 +119,15 @@ contract PoolFirstProverTest is OxidePortalBase {
     // exactly that checkpoint. Fail closed at prepare time rather than wasting gas later.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.Pool__CheckpointAlreadyProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
+      abi.encodeWithSelector(Errors.OxidePortal__CheckpointAlreadyProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
   }
 
   function test_GivenZeroProver_WhenPrepareFirstProver_ThenReverts() external {
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    vm.expectRevert(Errors.Pool__InvalidProver.selector);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, address(0));
+    vm.expectRevert(Errors.OxidePortal__InvalidProver.selector);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, address(0));
   }
 
   function test_GivenCheckpointStillPending_WhenPrepareFirstProver_ThenStagesFlag() external {
@@ -153,9 +135,9 @@ contract PoolFirstProverTest is OxidePortalBase {
     // transient; we verify it indirectly by running the full prepare → advance proven → record
     // sequence below.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     // Permanent state untouched by prepare alone.
-    assertEq(pool.$firstProver(CHECKPOINT_NUMBER), address(0));
+    assertEq(portal.$firstProver(CHECKPOINT_NUMBER), address(0));
   }
 
   // ─── recordFirstProver ───
@@ -165,8 +147,10 @@ contract PoolFirstProverTest is OxidePortalBase {
     // self)` right after a proof submitted by someone else and steal the captured spot. The
     // prepare-flag gate is what makes capture safe across uncoordinated callers.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__FirstProverNotPrepared.selector, CHECKPOINT_NUMBER, PROVER));
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.OxidePortal__FirstProverNotPrepared.selector, CHECKPOINT_NUMBER, PROVER)
+    );
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
 
   function test_GivenCheckpointNotJustProven_WhenRecordFirstProver_ThenReverts() external {
@@ -175,12 +159,14 @@ contract PoolFirstProverTest is OxidePortalBase {
     // checkpoints in one go). Either way the prover hasn't proven they made *this* checkpoint
     // consumable.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     // Proof never lands — proven tip stays behind.
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.Pool__CheckpointNotJustProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER - 1)
+      abi.encodeWithSelector(
+        Errors.OxidePortal__CheckpointNotJustProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER - 1
+      )
     );
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
 
   function test_GivenAlreadyRecorded_WhenRecordFirstProver_ThenReverts() external {
@@ -188,15 +174,17 @@ contract PoolFirstProverTest is OxidePortalBase {
     // writes permanent state; the second hits `FirstProverAlreadyRecorded` and the slot stays
     // bound to the original prover.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, OTHER_PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, OTHER_PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     _wireRollupForRecord(PROVER);
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
-    assertEq(pool.$firstProver(CHECKPOINT_NUMBER), PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    assertEq(portal.$firstProver(CHECKPOINT_NUMBER), PROVER);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__FirstProverAlreadyRecorded.selector, CHECKPOINT_NUMBER, PROVER));
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, OTHER_PROVER);
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.OxidePortal__FirstProverAlreadyRecorded.selector, CHECKPOINT_NUMBER, PROVER)
+    );
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, OTHER_PROVER);
   }
 
   function test_GivenProverDidNotSubmit_WhenRecordFirstProver_ThenReverts() external {
@@ -205,7 +193,7 @@ contract PoolFirstProverTest is OxidePortalBase {
     // candidate cannot have been the one whose proof made this checkpoint consumable, so capture
     // is rejected — closes the door on someone preparing a flag for a prover they don't control.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     // Wire boundaries but leave `hasSubmitted` unset for PROVER.
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH);
@@ -213,17 +201,21 @@ contract PoolFirstProverTest is OxidePortalBase {
     rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH);
     rollup.setCheckpoint(CHECKPOINT_NUMBER, bytes32(0), CLAIM_EPOCH);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__ProverDidNotSubmit.selector, PROVER, CLAIM_EPOCH, PROOF_LENGTH));
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.OxidePortal__ProverDidNotSubmit.selector, PROVER, CLAIM_EPOCH, PROOF_LENGTH)
+    );
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
 
   function test_GivenZeroProofLength_WhenRecordFirstProver_ThenReverts() external {
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__InvalidProofLengthForCheckpoint.selector, CHECKPOINT_NUMBER, 0));
-    pool.recordFirstProver(CHECKPOINT_NUMBER, 0, PROVER);
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.OxidePortal__InvalidProofLengthForCheckpoint.selector, CHECKPOINT_NUMBER, 0)
+    );
+    portal.recordFirstProver(CHECKPOINT_NUMBER, 0, PROVER);
   }
 
   function test_GivenInvalidProofLength_WhenRecordFirstProver_ThenReverts() external {
@@ -232,7 +224,7 @@ contract PoolFirstProverTest is OxidePortalBase {
     // length couldn't have advanced the tip onto the captured checkpoint — the length is rejected
     // before `getHasSubmitted` runs.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     // Boundary wiring as in the happy path.
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH);
@@ -250,7 +242,7 @@ contract PoolFirstProverTest is OxidePortalBase {
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
-    pool.recordFirstProver(CHECKPOINT_NUMBER, wrongLength, PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, wrongLength, PROVER);
   }
 
   function test_GivenPreparedAndProven_WhenRecordFirstProver_ThenWritesAndEmits() external {
@@ -258,20 +250,20 @@ contract PoolFirstProverTest is OxidePortalBase {
     // exactly the target, the rollup lists the prover among the submitters at the right length,
     // record locks the prover in for the checkpoint.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     _wireRollupForRecord(PROVER);
 
-    vm.expectEmit(true, true, false, false, address(pool));
+    vm.expectEmit(true, true, false, false, address(portal));
     emit FirstProverRecorded(CHECKPOINT_NUMBER, PROVER);
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
 
-    assertEq(pool.$firstProver(CHECKPOINT_NUMBER), PROVER);
+    assertEq(portal.$firstProver(CHECKPOINT_NUMBER), PROVER);
   }
 
-  // ─── eligibility gate on processProverClaims ───
+  // ─── eligibility gate on claimProverTips ───
 
-  function test_GivenNoFirstProver_WhenProcessProverClaims_ThenReverts()
+  function test_GivenNoFirstProver_WhenClaimProverTips_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-first-prover-unset")
@@ -279,17 +271,17 @@ contract PoolFirstProverTest is OxidePortalBase {
     // No capture covers the message's checkpoint. Rewards are claimable only via the first-prover
     // capture path, so the claim reverts.
     uint256 proverTip = 2 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x1, PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x1, PROVER);
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 
   function test_GivenFirstProverSet_WhenSameProverClaims_ThenSucceeds()
@@ -300,20 +292,20 @@ contract PoolFirstProverTest is OxidePortalBase {
     // Record the captured prover for the message's checkpoint, then submit the matching claim.
     // The eligibility gate passes (claimant == recorded first prover) and the tip releases.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     _wireRollupForRecord(PROVER);
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
 
     uint256 proverTip = 3 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x2, PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x2, PROVER);
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
@@ -325,21 +317,21 @@ contract PoolFirstProverTest is OxidePortalBase {
     // PROVER captured the checkpoint; OTHER_PROVER also submitted a proof of the same length but is
     // not the captured prover, so the captured slot locks them out.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
+    portal.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
     _wireRollupForRecord(PROVER);
-    pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
+    portal.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
 
     uint256 proverTip = 4 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x3, OTHER_PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x3, OTHER_PROVER);
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
     vm.prank(OTHER_PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 
   function test_GivenCaptureBeyondClaimantProofLength_WhenClaims_ThenReverts()
@@ -365,24 +357,24 @@ contract PoolFirstProverTest is OxidePortalBase {
 
     // Capture PROVER at the later checkpoint.
     rollup.setProvenCheckpointNumber(captureCheckpoint - 1);
-    pool.prepareFirstProver(captureCheckpoint, PROVER);
+    portal.prepareFirstProver(captureCheckpoint, PROVER);
     rollup.setProvenCheckpointNumber(captureCheckpoint);
-    pool.recordFirstProver(captureCheckpoint, capturedProofLength, PROVER);
-    assertEq(pool.$firstProver(captureCheckpoint), PROVER);
+    portal.recordFirstProver(captureCheckpoint, capturedProofLength, PROVER);
+    assertEq(portal.$firstProver(captureCheckpoint), PROVER);
 
     // OTHER_PROVER claims for the message at the earlier checkpoint with the shorter proofLength.
     uint256 proverTip = 4 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x42, OTHER_PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x42, OTHER_PROVER);
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(OTHER_PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 
   function test_GivenCapturedProverClaimsWithShorterProofLength_ThenReverts()
@@ -405,22 +397,22 @@ contract PoolFirstProverTest is OxidePortalBase {
     rollup.setHasSubmitted(CLAIM_EPOCH, capturedProofLength, PROVER, true);
 
     rollup.setProvenCheckpointNumber(captureCheckpoint - 1);
-    pool.prepareFirstProver(captureCheckpoint, PROVER);
+    portal.prepareFirstProver(captureCheckpoint, PROVER);
     rollup.setProvenCheckpointNumber(captureCheckpoint);
-    pool.recordFirstProver(captureCheckpoint, capturedProofLength, PROVER);
+    portal.recordFirstProver(captureCheckpoint, capturedProofLength, PROVER);
 
     uint256 proverTip = 2 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x43, PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x43, PROVER);
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 
   function test_GivenFirstProverInNextEpoch_ThenClaimReverts()
@@ -442,26 +434,26 @@ contract PoolFirstProverTest is OxidePortalBase {
     rollup.setHasSubmitted(CLAIM_EPOCH + 1, 1, OTHER_PROVER, true);
 
     rollup.setProvenCheckpointNumber(nextEpochCheckpoint - 1);
-    pool.prepareFirstProver(nextEpochCheckpoint, OTHER_PROVER);
+    portal.prepareFirstProver(nextEpochCheckpoint, OTHER_PROVER);
     rollup.setProvenCheckpointNumber(nextEpochCheckpoint);
-    pool.recordFirstProver(nextEpochCheckpoint, 1, OTHER_PROVER);
-    assertEq(pool.$firstProver(nextEpochCheckpoint), OTHER_PROVER);
+    portal.recordFirstProver(nextEpochCheckpoint, 1, OTHER_PROVER);
+    assertEq(portal.$firstProver(nextEpochCheckpoint), OTHER_PROVER);
 
     // PROVER claims the message in CLAIM_EPOCH. The scan over [CHECKPOINT_NUMBER, CHECKPOINT_NUMBER]
     // finds no capture (OTHER_PROVER's capture is at the next-epoch checkpoint, out of range), so
     // the claim reverts.
     uint256 proverTip = 2 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x77, PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x77, PROVER);
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__NoFirstProverInRange.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 
   function test_GivenProofLengthReachesNextEpochCapture_ThenClaimRevertsBeforeHonouringCapture()
@@ -476,22 +468,22 @@ contract PoolFirstProverTest is OxidePortalBase {
     rollup.setHasSubmitted(CLAIM_EPOCH + 1, 1, OTHER_PROVER, true);
 
     rollup.setProvenCheckpointNumber(nextEpochCheckpoint - 1);
-    pool.prepareFirstProver(nextEpochCheckpoint, OTHER_PROVER);
+    portal.prepareFirstProver(nextEpochCheckpoint, OTHER_PROVER);
     rollup.setProvenCheckpointNumber(nextEpochCheckpoint);
-    pool.recordFirstProver(nextEpochCheckpoint, 1, OTHER_PROVER);
+    portal.recordFirstProver(nextEpochCheckpoint, 1, OTHER_PROVER);
 
     uint256 proverTip = 2 ether;
-    ProverClaimLib.ProverClaim memory claim = _seedClaim(proverTip, 0x78, OTHER_PROVER);
+    IOxidePortal.ProverClaim memory claim = _seedClaim(proverTip, 0x78, OTHER_PROVER);
     claim.proofLength = crossingProofLength;
     underlying.mint(address(portal), proverTip);
 
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    IOxidePortal.ProverClaim[] memory batch = new IOxidePortal.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__ProofCheckpointNotInEpoch.selector, nextEpochCheckpoint, CLAIM_EPOCH)
     );
     vm.prank(OTHER_PROVER);
-    pool.processProverClaims(withdrawalSubsidyManager, batch);
+    portal.claimProverTips(batch, IProverSubsidyManager(address(0)));
   }
 }

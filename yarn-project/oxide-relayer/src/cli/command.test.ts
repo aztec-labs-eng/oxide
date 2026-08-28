@@ -7,6 +7,7 @@ import { RELAYER_ENV_VARS } from './options.js';
 
 const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
+const PROVER_SUBSIDY_MANAGER = '0x4444444444444444444444444444444444444444';
 
 const REQUIRED_ARGS = [
   '--deployment-env-manifest',
@@ -206,6 +207,22 @@ describe('createCliProgram', () => {
     ];
     const config = await parseRunConfig(args, {});
     expect(config.withdrawalSubsidyManager).toBeUndefined();
+  });
+
+  it('uses the prover subsidy manager from the CLI before the environment', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--prover-subsidy-manager', PROVER_SUBSIDY_MANAGER], {
+      OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
+    });
+
+    expect(config.proverSubsidyManager?.toString()).toBe(PROVER_SUBSIDY_MANAGER);
+  });
+
+  it('reads the prover subsidy manager from the environment', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER: PROVER_SUBSIDY_MANAGER,
+    });
+
+    expect(config.proverSubsidyManager?.toString()).toBe(PROVER_SUBSIDY_MANAGER);
   });
 
   it('requires distinct subsidy managers per enabled mode', async () => {

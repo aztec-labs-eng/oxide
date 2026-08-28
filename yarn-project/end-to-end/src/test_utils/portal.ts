@@ -85,6 +85,7 @@ export class Portal {
   readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
   readonly withdrawalSubsidyManagerAddress: EthAddress;
+  readonly proverSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -115,6 +116,7 @@ export class Portal {
     this.portal = l1Contracts.portal;
     this.pool = l1Contracts.pool;
     this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
+    this.proverSubsidyManagerAddress = l1Contracts.proverSubsidyManagerAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);

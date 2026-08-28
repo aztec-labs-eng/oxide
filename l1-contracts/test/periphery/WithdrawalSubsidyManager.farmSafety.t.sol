@@ -6,11 +6,11 @@ import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol"
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
-import {ProverClaimBase} from "@test/periphery/ProverClaimBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 /// @notice The legacy subsidy model must not exceed the cost of one real exit transaction.
-contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
+contract WithdrawalSubsidyManagerFarmSafetyTest is OxidePortalBase {
   address internal constant PROCESSOR = address(0xC0FFEE);
   address internal constant RECIPIENT = address(0xA1);
 
@@ -28,15 +28,13 @@ contract WithdrawalSubsidyManagerFarmSafetyTest is ProverClaimBase {
         withdrawalSubsidyStartPriceWei: 0,
         refundSubsidyStartPriceWei: 0,
         maxSubsidyPerWithdrawal: type(uint128).max,
-        maxSubsidyPerRefund: type(uint128).max,
-        subsidyPerProverClaim: 0
+        maxSubsidyPerRefund: type(uint128).max
       })
     );
     vm.txGasPrice(1);
 
     underlying.mint(PROCESSOR, 1 ether);
     underlying.mint(RECIPIENT, 1 ether);
-    underlying.mint(L1_RECIPIENT, 1 ether);
   }
 
   function test_GivenShallowWithdrawal_ThenModelStaysUnderRealCost()

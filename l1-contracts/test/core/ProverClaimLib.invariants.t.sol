@@ -3,10 +3,10 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
-import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
+import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 
 /// @notice Compile-time invariants on the Atlatl prover-claim constants.
-contract PoolInvariantsTest is Test {
+contract ProverClaimLibInvariantsTest is Test {
   function test_EpochOutHashTreeHeightMatchesMaxCheckpointsPerEpoch() external pure {
     // `1 << EPOCH_OUT_HASH_TREE_HEIGHT == Constants.MAX_CHECKPOINTS_PER_EPOCH` keeps the
     // checkpoint-position derivation (`messageLeafIndex >> (path.length -
@@ -15,3 +15,4 @@ contract PoolInvariantsTest is Test {
     assertEq(1 << ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT, Constants.MAX_CHECKPOINTS_PER_EPOCH);
   }
 }
+

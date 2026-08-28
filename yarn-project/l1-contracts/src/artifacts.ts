@@ -38,6 +38,7 @@ export { IDepositSubsidyManagerAbi } from './abis/IDepositSubsidyManager.js';
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
 export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
+export { ProverSubsidyManagerAbi, ProverSubsidyManagerBytecode } from './abis/ProverSubsidyManager.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 

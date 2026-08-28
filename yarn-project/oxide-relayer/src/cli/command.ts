@@ -80,6 +80,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
 
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
+  const proverSubsidyManager =
+    opts.proverSubsidyManager !== undefined ? EthAddress.fromString(opts.proverSubsidyManager) : undefined;
 
   const depositSubmission =
     modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
@@ -120,6 +122,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     withdrawalSubsidyManager,
+    proverSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,

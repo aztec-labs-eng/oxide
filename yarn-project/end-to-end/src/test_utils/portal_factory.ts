@@ -7,6 +7,7 @@ import type { Logger } from '@aztec/foundation/log';
 import {
   OxidePortalContract,
   PoolContract,
+  ProverSubsidyManagerAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
@@ -14,6 +15,7 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployProverSubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -106,12 +108,27 @@ async function configureWithdrawalSubsidyManager(
         refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
         maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
         maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
-        subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
       },
     ]),
   );
   logger?.info(`Funding withdrawal subsidy manager ${managerAddress} with ${budget}`);
   await send(token.write.mint([managerAddress.toString(), budget]));
+}
+
+async function configureProverSubsidyManager(
+  l1Client: ExtendedViemWalletClient,
+  managerAddress: EthAddress,
+  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
+  subsidyPerClaim: bigint,
+  budget: bigint,
+): Promise<void> {
+  const manager = getContract({
+    address: managerAddress.toString() as Hex,
+    abi: ProverSubsidyManagerAbi,
+    client: l1Client,
+  });
+  await l1Client.waitForTransactionReceipt({ hash: await manager.write.setSubsidyPerClaim([subsidyPerClaim]) });
+  await l1Client.waitForTransactionReceipt({ hash: await token.write.mint([managerAddress.toString(), budget]) });
 }
 
 export interface DeployedPortalL1Contracts {
@@ -125,6 +142,7 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
   withdrawalSubsidyManagerAddress: EthAddress;
+  proverSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
@@ -290,6 +308,7 @@ export class PortalFactory {
       globalLimit,
     });
     logger.info(`Deployed portal: ${portal.address}`);
+    await this.rollupSetup.ensureProverStarted(portal);
 
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,
@@ -297,6 +316,7 @@ export class PortalFactory {
       portal.address,
       this.rollupSetup.priceFeed,
     );
+    const proverSubsidyManagerAddress = await deployProverSubsidyManager(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
       await configureWithdrawalSubsidyManager(
@@ -306,6 +326,13 @@ export class PortalFactory {
         subsidyPricing,
         subsidyBudget,
         logger,
+      );
+      await configureProverSubsidyManager(
+        l1Client,
+        proverSubsidyManagerAddress,
+        token,
+        subsidyPricing.subsidyPerProverClaim ?? 0n,
+        subsidyBudget,
       );
     }
 
@@ -356,6 +383,7 @@ export class PortalFactory {
       portal,
       pool,
       withdrawalSubsidyManagerAddress,
+      proverSubsidyManagerAddress,
       token,
       fpcFunderAddress,
     };
