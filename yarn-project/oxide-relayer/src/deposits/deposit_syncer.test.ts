@@ -10,7 +10,7 @@ import type { Hex } from 'viem';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { type KnownSIPA, LogCursorSources, type StateStore } from '../state/types.js';
-import { DepositSyncer } from './deposit_syncer.js';
+import { DepositSyncer, type DepositSyncerDeps } from './deposit_syncer.js';
 
 const SIPA = EthAddress.random();
 const OTHER = EthAddress.random();
@@ -84,18 +84,21 @@ function fakeClient(opts: {
   };
 }
 
+type SyncerOverrides = Partial<DepositSyncerDeps> & Pick<DepositSyncerDeps, 'publicClient' | 'store'>;
+
+function buildSyncer(deps: SyncerOverrides): DepositSyncer {
+  return new DepositSyncer({ tokens: [TOKEN], chainId: 1n, networkName: 'anvil', logWindow: 1_000n, ...deps });
+}
+
 /** The discovery cursor spans every watched token, keyed by the zero address. */
 const cursorKey = { source: LogCursorSources.l1TransferDiscovery, networkName: 'anvil', address: EthAddress.ZERO };
 
 describe('DepositSyncer', () => {
   it('advances the discovery cursor to head when no SIPAs are known', async () => {
     await withStore(async store => {
-      const syncer = new DepositSyncer({
+      const syncer = buildSyncer({
         publicClient: fakeClient({ head: 10_000n }) as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       });
 
       await syncer.runOnce();
@@ -108,12 +111,9 @@ describe('DepositSyncer', () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } });
-      const syncer = new DepositSyncer({
+      const syncer = buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       });
 
       await syncer.runOnce();
@@ -129,12 +129,9 @@ describe('DepositSyncer', () => {
   it('does not enqueue a new SIPA with zero balance, but still marks it checked', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      const syncer = new DepositSyncer({
+      const syncer = buildSyncer({
         publicClient: fakeClient({ head: 10n }) as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       });
 
       await syncer.runOnce();
@@ -150,12 +147,10 @@ describe('DepositSyncer', () => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN_B, SIPA)]: 42n } });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
         tokens: [TOKEN, TOKEN_B],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toMatchObject([{ sipa: SIPA, token: TOKEN_B }]);
@@ -172,12 +167,10 @@ describe('DepositSyncer', () => {
         balances: { [balanceKey(TOKEN, SIPA)]: 42n, [balanceKey(TOKEN_B, SIPA)]: 7n },
       });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
         tokens: [TOKEN, TOKEN_B],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       const sweeps = await store.listPendingSIPASweeps();
@@ -193,12 +186,9 @@ describe('DepositSyncer', () => {
       const readContract = jest.fn(() => Promise.reject(new Error('balanceOf must not be called for a blocked SIPA')));
       const client = { ...fakeClient({ head: 10n }), readContract };
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
@@ -212,12 +202,9 @@ describe('DepositSyncer', () => {
       await store.retireKnownSIPA(SIPA);
       const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
@@ -249,12 +236,9 @@ describe('DepositSyncer', () => {
         },
       });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store: spiedStore,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       expect(listKnownSIPAs).not.toHaveBeenCalled();
@@ -280,12 +264,10 @@ describe('DepositSyncer', () => {
         ],
       });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
         tokens: [TOKEN, TOKEN_B],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       const sweeps = await store.listPendingSIPASweeps();
@@ -305,12 +287,9 @@ describe('DepositSyncer', () => {
         logs: [transfer(TOKEN, BLOCKED_SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
       });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
@@ -327,12 +306,9 @@ describe('DepositSyncer', () => {
         logs: [transfer(TOKEN, SIPA.toString(), `0x${'ab'.repeat(32)}`, 0, 11n)],
       });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
@@ -350,12 +326,9 @@ describe('DepositSyncer', () => {
       await store.upsertL1Cursor({ ...cursorKey, blockNumber: 10n, blockHash: defaultHash(10n) });
 
       const sipa = SIPA.toString();
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: fakeClient({ head: 11n, logs: [transfer(TOKEN, sipa, `0x${'ab'.repeat(32)}`, 0, 11n)] }) as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       await expect(store.getPendingSIPASweep({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject({
@@ -383,12 +356,9 @@ describe('DepositSyncer', () => {
           }
         },
       });
-      const syncer = new DepositSyncer({
+      const syncer = buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
         logWindow: 1n,
       });
 
@@ -404,12 +374,9 @@ describe('DepositSyncer', () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       const client1 = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } });
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client1 as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
       await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toHaveLength(1);
 
@@ -417,12 +384,9 @@ describe('DepositSyncer', () => {
       // the SIPA row survives it. `readContract` throws if the (fresh) instance calls `balanceOf` again regardless.
       const readContract = jest.fn(() => Promise.reject(new Error('balanceOf must not be called again so soon')));
       const client2 = { ...fakeClient({ head: 11n }), readContract };
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client2 as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
       }).runOnce();
 
       expect(readContract).not.toHaveBeenCalled();
@@ -436,12 +400,9 @@ describe('DepositSyncer', () => {
       await store.markSIPABalanceChecked(SIPA, new Date(Date.now() - 2 * 60_000));
       const client = fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 7n } });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
         fullRevalidationIntervalMs: 60_000,
       }).runOnce();
 
@@ -457,12 +418,9 @@ describe('DepositSyncer', () => {
       await store.upsertKnownSIPA(knownSipaFixture(OTHER, '5:0xtx:3'));
       const client = fakeClient({ head: 10n });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
         maxBalanceChecksPerPoll: 1,
       }).runOnce();
 
@@ -497,12 +455,9 @@ describe('DepositSyncer', () => {
         n >= forkHeight ? (`0xff${n.toString(16).padStart(62, '0')}` as Hex) : defaultHash(n);
       const client = fakeClient({ head: 25n, hashAt });
 
-      await new DepositSyncer({
+      await buildSyncer({
         publicClient: client as any,
         store,
-        tokens: [TOKEN],
-        chainId: 1n,
-        networkName: 'anvil',
         maxReorgDepth: 5n,
       }).runOnce();
 

@@ -59,7 +59,7 @@ export async function startWithdrawalProcessor(
     },
     allowUnprofitable: config.allowUnprofitable,
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
-    sanctionsScreening: config.sanctionsScreening,
+    sanctionsScreening: config.predicate,
     maxRetries: config.withdrawalMaxRetries,
     deferralBackoffMs: config.withdrawalDeferralBackoffMs,
     createStore: async portal => {

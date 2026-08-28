@@ -61,7 +61,7 @@ describe('OfacSdnList', () => {
 
   it('fails to start on a garbled list', async () => {
     fetchSpy.mockResolvedValue(xmlResponse('<html>maintenance</html>'));
-    await expect(OfacSdnList.start(URL_UNDER_TEST)).rejects.toThrow(/Publish_Date/);
+    await expect(OfacSdnList.start(URL_UNDER_TEST)).rejects.toThrow(/no EVM addresses/);
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 

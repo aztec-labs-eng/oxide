@@ -9,8 +9,6 @@ import type { PublicClient } from 'viem';
 
 import { type L1LogCursor, LogCursorSources, type PendingSIPASweep, type StateStore } from '../state/types.js';
 
-const DEFAULT_LOG_WINDOW = 50n;
-
 /** How stale a SIPA's last balance check must be before it's due for periodic revalidation. */
 const DEFAULT_FULL_REVALIDATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -25,7 +23,8 @@ export interface DepositSyncerDeps {
   chainId: bigint;
   /** L1 network name keying the discovery cursor. */
   networkName: string;
-  logWindow?: bigint;
+  /** Max blocks per `eth_getLogs` call. */
+  logWindow: bigint;
   fullRevalidationIntervalMs?: number;
   maxBalanceChecksPerPoll?: number;
   maxReorgDepth?: bigint;
@@ -53,7 +52,7 @@ export class DepositSyncer {
       publicClient: this.deps.publicClient,
       cursorStore: this.cursorStore(),
       tokens: this.deps.tokens,
-      window: this.deps.logWindow ?? DEFAULT_LOG_WINDOW,
+      window: this.deps.logWindow,
       maxReorgDepth: this.deps.maxReorgDepth,
       log: this.log,
       onEvents: async events => {

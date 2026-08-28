@@ -2,9 +2,15 @@ import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@azt
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { schemas } from '@aztec/foundation/schemas';
 
+import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
+
 import { type Command, InvalidArgumentError } from 'commander';
 
-import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
+import {
+  DEFAULT_DEPOSIT_POLL_INTERVAL_MS,
+  DEFAULT_FUNDER_LOOKBACK_BLOCKS,
+  DEFAULT_LOG_SCAN_WINDOW,
+} from '../deposits/deposit_relayer.js';
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
@@ -44,6 +50,9 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WORKER_ID',
   'OXIDE_RELAYER_LEASE_TTL_MS',
   'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
+  'OXIDE_RELAYER_SDN_URL',
+  'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
+  'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
@@ -198,6 +207,26 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
     defaultValue: DEFAULT_DEPOSIT_POLL_INTERVAL_MS,
     parseVal: value => parsePositiveInteger(value, 'deposit poll interval'),
+  },
+  {
+    flags: '--sdn-url <url>',
+    description: 'OFAC SDN list (SDN.XML) that deposit sweeps screen SIPA funders and recovery addresses against',
+    env: 'OXIDE_RELAYER_SDN_URL',
+    defaultValue: OFAC_SDN_LIST_URL,
+  },
+  {
+    flags: '--funder-lookback-blocks <blocks>',
+    description: "blocks of funder history screened below a SIPA's discovery block",
+    env: 'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
+    defaultValue: Number(DEFAULT_FUNDER_LOOKBACK_BLOCKS),
+    parseVal: value => parsePositiveInteger(value, 'funder lookback blocks'),
+  },
+  {
+    flags: '--log-scan-window <blocks>',
+    description: 'blocks per L1 eth_getLogs call',
+    env: 'OXIDE_RELAYER_LOG_SCAN_WINDOW',
+    defaultValue: Number(DEFAULT_LOG_SCAN_WINDOW),
+    parseVal: value => parsePositiveInteger(value, 'log scan window'),
   },
   {
     flags: '--disable-submission [value]',

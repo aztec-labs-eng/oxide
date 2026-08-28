@@ -18,6 +18,7 @@ module.exports = {
     '^@oxide/watcher-lib/event-store$': '<rootDir>/../../watcher-lib/src/event_store.ts',
     '^@oxide/watcher-lib/cursor$': '<rootDir>/../../watcher-lib/src/cursor.ts',
     '^@oxide/watcher-lib/ingester$': '<rootDir>/../../watcher-lib/src/ingester.ts',
+    '^@oxide/watcher-lib/sanctions$': '<rootDir>/../../watcher-lib/src/sanctions/index.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],

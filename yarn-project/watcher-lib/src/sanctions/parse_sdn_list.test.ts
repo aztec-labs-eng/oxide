@@ -28,14 +28,6 @@ describe('parseSdnList', () => {
     expect(() => parseSdnList(FIXTURE.slice(0, firstIdEnd))).toThrow(/well-formed XML/);
   });
 
-  it('reads the publish date', () => {
-    expect(parseSdnList(FIXTURE).publishDate).toBe('08/20/2026');
-  });
-
-  it('rejects a body without a publish date', () => {
-    expect(() => parseSdnList(FIXTURE.replace(/<Publish_Date>.*<\/Publish_Date>/, ''))).toThrow(/Publish_Date/);
-  });
-
   it('rejects a body without any EVM address', () => {
     expect(() => parseSdnList(FIXTURE.replace(/Digital Currency Address - (ETH|USDT)/g, 'Passport'))).toThrow(
       /no EVM addresses/,

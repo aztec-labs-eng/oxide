@@ -42,7 +42,9 @@ The relayer:
 2. watches those addresses for incoming token balances,
 3. deploys the SIPA contract and calls `sweep(token, relayer, subsidyManager)` on it, which moves the deposit into the pool and credits the L2 recipient.
 
-The relayer keeps the deposit fee and the subsidy that the deposit subsidy manager pays for the sweep. It only sweeps for resolvers inside the configured scope (`--resolver-scope`, `--resolver-allowlist`), and, when sanctions screening is on, only when the SIPA and recovery addresses pass the Predicate policy.
+The relayer keeps the deposit fee and the subsidy that the deposit subsidy manager pays for the sweep. It only sweeps for resolvers inside the configured scope (`--resolver-scope`, `--resolver-allowlist`).
+
+Before each sweep the relayer reads every deposit-token `Transfer` into the SIPA and checks each sender, plus the SIPA's recovery address, against the OFAC SDN list it downloads from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export) at startup and refreshes daily. Those transfers are read over `--funder-lookback-blocks` (`OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS`, default 50400, about 7 days) of L1 history ending at the block where the SIPA was discovered, in `--log-scan-window` (`OXIDE_RELAYER_LOG_SCAN_WINDOW`) block requests. The window sits in the past and never moves, so delaying a sweep cannot age the funding out of it. A match blocks the SIPA for good (the recipient's path is the recovery kit); a failed funder lookup defers the sweep, as does a SIPA with no recorded discovery block. When Predicate screening is on (`--predicate-*`), the SIPA and recovery addresses must also pass the Predicate policy. The deposits mode does not start while the list cannot be fetched; a failed refresh keeps the previous list and the `oxide.relayer.sdn_list.age` gauge keeps growing.
 
 See [SIPA design](../../engineering-design-docs/sipa.md).
 

@@ -4,8 +4,9 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
+import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -15,10 +16,17 @@ import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
+import { createSipaScreener } from './sipa_screening.js';
 import { SIPASyncer } from './sipa_syncer.js';
 import { DepositSweepSubmitter } from './submitter.js';
 
 export const DEFAULT_DEPOSIT_POLL_INTERVAL_MS = 10_000;
+
+/** Roughly 7 days of 12s L1 blocks: ~500x the funding-to-discovery lag a SIPA actually takes. */
+export const DEFAULT_FUNDER_LOOKBACK_BLOCKS = 50_400n;
+
+/** Blocks per `eth_getLogs` call for deposit discovery and funder screening. Bounded by what the L1 RPC accepts. */
+export const DEFAULT_LOG_SCAN_WINDOW = 1_000n;
 
 export interface DepositRelayerConfig {
   node: AztecNode;
@@ -45,8 +53,13 @@ export interface DepositRelayerConfig {
   priceOracle: ChainlinkPriceOracle;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
+  sanctionsList: SanctionsList;
+  /** Blocks of funder history read below a SIPA's discovery block when screening its sweep. */
+  funderLookbackBlocks?: bigint;
+  /** Blocks per `eth_getLogs` call; lower it for an L1 RPC with a tighter span limit. */
+  logScanWindow?: bigint;
   /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
-  sanctionsScreening?: PredicateScreenerConfig;
+  predicate?: PredicateScreenerConfig;
   telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
   logger?: Logger;
@@ -111,12 +124,15 @@ export class DepositRelayer {
       logger: log.createChild('sipa-syncer'),
     });
 
+    const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
+
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
       tokens,
       chainId: config.chainId,
       networkName: l1Net,
+      logWindow: logScanWindow,
       logger: log.createChild('deposit-syncer'),
     });
 
@@ -126,7 +142,6 @@ export class DepositRelayer {
       if (!config.l1TxUtils || !depositSubsidyManager) {
         throw new Error('deposit submission requires l1TxUtils and a depositSubsidyManager');
       }
-      const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
       submitter = new DepositSweepSubmitter({
         publicClient: config.publicClient,
         l1TxUtils: config.l1TxUtils,
@@ -141,10 +156,15 @@ export class DepositRelayer {
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,
         config: config.depositSubmission,
-        isCompliant: screener
-          ? async ({ sipa, recoveryAddress }) =>
-              (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
-          : undefined,
+        sipaScreener: createSipaScreener({
+          sanctionsList: config.sanctionsList,
+          publicClient: config.publicClient,
+          store: config.store,
+          tokens,
+          lookbackBlocks: config.funderLookbackBlocks ?? DEFAULT_FUNDER_LOOKBACK_BLOCKS,
+          logScanWindow,
+          predicate: config.predicate,
+        }),
         telemetry: config.telemetry,
         logger: log.createChild('deposit-submitter'),
       });

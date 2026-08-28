@@ -81,6 +81,11 @@ export interface RunConfig {
   leaseTtlMs: number;
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
+  sdnUrl?: string;
+  /** Blocks of funder history screened below a SIPA's discovery block before its sweep is submitted. */
+  funderLookbackBlocks?: bigint;
+  /** Blocks per L1 `eth_getLogs` call, for transfer discovery and funder screening alike. */
+  logScanWindow?: bigint;
   disableSubmission: boolean;
   /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
@@ -105,7 +110,7 @@ export interface RunConfig {
   withdrawalMinBatchProfit?: bigint;
   /** Minimum withdrawal batch profit margin in basis points of the reward value. */
   withdrawalMinBatchProfitMarginBps?: bigint;
-  sanctionsScreening?: PredicateScreenerConfig;
+  predicate?: PredicateScreenerConfig;
 }
 
 /** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
@@ -148,6 +153,9 @@ export interface CommanderRunOptions {
   workerId?: string;
   leaseTtlMs?: number;
   depositPollIntervalMs?: number;
+  sdnUrl?: string;
+  funderLookbackBlocks?: number;
+  logScanWindow?: number;
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;

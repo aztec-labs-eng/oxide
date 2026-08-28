@@ -9,7 +9,13 @@ const SDN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const SDN_FETCH_TIMEOUT_MS = 60_000;
 
 /**
- * Warning: Exits the process if SDN list cannot be loaded/refreshed
+ * The OFAC SDN list, downloaded and held in memory.
+ *
+ * Warning: Exits the process if SDN list cannot be loaded/refreshed.
+ *
+ * An on-chain sanctions oracle (Chainalysis publishes a free one) would remove this download and refresh
+ * lifecycle for one `eth_call` per address. We read the SDN list directly because that oracle updates far more
+ * slowly than the SDN list itself, and a screen is only as good as the age of the data behind it.
  */
 export class OfacSdnList implements SanctionsList {
   private list: SdnList;
@@ -66,7 +72,6 @@ export class OfacSdnList implements SanctionsList {
   private logLoaded(): void {
     this.log.info('OFAC SDN list loaded', {
       url: this.url,
-      publishDate: this.list.publishDate,
       addresses: this.list.addresses.size,
     });
   }

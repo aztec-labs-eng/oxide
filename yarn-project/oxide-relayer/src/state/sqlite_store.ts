@@ -212,10 +212,11 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, implementation, intent_hash, intent_payload,
-            recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable, created_at, updated_at
+            recovery_address, rollup_version, deposit_pool, deposit_fee_store, resweepable, created_at, updated_at,
+            discovery_l1_block
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sipa) DO UPDATE SET
           registry = excluded.registry,
           sipa_broadcaster = excluded.sipa_broadcaster,
@@ -229,7 +230,8 @@ export class SqliteStateStore implements StateStore {
           deposit_pool = excluded.deposit_pool,
           deposit_fee_store = excluded.deposit_fee_store,
           resweepable = excluded.resweepable,
-          updated_at = excluded.updated_at
+          updated_at = excluded.updated_at,
+          discovery_l1_block = known_sipas.discovery_l1_block
       `,
       normalizeAddress(sipa.sipa),
       normalizeAddress(sipa.registry),
@@ -246,6 +248,7 @@ export class SqliteStateStore implements StateStore {
       sipa.resweepable ? 1 : 0,
       createdAt,
       now,
+      sipa.discoveryL1Block?.toString() ?? null,
     );
   }
 
@@ -308,6 +311,39 @@ export class SqliteStateStore implements StateStore {
       iso(at),
       normalizeAddress(sipa),
     );
+  }
+
+  async markSIPAScreenedThrough(sipa: EthAddress, block: bigint): Promise<void> {
+    await this.db.run(
+      `
+        UPDATE known_sipas
+        SET screened_through_l1_block = ?
+        WHERE sipa = ?
+          AND (screened_through_l1_block IS NULL OR CAST(screened_through_l1_block AS INTEGER) < CAST(? AS INTEGER))
+      `,
+      block.toString(),
+      normalizeAddress(sipa),
+      block.toString(),
+    );
+  }
+
+  async recordSIPAFunders(sipa: EthAddress, funders: EthAddress[]): Promise<void> {
+    const address = normalizeAddress(sipa);
+    for (const funder of funders) {
+      await this.db.run(
+        'INSERT INTO sipa_funders (sipa, funder) VALUES (?, ?) ON CONFLICT(sipa, funder) DO NOTHING',
+        address,
+        normalizeAddress(funder),
+      );
+    }
+  }
+
+  async listSIPAFunders(sipa: EthAddress): Promise<EthAddress[]> {
+    const rows = await this.db.all<Row[]>(
+      'SELECT funder FROM sipa_funders WHERE sipa = ? ORDER BY funder ASC',
+      normalizeAddress(sipa),
+    );
+    return rows.map(row => EthAddress.fromString(stringField(row, 'funder')));
   }
 
   async retireKnownSIPA(sipa: EthAddress): Promise<boolean> {
@@ -661,7 +697,15 @@ export class SqliteStateStore implements StateStore {
         retired_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        last_balance_checked_at TEXT
+        last_balance_checked_at TEXT,
+        discovery_l1_block TEXT,
+        screened_through_l1_block TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS sipa_funders (
+        sipa TEXT NOT NULL,
+        funder TEXT NOT NULL,
+        PRIMARY KEY (sipa, funder)
       );
 
       CREATE UNIQUE INDEX IF NOT EXISTS known_sipas_l2_log_idx
@@ -722,6 +766,16 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
     `);
+    await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
+    await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
+  }
+
+  /** `CREATE TABLE IF NOT EXISTS` never reaches a database that already has the table, so columns are added here. */
+  private async addColumnIfMissing(table: string, column: string, definition: string): Promise<void> {
+    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
+    if (!columns.some(row => stringField(row, 'name') === column)) {
+      await this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 }
 
@@ -773,6 +827,8 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
     lastBalanceCheckedAt: dateField(row, 'last_balance_checked_at', { optional: true }),
+    discoveryL1Block: bigintField(row, 'discovery_l1_block', { optional: true }),
+    screenedThroughL1Block: bigintField(row, 'screened_through_l1_block', { optional: true }),
   };
 }
 
