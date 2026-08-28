@@ -112,6 +112,7 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  'plain-withdrawal-executor',
   'pool',
   'deposit-gateway',
   'usdc-to-dai-adapter',
@@ -201,6 +202,8 @@ export interface CachedL2Account {
  *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
 export interface VersionDeployment {
   portal: string;
+  /** The version's PlainWithdrawalExecutor. Absent on versions before withdraw-and-execute support. */
+  plainWithdrawalExecutor?: string;
   pool: string;
   /** The version's DepositGateway. Absent on versions that predate the gateway split. */
   depositGateway?: string;
@@ -783,6 +786,14 @@ export class VersionState {
     return this.put(this.versionParam('portal'), address);
   }
 
+  /** The version's PlainWithdrawalExecutor. */
+  getPlainWithdrawalExecutor(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('plain-withdrawal-executor'));
+  }
+  setPlainWithdrawalExecutor(address: string): Promise<void> {
+    return this.put(this.versionParam('plain-withdrawal-executor'), address);
+  }
+
   async getVerifiers(): Promise<RefundVerifiers | undefined> {
     const raw = await this.getOptional(this.versionParam('verifiers'));
     return raw ? (JSON.parse(raw) as RefundVerifiers) : undefined;
@@ -980,6 +991,7 @@ export class VersionState {
     const requireRelayer = opts.requireRelayer ?? true;
     const [
       portal,
+      plainWithdrawalExecutor,
       pool,
       depositGateway,
       usdcToDaiAdapter,
@@ -995,6 +1007,7 @@ export class VersionState {
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
+      this.getPlainWithdrawalExecutor(),
       this.getRequired(this.versionParam('pool')),
       this.getDepositGateway(),
       this.getUsdcToDaiAdapter(),
@@ -1025,6 +1038,7 @@ export class VersionState {
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
+      ...(plainWithdrawalExecutor ? { plainWithdrawalExecutor } : {}),
       pool,
       ...(depositGateway ? { depositGateway } : {}),
       ...(usdcToDaiAdapter ? { usdcToDaiAdapter } : {}),

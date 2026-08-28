@@ -413,12 +413,13 @@ describe('VersionState.readDeployment', () => {
     });
   });
 
-  it('omits depositGateway for a historical deployment', async () => {
+  it('omits optional contracts for a historical deployment', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
 
     const deployment = await st.readDeployment({ requireRelayer: false });
 
+    expect('plainWithdrawalExecutor' in deployment).toBe(false);
     expect('depositGateway' in deployment).toBe(false);
     expect('usdcToDaiAdapter' in deployment).toBe(false);
     expect('usdtToDaiAdapter' in deployment).toBe(false);
@@ -427,12 +428,14 @@ describe('VersionState.readDeployment', () => {
   it('includes depositGateway for a current deployment', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
+    ssm.seed(st.versionParam('plain-withdrawal-executor'), '0xexecutor');
     ssm.seed(st.versionParam('deposit-gateway'), '0xgateway');
     ssm.seed(st.versionParam('usdc-to-dai-adapter'), '0xusdcadapter');
     ssm.seed(st.versionParam('usdt-to-dai-adapter'), '0xusdtadapter');
 
     const deployment = await st.readDeployment({ requireRelayer: false });
 
+    expect(deployment.plainWithdrawalExecutor).toBe('0xexecutor');
     expect(deployment.depositGateway).toBe('0xgateway');
     expect(deployment.usdcToDaiAdapter).toBe('0xusdcadapter');
     expect(deployment.usdtToDaiAdapter).toBe('0xusdtadapter');

@@ -309,6 +309,8 @@ struct PlainWithdrawalPayload {
 }
 ```
 
+The canonical ABI encoding is exactly 64 bytes. The executor will reject shorter, longer, or malformed encodings.
+
 Its uncommitted relayer payload will contain:
 
 ```solidity
@@ -317,6 +319,8 @@ struct PlainRelayerPayload {
   address subsidyManager;
 }
 ```
+
+The canonical relayer encoding is exactly 64 bytes. A self-relayer will encode two zero addresses.
 
 The executor will require a non-zero recipient and `relayerTip <= amount`.
 
@@ -331,6 +335,8 @@ A zero relayer tip supports self-relay. A zero subsidy manager disables subsidy 
 The subsidy manager is not committed because it spends only its own budget. A relayer can select any compatible manager or no manager.
 
 The executor will claim any subsidy before it transfers the user-funded tip. Both payments will use the same `tipRecipient`.
+
+PR 9 will decode and validate the manager field but will not call it. PR 13 will add the manager call after its policy and authorization exist.
 
 ## Withdrawal payload availability
 

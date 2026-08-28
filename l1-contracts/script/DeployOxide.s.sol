@@ -8,6 +8,7 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
@@ -109,6 +110,7 @@ contract DeployOxide is Script {
    */
   struct Deployment {
     address portal;
+    address plainWithdrawalExecutor;
     address pool;
     address depositGateway;
     address usdcToDaiAdapter;
@@ -156,6 +158,7 @@ contract DeployOxide is Script {
         i.globalLimit
       )
     );
+    d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(IOxidePortal(d.portal)));
     IDepositSwapAdapter[] memory adapters;
     (adapters, d.usdcToDaiAdapter, d.usdtToDaiAdapter) = _deployDepositAdapters();
     d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry, adapters));
@@ -197,6 +200,7 @@ contract DeployOxide is Script {
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
     console.log("OxidePortal                        ", d.portal);
+    console.log("PlainWithdrawalExecutor           ", d.plainWithdrawalExecutor);
 
     _writeManifest(d);
   }
@@ -232,6 +236,7 @@ contract DeployOxide is Script {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
+    vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
     vm.serializeAddress(obj, "pool", d.pool);
     vm.serializeAddress(obj, "depositGateway", d.depositGateway);
     vm.serializeAddress(obj, "usdcToDaiAdapter", d.usdcToDaiAdapter);

@@ -25,6 +25,8 @@ const TARGETS = {
   Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
   DepositGateway: { root: FOUNDRY_OUT, rel: 'DepositGateway.sol/DepositGateway.json' },
   Curve3PoolSwapAdapter: { root: FOUNDRY_OUT, rel: 'Curve3PoolSwapAdapter.sol/Curve3PoolSwapAdapter.json' },
+  IWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'IWithdrawalExecutor.sol/IWithdrawalExecutor.json' },
+  PlainWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',

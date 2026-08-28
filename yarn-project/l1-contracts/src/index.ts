@@ -21,6 +21,9 @@ export {
   DepositGatewayBytecode,
   Curve3PoolSwapAdapterAbi,
   Curve3PoolSwapAdapterBytecode,
+  IWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   DepositFeeStoreAbi,
@@ -49,6 +52,7 @@ export {
   deployNitroValidator,
   deployPool,
   deployDepositGateway,
+  deployPlainWithdrawalExecutor,
   deployFirstProverProofSubmitter,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
@@ -70,6 +74,7 @@ export {
 export { type ProcessWithdrawalRequest, type RewardContext, PoolContract } from './pool.js';
 export { DepositGatewayContract } from './deposit_gateway.js';
 export { Curve3PoolSwapAdapterContract } from './curve3_pool_swap_adapter.js';
+export { PlainWithdrawalExecutorContract } from './plain_withdrawal_executor.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

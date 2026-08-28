@@ -62,6 +62,7 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
+  plainWithdrawalExecutor: string;
   pool: string;
   depositGateway: string;
   usdcToDaiAdapter: string;
@@ -269,6 +270,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const { withdrawalSubsidyManager, proverSubsidyManager } = readSubsidyManagers();
 
     await state.setPortal(manifest.portal);
+    await state.setPlainWithdrawalExecutor(manifest.plainWithdrawalExecutor);
     await state.setPool(manifest.pool);
     await state.setDepositGateway(manifest.depositGateway);
     if (!isZeroAddress(manifest.usdcToDaiAdapter)) {
@@ -311,6 +313,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
+        `plainWithdrawalExecutor=${manifest.plainWithdrawalExecutor} ` +
         `depositGateway=${manifest.depositGateway} depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `usdcToDaiAdapter=${manifest.usdcToDaiAdapter} usdtToDaiAdapter=${manifest.usdtToDaiAdapter} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} proverSubsidyManager=${proverSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
@@ -348,6 +351,7 @@ function readManifest(): DeployManifest {
   }
   for (const field of [
     'portal',
+    'plainWithdrawalExecutor',
     'pool',
     'depositGateway',
     'usdcToDaiAdapter',
@@ -391,6 +395,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
+    plainWithdrawalExecutor,
     pool,
     depositGateway,
     usdcToDaiAdapter,
@@ -407,6 +412,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
+    state.getPlainWithdrawalExecutor(),
     state.getPool(),
     state.getDepositGateway(),
     state.getUsdcToDaiAdapter(),
@@ -432,6 +438,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   verifyContracts(forgeEnv, chainId, {
     portal,
+    plainWithdrawalExecutor,
     pool,
     depositGateway,
     usdcToDaiAdapter,
@@ -451,6 +458,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
+    ['plainWithdrawalExecutor', 'src/periphery/PlainWithdrawalExecutor.sol:PlainWithdrawalExecutor'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
     ['depositGateway', 'src/periphery/DepositGateway.sol:DepositGateway'],
     ['usdcToDaiAdapter', 'src/periphery/Curve3PoolSwapAdapter.sol:Curve3PoolSwapAdapter'],
