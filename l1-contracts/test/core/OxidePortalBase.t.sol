@@ -13,13 +13,10 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
-import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -51,8 +48,6 @@ abstract contract OxidePortalBase is Test {
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
   IDepositSubsidyManager internal depositSubsidyManager;
-  /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
-  IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -206,8 +201,6 @@ abstract contract OxidePortalBase is Test {
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositGateway = new DepositGateway(portal, address(accountRegistry), new IDepositSwapAdapter[](0));
     depositSubsidyManager = new DepositSubsidyManager(OWNER, depositGateway, feed);
-    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
-
     vm.prank(OWNER);
     pool.bindPortal(ITippedPortal(address(portal)));
 
@@ -605,9 +598,7 @@ abstract contract OxidePortalBase is Test {
     }
   }
 
-  /// @dev Build a `Pool.ProcessWithdrawalRequest` for the default test portal: a `withdraw` `processData` blob
-  ///      the Pool forwards to `OxidePortal.processWithdrawal`, plus the matching `RewardContext` so the Pool's
-  ///      context-match check passes.
+  /// @dev Build the `withdraw` process data that the Pool forwards to `OxidePortal.processWithdrawal`.
   function _buildWithdrawal(
     address _recipient,
     uint256 _amount,
@@ -615,7 +606,7 @@ abstract contract OxidePortalBase is Test {
     uint256 _proverTip,
     bytes32 _withdrawalId,
     uint256 _seed
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _dummyPath());
   }
 
@@ -627,7 +618,7 @@ abstract contract OxidePortalBase is Test {
     bytes32 _withdrawalId,
     uint256 _seed,
     bytes32[] memory _path
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _path, teePk);
   }
 
@@ -642,7 +633,7 @@ abstract contract OxidePortalBase is Test {
     uint256 _seed,
     bytes32[] memory _path,
     uint256 _teePk
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.recipient = _recipient;
     p.amount = _amount;
@@ -662,33 +653,17 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(_teePk, _finalDigest(p))
     });
 
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: p.epochNumber,
-        messageLeafIndex: p.leafIndex,
-        pathLength: _path.length,
-        tip: p.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({
-            recipient: p.recipient, recipientAmount: p.amount - p.processorTip - p.proverTip
-          })
-        )
-      })
-    });
+    processData = abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args));
   }
 
-  /// @dev Build a `Pool.ProcessWithdrawalRequest` for a frozen-notes refund, the refund twin of
-  ///      `_buildWithdrawal`. Call only on a frozen portal: the TEE digest signs the freeze archive and the
-  ///      context reports the freeze epoch.
+  /// @dev Build frozen-notes refund process data. Call only on a frozen Portal.
   function _buildRefundFrozenNotes(
     address _recipient,
     uint256 _amount,
     uint256 _processorTip,
     bytes32[] memory _nullifiers,
     bytes memory _proof
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
+  ) internal view returns (bytes memory processData) {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.recipient = _recipient;
     p.amount = _amount;
@@ -703,20 +678,6 @@ abstract contract OxidePortalBase is Test {
       teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, _nullifiers))
     });
 
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.refundFrozenNotes.selector,
-        epochNumber: portal.$freezeEpochNumber(),
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: _processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: _recipient, recipientAmount: _amount - _processorTip, frozenNoteCount: _nullifiers.length
-          })
-        )
-      })
-    });
+    processData = abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args));
   }
 }

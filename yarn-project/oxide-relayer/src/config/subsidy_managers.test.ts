@@ -33,10 +33,10 @@ describe('resolveSubsidyManager', () => {
       resolveSubsidyManager({
         cliValue: undefined,
         manifestValue: EthAddress.ZERO,
-        flag: '--withdrawal-subsidy-manager',
-        envVar: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
+        flag: '--deposit-subsidy-manager',
+        envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
       }),
-    ).toThrow(/--withdrawal-subsidy-manager.*OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER/);
+    ).toThrow(/--deposit-subsidy-manager.*OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER/);
   });
 
   it('prefers the CLI/env value even when the manifest has not provisioned a manager', () => {

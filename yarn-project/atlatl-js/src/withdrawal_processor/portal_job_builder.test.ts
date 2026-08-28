@@ -17,8 +17,8 @@ import {
   DiscoveryCursor,
   ObservedTx,
   PortalConfig,
-  PortalContext,
   ProvenWithdrawalJob,
+  WithdrawalPortalContext,
 } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
@@ -53,22 +53,20 @@ const MAX_RETRIES = 3;
 describe('PortalJobBuilder', () => {
   let store: InMemoryWithdrawalJobStore;
   let node: ReturnType<typeof makeNode>;
-  let context: PortalContext;
+  let context: WithdrawalPortalContext;
   let binding: Binding;
   let decoded: DecodedMessage[];
   let buildResult: BuildProcessDataResult;
-  let decodeMessages: jest.Mock<(tx: ObservedTx, portal: PortalContext) => DecodedMessage[]>;
+  let decodeMessages: jest.Mock<(tx: ObservedTx, portal: WithdrawalPortalContext) => DecodedMessage[]>;
   let buildProcessData: jest.Mock<(...args: any[]) => BuildProcessDataResult>;
   let onError: jest.Mock<(error: unknown) => void>;
   let builder: PortalJobBuilder;
 
   const message = (withdrawalIndex: number): DecodedMessage => ({
     content: Fr.random(),
-    operationSelector: '0x12345678',
     l1Recipient: EthAddress.random(),
     processorTip: 100n,
     proverTip: 10n,
-    policyData: '0x',
     withdrawalIndex,
   });
 
@@ -106,7 +104,6 @@ describe('PortalJobBuilder', () => {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
     binding = { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 };
     decoded = [message(0)];
@@ -148,7 +145,6 @@ describe('PortalJobBuilder', () => {
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].status).toBe('discovered');
-    expect(jobs[0].message.operationSelector).toBe('0x12345678');
     expect(jobs[0].message.messageHash).toBeDefined();
   });
 
@@ -265,7 +261,6 @@ describe('PortalJobBuilder', () => {
     const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
     expect(job.status).toBe('proven');
     expect(job.processData).toBe('0xabcd');
-    expect(job.message.operationSelector).toBe('0x12345678');
     expect(job.message.membershipWitness).toBeDefined();
     expect(job.message.leafId).toBeDefined();
   });

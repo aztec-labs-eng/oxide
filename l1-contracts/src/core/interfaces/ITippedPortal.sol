@@ -13,23 +13,6 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
  *         verification, and the per-operation payload format.
  */
 interface ITippedPortal {
-  /// @notice Portal-confirmed reward context. The Pool compares this against the caller-supplied
-  ///         `subsidyContext` and reverts the batch on mismatch.
-  /// @param `operationSelector`: 4-byte op tag the Portal attributes the reward to.
-  /// @param `epochNumber`: the epoch the message was proven in.
-  /// @param `messageLeafIndex` and `pathLength`: together pin the message's unique position within
-  ///        the Outbox tree for the given epoch, from which the checkpoint index is derivable.
-  /// @param `tip`: processor or prover tip the operation commits to.
-  /// @param `policyData`: ABI-encoded Portal-specific input the subsidy manager consumes.
-  struct RewardContext {
-    bytes4 operationSelector;
-    uint256 epochNumber;
-    uint256 messageLeafIndex;
-    uint256 pathLength;
-    uint256 tip;
-    bytes policyData;
-  }
-
   /// @notice Underlying ERC20 the Portal escrows. The Pool enforces one Portal per token at
   ///         registration and caches this so reward releases route through the right rail.
   function UNDERLYING() external view returns (IERC20);
@@ -44,17 +27,9 @@ interface ITippedPortal {
 
   function ROLLUP_VERSION() external view returns (uint256);
 
-  /// @notice L2 portal address paired with this Portal. It must never change.
-  ///         The Pool reads it when rebuilding the `L2ToL1Msg` envelope a prover claim is against.
-  function L2_PORTAL() external view returns (bytes32);
-
-  /// @dev TODO(benesjan): Exposed just because of a hacky withdrawal subsidy
-  function $frozen() external view returns (bool);
-
   /// @notice Pool-only entrypoint for finalising a withdrawal-shaped operation. The Portal
-  ///         validates the operation described by `_processData` and returns a Portal-confirmed
-  ///         `RewardContext` whose `tip` is the processor tip the message commits to.
-  function processWithdrawal(bytes calldata _processData) external returns (RewardContext memory portalContext);
+  ///         validates the operation described by `_processData` and returns its processor tip.
+  function processWithdrawal(bytes calldata _processData) external returns (uint256 processorTip);
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
   ///         address allowed to drain accrued processor or prover tips out of the Portal's escrow.

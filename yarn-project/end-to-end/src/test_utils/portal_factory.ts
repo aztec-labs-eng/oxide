@@ -11,7 +11,6 @@ import {
   ProverSubsidyManagerAbi,
   TestERC20Abi,
   TestERC20Bytecode,
-  WithdrawalSubsidyManagerAbi,
   deployDepositGateway,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -19,7 +18,6 @@ import {
   deployOxidePortal,
   deployProverSubsidyManager,
   deployUnprocessedDepositRefundVerifier,
-  deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -79,42 +77,7 @@ async function deployTestToken(
 }
 
 export interface SubsidyPricing {
-  withdrawalSubsidyStartPriceWei?: bigint;
-  refundSubsidyStartPriceWei?: bigint;
-  maxSubsidyPerWithdrawal?: bigint;
-  maxSubsidyPerRefund?: bigint;
   subsidyPerProverClaim?: bigint;
-}
-
-async function configureWithdrawalSubsidyManager(
-  l1Client: ExtendedViemWalletClient,
-  managerAddress: EthAddress,
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  pricing: SubsidyPricing,
-  budget: bigint,
-  logger?: Logger,
-): Promise<void> {
-  const manager = getContract({
-    address: managerAddress.toString() as Hex,
-    abi: WithdrawalSubsidyManagerAbi,
-    client: l1Client,
-  });
-  const send = async (hash: Promise<Hex>): Promise<void> => {
-    await l1Client.waitForTransactionReceipt({ hash: await hash });
-  };
-
-  await send(
-    manager.write.setPricing([
-      {
-        withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
-        maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
-        maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
-      },
-    ]),
-  );
-  logger?.info(`Funding withdrawal subsidy manager ${managerAddress} with ${budget}`);
-  await send(token.write.mint([managerAddress.toString(), budget]));
 }
 
 async function configureProverSubsidyManager(
@@ -145,7 +108,6 @@ export interface DeployedPortalL1Contracts {
   pool: PoolContract;
   /** High-level wrapper around the Portal's SIPA deposit gateway. */
   depositGateway: DepositGatewayContract;
-  withdrawalSubsidyManagerAddress: EthAddress;
   proverSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
@@ -224,11 +186,10 @@ export class PortalFactory {
      */
     signer?: TeeSigner;
     /**
-     * Pricing to write onto the withdrawal subsidy manager. Omitted, the manager is deployed but left
-     * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
+     * Pricing to write onto the prover subsidy manager. Omitted, the manager is left unconfigured.
      */
     subsidyPricing?: SubsidyPricing;
-    /** Underlying tokens minted to the withdrawal subsidy manager so it can pay out. */
+    /** Underlying tokens minted to the prover subsidy manager so it can pay out. */
     subsidyBudget?: bigint;
     /** Flat FPC funding cut the portal skims from each deposit and non-frozen withdrawal. */
     fpcFundingCut?: bigint;
@@ -307,23 +268,9 @@ export class PortalFactory {
     logger.info(`Deployed portal: ${portal.address}`);
     await this.rollupSetup.ensureProverStarted(portal);
 
-    const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
-      l1Client,
-      owner,
-      portal.address,
-      this.rollupSetup.priceFeed,
-    );
     const proverSubsidyManagerAddress = await deployProverSubsidyManager(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
-      await configureWithdrawalSubsidyManager(
-        l1Client,
-        withdrawalSubsidyManagerAddress,
-        token,
-        subsidyPricing,
-        subsidyBudget,
-        logger,
-      );
       await configureProverSubsidyManager(
         l1Client,
         proverSubsidyManagerAddress,
@@ -387,7 +334,6 @@ export class PortalFactory {
       portal,
       pool,
       depositGateway,
-      withdrawalSubsidyManagerAddress,
       proverSubsidyManagerAddress,
       token,
       fpcFunderAddress,

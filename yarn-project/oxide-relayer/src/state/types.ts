@@ -3,7 +3,7 @@ import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
+import type { WithdrawalPortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 
 import type { Hex } from 'viem';
@@ -260,5 +260,5 @@ export interface StateStore {
   /** Lists candidates for recovery when the future withdrawal message does not yet reveal its payload hash. */
   listWithdrawalPayloads(contentHash: Fr): Promise<WithdrawalPayload[]>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
-  createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
+  createWithdrawalJobStore(portals: WithdrawalPortalContext[]): Promise<WithdrawalJobStore>;
 }

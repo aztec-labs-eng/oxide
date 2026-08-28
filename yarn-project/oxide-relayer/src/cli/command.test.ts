@@ -6,7 +6,6 @@ import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
 
 const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
-const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
 const PROVER_SUBSIDY_MANAGER = '0x4444444444444444444444444444444444444444';
 
 const REQUIRED_ARGS = [
@@ -20,8 +19,6 @@ const REQUIRED_ARGS = [
   'https://aztec.example',
   '--deposit-subsidy-manager',
   SUBSIDY_MANAGER,
-  '--withdrawal-subsidy-manager',
-  WITHDRAWAL_SUBSIDY_MANAGER,
 ];
 
 describe('createCliProgram', () => {
@@ -98,7 +95,6 @@ describe('createCliProgram', () => {
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
-      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
     });
 
     expect(config.readL1RpcUrl).toBe('https://legacy-rpc.example');
@@ -146,7 +142,6 @@ describe('createCliProgram', () => {
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
       OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
-      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
     });
 
     expect(config.aztecNodeUrl).toBe('https://aztec-fallback.example');
@@ -192,26 +187,9 @@ describe('createCliProgram', () => {
     expect(config.depositSubmission?.depositSubsidyManager).toBeUndefined();
   });
 
-  it('leaves the withdrawal subsidy manager unset when omitted, to default from the env manifest', async () => {
-    const args = [
-      '--deployment-env-manifest',
-      'https://manifest.example/prod.json',
-      '--version',
-      'v4',
-      '--read-l1-rpc',
-      'https://rpc.example',
-      '--aztec-node',
-      'https://aztec.example',
-      '--modes',
-      'withdrawals',
-    ];
-    const config = await parseRunConfig(args, {});
-    expect(config.withdrawalSubsidyManager).toBeUndefined();
-  });
-
   it('uses the prover subsidy manager from the CLI before the environment', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--prover-subsidy-manager', PROVER_SUBSIDY_MANAGER], {
-      OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
+      OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
     });
 
     expect(config.proverSubsidyManager?.toString()).toBe(PROVER_SUBSIDY_MANAGER);
@@ -225,25 +203,9 @@ describe('createCliProgram', () => {
     expect(config.proverSubsidyManager?.toString()).toBe(PROVER_SUBSIDY_MANAGER);
   });
 
-  it('requires distinct subsidy managers per enabled mode', async () => {
+  it('uses the deposit manager without a withdrawal manager', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits,withdrawals'], {});
     expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
-    expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
-  });
-
-  it('accepts a withdrawals-only relayer with only the withdrawal subsidy manager', async () => {
-    const config = await parseRunConfig(
-      [
-        ...REQUIRED_ARGS.slice(0, 8),
-        '--modes',
-        'withdrawals',
-        '--withdrawal-subsidy-manager',
-        WITHDRAWAL_SUBSIDY_MANAGER,
-      ],
-      {},
-    );
-    expect(config.depositSubmission).toBeUndefined();
-    expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 
   it('does not require a subsidy manager when submission is disabled', async () => {

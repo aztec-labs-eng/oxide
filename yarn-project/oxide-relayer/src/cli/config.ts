@@ -22,7 +22,7 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
  * `depositSubsidyManager` defaults from the env manifest and is only required from the CLI/env when the
- * manifest hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
+ * manifest hasn't provisioned one.
  */
 export interface DepositSubmissionConfig {
   /** DepositSubsidyManager passed to `SIPA.sweep`. */
@@ -92,7 +92,6 @@ export interface RunConfig {
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
-  withdrawalSubsidyManager?: EthAddress;
   /** Optional ProverSubsidyManager for `claimProverTips`. */
   proverSubsidyManager?: EthAddress;
   /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
@@ -152,7 +151,6 @@ export interface CommanderRunOptions {
   depositPollIntervalMs?: number;
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
-  withdrawalSubsidyManager?: string;
   proverSubsidyManager?: string;
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;

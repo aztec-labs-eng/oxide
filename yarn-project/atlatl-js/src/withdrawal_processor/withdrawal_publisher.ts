@@ -5,7 +5,7 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
 import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
+import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
@@ -205,7 +205,7 @@ export class WithdrawalPublisher {
     return encodeFunctionData({
       abi: PoolAbi,
       functionName: 'relayExit',
-      args: [job.portal.subsidyManager.toString(), toWithdrawalRequest(job)],
+      args: [job.processData],
     });
   }
 
@@ -221,18 +221,4 @@ export class WithdrawalPublisher {
     const candidates = await this.options.store.getJobs({ portal: job.portal.l1Portal, statuses: ['candidate'] });
     return !candidates.some(candidate => candidate.id === job.id);
   }
-}
-
-export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdrawalJob) {
-  return {
-    processData: job.processData,
-    subsidyContext: toRewardContextArgs({
-      operationSelector: job.message.operationSelector,
-      epochNumber: job.tx.epochNumber,
-      messageLeafIndex: job.message.membershipWitness.leafIndex,
-      pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
-      tip: job.message.processorTip,
-      policyData: job.message.policyData,
-    }),
-  };
 }

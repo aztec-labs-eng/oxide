@@ -2,9 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
-import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
-import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
 /// @notice Coverage for the single-exit Pool relay.
 contract PoolRelayExitTest is OxidePortalBase {
@@ -16,30 +14,16 @@ contract PoolRelayExitTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-ok")
   {
-    Pool.ProcessWithdrawalRequest memory request =
-      _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 3 ether, bytes32(uint256(0xA1A)), 1);
+    bytes memory processData = _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 3 ether, bytes32(uint256(0xA1A)), 1);
     underlying.mint(address(portal), 100 ether);
 
     vm.prank(PROCESSOR);
-    uint256 subsidy = pool.relayExit(withdrawalSubsidyManager, request);
+    uint256 processorTip = pool.relayExit(processData);
 
-    assertEq(subsidy, 0);
+    assertEq(processorTip, 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT), 92 ether);
     assertEq(underlying.balanceOf(PROCESSOR), 5 ether);
     assertEq(underlying.balanceOf(address(portal)), 3 ether);
-  }
-
-  function test_GivenMissingSubsidyManager_WhenRelayExit_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-no-manager")
-  {
-    Pool.ProcessWithdrawalRequest memory request =
-      _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
-
-    vm.expectRevert(PeripheryErrors.Pool__MissingSubsidyManager.selector);
-    vm.prank(PROCESSOR);
-    pool.relayExit(IWithdrawalSubsidyManager(address(0)), request);
   }
 
   function test_GivenPortalFailure_WhenRelayExit_ThenCompleteCallReverts()
@@ -47,35 +31,32 @@ contract PoolRelayExitTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-revert")
   {
-    Pool.ProcessWithdrawalRequest memory request =
-      _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
+    bytes memory processData = _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
     underlying.mint(address(portal), 1 ether);
 
     vm.expectRevert();
     vm.prank(PROCESSOR);
-    pool.relayExit(withdrawalSubsidyManager, request);
+    pool.relayExit(processData);
 
     assertEq(underlying.balanceOf(RECIPIENT), 0);
     assertEq(underlying.balanceOf(PROCESSOR), 0);
     assertEq(underlying.balanceOf(address(portal)), 1 ether);
   }
 
-  function test_GivenContextMismatch_WhenRelayExit_ThenCompleteCallReverts()
+  function test_GivenUserFundedTip_WhenRelayExit_ThenItPaysOnlyTheTip()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-mismatch")
   {
-    Pool.ProcessWithdrawalRequest memory request =
-      _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
-    request.subsidyContext.tip = 4 ether;
+    bytes memory processData = _buildWithdrawal(RECIPIENT, 100 ether, 5 ether, 0, bytes32(uint256(0xA1A)), 1);
     underlying.mint(address(portal), 100 ether);
 
-    vm.expectRevert(PeripheryErrors.Pool__ContextMismatch.selector);
     vm.prank(PROCESSOR);
-    pool.relayExit(withdrawalSubsidyManager, request);
+    uint256 processorTip = pool.relayExit(processData);
 
-    assertEq(underlying.balanceOf(RECIPIENT), 0);
-    assertEq(underlying.balanceOf(PROCESSOR), 0);
-    assertEq(underlying.balanceOf(address(portal)), 100 ether);
+    assertEq(processorTip, 5 ether);
+    assertEq(underlying.balanceOf(RECIPIENT), 95 ether);
+    assertEq(underlying.balanceOf(PROCESSOR), 5 ether);
+    assertEq(underlying.balanceOf(address(portal)), 0);
   }
 }

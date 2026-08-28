@@ -12,7 +12,6 @@ import { encodeFunctionData, getContract, maxUint256 } from 'viem';
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalPolicy, omitUndefined } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
-import { toWithdrawalRequest } from './withdrawal_publisher.js';
 
 export interface ProfitableJobSubmitterOptions {
   portals: PortalConfig[];
@@ -167,7 +166,7 @@ export class ProfitableJobSubmitter {
       const relayData = encodeFunctionData({
         abi: PoolAbi,
         functionName: 'relayExit',
-        args: [context.subsidyManager.toString(), toWithdrawalRequest(job)],
+        args: [job.processData],
       });
       const args = [this.options.pool.address.toString(), relayData, context.token.toString(), 0n] as const;
       let reward: bigint;

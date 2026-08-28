@@ -3,26 +3,15 @@ import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
+import { type Hex, encodeFunctionData } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import { buildFrozenDepositRefundProof } from '../frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '../frozen_notes.js';
-import {
-  REFUND_FROZEN_DEPOSIT_SELECTOR,
-  REFUND_FROZEN_NOTES_SELECTOR,
-  REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
-} from '../selectors.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '../token_operations_collector.js';
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
-import { encodeRefundFrozenNotesPolicyData, encodeWithdrawPolicyData } from './policy_data.js';
-
-const FROZEN_NOTES_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenNotes' });
-const FROZEN_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenDeposit' });
-const UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundUnprocessedDeposit' });
 
 export async function buildProcessRefundFrozenNotesRequest(
   ctx: L1SubmitContext,
@@ -33,7 +22,7 @@ export async function buildProcessRefundFrozenNotesRequest(
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
-): Promise<ProcessWithdrawalRequest> {
+): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
@@ -56,23 +45,7 @@ export async function buildProcessRefundFrozenNotesRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (REFUND_FROZEN_NOTES_SELECTOR +
-    encodeAbiParameters(FROZEN_NOTES_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
-
-  const subsidyContext: RewardContext = {
-    operationSelector: REFUND_FROZEN_NOTES_SELECTOR,
-    epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    messageLeafIndex: 0n,
-    pathLength: 0n,
-    tip: args.processorTip,
-    policyData: encodeRefundFrozenNotesPolicyData(
-      args.l1Recipient,
-      amount - args.processorTip,
-      finalization.nullifiers.length,
-    ),
-  };
-
-  return { processData, subsidyContext };
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenNotes', args: [callArgs] });
 }
 
 /**
@@ -93,7 +66,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     messageKey: Fr;
     messageLeafIndex: bigint;
   },
-): Promise<ProcessWithdrawalRequest> {
+): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
@@ -121,19 +94,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (REFUND_FROZEN_DEPOSIT_SELECTOR +
-    encodeAbiParameters(FROZEN_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
-
-  const subsidyContext: RewardContext = {
-    operationSelector: REFUND_FROZEN_DEPOSIT_SELECTOR,
-    epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    messageLeafIndex: 0n,
-    pathLength: 0n,
-    tip: args.processorTip,
-    policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
-  };
-
-  return { processData, subsidyContext };
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundFrozenDeposit', args: [callArgs] });
 }
 
 /**
@@ -154,7 +115,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
   },
-): Promise<ProcessWithdrawalRequest> {
+): Promise<Hex> {
   const archiveRoot = await ctx.portal.getFreezeArchive();
   const frozenArchive = await resolveArchive(ctx.chain, archiveRoot);
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
@@ -184,17 +145,5 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (REFUND_UNPROCESSED_DEPOSIT_SELECTOR +
-    encodeAbiParameters(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
-
-  const subsidyContext: RewardContext = {
-    operationSelector: REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
-    epochNumber: await ctx.portal.getFreezeEpochNumber(),
-    messageLeafIndex: args.messageLeafIndex,
-    pathLength: BigInt(args.inboxSiblingPath.length),
-    tip: args.processorTip,
-    policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
-  };
-
-  return { processData, subsidyContext };
+  return encodeFunctionData({ abi: OxidePortalAbi, functionName: 'refundUnprocessedDeposit', args: [callArgs] });
 }

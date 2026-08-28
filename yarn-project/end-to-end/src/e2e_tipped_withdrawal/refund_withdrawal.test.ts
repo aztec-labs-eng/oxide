@@ -76,7 +76,7 @@ describe('Refund withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.relayExit(portal.withdrawalSubsidyManagerAddress, request, {
+      await portal.pool.relayExit(request, {
         waitForReceipt: true,
       });
 

@@ -12,15 +12,16 @@ export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
-  operationSelector: Hex;
   l1Recipient: EthAddress;
   processorTip: bigint;
   proverTip: bigint;
-  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
 }
+
+/** Withdrawal processing does not use a subsidy manager. */
+export type WithdrawalPortalContext = Omit<PortalContext, 'subsidyManager'>;
 
 export type BuildProcessDataResult =
   | {
@@ -37,11 +38,11 @@ export type BuildProcessDataResult =
     };
 
 export interface PortalAdaptor {
-  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
+  decodeMessages(tx: ObservedTx, portal: WithdrawalPortalContext): DecodedMessage[];
   buildProcessData(
     tx: TxRef,
     message: DiscoveredMessage,
-    portal: PortalContext,
+    portal: WithdrawalPortalContext,
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
 
@@ -55,7 +56,7 @@ export interface WithdrawalPolicy {
 }
 
 export interface PortalConfig {
-  context: PortalContext;
+  context: WithdrawalPortalContext;
   adaptor: PortalAdaptor;
   policy?: Partial<WithdrawalPolicy>;
 }
@@ -85,7 +86,7 @@ export type BuiltMessage = DiscoveredMessage & {
 
 interface WithdrawalJobBase {
   id: string;
-  portal: PortalContext;
+  portal: WithdrawalPortalContext;
   tx: TxRef;
   updatedAt: number;
   retries: number;

@@ -346,7 +346,10 @@ Run each task's focused checks before starting its dependent task.
 
 - Remove withdrawal and refund subsidy calls.
 - Remove caller-supplied exit subsidy contexts.
-- Delete mixed exit pricing and selector policy structures.
+- Delete the legacy withdrawal subsidy manager, mixed exit pricing, and selector policy structures.
+- Deploy the prover subsidy manager through its own script.
+- Delete relayer policy selectors and stored policy data.
+- Keep the Solidity selector dispatcher until Task 11 deletes Pool.
 - Keep deposit and prover subsidies active.
 - Keep every current user-funded tip.
 

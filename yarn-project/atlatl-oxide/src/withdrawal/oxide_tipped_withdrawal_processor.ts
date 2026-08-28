@@ -13,10 +13,10 @@ import {
   JobSubmitterOptions,
   PortalAdaptor,
   PortalConfig,
-  PortalContext,
   TxSourceOptions,
   WithdrawalJobStore,
   WithdrawalPolicy,
+  WithdrawalPortalContext,
   WithdrawalProcessor,
   type WithdrawalProcessorCreateOptions,
   omitUndefined,
@@ -30,7 +30,6 @@ export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
   poolAddress: EthAddress;
   portalAddress: EthAddress;
-  subsidyManagerAddress: EthAddress;
   // OperationExecutor checks each exit's realized reward against minPayout.
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;
@@ -49,7 +48,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   // How long a Portal whose proven set did not change is left alone after a declined evaluation.
   deferralBackoffMs?: number;
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
-  createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
+  createStore?: (portal: WithdrawalPortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
   onError?: (error: unknown) => void | Promise<void>;
   // Observability hook, invoked once per attempted exit.
   onJobReconciled?: WithdrawalProcessorCreateOptions['onJobReconciled'];
@@ -67,11 +66,10 @@ export class OxideTippedWithdrawalProcessor {
     const pool = new PoolContract(client, config.poolAddress);
     const rollup = new RollupContract(client, await pool.rollup());
     const [l2Portal, token] = await Promise.all([portalContract.getL2Portal(), portalContract.getUnderlying()]);
-    const context: PortalContext = {
+    const context: WithdrawalPortalContext = {
       l1Portal: config.portalAddress,
       l2Portal,
       token,
-      subsidyManager: config.subsidyManagerAddress,
     };
 
     const withdrawalAdaptor = await WithdrawalAdaptor.create(config.node, portalContract, rollup, config.teeSigner);

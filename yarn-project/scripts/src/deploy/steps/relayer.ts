@@ -20,7 +20,7 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
  * instance (`oxide-relayer-<deployment-env>-<version>-host`) running oxide-relayer against the version's
  * deployment-env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
- * WithdrawalSubsidyManager), signing with the version-scoped relayer key — so relayers for
+ * ProverSubsidyManager), signing with the version-scoped relayer key — so relayers for
  * two versions run side by side during a migration. The version teardown terminates the host; its
  * SQLite state dies with it.
  *
@@ -47,7 +47,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const [
     depositSubsidyManager,
-    withdrawalSubsidyManager,
     proverSubsidyManager,
     operationExecutor,
     relayerKey,
@@ -56,7 +55,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     deploymentStartCheckpoint,
   ] = await Promise.all([
     versionState.getDepositSubsidyManager(),
-    versionState.getWithdrawalSubsidyManager(),
     versionState.getProverSubsidyManager(),
     versionState.getOperationExecutor(),
     versionState.relayerKey(),
@@ -64,7 +62,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     versionState.getPortal(),
     versionState.getDeploymentStartCheckpoint(),
   ]);
-  if (!depositSubsidyManager || !withdrawalSubsidyManager || !proverSubsidyManager || !operationExecutor) {
+  if (!depositSubsidyManager || !proverSubsidyManager || !operationExecutor) {
     throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
   }
   if (!portal) {
@@ -82,7 +80,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log(
       `--plan: would launch-or-reuse oxide-relayer-${deploymentEnv}-${version}-host and (re)start oxide-relayer ` +
         `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, proverSubsidyManager=${proverSubsidyManager}, operationExecutor=${operationExecutor}, ` +
+        `proverSubsidyManager=${proverSubsidyManager}, operationExecutor=${operationExecutor}, ` +
         `signer=${relayerAddress}). No service changes.`,
     );
     return;
@@ -111,7 +109,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
-      `withdrawalSubsidyManager=${withdrawalSubsidyManager} proverSubsidyManager=${proverSubsidyManager} operationExecutor=${operationExecutor} ` +
+      `proverSubsidyManager=${proverSubsidyManager} operationExecutor=${operationExecutor} ` +
       `node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {
@@ -127,7 +125,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     L1_PRIVATE_KEY: relayerKey,
     OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations,fpc-funding',
     OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: depositSubsidyManager,
-    OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
     OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER: proverSubsidyManager,
     OXIDE_RELAYER_OPERATION_EXECUTOR: operationExecutor,
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',

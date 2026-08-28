@@ -86,7 +86,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
-  bool public override $frozen;
+  bool public $frozen;
   uint256 public $freezeCheckpointNumber;
   uint256 public $freezeEpochNumber;
   bytes32 public $freezeArchive;
@@ -266,10 +266,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     $l2Portal = _l2Portal;
     $initialized = true;
     emit Initialized(_l2Portal);
-  }
-
-  function L2_PORTAL() external view override(ITippedPortal) returns (bytes32) {
-    return $l2Portal;
   }
 
   /**
@@ -603,24 +599,15 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   function processWithdrawal(bytes calldata _processData)
     external
     override(ITippedPortal)
-    returns (ITippedPortal.RewardContext memory portalContext)
+    returns (uint256 processorTip)
   {
     require(msg.sender == POOL, Errors.OxidePortal__NotPool());
     bytes4 selector = Decoder.selectorOf(_processData);
 
     if (selector == IOxidePortal.withdraw.selector) {
       IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      uint256 netAfterTips = _runWithdraw(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: args.epochNumber,
-        messageLeafIndex: args.leafIndex,
-        pathLength: args.path.length,
-        tip: args.content.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.content.recipient, recipientAmount: netAfterTips})
-        )
-      });
+      _runWithdraw(args);
+      return args.content.processorTip;
     }
 
     // The noir-proof refund paths share the same shape from the Pool's perspective: they all run
@@ -628,51 +615,20 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     if (selector == IOxidePortal.refundFrozenNotes.selector) {
       IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      uint256 recipientAmount = _runRefundFrozenNotes(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        // Both are zero as membership check is not required for frozen notes refunds.
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: args.recipient, recipientAmount: recipientAmount, frozenNoteCount: args.nullifiers.length
-          })
-        )
-      });
+      _runRefundFrozenNotes(args);
+      return args.processorTip;
     }
 
     if (selector == IOxidePortal.refundFrozenDeposit.selector) {
       IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      uint256 recipientAmount = _runRefundFrozenDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        // Both are zero as membership check is not required for frozen deposit refunds.
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
-        )
-      });
+      _runRefundFrozenDeposit(args);
+      return args.processorTip;
     }
 
     if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
       IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      uint256 recipientAmount = _runRefundUnprocessedDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        messageLeafIndex: args.messageLeafIndex,
-        pathLength: args.inboxSiblingPath.length,
-        tip: args.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
-        )
-      });
+      _runRefundUnprocessedDeposit(args);
+      return args.processorTip;
     }
 
     revert Errors.OxidePortal__UnsupportedOperation(selector);

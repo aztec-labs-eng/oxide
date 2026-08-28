@@ -21,7 +21,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
   portalAddresses: EthAddress[];
-  /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`.
+  /** ProverSubsidyManager the Portal calls at settlement, one per portal, aligned with `portalAddresses`.
    *  Also the source of the forward-looking flat prover subsidy quote. */
   subsidyManagerAddresses: EthAddress[];
   /** Address credited the prover reward. */

@@ -8,12 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { maxUint256 } from 'viem';
 
 import { ProfitableJobSubmitter } from './profitable_job_submitter.js';
-import { CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJob, WithdrawalPolicy } from './types.js';
+import {
+  CandidateWithdrawalJob,
+  PortalConfig,
+  ProvenWithdrawalJob,
+  WithdrawalPolicy,
+  WithdrawalPortalContext,
+} from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 describe('ProfitableJobSubmitter', () => {
   let store: InMemoryWithdrawalJobStore;
-  let context: PortalContext;
+  let context: WithdrawalPortalContext;
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
   let estimateContractGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;
@@ -38,11 +44,9 @@ describe('ProfitableJobSubmitter', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
       l1Recipient: EthAddress.random(),
       processorTip: tip,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
       messageIndexInTx: 0,
@@ -105,7 +109,6 @@ describe('ProfitableJobSubmitter', () => {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
     simulateContract = jest.fn(() => Promise.resolve({ result: 300_000n }));
     estimateContractGas = jest.fn(() => Promise.resolve(20_000n));

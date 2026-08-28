@@ -33,8 +33,6 @@ export {
   IDepositSubsidyManagerAbi,
   IFPCFunderAbi,
   ErrorsAbi,
-  WithdrawalSubsidyManagerAbi,
-  WithdrawalSubsidyManagerBytecode,
   ProverSubsidyManagerAbi,
   ProverSubsidyManagerBytecode,
   OxidePortalAbi,
@@ -55,7 +53,6 @@ export {
   deployPlainWithdrawalExecutor,
   deployFirstProverProofSubmitter,
   deployDepositSubsidyManager,
-  deployWithdrawalSubsidyManager,
   deployProverSubsidyManager,
   deployOxidePortal,
 } from './deploy/index.js';
@@ -71,7 +68,7 @@ export {
   type TEEKeys,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { type ProcessWithdrawalRequest, type RewardContext, PoolContract } from './pool.js';
+export { PoolContract } from './pool.js';
 export { DepositGatewayContract } from './deposit_gateway.js';
 export { Curve3PoolSwapAdapterContract } from './curve3_pool_swap_adapter.js';
 export { PlainWithdrawalExecutorContract } from './plain_withdrawal_executor.js';

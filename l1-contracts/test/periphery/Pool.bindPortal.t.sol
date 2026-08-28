@@ -179,7 +179,7 @@ contract MockTippedPortal is ITippedPortal {
     return false;
   }
 
-  function processWithdrawal(bytes calldata) external pure returns (RewardContext memory) {
+  function processWithdrawal(bytes calldata) external pure returns (uint256) {
     revert();
   }
 

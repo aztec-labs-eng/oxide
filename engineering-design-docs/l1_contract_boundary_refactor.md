@@ -906,15 +906,19 @@ This order keeps deposit and prover subsidies active. Exit subsidy is absent onl
 ### PR 10: Remove withdrawal and refund subsidy
 
 - Remove exit subsidy calls and caller-supplied subsidy contexts.
-- Delete exit pricing fields from the current withdrawal subsidy manager.
+- Delete the legacy withdrawal subsidy manager and its exit pricing fields.
+- Deploy the existing prover subsidy manager through its own script.
 - Keep deposit subsidy, prover subsidy, and all user-funded tips.
 - Add no replacement selector classification or temporary subsidy interface.
+- Delete relayer policy selectors and stored policy data.
+- Keep only the Solidity selector dispatcher that the temporary Pool still needs.
 
 ### PR 11: Make Portal exits direct and typed
 
 - Route relayers directly to `withdraw` and the three refund functions.
 - Pay current processor tips to each successful function caller.
 - Delete Pool, `processWithdrawal(bytes)`, and `Decoder`.
+- Delete the remaining Solidity exit selectors with that dispatcher.
 - Delete reward results, policy data, operation selectors, and direct-call restrictions.
 - Delete duplicate `_run*` helpers.
 - Delete Portal `release`, the `POOL` immutable, and Pool registration.

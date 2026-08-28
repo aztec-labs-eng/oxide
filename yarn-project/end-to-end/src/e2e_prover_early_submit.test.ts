@@ -106,7 +106,7 @@ describe('e2e_prover_early_submit', () => {
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       portalAddresses: [portal.portal.address],
-      subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
+      subsidyManagerAddresses: [portal.proverSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Starter error: ${error}`),

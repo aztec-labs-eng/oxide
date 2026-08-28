@@ -40,10 +40,6 @@ const TARGETS = {
     rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',
   },
   DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
-  WithdrawalSubsidyManager: {
-    root: FOUNDRY_OUT,
-    rel: 'WithdrawalSubsidyManager.sol/WithdrawalSubsidyManager.json',
-  },
   ProverSubsidyManager: { root: FOUNDRY_OUT, rel: 'ProverSubsidyManager.sol/ProverSubsidyManager.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },

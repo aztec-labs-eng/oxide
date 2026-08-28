@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
-import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -291,12 +289,9 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     emit WithdrawFromAztec(p.recipient, p.amount);
 
     vm.prank(address(pool));
-    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+    uint256 processorTip = portal.processWithdrawal(processData);
 
-    assertEq(ctx.operationSelector, IOxidePortal.refundFrozenDeposit.selector);
-    assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
-    assertEq(ctx.messageLeafIndex, 0);
-    assertEq(ctx.tip, 0);
+    assertEq(processorTip, 0);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
@@ -340,9 +335,9 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
     vm.prank(address(pool));
-    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+    uint256 processorTip = portal.processWithdrawal(processData);
 
-    assertEq(ctx.tip, p.processorTip);
+    assertEq(processorTip, p.processorTip);
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
     // The tip stays in the portal's escrow for the Pool to drain via `release`.
     assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);

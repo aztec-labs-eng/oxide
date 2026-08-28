@@ -1,5 +1,4 @@
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import type { EpochNumber } from '@aztec/foundation/branded-types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -8,18 +7,6 @@ import { type GetContractReturnType, type Hex, getContract } from 'viem';
 import { PoolAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
-export interface RewardContext {
-  operationSelector: Hex;
-  epochNumber: EpochNumber;
-  messageLeafIndex: bigint;
-  pathLength: bigint;
-  tip: bigint;
-  policyData: Hex;
-}
-export interface ProcessWithdrawalRequest {
-  processData: Hex;
-  subsidyContext: RewardContext;
-}
 /** TS wrapper around Pool.sol */
 export class PoolContract {
   public readonly address: EthAddress;
@@ -55,15 +42,8 @@ export class PoolContract {
   }
 
   /** Relay one withdrawal or refund through Pool. */
-  async relayExit(
-    subsidyManager: EthAddress,
-    request: ProcessWithdrawalRequest,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
-      (cw, txOptions) => cw.relayExit([subsidyManager.toString(), toProcessWithdrawalRequestArgs(request)], txOptions),
-      options,
-    );
+  async relayExit(processData: Hex, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this._writeToPool((cw, txOptions) => cw.relayExit([processData], txOptions), options);
   }
 
   // ─── write plumbing ────────────────────────────────────────────────────────────────────────
@@ -87,22 +67,4 @@ export class PoolContract {
     const txHash = await func(writeContract.write, { gas: options.gas });
     return maybeWaitForReceipt(client, txHash, options);
   }
-}
-
-function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
-  return {
-    processData: w.processData,
-    subsidyContext: toRewardContextArgs(w.subsidyContext),
-  };
-}
-
-export function toRewardContextArgs(ctx: RewardContext) {
-  return {
-    operationSelector: ctx.operationSelector,
-    epochNumber: BigInt(ctx.epochNumber),
-    messageLeafIndex: ctx.messageLeafIndex,
-    pathLength: ctx.pathLength,
-    tip: ctx.tip,
-    policyData: ctx.policyData,
-  };
 }

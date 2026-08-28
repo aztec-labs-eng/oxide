@@ -18,7 +18,6 @@ import {
   type PoolContract,
   TestERC20Abi,
 } from '@oxide/l1-contracts';
-import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -33,7 +32,7 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import type { GetContractReturnType } from 'viem';
+import type { GetContractReturnType, Hex } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
@@ -90,7 +89,6 @@ export class Portal {
   readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
   readonly depositGateway: DepositGatewayContract;
-  readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly proverSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
@@ -122,7 +120,6 @@ export class Portal {
     this.portal = l1Contracts.portal;
     this.pool = l1Contracts.pool;
     this.depositGateway = l1Contracts.depositGateway;
-    this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
     this.proverSubsidyManagerAddress = l1Contracts.proverSubsidyManagerAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
@@ -420,8 +417,8 @@ export class Portal {
   }
 
   /** Relay one exit. A Portal failure reverts the complete transaction. */
-  private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    await this.pool.relayExit(this.withdrawalSubsidyManagerAddress, request, {
+  private async dispatchSingleWithdrawal(processData: Hex): Promise<void> {
+    await this.pool.relayExit(processData, {
       waitForReceipt: true,
     });
   }

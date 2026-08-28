@@ -216,14 +216,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseAddress(value, 'deposit subsidy manager'),
   },
   {
-    flags: '--withdrawal-subsidy-manager <address>',
-    description:
-      'WithdrawalSubsidyManager for Pool exits (defaults from the env manifest; required if ' +
-      'unpublished and withdrawals submit)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
-    parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
-  },
-  {
     flags: '--prover-subsidy-manager <address>',
     description: 'ProverSubsidyManager for Portal prover claims (defaults from the env manifest)',
     env: 'OXIDE_RELAYER_PROVER_SUBSIDY_MANAGER',

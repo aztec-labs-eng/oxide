@@ -3,16 +3,12 @@ import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { readFileSync } from 'node:fs';
 
 export const PRICING_ENV: Record<string, string> = {
-  withdrawalSubsidyStartPriceWei: 'OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI',
-  refundSubsidyStartPriceWei: 'OXIDE_REFUND_SUBSIDY_START_PRICE_WEI',
-  maxSubsidyPerWithdrawal: 'OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL',
-  maxSubsidyPerRefund: 'OXIDE_MAX_SUBSIDY_PER_REFUND',
   subsidyPerProverClaim: 'OXIDE_SUBSIDY_PER_PROVER_CLAIM',
 };
 
 /**
  * Load the `--pricing-config <path>` JSON (or `fallbackPath` when the flag is absent) and translate it into
- * env overrides for the withdrawal deploy. Every field is optional — an omitted field falls back to the
+ * env overrides for the prover subsidy deploy. Every field is optional. An omitted field falls back to the
  * deploy script's default. Values are decimal wei strings (JSON numbers would lose precision at 1e18-scale
  * rates), and unknown fields are rejected so a typo can't silently leave a default in place. A key starting
  * with `_` is a comment and is ignored — JSON has no comment syntax and these files carry rules a later

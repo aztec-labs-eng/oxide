@@ -118,7 +118,6 @@ export const L1_L2_OUTPUT_KEYS = [
   'usdc-to-dai-adapter',
   'usdt-to-dai-adapter',
   'deposit-subsidy-manager',
-  'withdrawal-subsidy-manager',
   'prover-subsidy-manager',
   'operation-executor',
   'first-prover-proof-submitter',
@@ -212,7 +211,6 @@ export interface VersionDeployment {
   /** The version's mainnet USDT-to-DAI adapter. Absent without a Curve route. */
   usdtToDaiAdapter?: string;
   depositSubsidyManager: string;
-  withdrawalSubsidyManager: string;
   /** The version's ProverSubsidyManager. Absent on versions that predate Portal-owned prover claims. */
   proverSubsidyManager?: string;
   l2Token: string;
@@ -865,13 +863,6 @@ export class VersionState {
   setDepositSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('deposit-subsidy-manager'), address);
   }
-  /** The WithdrawalSubsidyManager — pays the fixed profit on withdrawal batches. */
-  getWithdrawalSubsidyManager(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('withdrawal-subsidy-manager'));
-  }
-  setWithdrawalSubsidyManager(address: string): Promise<void> {
-    return this.put(this.versionParam('withdrawal-subsidy-manager'), address);
-  }
   /** The ProverSubsidyManager — pays the fixed reward after Portal prover claims. */
   getProverSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('prover-subsidy-manager'));
@@ -997,7 +988,6 @@ export class VersionState {
       usdcToDaiAdapter,
       usdtToDaiAdapter,
       depositSubsidyManager,
-      withdrawalSubsidyManager,
       proverSubsidyManager,
       l2Token,
       l2SipaBroadcaster,
@@ -1013,7 +1003,6 @@ export class VersionState {
       this.getUsdcToDaiAdapter(),
       this.getUsdtToDaiAdapter(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
-      this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getProverSubsidyManager(),
       this.getRequired(this.versionParam('l2-token')),
       this.getRequired(this.versionParam('l2-sipa-broadcaster')),
@@ -1044,7 +1033,6 @@ export class VersionState {
       ...(usdcToDaiAdapter ? { usdcToDaiAdapter } : {}),
       ...(usdtToDaiAdapter ? { usdtToDaiAdapter } : {}),
       depositSubsidyManager,
-      withdrawalSubsidyManager,
       ...(proverSubsidyManager ? { proverSubsidyManager } : {}),
       l2Token,
       l2SipaBroadcaster,

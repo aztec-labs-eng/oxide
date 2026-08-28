@@ -42,8 +42,6 @@ library Errors {
   error Pool__WrongOutbox();
   error Pool__WrongRollupVersion();
   error Pool__PortalNotRegistered();
-  error Pool__MissingSubsidyManager();
-  error Pool__ContextMismatch();
 
   // ── DepositGateway ──
   error DepositGateway__InvalidPortal();
@@ -130,12 +128,6 @@ library Errors {
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
   error DepositSubsidyManager__ProfitExceedsMinFee(uint256 approximateMinProfit, uint256 minFee);
-
-  // ── WithdrawalSubsidyManager ──
-  error WithdrawalSubsidyManager__UnauthorizedPool();
-  error WithdrawalSubsidyManager__WrongPortal();
-  error WithdrawalSubsidyManager__WrongToken();
-  error WithdrawalSubsidyManager__FeedWithoutCode();
 
   // ── ProverSubsidyManager ──
   error ProverSubsidyManager__UnauthorizedPortal();

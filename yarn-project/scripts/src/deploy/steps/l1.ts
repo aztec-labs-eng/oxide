@@ -34,10 +34,8 @@ import { readPricingConfigEnv } from './config.js';
  * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
  * addresses, with no broadcast.
  *
- * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
- * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
- * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
- * never pay a subsidy.
+ * Prover subsidy pricing: `--pricing-config <path>` points at a JSON with `subsidyPerProverClaim`.
+ * Test environments use `deploy/pricing/testnet.json` by default. Production requires the flag.
  *
  * FPC funding: the beneficiary (the bytes32 L2 address the FPCFunder deposits fee juice to) is the ClaimFPC
  * counterfactual, derived here from the deployment env's seeded `claim-fpc/*` inputs (class id, password hash,
@@ -51,14 +49,13 @@ import { readPricingConfigEnv } from './config.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
-/** Pricing preset test deployment envs deploy with when no --pricing-config is passed. */
 const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
-const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
+const PROVER_SUBSIDY_MANAGER_SCRIPT = 'script/DeployProverSubsidyManager.s.sol:DeployProverSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
-/** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
-const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
+/** Where DeployProverSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
+const PROVER_SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-prover-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
@@ -80,8 +77,8 @@ interface DeployManifest {
   fpcFunder: string;
 }
 
-/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
-type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string; proverSubsidyManager?: string };
+/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed prover subsidy manager. */
+type VerifyManifest = Partial<DeployManifest> & { proverSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -97,9 +94,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const profile = profileFor(deploymentEnv);
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
-    throw new Error(
-      `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
-    );
+    throw new Error(`01-l1: --pricing-config is required on '${deploymentEnv}' for prover subsidy pricing.`);
   }
   const pricingConfigEnv = readPricingConfigEnv(
     process.argv,
@@ -198,7 +193,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployOxide then DeployWithdrawalSubsidyManager, ' +
+      '--plan: would broadcast DeployOxide then DeployProverSubsidyManager, ' +
         'and record portal + subsidy managers + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
@@ -260,14 +255,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     broadcastArgs(FORGE_SCRIPT, forgeEnv);
     const manifest = readManifest();
 
-    console.error('== Broadcast: withdrawal subsidy manager ==');
-    broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
+    console.error('== Broadcast: prover subsidy manager ==');
+    broadcastArgs(PROVER_SUBSIDY_MANAGER_SCRIPT, {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
-      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
+      OXIDE_PROVER_SUBSIDY_MANAGER_MANIFEST_PATH: PROVER_SUBSIDY_MANAGER_MANIFEST_REL,
     });
-    const { withdrawalSubsidyManager, proverSubsidyManager } = readSubsidyManagers();
+    const proverSubsidyManager = readProverSubsidyManager();
 
     await state.setPortal(manifest.portal);
     await state.setPlainWithdrawalExecutor(manifest.plainWithdrawalExecutor);
@@ -280,7 +275,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       await state.setUsdtToDaiAdapter(manifest.usdtToDaiAdapter);
     }
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
-    await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setProverSubsidyManager(proverSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
@@ -316,13 +310,13 @@ export async function run(opts?: StepOpts): Promise<void> {
         `plainWithdrawalExecutor=${manifest.plainWithdrawalExecutor} ` +
         `depositGateway=${manifest.depositGateway} depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `usdcToDaiAdapter=${manifest.usdcToDaiAdapter} usdtToDaiAdapter=${manifest.usdtToDaiAdapter} ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager} proverSubsidyManager=${proverSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
+        `proverSubsidyManager=${proverSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager, proverSubsidyManager });
+      verifyContracts(forgeEnv, chainId, { ...manifest, proverSubsidyManager });
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -370,22 +364,19 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the subsidy manager addresses DeployWithdrawalSubsidyManager.s.sol wrote. */
-function readSubsidyManagers(): { withdrawalSubsidyManager: string; proverSubsidyManager: string } {
-  const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
-  let managers: { withdrawalSubsidyManager?: string; proverSubsidyManager?: string };
+/** Read the ProverSubsidyManager address DeployProverSubsidyManager.s.sol wrote. */
+function readProverSubsidyManager(): string {
+  const manifestPath = path.join(L1_DIR, PROVER_SUBSIDY_MANAGER_MANIFEST_REL);
+  let manager: { proverSubsidyManager?: string };
   try {
-    managers = JSON.parse(readFileSync(manifestPath, 'utf8')) as typeof managers;
+    manager = JSON.parse(readFileSync(manifestPath, 'utf8')) as typeof manager;
   } catch (err: unknown) {
-    throw new Error(`could not read withdrawal-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
+    throw new Error(`could not read prover-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  if (!managers.withdrawalSubsidyManager || !/^0x[0-9a-fA-F]{40}$/.test(managers.withdrawalSubsidyManager)) {
-    throw new Error(`withdrawal-subsidy-manager manifest ${manifestPath} missing/invalid 'withdrawalSubsidyManager'.`);
+  if (!manager.proverSubsidyManager || !/^0x[0-9a-fA-F]{40}$/.test(manager.proverSubsidyManager)) {
+    throw new Error(`prover-subsidy-manager manifest ${manifestPath} missing/invalid 'proverSubsidyManager'.`);
   }
-  if (!managers.proverSubsidyManager || !/^0x[0-9a-fA-F]{40}$/.test(managers.proverSubsidyManager)) {
-    throw new Error(`subsidy-manager manifest ${manifestPath} missing/invalid 'proverSubsidyManager'.`);
-  }
-  return managers as { withdrawalSubsidyManager: string; proverSubsidyManager: string };
+  return manager.proverSubsidyManager;
 }
 
 /** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
@@ -401,7 +392,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     usdcToDaiAdapter,
     usdtToDaiAdapter,
     depositSubsidyManager,
-    withdrawalSubsidyManager,
     proverSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
@@ -418,7 +408,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getUsdcToDaiAdapter(),
     state.getUsdtToDaiAdapter(),
     state.getDepositSubsidyManager(),
-    state.getWithdrawalSubsidyManager(),
     state.getProverSubsidyManager(),
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
@@ -444,7 +433,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     usdcToDaiAdapter,
     usdtToDaiAdapter,
     depositSubsidyManager,
-    withdrawalSubsidyManager,
     proverSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
@@ -464,7 +452,6 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['usdcToDaiAdapter', 'src/periphery/Curve3PoolSwapAdapter.sol:Curve3PoolSwapAdapter'],
     ['usdtToDaiAdapter', 'src/periphery/Curve3PoolSwapAdapter.sol:Curve3PoolSwapAdapter'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
-    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['proverSubsidyManager', 'src/periphery/ProverSubsidyManager.sol:ProverSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
     ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],

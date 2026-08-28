@@ -24,9 +24,8 @@ const FPC_SWAP_TIMEOUT_MS = 10 * 60_000;
 const FPC_SWAP_POLL_MS = 10_000;
 
 /**
- * Mint the test token to the version's subsidy managers so they can pay out. Both managers settle
- * subsidies from their token balance: the DepositSubsidyManager tops up sweep rewards, the
- * WithdrawalSubsidyManager pays withdrawal + prover batch profits. Tops each up to
+ * Mint the test token to the version's subsidy managers so they can pay out. The DepositSubsidyManager
+ * tops up sweep rewards. The ProverSubsidyManager pays prover claims. Tops each up to
  * {@link TARGET_TOKENS} whole tokens, so re-runs are no-ops once funded. Also tops the FPCFunder up to
  * {@link FPC_FUNDER_TOKENS} tokens, waits until a relayer swaps them into fee juice, and claims the
  * resulting deposit on L2 for the funder's beneficiary (the operator account sends the claim) — this part
@@ -54,17 +53,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [token, depositSubsidyManager, withdrawalSubsidyManager, proverSubsidyManager, fpcFunder, chainId, l1RpcUrl] =
-    await Promise.all([
-      state.token(),
-      state.getDepositSubsidyManager(),
-      state.getWithdrawalSubsidyManager(),
-      state.getProverSubsidyManager(),
-      state.getFpcFunder(),
-      state.chainId(),
-      state.l1RpcUrl(),
-    ]);
-  if (!depositSubsidyManager || !withdrawalSubsidyManager || !proverSubsidyManager || !fpcFunder) {
+  const [token, depositSubsidyManager, proverSubsidyManager, fpcFunder, chainId, l1RpcUrl] = await Promise.all([
+    state.token(),
+    state.getDepositSubsidyManager(),
+    state.getProverSubsidyManager(),
+    state.getFpcFunder(),
+    state.chainId(),
+    state.l1RpcUrl(),
+  ]);
+  if (!depositSubsidyManager || !proverSubsidyManager || !fpcFunder) {
     throw new Error(`no subsidy managers / FPC funder for '${version}' — run the 01-l1 step first.`);
   }
 
@@ -84,7 +81,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const recipients: [string, Address, bigint][] = [
     ['DepositSubsidyManager', depositSubsidyManager as Address, target],
-    ['WithdrawalSubsidyManager', withdrawalSubsidyManager as Address, target],
     ['ProverSubsidyManager', proverSubsidyManager as Address, target],
     ['FPCFunder', fpcFunder as Address, fpcFunderTarget],
   ];

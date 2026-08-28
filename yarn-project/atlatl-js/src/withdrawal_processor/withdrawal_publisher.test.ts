@@ -12,7 +12,7 @@ import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
 
 import { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
-import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, WithdrawalPortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 import { WithdrawalPublisher, WithdrawalPublisherOptions } from './withdrawal_publisher.js';
 
@@ -33,7 +33,7 @@ const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryC
 
 describe('WithdrawalPublisher', () => {
   let store: InMemoryWithdrawalJobStore;
-  let context: PortalContext;
+  let context: WithdrawalPortalContext;
   let operationExecutor: EthAddress;
   let poolAddress: EthAddress;
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
@@ -58,11 +58,9 @@ describe('WithdrawalPublisher', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
       l1Recipient: EthAddress.random(),
       processorTip: 300_000n,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
       messageIndexInTx: 0,
@@ -82,11 +80,9 @@ describe('WithdrawalPublisher', () => {
         tx: detachedCandidate(leafId).tx,
         message: {
           content: Fr.random(),
-          operationSelector: '0x12345678',
           l1Recipient: EthAddress.random(),
           processorTip: 300_000n,
           proverTip: 10n,
-          policyData: '0x',
           withdrawalIndex: 0,
           messageHash: Fr.random(),
           messageIndexInTx: 0,
@@ -161,7 +157,6 @@ describe('WithdrawalPublisher', () => {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
     operationExecutor = EthAddress.random();
     poolAddress = EthAddress.random();
@@ -192,7 +187,7 @@ describe('WithdrawalPublisher', () => {
     // The wrapped calldata is the singular Pool call.
     const inner = decodeFunctionData({ abi: PoolAbi, data: decoded.data });
     expect(inner.functionName).toBe('relayExit');
-    expect((inner.args![0] as string).toLowerCase()).toBe(context.subsidyManager.toString());
+    expect(inner.args).toEqual(['0xabcd']);
   });
 
   it('quotes the payout through the executor with minPayout 0 before sending', async () => {

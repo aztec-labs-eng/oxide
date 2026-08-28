@@ -368,7 +368,6 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('pool'), '0xpool');
     ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
-    ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
     ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
     ssm.seed(
@@ -396,7 +395,6 @@ describe('VersionState.readDeployment', () => {
       portal: '0xportal',
       pool: '0xpool',
       depositSubsidyManager: '0xsubsidy',
-      withdrawalSubsidyManager: '0xexitsubsidy',
       l2Token: '0xl2',
       l2SipaBroadcaster: '0xpub',
       frozenNotesRefundVerifier: '0xfn',

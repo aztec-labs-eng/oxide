@@ -8,7 +8,6 @@ export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executo
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
 export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js';
-export { deployWithdrawalSubsidyManager } from './deploy_withdrawal_subsidy_manager.js';
 export { deployProverSubsidyManager } from './deploy_prover_subsidy_manager.js';
 export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
 

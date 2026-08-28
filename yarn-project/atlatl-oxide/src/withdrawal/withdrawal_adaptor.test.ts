@@ -8,9 +8,13 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
-import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 
-import { DiscoveredMessage, ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
+import {
+  DiscoveredMessage,
+  ObservedTx,
+  TxRef,
+  WithdrawalPortalContext,
+} from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
@@ -27,11 +31,9 @@ beforeAll(async () => {
 
 const message = (): DiscoveredMessage => ({
   content: Fr.random(),
-  operationSelector: WITHDRAW_SELECTOR,
   l1Recipient: EthAddress.random(),
   processorTip: 100n,
   proverTip: 10n,
-  policyData: '0x',
   withdrawalIndex: 0,
   messageHash: Fr.random(),
   messageIndexInTx: 0,
@@ -82,11 +84,10 @@ const txRef = (epoch: number, checkpoint: number): TxRef => ({
   txHash: TxHash.random(),
 });
 
-const makePortalContext = async (): Promise<PortalContext> => ({
+const makePortalContext = async (): Promise<WithdrawalPortalContext> => ({
   l1Portal: EthAddress.random(),
   l2Portal: await AztecAddress.random(),
   token: EthAddress.random(),
-  subsidyManager: EthAddress.random(),
 });
 
 describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
