@@ -92,9 +92,35 @@ function format {
 # small CI runner.
 LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
+get_num_cpus() {
+  if [ -f /sys/fs/cgroup/cpu.max ]; then
+    read -r cpu_quota cpu_period < /sys/fs/cgroup/cpu.max
+    if [[ "$cpu_quota" == "max" ]]; then
+      nproc
+    else
+      echo $((cpu_quota / cpu_period))
+    fi
+  elif [[ "$(uname)" == "Darwin" ]]; then
+    sysctl -n hw.ncpu
+  else
+    nproc
+  fi
+}
+
 function lint {
   local package_dirs=()
-  local failed=()
+  local num_cpus jobs lint_status
+
+  num_cpus="$(get_num_cpus)"
+  if [[ ! "$num_cpus" =~ ^[1-9][0-9]*$ ]]; then
+    num_cpus=1
+  fi
+  jobs="${LINT_JOBS:-2}"
+  if [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    echo "LINT_JOBS must be a positive integer" >&2
+    return 1
+  fi
+  [ "$jobs" -le "$num_cpus" ] || jobs="$num_cpus"
 
   if [ "$#" -gt 0 ]; then
     for selector in "$@"; do
@@ -109,24 +135,28 @@ function lint {
       local location name
       location=$(echo "$line" | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
       name=$(echo "$line" | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p')
-      [ -n "$name" ] && package_dirs+=("$location")
+      if [ -n "$name" ]; then
+        package_dirs+=("$location")
+      fi
     done < <(yarn workspaces list --json)
   fi
 
+  local foreach_args=(-A --parallel --jobs "$jobs")
   for package_dir in "${package_dirs[@]}"; do
-    local pkg
-    pkg=$(node -p "require('./$package_dir/package.json').name")
-    echo "==> lint $pkg"
-    if ! NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint; then
-      failed+=("$pkg")
-      rm -f "$package_dir/.eslintcache"
-    fi
+    foreach_args+=(--include "$package_dir")
   done
 
-  if [ "${#failed[@]}" -gt 0 ]; then
-    echo "lint failures in: ${failed[*]}" >&2
-    return 1
+  if NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspaces foreach "${foreach_args[@]}" run lint; then
+    return 0
+  else
+    lint_status=$?
   fi
+
+  for package_dir in "${package_dirs[@]}"; do
+    rm -f "$package_dir/.eslintcache"
+  done
+  echo "lint failed" >&2
+  return "$lint_status"
 }
 
 function lint_fix {
