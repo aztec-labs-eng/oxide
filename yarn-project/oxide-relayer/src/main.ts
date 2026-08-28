@@ -307,6 +307,8 @@ async function startDepositRelayer(
 ): Promise<{ stop(): Promise<void> }> {
   const sdn = await OfacSdnList.start(config.sdnUrl);
   telemetry.observeSdnListAge(() => sdn.lastRefreshedAt);
+  const registry = publicConfig.registry;
+  const sipaBroadcaster = publicConfig.sipaBroadcaster;
 
   const depositRelayer = await DepositRelayer.create({
     node,
