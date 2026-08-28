@@ -25,7 +25,7 @@ contract PoolRegisterTest is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    unregisteredPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    unregisteredPool = new Pool(IRollup(address(rollup)), OWNER, address(registrationController), sipaFactory);
   }
 
   function test_GivenOwnerCallsRegister_WhenPortalMatches_ThenRegistersAndEmits() external {

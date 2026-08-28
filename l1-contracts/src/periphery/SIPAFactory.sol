@@ -11,8 +11,8 @@ import {SIPABase} from "./SIPABase.sol";
 /// as its deployer and to the intent `implementation` it clones, so funds sent to a resolved-but-not-yet-deployed
 /// SIPA are only reachable through this exact contract. Deployed once per environment, never again — a new intent is
 /// a new implementation cloned through this same factory, never a factory migration. Deployment is ungated: the
-/// address commits to the implementation, so a clone of a non-blessed implementation simply never passes the
-/// resolution module's `isSIPA` gate.
+/// address commits to the implementation, so a clone of a non-blessed implementation simply never passes this
+/// factory's `isSIPA` gate.
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
 /// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy.
@@ -31,6 +31,22 @@ contract SIPAFactory {
   constructor() {
     depositSIPAImplementation = address(new DepositSIPA());
     registrationSIPAImplementation = address(new RegistrationSIPA());
+  }
+
+  /// @notice True when `caller` is a clone this factory deployed of one of its two intent implementations. The Pool
+  ///         gates `relayedDeposit` on this so only a genuine SIPA can trigger a deposit subsidy.
+  /// @dev Re-derives the caller's address from its own code and args against the pinned implementations: a
+  ///      byte-identical clone from another deployer or of another implementation lands elsewhere, so the caller
+  ///      cannot fake it. The blessed set is this factory's deployment constants, so a new intent implementation
+  ///      lands with the next Pool (pools roll with rollup versions), never through a re-point.
+  function isSIPA(address caller) external view returns (bool) {
+    uint256 codeLength = caller.code.length;
+    if (codeLength < 45 || codeLength > 24_576) return false;
+    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
+    return caller
+        == Clones.predictDeterministicAddressWithImmutableArgs(depositSIPAImplementation, cloneArgs, bytes32(0))
+      || caller
+        == Clones.predictDeterministicAddressWithImmutableArgs(registrationSIPAImplementation, cloneArgs, bytes32(0));
   }
 
   function predictSIPA(

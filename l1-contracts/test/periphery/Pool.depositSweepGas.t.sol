@@ -19,9 +19,9 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   uint256 internal constant SWEEP_AMOUNT = 100 ether;
 
   /// @dev Re-measure and update when the deposit path legitimately changes; the band absorbs solc churn. The generic
-  ///      intent dispatch (Pool asks the registry's default resolution module `isSIPA`, which re-derives over its
-  ///      blessed impls) sits in this figure.
-  uint256 internal constant STEADY_SWEEP_GAS = 128_303;
+  ///      intent dispatch (Pool asks the SIPAFactory `isSIPA`, which re-derives over its pinned impls) sits in
+  ///      this figure.
+  uint256 internal constant STEADY_SWEEP_GAS = 127_636;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositFeeStore internal feeStore;

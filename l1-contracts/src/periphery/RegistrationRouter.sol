@@ -3,10 +3,9 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IPoolRegistrationController} from "./interfaces/IPoolRegistrationController.sol";
 import {DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -39,13 +38,13 @@ contract RegistrationRouter {
 
   /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
   ///         the sender both funds and is paid the relayer fee. The SIPA is deployed through the factory and
-  ///         implementation pinned by the controller the registry blesses, so `register` authenticates it as its own
+  ///         implementation pinned by the controller the pool binds, so `register` authenticates it as its own
   ///         registration clone by construction.
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
-    AccountRegistry registry = AccountRegistry(IPoolRegistry(p.depositPool).ACCOUNT_REGISTRY());
-    IRegistrationController controller = IRegistrationController(registry.registrationController());
+    IRegistrationController controller =
+      IRegistrationController(IPoolRegistrationController(p.depositPool).REGISTRATION_CONTROLLER());
     sipa = SIPAFactory(controller.SIPA_FACTORY())
       .deploySIPA(
         controller.REGISTRATION_SIPA_IMPLEMENTATION(),

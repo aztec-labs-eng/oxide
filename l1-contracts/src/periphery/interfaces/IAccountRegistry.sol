@@ -9,9 +9,8 @@ struct DomainAuth {
   bytes signature;
 }
 
-/// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract. A
-///         registration SIPA reads `registrationController` from the registry its deposit pool trusts;
-/// `RegistrationController` reads `domainOwner` and drives the gated `registerUser`.
+/// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract.
+///         `RegistrationController` reads `domainOwner` and drives the gated `registerUser`.
 interface IAccountRegistry {
   /// @notice The blessed `RegistrationController` — the only caller `registerUser` accepts.
   function registrationController() external view returns (address);

@@ -2,14 +2,12 @@
 pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountRegistry} from "./AccountRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The swappable, stateless CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the
@@ -18,7 +16,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// `Resolver`, then one `AccountRegistry.updateResolver` call from the owner. This is the on-chain resolver
 /// contract in ENS terms; the registry's `ResolverOperator` record names the entity that operates the off-chain
 /// resolver service (the CCIP gateway).
-contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
+contract Resolver is IExtendedResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -64,44 +62,16 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @dev The deposit-intent implementation a CCIP resolution derives against; pinned from the factory at
   ///      construction (both are deployment constants).
   address public immutable DEPOSIT_SIPA_IMPLEMENTATION;
-  /// @dev The registration-intent implementation; pinned from the factory so `isSIPA` blesses registration clones
-  ///      alongside deposit clones.
-  address public immutable REGISTRATION_SIPA_IMPLEMENTATION;
 
   constructor(AccountRegistry _registry, SIPAFactory _sipaFactory, IVerifier _verifier) {
     REGISTRY = _registry;
     SIPA_FACTORY = _sipaFactory;
     VERIFIER = _verifier;
     DEPOSIT_SIPA_IMPLEMENTATION = _sipaFactory.depositSIPAImplementation();
-    REGISTRATION_SIPA_IMPLEMENTATION = _sipaFactory.registrationSIPAImplementation();
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
     return interfaceID == type(IExtendedResolver).interfaceId || super.supportsInterface(interfaceID);
-  }
-
-  // ---------------------------------------------------------------------------
-  // SIPA authentication
-  // ---------------------------------------------------------------------------
-
-  /// @inheritdoc IResolver
-  /// @dev Re-derives the caller's address from its own code and args against the implementations this module
-  ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
-  ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, added to the
-  ///      registry's module list and made the default, so the Pool's gate follows without a Pool change. Coupled to
-  ///      concrete implementations, which is exactly why it lives here and not in the registry.
-  function isSIPA(address caller) external view override returns (bool) {
-    uint256 codeLength = caller.code.length;
-    if (codeLength < 45 || codeLength > 24_576) return false;
-    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
-    return caller
-        == Clones.predictDeterministicAddressWithImmutableArgs(
-        DEPOSIT_SIPA_IMPLEMENTATION, cloneArgs, bytes32(0), address(SIPA_FACTORY)
-      )
-      || caller
-        == Clones.predictDeterministicAddressWithImmutableArgs(
-        REGISTRATION_SIPA_IMPLEMENTATION, cloneArgs, bytes32(0), address(SIPA_FACTORY)
-      );
   }
 
   // ---------------------------------------------------------------------------

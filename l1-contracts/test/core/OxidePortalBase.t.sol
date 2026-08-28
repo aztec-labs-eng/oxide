@@ -181,7 +181,7 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    pool = new Pool(IRollup(address(rollup)), OWNER, address(registrationController), sipaFactory);
     portal = new OxidePortal(
       OWNER,
       address(pool),

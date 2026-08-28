@@ -18,8 +18,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,9 +52,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
-  ///         module whether a `relayedDeposit` caller is one.
-  address public immutable ACCOUNT_REGISTRY;
+  /// @notice The `RegistrationController` this Pool trusts. Registration SIPAs and the `RegistrationRouter` read it
+  ///         from here, so a registration only ever settles against the controller its deposit pool binds.
+  address public immutable REGISTRATION_CONTROLLER;
+
+  /// @notice The permanent CREATE2 deployer every SIPA address commits to; the Pool asks it whether a
+  ///         `relayedDeposit` caller is a SIPA clone.
+  SIPAFactory public immutable SIPA_FACTORY;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
@@ -102,12 +105,16 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 failedAttemptGas;
   }
 
-  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
-    require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
+  constructor(IRollup _rollup, address _owner, address _registrationController, SIPAFactory _sipaFactory)
+    Ownable(_owner)
+  {
+    require(_registrationController != address(0), Errors.Pool__MissingRegistrationController());
+    require(address(_sipaFactory) != address(0), Errors.Pool__MissingSIPAFactory());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
-    ACCOUNT_REGISTRY = _accountRegistry;
+    REGISTRATION_CONTROLLER = _registrationController;
+    SIPA_FACTORY = _sipaFactory;
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
@@ -174,13 +181,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
+   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The factory owns
+   * the re-derivation over its pinned implementations; a new intent implementation lands with the next Pool.
    */
   function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
-    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    require(SIPA_FACTORY.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
   /**

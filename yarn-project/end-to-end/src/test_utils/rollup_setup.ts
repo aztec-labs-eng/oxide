@@ -88,6 +88,8 @@ export class RollupSetup {
     public readonly pool: PoolContract,
     /** The AccountRegistry backing the suite's SIPA records. */
     public readonly accountRegistry: EthAddress,
+    /** The registration anchor every Pool deployed here binds to (a stand-in address; registration is not exercised). */
+    public readonly registrationController: EthAddress,
     /** The SIPAFactory every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
@@ -173,10 +175,19 @@ export class RollupSetup {
       180,
       5,
     );
-    const { accountRegistry, sipaFactory } = await RollupSetup.deployAccountRegistryStackFor(ctx);
-    const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
+    const { accountRegistry, sipaFactory, registrationController } =
+      await RollupSetup.deployAccountRegistryStackFor(ctx);
+    const pool = await RollupSetup.deployPoolFor(ctx, registrationController, sipaFactory);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, sipaFactory, priceFeed);
+    const rollupSetup = new RollupSetup(
+      ctx,
+      fundedAccounts,
+      pool,
+      accountRegistry,
+      registrationController,
+      sipaFactory,
+      priceFeed,
+    );
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();
     }
@@ -185,37 +196,48 @@ export class RollupSetup {
 
   private static async deployAccountRegistryStackFor(
     ctx: EndToEndContext,
-  ): Promise<{ accountRegistry: EthAddress; sipaFactory: EthAddress }> {
+  ): Promise<{ accountRegistry: EthAddress; sipaFactory: EthAddress; registrationController: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
-    // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
-    // deployed or blessed.
     const { accountRegistry, sipaFactory } = await deployAccountRegistryStack(
       l1Client,
       publicClient,
       verifier,
       l1Client.account.address,
     );
-    return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
+    // These e2e paths exercise resolution/deposit, not registration-by-deposit: the Pool authenticates SIPA callers
+    // through the SIPAFactory, so no RegistrationController is deployed — the direct-write account stands in as a
+    // non-zero anchor address.
+    return {
+      accountRegistry: EthAddress.fromString(accountRegistry),
+      sipaFactory: EthAddress.fromString(sipaFactory),
+      registrationController: EthAddress.fromString(l1Client.account.address),
+    };
   }
 
-  private static async deployPoolFor(ctx: EndToEndContext, accountRegistry: EthAddress): Promise<PoolContract> {
+  private static async deployPoolFor(
+    ctx: EndToEndContext,
+    registrationController: EthAddress,
+    sipaFactory: EthAddress,
+  ): Promise<PoolContract> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const address = await deployPool(
       l1Client,
       EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
       EthAddress.fromString(l1Client.account.address),
-      accountRegistry,
+      registrationController,
+      sipaFactory,
     );
     return new PoolContract(l1Client, address);
   }
 
   /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's AccountRegistry.
+   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's
+   * RegistrationController.
    */
   deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, this.accountRegistry);
+    return RollupSetup.deployPoolFor(this.context, this.registrationController, this.sipaFactory);
   }
 
   /**

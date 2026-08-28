@@ -9,6 +9,7 @@ import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -65,7 +66,8 @@ contract DeployOxide is Script {
     INitroValidator nitroValidator;
     IRegistry registry;
     uint256 rollupVersion;
-    address accountRegistry;
+    address registrationController;
+    address sipaFactory;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -86,7 +88,8 @@ contract DeployOxide is Script {
     // No placeholders: the registry must resolve this exact version at construction.
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
-    i.accountRegistry = vm.envAddress("OXIDE_ACCOUNT_REGISTRY");
+    i.registrationController = vm.envAddress("OXIDE_REGISTRATION_CONTROLLER");
+    i.sipaFactory = vm.envAddress("OXIDE_SIPA_FACTORY");
     // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
     i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
@@ -120,7 +123,7 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner, i.accountRegistry);
+    Pool poolContract = new Pool(rollup, i.owner, i.registrationController, SIPAFactory(i.sipaFactory));
     d.pool = address(poolContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());

@@ -456,20 +456,22 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  // Deposit-relayer e2e: registration-by-deposit is not exercised, so no RegistrationController is deployed or
-  // blessed.
   const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryStack(
     l1Client,
     publicClient,
     verifier,
     l1Client.account.address,
   );
+  // Deposit-relayer e2e: registration-by-deposit is not exercised, and the Pool authenticates SIPA callers through
+  // the SIPAFactory, so no RegistrationController is deployed — the direct-write account stands in as a non-zero
+  // anchor address.
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(
     l1Client,
     EthAddress.fromString(args.aztec.rollup),
     owner,
-    EthAddress.fromString(registry),
+    owner,
+    EthAddress.fromString(sipaFactory),
   );
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);

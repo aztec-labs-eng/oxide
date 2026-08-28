@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
-import {deployTestAccountRegistry} from "@test/helpers/TestAccountRegistry.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
@@ -91,7 +91,11 @@ contract OxidePortalRegisterTEERealNitroTest is Test {
 
     portal = new OxidePortal(
       OWNER,
-      address(new Pool(IRollup(address(rollup)), OWNER, address(deployTestAccountRegistry(OWNER)))),
+      address(
+        new Pool(
+          IRollup(address(rollup)), OWNER, makeAddr("registrationController"), SIPAFactory(makeAddr("sipaFactory"))
+        )
+      ),
       OxidePortal.FpcFunding({funder: address(0xF9C), cut: 0}),
       awsCertManager,
       nitroValidator,

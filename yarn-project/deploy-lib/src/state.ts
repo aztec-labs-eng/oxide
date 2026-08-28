@@ -410,6 +410,10 @@ export class VersionState {
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
   }
+  /** The deployment-env-level RegistrationController the Pool binds to. The SSM key predates the rename. */
+  registrationController(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('registration-terms'));
+  }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
   }
