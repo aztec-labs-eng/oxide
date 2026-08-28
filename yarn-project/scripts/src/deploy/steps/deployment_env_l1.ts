@@ -95,11 +95,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   // is otherwise not provisioned. The paymaster below reuses this same factory.
   const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
 
+  const sipaFactoryOwner = (await state.sipaFactoryOwner()) as Address;
   const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
     wallet,
     publicClient,
     resolverProofVerifier,
     domainOwner,
+    sipaFactoryOwner,
   );
 
   // Registration-fee wiring. Payment policy lives in a separate RegistrationController contract the registry blesses, so

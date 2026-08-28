@@ -205,6 +205,8 @@ export class RollupSetup {
       publicClient,
       verifier,
       l1Client.account.address,
+      // Test-only: the deployer EOA owns the factory; production passes a cold key.
+      l1Client.account.address,
     );
     // These e2e paths exercise resolution/deposit, not registration-by-deposit: the Pool authenticates SIPA callers
     // through the SIPAFactory, so no RegistrationController is deployed — the direct-write account stands in as a

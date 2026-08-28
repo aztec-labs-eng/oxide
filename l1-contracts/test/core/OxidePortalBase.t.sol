@@ -157,7 +157,7 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    sipaFactory = new SIPAFactory();
+    sipaFactory = new SIPAFactory(OWNER);
     // A default resolution module exists from construction — new records are stamped with it, and the Pool asks it
     // to authenticate SIPA callers. These suites never resolve, so the verifier is a mock. The registry ctor takes
     // the resolver and the resolver ctor takes the registry, so the resolver is built against the registry's

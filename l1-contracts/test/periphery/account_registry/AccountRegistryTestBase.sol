@@ -69,6 +69,7 @@ abstract contract AccountRegistryTestBase is Test {
   OxideAccountFactory internal accountFactory;
 
   address internal registryOwner;
+  address internal factoryOwner;
   address internal domainOwner;
   uint256 internal domainOwnerKey;
   address internal resolverOperatorAddr;
@@ -89,6 +90,7 @@ abstract contract AccountRegistryTestBase is Test {
     vm.warp(1_770_000_000);
 
     registryOwner = makeAddr("registryOwner");
+    factoryOwner = makeAddr("factoryOwner");
     (domainOwner, domainOwnerKey) = makeAddrAndKey("domainOwner");
     resolverOperatorAddr = makeAddr("resolverOperator");
     registrationControllerAddr = makeAddr("registrationController");
@@ -99,7 +101,7 @@ abstract contract AccountRegistryTestBase is Test {
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
     accountFactory = new OxideAccountFactory();
-    sipaFactory = new SIPAFactory();
+    sipaFactory = new SIPAFactory(factoryOwner);
     // The registry ctor takes the initial resolver and the resolver ctor takes the registry, so the resolver is
     // built against the registry's precomputed CREATE address.
     AccountRegistry predictedRegistry =

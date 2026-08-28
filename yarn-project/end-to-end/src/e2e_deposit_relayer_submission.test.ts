@@ -461,6 +461,7 @@ async function deployDepositL1(
     publicClient,
     verifier,
     l1Client.account.address,
+    l1Client.account.address,
   );
   // Deposit-relayer e2e: registration-by-deposit is not exercised, and the Pool authenticates SIPA callers through
   // the SIPAFactory, so no RegistrationController is deployed — the direct-write account stands in as a non-zero

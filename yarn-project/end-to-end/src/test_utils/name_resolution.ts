@@ -78,7 +78,7 @@ export async function deployResolverStack(params: {
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
 }): Promise<ResolverStack> {
-  const { deployerWallet, publicClient, domainOwner } = params;
+  const { deployerWallet, publicClient, deployer, domainOwner } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
   const depositFeeStoreAddress = await deployContract(
@@ -95,6 +95,8 @@ export async function deployResolverStack(params: {
     publicClient,
     verifierAddress,
     domainOwner.address,
+    // Test-only: the deployer EOA owns the factory; production passes a cold key.
+    deployer.address,
   );
   return {
     verifierAddress,

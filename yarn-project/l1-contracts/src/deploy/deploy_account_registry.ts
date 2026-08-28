@@ -16,19 +16,23 @@ import { deploySIPAResolver } from './deploy_sipa_resolver.js';
  * Payment policy (fee token, floor, fee, beneficiary allowlist), owner consent, and the 4337 account factory live in
  * a separate RegistrationController contract the caller deploys and blesses via `updateRegistrationController`; the
  * registry ctor is a pure name/key directory.
+ *
+ * `sipaFactoryOwner` may bless later intent implementations on the factory. It must be chosen deliberately per
+ * environment: a cold key in production (see `deploySIPAFactory`), the deployer in tests.
  */
 export async function deployAccountRegistryStack(
   walletClient: WalletClient,
   publicClient: PublicClient,
   verifier: Address,
   domainOwner: Address,
+  sipaFactoryOwner: Address,
 ): Promise<{ accountRegistry: Address; sipaFactory: Address; sipaResolver: Address }> {
   const deployer = walletClient.account?.address;
   if (!deployer) {
     throw new Error('walletClient has no account to deploy the AccountRegistry stack from');
   }
 
-  const sipaFactory = await deploySIPAFactory(walletClient, publicClient);
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, sipaFactoryOwner);
 
   const nonce = await publicClient.getTransactionCount({ address: deployer });
   const predictedRegistry = getContractAddress({ from: deployer, nonce: BigInt(nonce + 1) });

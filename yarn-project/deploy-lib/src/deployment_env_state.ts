@@ -388,6 +388,20 @@ export class DeploymentEnvState {
     return Boolean(await this.getContracts());
   }
 
+  async sipaFactoryOwner(): Promise<string> {
+    const name = this.sharedParam('sipa-factory-owner');
+    const value = await this.getOptional(name);
+    if (!value) {
+      throw new Error(
+        `SSM parameter ${name} is empty or missing — seed it with the SIPAFactory owner address (a cold key) before deploying.`,
+      );
+    }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(value)) {
+      throw new Error(`SSM parameter ${name} is not a 20-byte 0x-prefixed address: ${value}`);
+    }
+    return value;
+  }
+
   // ── secrets (Secrets Manager) ──────────────────────────────────────────────────
 
   domainOwnerKey(): Promise<string> {

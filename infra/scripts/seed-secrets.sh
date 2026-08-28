@@ -177,7 +177,22 @@ prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (se
 
 prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key (gas-only)"
 
-# ---------- 8. Deployment-env manifest seed object (create only; never clobber) ----------
+# ---------- 8. SIPAFactory owner address (SSM param, not a secret) ----------
+
+# The key that may bless later SIPA intent implementations (append-only; can farm the deposit subsidy, cannot brick
+# existing SIPAs). The deploy refuses to run without it — use a cold key's address, not the deployer.
+SIPA_FACTORY_OWNER_PARAM="/oxide/${DEPLOYMENT_ENV_NAME}/shared/sipa-factory-owner"
+read -rp "SIPAFactory owner address for ${SIPA_FACTORY_OWNER_PARAM} (0x + 40 hex, cold key): " sipa_factory_owner
+if [ -n "$sipa_factory_owner" ]; then
+  [[ "$sipa_factory_owner" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "SIPAFactory owner must be 0x followed by 40 hex chars (an address)."
+  aws ssm put-parameter --name "$SIPA_FACTORY_OWNER_PARAM" --value "$sipa_factory_owner" \
+    --type String --overwrite --no-cli-pager >/dev/null
+  echo "  - ${SIPA_FACTORY_OWNER_PARAM}: written"
+else
+  echo "  - ${SIPA_FACTORY_OWNER_PARAM}: skipped"
+fi
+
+# ---------- 9. Deployment-env manifest seed object (create only; never clobber) ----------
 
 if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" >/dev/null 2>&1; then
   echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: already exists, left untouched"

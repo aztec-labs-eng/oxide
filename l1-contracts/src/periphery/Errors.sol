@@ -104,6 +104,10 @@ library Errors {
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
 
+  // ── SIPAFactory ──
+  error SIPAFactory__ZeroImplementation();
+  error SIPAFactory__ImplementationAlreadyAdded(address implementation);
+
   // ── SIPA ──
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();

@@ -182,7 +182,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /**
    * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The factory owns
-   * the re-derivation over its pinned implementations; a new intent implementation lands with the next Pool.
+   * the re-derivation over its append-only blessed set; a new intent implementation is blessed on that same factory,
+   * so it lands with no Pool change.
    */
   function _requireSIPACaller() private view {
     require(SIPA_FACTORY.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));

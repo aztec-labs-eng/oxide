@@ -246,7 +246,7 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 A pool is a contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)) as well as incentivized deposits (incentivizes relayers to relay deposits).
 
-The pool is pinned to a single rollup version. It only accepts `relayedDeposit` calls from genuine SIPA clones (so the deposit subsidy cannot be farmed): it asks the permanent `SIPAFactory` `isSIPA`, which re-derives the caller's address against the factory's pinned intent implementations. The pool also binds the `RegistrationController` registration SIPAs settle against.
+The pool is pinned to a single rollup version. It only accepts `relayedDeposit` calls from genuine SIPA clones (so the deposit subsidy cannot be farmed): it asks the permanent `SIPAFactory` `isSIPA`, which re-derives the caller's address against the factory's blessed intent implementations. The blessed set is append-only: the factory's owner (a cold key) can bless a later intent implementation, and nothing removes one, so an address the factory has handed out stays sweepable forever. That key cannot brick or redirect an existing SIPA, but it could bless an implementation that farms the deposit subsidy. The pool also binds the `RegistrationController` registration SIPAs settle against.
 
 The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver service's trust model).
 
