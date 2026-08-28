@@ -23,3 +23,7 @@ Relayers execute operations through the `OperationExecutor`, a small permissionl
 - A broadcast is unauthenticated data, so relayers need to make sure they'll break even by relaying the l1 operation.
 - Spam is bounded: a garbage operation costs a relayer one `eth_call` per retry, capped by its retry budget, while costing real fee juice to senders.
 - The payout token is broadcaster-chosen; correctly valuing it is relayer-side policy.
+
+## Profit policy and `allowUnprofitable`
+
+`--allow-unprofitable` exists so an operator can eat losses on purpose, which is what makes testing possible at all: tips are a few base units against a real settlement cost, so nothing would ever clear break-even in a test environment. For L1 operations it pins `minPayout` to `0`, and that is the flag working as intended, not a defect. This is stated explicitly here because a zero payout floor reads as a bug on first contact and has been filed as one ([OX-905](https://linear.app/aztec-labs/issue/OX-905/oxide-allow-unprofitable-l1-operation-relayers-submit-with-a-zero)) before.
