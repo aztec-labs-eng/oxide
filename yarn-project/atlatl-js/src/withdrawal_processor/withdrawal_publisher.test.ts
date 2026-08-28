@@ -22,7 +22,8 @@ const GAS_LIMIT_BUFFER_PERCENTAGE = 25;
 const MIN_PAYOUT_0_GAS_ESTIMATE = 100_000n;
 /** The gas limit sent: the buffered estimate plus the gas the real minPayout adds to calldata. */
 const SENT_GAS_LIMIT = 125_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-const QUOTED_PAYOUT = 500n;
+// The quote must cover the fixed relayer tip in every fixture.
+const QUOTED_PAYOUT = 300_000n;
 const MAX_FEE_PER_GAS = 10n;
 
 const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
@@ -57,8 +58,9 @@ describe('WithdrawalPublisher', () => {
     },
     message: {
       content: Fr.random(),
-      l1Recipient: EthAddress.random(),
-      processorTip: 300_000n,
+      executor: EthAddress.random(),
+      userPayloadHash: Fr.random(),
+      relayerTip: 300_000n,
       proverTip: 10n,
       withdrawalIndex: 0,
       messageHash: Fr.random(),
@@ -79,8 +81,9 @@ describe('WithdrawalPublisher', () => {
         tx: detachedCandidate(leafId).tx,
         message: {
           content: Fr.random(),
-          l1Recipient: EthAddress.random(),
-          processorTip: 300_000n,
+          executor: EthAddress.random(),
+          userPayloadHash: Fr.random(),
+          relayerTip: 300_000n,
           proverTip: 10n,
           withdrawalIndex: 0,
           messageHash: Fr.random(),
@@ -124,6 +127,12 @@ describe('WithdrawalPublisher', () => {
 
     return new WithdrawalPublisher({
       store,
+      portals: [{ context, adaptor: {} as any }],
+      defaultWithdrawalPolicy: {
+        minWithdrawalTip: 0n,
+        minWithdrawalProfit: 0n,
+        minWithdrawalProfitMarginBps: 0n,
+      },
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
@@ -180,7 +189,7 @@ describe('WithdrawalPublisher', () => {
     const decoded = decodeExecute(request.data);
     expect(decoded.target.toLowerCase()).toBe(context.l1Portal.toString());
     expect(decoded.payoutToken.toLowerCase()).toBe(context.token.toString());
-    expect(decoded.minPayout).toBe(123n);
+    expect(decoded.minPayout).toBe(job.message.relayerTip);
     expect(decoded.data).toBe('0xabcd');
   });
 
@@ -224,7 +233,7 @@ describe('WithdrawalPublisher', () => {
     expect(gasConfig.gasLimit).toBe(SENT_GAS_LIMIT);
   });
 
-  it('sends with minPayout 0 when the publisher allows unprofitable jobs', async () => {
+  it('sends with the committed relayer tip when the publisher allows unprofitable jobs', async () => {
     const permissivePublisher = makePublisher({ allowUnprofitable: true });
     const job = await seedCandidate(1n);
 
@@ -232,19 +241,37 @@ describe('WithdrawalPublisher', () => {
 
     expect(weiToUSD).not.toHaveBeenCalled();
     const [request] = sendWithGasPrice.mock.calls[0] as [{ to: string; data: Hex }];
-    expect(decodeExecute(request.data).minPayout).toBe(0n);
+    expect(decodeExecute(request.data).minPayout).toBe(job.message.relayerTip);
   });
 
-  it('prices minPayout at the maxFeePerGas the tx is sent with', async () => {
-    weiToUSD.mockResolvedValue(1n);
+  it('pins the current gas cost and profit floor in the executor call', async () => {
+    simulateContract.mockResolvedValue({ result: 500_000n });
+    weiToUSD.mockResolvedValue(400_000n);
+    const protectedPublisher = makePublisher({
+      defaultWithdrawalPolicy: {
+        minWithdrawalTip: 0n,
+        minWithdrawalProfit: 50_000n,
+        minWithdrawalProfitMarginBps: 0n,
+      },
+    });
+    const job = await seedCandidate(1n);
+
+    await publish(job, protectedPublisher);
+
+    const [request] = sendWithGasPrice.mock.calls[0] as [{ data: Hex }];
+    expect(decodeExecute(request.data).minPayout).toBe(450_000n);
+  });
+
+  it('sends the committed relayer tip with the network gas price', async () => {
     const network = { maxFeePerGas: 42n, maxPriorityFeePerGas: 5n };
     getGasPrice.mockResolvedValue(network);
     const job = await seedCandidate(1n);
 
     await publish(job);
 
-    expect(weiToUSD).toHaveBeenCalledWith(SENT_GAS_LIMIT * 42n);
     expect(sendWithGasPrice).toHaveBeenCalledWith(expect.anything(), { gasLimit: SENT_GAS_LIMIT }, network);
+    const [request] = sendWithGasPrice.mock.calls[0] as [{ data: Hex }];
+    expect(decodeExecute(request.data).minPayout).toBe(job.message.relayerTip);
   });
 
   // An expiry surfaces through `settled`, not the send call: the broadcast succeeds and the tx times out later.

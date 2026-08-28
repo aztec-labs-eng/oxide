@@ -232,10 +232,10 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
         INSERT INTO withdrawal_jobs
           (
             id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content,
-            l1_recipient, processor_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash,
+            executor, user_payload_hash, relayer_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash,
             status, retries, failure_reason, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           message_hash = excluded.message_hash,
           status = excluded.status,
@@ -250,8 +250,9 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
       job.tx.blockNumber,
       job.tx.txHash.toString(),
       job.message.content.toString(),
-      job.message.l1Recipient.toString(),
-      job.message.processorTip.toString(),
+      job.message.executor.toString(),
+      job.message.userPayloadHash.toString(),
+      job.message.relayerTip.toString(),
       job.message.proverTip.toString(),
       job.message.withdrawalIndex,
       job.message.messageIndexInTx,
@@ -314,8 +315,9 @@ function jobFromRow(row: Row, portal: WithdrawalPortalContext): WithdrawalJob {
   const status = stringField(row, 'status') === 'failed' ? 'failed' : 'discovered';
   const message = {
     content: Fr.fromString(stringField(row, 'content')),
-    l1Recipient: EthAddress.fromString(stringField(row, 'l1_recipient')),
-    processorTip: BigInt(stringField(row, 'processor_tip')),
+    executor: EthAddress.fromString(stringField(row, 'executor')),
+    userPayloadHash: Fr.fromString(stringField(row, 'user_payload_hash')),
+    relayerTip: BigInt(stringField(row, 'relayer_tip')),
     proverTip: BigInt(stringField(row, 'prover_tip')),
     withdrawalIndex: numberField(row, 'withdrawal_index'),
     messageIndexInTx: numberField(row, 'message_index_in_tx'),
@@ -348,30 +350,19 @@ function cursorFromRow(row: Row): DiscoveryCursor {
 }
 
 /**
- * Create the withdrawal tables. The policy columns existed only while Pool quoted exit subsidy.
- * Copy each old row into the manager-free schema before deleting the legacy table.
+ * Create the withdrawal tables. Old normal withdrawals bind recipients and processor tips, not executors and payload
+ * hashes. Keep those rows outside the new automated path.
  */
 async function ensureSchema(db: SqliteDatabase): Promise<void> {
   const columns = await db.all<Row[]>('PRAGMA table_info(withdrawal_jobs)');
-  if (columns.length > 0 && !columns.some(col => col.name === 'message_index_in_tx')) {
-    // This schema predates stable per-message identities. It cannot preserve jobs safely.
-    await db.exec('DROP TABLE IF EXISTS withdrawal_jobs');
-  } else if (columns.length > 0 && columns.some(col => col.name === 'operation_selector')) {
+  if (
+    columns.length > 0 &&
+    (!columns.some(col => col.name === 'executor') || !columns.some(col => col.name === 'user_payload_hash'))
+  ) {
     await db.exec('BEGIN IMMEDIATE');
     try {
-      await db.exec('ALTER TABLE withdrawal_jobs RENAME TO withdrawal_jobs_with_policy');
+      await db.exec('ALTER TABLE withdrawal_jobs RENAME TO withdrawal_jobs_legacy_v1');
       await createWithdrawalJobsTable(db);
-      await db.exec(`
-        INSERT INTO withdrawal_jobs
-          (id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content, l1_recipient,
-           processor_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash, status, retries,
-           failure_reason, updated_at)
-        SELECT id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content, l1_recipient,
-          processor_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash, status, retries,
-          failure_reason, updated_at
-        FROM withdrawal_jobs_with_policy
-      `);
-      await db.exec('DROP TABLE withdrawal_jobs_with_policy');
       await db.exec('COMMIT');
     } catch (error) {
       await db.exec('ROLLBACK').catch(() => undefined);
@@ -401,8 +392,9 @@ async function createWithdrawalJobsTable(db: SqliteDatabase): Promise<void> {
       block_number INTEGER NOT NULL,
       tx_hash TEXT NOT NULL,
       content TEXT NOT NULL,
-      l1_recipient TEXT NOT NULL,
-      processor_tip TEXT NOT NULL,
+      executor TEXT NOT NULL,
+      user_payload_hash TEXT NOT NULL,
+      relayer_tip TEXT NOT NULL,
       prover_tip TEXT NOT NULL,
       withdrawal_index INTEGER NOT NULL,
       message_index_in_tx INTEGER NOT NULL,

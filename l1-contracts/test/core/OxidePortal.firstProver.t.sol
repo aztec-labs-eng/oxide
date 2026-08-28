@@ -37,10 +37,10 @@ contract OxidePortalFirstProverTest is OxidePortalBase {
   function _expectedMessageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        _content.recipient,
+        "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+        _content.executor,
+        _content.userPayloadHash,
         _content.amount,
-        _content.processorTip,
         _content.proverTip,
         _content.randomness
       )
@@ -78,7 +78,11 @@ contract OxidePortalFirstProverTest is OxidePortalBase {
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, _prover, true);
 
     IOxidePortal.WithdrawContent memory content = IOxidePortal.WithdrawContent({
-      recipient: L1_RECIPIENT, amount: 100 ether, processorTip: 0, proverTip: _proverTip, randomness: _randomness
+      executor: address(withdrawalExecutor),
+      userPayloadHash: Hash.sha256ToField(abi.encode(L1_RECIPIENT, 0)),
+      amount: 100 ether,
+      proverTip: _proverTip,
+      randomness: _randomness
     });
     bytes32 messageHash = _expectedMessageHash(content);
     (bytes32 root, bytes32[] memory path) = _buildPath(messageHash, LEAF_INDEX, PATH_LENGTH);

@@ -29,9 +29,9 @@ export async function buildProverClaim(
     anchorBlockHash: inputs.anchorBlockHash,
     withdrawalSignature: inputs.withdrawalSignature,
     archive,
-    l1Recipient: inputs.l1Recipient,
+    executor: inputs.executor,
+    userPayloadHash: inputs.userPayloadHash,
     amount: inputs.amount,
-    processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
   });
@@ -40,9 +40,9 @@ export async function buildProverClaim(
     chain: ctx.chain,
     l2Token: ctx.l2Token,
     txHash: inputs.txHash,
-    l1Recipient: inputs.l1Recipient,
+    executor: inputs.executor,
+    userPayloadHash: inputs.userPayloadHash,
     amount: inputs.amount,
-    processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
     claimProofLength: args.proofLength,
@@ -52,9 +52,9 @@ export async function buildProverClaim(
   return {
     args: {
       content: {
-        recipient: inputs.l1Recipient.toString() as Hex,
+        executor: inputs.executor.toString() as Hex,
+        userPayloadHash: inputs.userPayloadHash.toString() as Hex,
         amount: inputs.amount,
-        processorTip: inputs.processorTip,
         proverTip: inputs.proverTip,
         randomness: inputs.randomness.toBigInt(),
       },

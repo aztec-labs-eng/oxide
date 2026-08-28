@@ -8,6 +8,7 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
+import { decodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 import {
   DiscoveredMessage,
@@ -15,38 +16,61 @@ import {
   TxRef,
   WithdrawalPortalContext,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
-import { beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
+const buildWithdrawalPortalCalldata = jest.fn();
+
+jest.unstable_mockModule('@oxide/oxide-client/atlatl/process_withdrawal_request.js', () => ({
+  buildWithdrawalPortalCalldata,
+}));
+
+const { WithdrawalAdaptor } = await import('./withdrawal_adaptor.js');
 
 // The adaptor derives its siloed tag from `getL2Portal()`, so mock portals return this and logs carry the
 // matching siloed tag as their first field.
 let l2Portal: AztecAddress;
 let siloedTag: Fr;
+let plainWithdrawalExecutor: EthAddress;
+let operationExecutor: EthAddress;
 
 beforeAll(async () => {
   l2Portal = await AztecAddress.random();
   siloedTag = await computeSiloedWithdrawalTag(l2Portal);
+  plainWithdrawalExecutor = EthAddress.random();
+  operationExecutor = EthAddress.random();
 });
 
-const message = (): DiscoveredMessage => ({
-  content: Fr.random(),
-  l1Recipient: EthAddress.random(),
-  processorTip: 100n,
+beforeEach(() => {
+  buildWithdrawalPortalCalldata.mockReset();
+});
+
+const message = ({
+  content = Fr.random(),
+  executor = plainWithdrawalExecutor,
+  userPayloadHash = Fr.random(),
+}: Partial<Pick<DiscoveredMessage, 'content' | 'executor' | 'userPayloadHash'>> = {}): DiscoveredMessage => ({
+  content,
+  executor,
+  userPayloadHash,
   proverTip: 10n,
   withdrawalIndex: 0,
   messageHash: Fr.random(),
   messageIndexInTx: 0,
 });
 
-// A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
-// [siloedTag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
-const withdrawalLog = (amount: bigint, processorTip: bigint, proverTip: bigint) => ({
+// A private log carries the withdrawal publishing tag in this order:
+// [siloedTag, executor, userPayloadHash, amount, proverTip, randomness, sLo, sHi, rLo, rHi].
+const withdrawalLog = (
+  amount: bigint,
+  proverTip: bigint,
+  executor = plainWithdrawalExecutor,
+  userPayloadHash = Fr.random(),
+) => ({
   fields: [
     siloedTag,
-    EthAddress.random().toField(),
+    executor.toField(),
+    userPayloadHash,
     new Fr(amount),
-    new Fr(processorTip),
     new Fr(proverTip),
     Fr.random(),
     Fr.ZERO,
@@ -65,15 +89,30 @@ const observedTx = (logs: Array<ReturnType<typeof withdrawalLog>>): ObservedTx =
     txEffect: { privateLogs: logs, txHash: TxHash.random() },
   }) as any;
 
-const liveAdaptor = () =>
+const createAdaptor = (
+  node: any,
+  portal: any,
+  rollup: any,
+  resolvePayload: (contentHash: Fr, payloadHash: Fr) => Promise<Buffer | undefined> = () => Promise.resolve(undefined),
+) =>
   WithdrawalAdaptor.create(
+    node,
+    portal,
+    rollup,
+    {} as any,
+    plainWithdrawalExecutor.toString(),
+    operationExecutor.toString(),
+    resolvePayload,
+  );
+
+const liveAdaptor = () =>
+  createAdaptor(
     {} as any,
     {
       isFrozen: () => Promise.resolve(false),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any,
-    {} as any,
     {} as any,
   );
 
@@ -101,7 +140,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(archiveRoot)) } as any;
     // The withdraw path resolves the tx's checkpoint archive; report no block for it yet so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
-    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+    const adaptor = await createAdaptor(node, portal, rollup);
 
     const result = await adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
 
@@ -122,7 +161,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     // Resolves the burn checkpoint's archive; report no block for it yet so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(burnArchive)) } as any;
-    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+    const adaptor = await createAdaptor(node, portal, rollup);
 
     // Freeze epoch (2), checkpoint 3 at or before the freeze checkpoint (5): within the boundary.
     const result = await adaptor.buildPortalCalldata(txRef(2, 3), message(), await makePortalContext());
@@ -148,7 +187,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     const ordinaryArchive = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(ordinaryArchive)) } as any;
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
-    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+    const adaptor = await createAdaptor(node, portal, rollup);
 
     const tx = txRef(2, 5);
 
@@ -197,7 +236,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     } as any;
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
-    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+    const adaptor = await createAdaptor(node, portal, rollup);
 
     // A burn past the freeze boundary is cut off, proving the freeze registered despite `isFrozen()` returning false.
     const result = await adaptor.buildPortalCalldata(txRef(2, 6), message(), await makePortalContext());
@@ -209,51 +248,124 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
 describe('WithdrawalAdaptor.decodeMessages', () => {
   it('decodes a well-formed withdrawal log', async () => {
     const adaptor = await liveAdaptor();
-    const decoded = adaptor.decodeMessages(observedTx([withdrawalLog(1000n, 100n, 10n)]));
+    const decoded = adaptor.decodeMessages(observedTx([withdrawalLog(1000n, 10n)]));
     expect(decoded).toHaveLength(1);
     expect(decoded[0].withdrawalIndex).toBe(0);
   });
 
   it('throws when tips exceed the amount', async () => {
     const adaptor = await liveAdaptor();
-    // amount - processorTip - proverTip underflows, so policy encoding throws mid-map.
-    expect(() => adaptor.decodeMessages(observedTx([withdrawalLog(1n, 100n, 10n)]))).toThrow();
+    expect(() => adaptor.decodeMessages(observedTx([withdrawalLog(1n, 10n)]))).toThrow(PermanentError);
   });
 
   it('throws a PermanentError when more tagged logs than a tx can carry L2-to-L1 messages', async () => {
     const adaptor = await liveAdaptor();
-    const logs = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, () => withdrawalLog(1000n, 100n, 10n));
+    const logs = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX + 1 }, () => withdrawalLog(1000n, 10n));
     expect(() => adaptor.decodeMessages(observedTx(logs))).toThrow(PermanentError);
   });
 });
 
 describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
-  const buildWith = async (getTxEffect: () => unknown) => {
+  const buildWith = async () => {
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
     const node = {
       getBlockData: jest.fn(() => Promise.resolve({})),
-      getTxEffect,
     } as any;
     const portal = {
       isFrozen: () => Promise.resolve(false),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
-    const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
+    const adaptor = await createAdaptor(node, portal, rollup, () =>
+      Promise.resolve(encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 0n })),
+    );
     return adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
   };
 
-  it('maps a PermanentError to error', async () => {
-    const result = await buildWith(() => {
-      throw new PermanentError('enclave refused to sign');
+  it('uses PlainWithdrawalExecutor and resolves its payload by content and hash', async () => {
+    buildWithdrawalPortalCalldata.mockResolvedValue('0x1234');
+    const content = Fr.random();
+    const userPayloadHash = Fr.random();
+    const recipient = EthAddress.random();
+    const userPayload = encodePlainWithdrawalPayload({ recipient, relayerTip: 25n });
+    const resolvePayload = jest.fn(() => Promise.resolve(userPayload));
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve({})) } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
+    const adaptor = await createAdaptor(node, portal, rollup, resolvePayload);
+
+    const result = await adaptor.buildPortalCalldata(
+      txRef(1, 3),
+      message({ content, executor: plainWithdrawalExecutor, userPayloadHash }),
+      await makePortalContext(),
+    );
+
+    expect(result).toMatchObject({ status: 'success', relayerTip: 25n, screeningAddresses: [recipient] });
+    expect(resolvePayload).toHaveBeenCalledWith(content, userPayloadHash);
+    const [, args] = buildWithdrawalPortalCalldata.mock.calls[0];
+    expect(args.userPayload).toEqual(userPayload);
+    expect(decodePlainRelayerPayload(args.relayerPayload)).toEqual({
+      tipRecipient: operationExecutor,
+      subsidyManager: EthAddress.ZERO,
     });
+  });
+
+  it('rejects a malformed plain payload permanently', async () => {
+    const resolvePayload = jest.fn(() => Promise.resolve(Buffer.from('bad')));
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve({})) } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
+    const adaptor = await createAdaptor(node, portal, rollup, resolvePayload);
+    const malformed = await adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
+
+    expect(malformed).toMatchObject({
+      status: 'error',
+      reason: expect.stringContaining('Invalid plain withdrawal payload'),
+    });
+    expect(buildWithdrawalPortalCalldata).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unsupported executor before it waits for a payload', async () => {
+    const resolvePayload = jest.fn(() => Promise.resolve(undefined));
+    const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
+    const node = { getBlockData: jest.fn(() => Promise.resolve({})) } as any;
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
+    const adaptor = await createAdaptor(node, portal, rollup, resolvePayload);
+
+    const result = await adaptor.buildPortalCalldata(
+      txRef(1, 3),
+      message({ executor: EthAddress.random() }),
+      await makePortalContext(),
+    );
+
+    expect(result).toMatchObject({
+      status: 'error',
+      reason: 'Automated relaying supports PlainWithdrawalExecutor only',
+    });
+    expect(resolvePayload).not.toHaveBeenCalled();
+  });
+
+  it('maps a PermanentError to error', async () => {
+    buildWithdrawalPortalCalldata.mockRejectedValue(new PermanentError('enclave refused to sign'));
+    const result = await buildWith();
     expect(result).toMatchObject({ status: 'error', reason: 'enclave refused to sign' });
   });
 
   it('maps an unexpected error to retry', async () => {
-    const result = await buildWith(() => {
-      throw new Error('node unreachable');
-    });
+    buildWithdrawalPortalCalldata.mockRejectedValue(new Error('node unreachable'));
+    const result = await buildWith();
     expect(result).toMatchObject({ status: 'retry', reason: 'node unreachable' });
   });
 });

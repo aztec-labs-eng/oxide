@@ -1,12 +1,14 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { decodePlainWithdrawalPayload, encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -35,6 +37,9 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly siloedWithdrawalTag: Fr,
     /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
     private freeze: FreezeBoundary | undefined,
+    private readonly plainWithdrawalExecutor: string,
+    private readonly operationExecutor: string,
+    private readonly resolvePayload: (contentHash: Fr, payloadHash: Fr) => Promise<Buffer | undefined>,
   ) {}
 
   static async create(
@@ -42,9 +47,22 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     portal: OxidePortalContract,
     rollup: RollupContract,
     signer: TeeSigner,
+    plainWithdrawalExecutor: string,
+    operationExecutor: string,
+    resolvePayload: (contentHash: Fr, payloadHash: Fr) => Promise<Buffer | undefined>,
   ): Promise<WithdrawalAdaptor> {
     const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
-    const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, siloedWithdrawalTag, undefined);
+    const adaptor = new WithdrawalAdaptor(
+      node,
+      portal,
+      rollup,
+      signer,
+      siloedWithdrawalTag,
+      undefined,
+      plainWithdrawalExecutor,
+      operationExecutor,
+      resolvePayload,
+    );
     // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
     adaptor.unwatch = portal.listenToFrozen(event => {
       adaptor.freeze = event;
@@ -76,20 +94,21 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     }
     const withdrawals = extractWithdrawalMessages(tx.txEffect, this.siloedWithdrawalTag);
     for (const withdrawal of withdrawals) {
-      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
-        throw new PermanentError('Withdrawal tips exceed the withdrawal amount.');
+      if (withdrawal.proverTip > withdrawal.amount) {
+        throw new PermanentError('Withdrawal prover tip exceeds the withdrawal amount.');
       }
     }
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
-      content: getWithdrawContentHash(
-        withdrawal.l1Recipient,
+      content: getWithdrawAndExecuteContentHash(
+        withdrawal.executor,
+        withdrawal.userPayloadHash,
         withdrawal.amount,
-        withdrawal.processorTip,
         withdrawal.proverTip,
         withdrawal.randomness,
       ),
-      l1Recipient: withdrawal.l1Recipient,
-      processorTip: withdrawal.processorTip,
+      executor: withdrawal.executor,
+      userPayloadHash: withdrawal.userPayloadHash,
+      relayerTip: 0n,
       proverTip: withdrawal.proverTip,
       withdrawalIndex,
     }));
@@ -114,6 +133,26 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         return { status: 'retry', reason: 'Archive reference is not yet available' };
       }
 
+      if (message.executor.toString().toLowerCase() !== this.plainWithdrawalExecutor.toLowerCase()) {
+        return { status: 'error', reason: 'Automated relaying supports PlainWithdrawalExecutor only' };
+      }
+      const payload = await this.resolvePayload(message.content, message.userPayloadHash);
+      if (!payload) {
+        return { status: 'retry', reason: 'Committed withdrawal payload is unavailable' };
+      }
+      let plainPayload;
+      try {
+        plainPayload = decodePlainWithdrawalPayload(payload);
+      } catch (error: any) {
+        return { status: 'error', reason: `Invalid plain withdrawal payload: ${error.message}` };
+      }
+      if (plainPayload.recipient.isZero()) {
+        return { status: 'error', reason: 'Plain withdrawal payload has a zero recipient' };
+      }
+      const relayerPayload = encodePlainRelayerPayload({
+        tipRecipient: EthAddress.fromString(this.operationExecutor),
+        subsidyManager: EthAddress.ZERO,
+      });
       const portalCalldata = await buildWithdrawalPortalCalldata(
         { portal: this.portal, chain: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
         {
@@ -121,11 +160,15 @@ export class WithdrawalAdaptor implements PortalAdaptor {
           archiveRoot,
           withdrawalIndex: message.withdrawalIndex,
           messageIndexInTx: message.messageIndexInTx,
+          userPayload: payload,
+          relayerPayload,
         },
       );
       return {
         status: 'success',
         portalCalldata,
+        relayerTip: plainPayload.relayerTip,
+        screeningAddresses: [plainPayload.recipient],
       };
     } catch (error: any) {
       // Deterministic refusals (enclave application-level rejects, inconsistent witness inputs) are permanent;

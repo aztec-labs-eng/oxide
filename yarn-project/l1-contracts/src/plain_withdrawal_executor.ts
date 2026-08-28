@@ -5,6 +5,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { PlainWithdrawalExecutorAbi } from './artifacts.js';
+import { OxidePortalContract } from './oxide_portal.js';
 
 /** Typed handle for one Portal-bound PlainWithdrawalExecutor. */
 export class PlainWithdrawalExecutorContract {
@@ -34,5 +35,29 @@ export class PlainWithdrawalExecutorContract {
   @memoize
   async asset(): Promise<EthAddress> {
     return EthAddress.fromString(await this.executor.read.ASSET());
+  }
+}
+
+/** Reject an executor that cannot settle withdrawals for the selected Portal. */
+export async function assertPlainWithdrawalExecutorBinding(
+  executor: PlainWithdrawalExecutorContract,
+  portal: OxidePortalContract,
+): Promise<void> {
+  const [actualPortal, actualAsset, expectedAsset] = await Promise.all([
+    executor.portal(),
+    executor.asset(),
+    portal.getUnderlying(),
+  ]);
+  if (!actualPortal.equals(portal.address)) {
+    throw new Error(
+      `PlainWithdrawalExecutor ${executor.address.toString()} pins Portal ${actualPortal.toString()}, ` +
+        `but ${portal.address.toString()} is required.`,
+    );
+  }
+  if (!actualAsset.equals(expectedAsset)) {
+    throw new Error(
+      `PlainWithdrawalExecutor ${executor.address.toString()} pins asset ${actualAsset.toString()}, ` +
+        `but ${expectedAsset.toString()} is required.`,
+    );
   }
 }

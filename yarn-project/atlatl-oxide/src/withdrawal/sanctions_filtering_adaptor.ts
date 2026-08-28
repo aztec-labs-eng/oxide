@@ -27,15 +27,28 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
   ): Promise<BuildPortalCalldataResult> {
     let compliant: boolean;
     try {
-      compliant = await this.isCompliant(message.l1Recipient);
+      compliant = await this.isCompliant(message.executor);
     } catch (error: any) {
       // A failed screening call (e.g. a network error) is transient — retry rather than drop the job.
       return { status: 'retry', reason: `Sanctions screening failed: ${error.message}` };
     }
     // A non-compliant recipient errors out so the job is dropped.
     if (!compliant) {
-      return { status: 'error', reason: `Recipient ${message.l1Recipient} failed sanctions screening` };
+      return { status: 'error', reason: `Executor ${message.executor} failed sanctions screening` };
     }
-    return await this.adaptor.buildPortalCalldata(tx, message, portalContext);
+    const result = await this.adaptor.buildPortalCalldata(tx, message, portalContext);
+    if (result.status !== 'success') {
+      return result;
+    }
+    try {
+      for (const address of result.screeningAddresses) {
+        if (!(await this.isCompliant(address))) {
+          return { status: 'error', reason: `Recipient ${address} failed sanctions screening` };
+        }
+      }
+    } catch (error: any) {
+      return { status: 'retry', reason: `Sanctions screening failed: ${error.message}` };
+    }
+    return result;
   }
 }

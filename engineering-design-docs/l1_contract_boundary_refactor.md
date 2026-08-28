@@ -20,6 +20,13 @@ Full withdraw-and-execute cannot keep the old withdrawal content. L1 must authen
 
 This design treats transport and actor routing as the fixed boundary. It does not treat the old content preimage as fixed.
 
+This design supersedes the earlier CREATE2 proposal and the pinned executor-approach draft. The following Oxide choices control:
+
+- The Portal function remains `withdraw`.
+- The executor interface receives the asset and exact executor amount.
+- The Portal retains the existing FPC funding cut.
+- The first automated relayer supports the canonical plain executor.
+
 The three refund circuits and refund public inputs will not change. Refunds will keep `processorTip` and pay it directly to the successful submitter.
 
 A new permissionless `DepositGateway` will own deposit fee enforcement, input-token routes, and deposit subsidy calls. Each gateway will serve one Portal.
@@ -292,6 +299,10 @@ The service will keep the shared L1 submission batcher from `main`. Per-withdraw
 
 Operator admission and sanctions policy remain outside the protocol. A relayer can reject targets, executors, or decoded canonical recipients by local policy.
 
+The first automated withdrawal integration will decode and relay only `PlainWithdrawalExecutor` payloads. It will build the canonical relayer payload for `OperationExecutor`.
+
+Other executors remain usable through self-relay or generic calldata submission. Automated support for another executor requires an explicit relayer-payload codec.
+
 Delete the proposed `PortalOperationExecutor`. It duplicates the generic wrapper and conflicts with the term “withdrawal executor.”
 
 ## Canonical plain withdrawal executor
@@ -323,6 +334,18 @@ struct PlainRelayerPayload {
 The canonical relayer encoding is exactly 64 bytes. A self-relayer will encode two zero addresses.
 
 The executor will require a non-zero recipient and `relayerTip <= amount`.
+
+The wallet will calculate the non-frozen executor amount before it submits the L2 call:
+
+```text
+executorAmount = amount - proverTip - min(FPC_FUNDING_CUT, amount - proverTip)
+```
+
+The canonical plain payload must require `relayerTip <= executorAmount` before L2 submission. A tip equal to the executor amount is valid.
+
+A frozen Portal uses `amount - proverTip` because its FPC cut is zero. This wallet rule applies only to the canonical plain executor.
+
+Generic executor payloads define their own value rules. The wallet must not apply the plain executor tip rule to them.
 
 It will require a non-zero tip recipient when `relayerTip` or `subsidyManager` is non-zero.
 
@@ -714,6 +737,8 @@ The resolver can point new SIPA resolutions at the new Deposit Gateway. This con
 - Test executor redeposit during settlement. This test proves the intended selective re-entry boundary.
 - Test FPC cuts before freeze, capped cuts, and zero cuts after freeze. These tests prove `INV-5` and `INV-12`.
 - Test canonical executor donations, zero tips, full tips, and invalid tips. These tests prove `INV-5` and `INV-11`.
+- Accept a canonical relayer tip equal to the executor amount. Reject an amount that is one unit larger before L2 submission.
+- Test the canonical tip bound with the normal FPC cut and with the zero frozen cut. Do not apply this bound to generic executors.
 
 ### Payload availability and relayer
 

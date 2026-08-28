@@ -148,8 +148,8 @@ export class ProfitableJobSubmitter {
     underTippedJobs: ProvenWithdrawalJob[];
   }> {
     const policy = { ...this.options.defaultWithdrawalPolicy, ...omitUndefined(portalPolicy ?? {}) };
-    const underTippedJobs = candidates.filter(job => job.message.processorTip < policy.minWithdrawalTip);
-    const eligible = candidates.filter(job => job.message.processorTip >= policy.minWithdrawalTip);
+    const underTippedJobs = candidates.filter(job => job.message.relayerTip < policy.minWithdrawalTip);
+    const eligible = candidates.filter(job => job.message.relayerTip >= policy.minWithdrawalTip);
     const executor = getContract({
       address: this.options.operationExecutor.toString(),
       abi: OperationExecutorAbi,
@@ -161,7 +161,12 @@ export class ProfitableJobSubmitter {
     const portalFailedJobs: ProvenWithdrawalJob[] = [];
 
     for (const job of eligible) {
-      const args = [context.l1Portal.toString(), job.portalCalldata, context.token.toString(), 0n] as const;
+      const args = [
+        context.l1Portal.toString(),
+        job.portalCalldata,
+        context.token.toString(),
+        job.message.relayerTip,
+      ] as const;
       let reward: bigint;
       try {
         const result = await executor.simulate.execute(args, {

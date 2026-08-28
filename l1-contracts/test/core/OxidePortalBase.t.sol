@@ -16,6 +16,7 @@ import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManag
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -38,6 +39,7 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
+  PlainWithdrawalExecutor internal withdrawalExecutor;
   DepositGateway internal depositGateway;
   AccountRegistry internal accountRegistry;
   RegistrationController internal registrationController;
@@ -102,6 +104,7 @@ abstract contract OxidePortalBase is Test {
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
+  event WithdrawalExecuted(bytes32 indexed withdrawalId, address indexed executor, uint256 executorAmount);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event TipReleased(address indexed to, uint256 amount);
   event TEEAdded(
@@ -121,6 +124,10 @@ abstract contract OxidePortalBase is Test {
 
   struct WithdrawParams {
     address recipient;
+    address executor;
+    bytes userPayload;
+    bytes32 userPayloadHash;
+    bytes relayerPayload;
     uint256 amount;
     uint256 processorTip;
     uint256 proverTip;
@@ -192,6 +199,7 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
+    withdrawalExecutor = new PlainWithdrawalExecutor(portal);
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositGateway = new DepositGateway(portal, address(accountRegistry), new IDepositSwapAdapter[](0));
@@ -282,9 +290,13 @@ abstract contract OxidePortalBase is Test {
     rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, _epochNumber);
   }
 
-  function _defaultWithdrawParams() internal pure returns (WithdrawParams memory p) {
+  function _defaultWithdrawParams() internal view returns (WithdrawParams memory p) {
     p = WithdrawParams({
       recipient: USER,
+      executor: address(withdrawalExecutor),
+      userPayload: abi.encode(USER, 0),
+      userPayloadHash: Hash.sha256ToField(abi.encode(USER, 0)),
+      relayerPayload: abi.encode(address(0), address(0)),
       amount: 75 ether,
       processorTip: 0,
       proverTip: 0,
@@ -300,10 +312,10 @@ abstract contract OxidePortalBase is Test {
   function _contentHash(WithdrawParams memory p) internal pure returns (bytes32) {
     return Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        p.recipient,
+        "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+        p.executor,
+        p.userPayloadHash,
         p.amount,
-        p.processorTip,
         p.proverTip,
         p.randomness
       )
@@ -362,9 +374,9 @@ abstract contract OxidePortalBase is Test {
 
   function _content(WithdrawParams memory p) internal pure returns (IOxidePortal.WithdrawContent memory) {
     return IOxidePortal.WithdrawContent({
-      recipient: p.recipient,
+      executor: p.executor,
+      userPayloadHash: p.userPayloadHash,
       amount: p.amount,
-      processorTip: p.processorTip,
       proverTip: p.proverTip,
       randomness: p.randomness
     });
@@ -374,6 +386,8 @@ abstract contract OxidePortalBase is Test {
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: _content(p),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -394,6 +408,8 @@ abstract contract OxidePortalBase is Test {
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: _content(p),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -417,6 +433,8 @@ abstract contract OxidePortalBase is Test {
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: _content(p),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: _numCheckpointsInEpoch,
         leafIndex: _leafIndex,

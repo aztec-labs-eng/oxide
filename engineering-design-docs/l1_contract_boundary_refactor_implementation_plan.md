@@ -408,6 +408,9 @@ Run each task's focused checks before starting its dependent task.
 - Add the selective settlement re-entry guard.
 - Keep deposit re-entry available.
 - Route relays through `OperationExecutor` and generic calldata jobs.
+- Decode and relay canonical `PlainWithdrawalExecutor` payloads in the automated withdrawal flow.
+- Require an explicit relayer-payload codec before another executor enters the automated flow.
+- Reject canonical relayer tips above the calculated executor amount before L2 submission.
 - Keep each job in the shared L1 submission batcher.
 - Remove the normal withdrawal processor tip.
 - Keep all refund circuits unchanged.
@@ -420,6 +423,8 @@ Run each task's focused checks before starting its dependent task.
 - Run payload mismatch, executor revert, re-entry, freeze, and conservation tests.
 - Run relayer discovery, simulation, retry, restart, and reorg tests.
 - Run wallet and end-to-end plain withdrawal tests.
+- Accept a canonical tip equal to the executor amount and reject one unit above it.
+- Test normal and frozen FPC bounds without restricting generic executor payloads.
 
 **Completion:** One new-version withdrawal format works end to end.
 

@@ -17,7 +17,14 @@ import {
 } from '../l1_submission_batcher.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
-import { CandidateWithdrawalJob, ProvenWithdrawalJob, WithdrawalJob } from './types.js';
+import {
+  CandidateWithdrawalJob,
+  PortalConfig,
+  ProvenWithdrawalJob,
+  WithdrawalJob,
+  WithdrawalPolicy,
+  omitUndefined,
+} from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 export interface JobReconciliation {
@@ -29,6 +36,8 @@ export interface JobReconciliation {
 
 export interface WithdrawalPublisherOptions {
   store: WithdrawalJobStore;
+  portals: PortalConfig[];
+  defaultWithdrawalPolicy: WithdrawalPolicy;
   outbox: OutboxContract;
   operationExecutor: EthAddress;
   priceOracle: ChainlinkPriceOracle;
@@ -108,9 +117,10 @@ export class WithdrawalPublisher {
       this.#estimateGas(job, relayData, gasPrice.maxFeePerGas),
     ]);
     const gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-    const minPayout = this.options.allowUnprofitable
+    const gasCost = this.options.allowUnprofitable
       ? 0n
       : await this.options.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+    const minPayout = this.#requiredPayout(job, gasCost);
 
     if (quotedPayout < minPayout) {
       this.log.info(`Deferring withdrawal: payout ${quotedPayout} is below minimum ${minPayout}`);
@@ -126,6 +136,20 @@ export class WithdrawalPublisher {
       { gasLimit },
       gasPrice,
     );
+  }
+
+  #requiredPayout(job: CandidateWithdrawalJob, gasCost: bigint): bigint {
+    if (this.options.allowUnprofitable) {
+      return job.message.relayerTip;
+    }
+    const portal = this.options.portals.find(candidate => candidate.context.l1Portal.equals(job.portal.l1Portal));
+    const policy = { ...this.options.defaultWithdrawalPolicy, ...omitUndefined(portal?.policy ?? {}) };
+    const profitFloor = gasCost + policy.minWithdrawalProfit;
+    const marginFloor =
+      policy.minWithdrawalProfitMarginBps === 0n
+        ? 0n
+        : ceilDiv(gasCost * 10_000n, 10_000n - policy.minWithdrawalProfitMarginBps);
+    return maxBigInt(job.message.relayerTip, profitFloor, marginFloor);
   }
 
   async #reconcileAttemptedJob(
@@ -215,4 +239,15 @@ export class WithdrawalPublisher {
     const candidates = await this.options.store.getJobs({ portal: job.portal.l1Portal, statuses: ['candidate'] });
     return !candidates.some(candidate => candidate.id === job.id);
   }
+}
+
+function ceilDiv(numerator: bigint, denominator: bigint): bigint {
+  if (denominator <= 0n) {
+    throw new Error('Withdrawal profit margin must be less than 10,000 basis points.');
+  }
+  return (numerator + denominator - 1n) / denominator;
+}
+
+function maxBigInt(...values: bigint[]): bigint {
+  return values.reduce((largest, value) => (value > largest ? value : largest));
 }

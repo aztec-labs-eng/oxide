@@ -14,9 +14,9 @@ use oxide_lib::constants::WITHDRAWAL_PUBLISHING_TAG;
 pub fn publish_withdrawal(
     context: &mut PrivateContext,
     content_hash: Field,
-    l1_recipient: EthAddress,
+    executor: EthAddress,
+    user_payload_hash: Field,
     amount: u128,
-    processor_tip: u128,
     prover_tip: u128,
     randomness: Field,
 ) {
@@ -26,9 +26,9 @@ pub fn publish_withdrawal(
     // Send an unencrypted private log, so a third-party finaliser using only publicly available information
     // can recover the exact preimage the L1 portal will need.
     let mut serialized = BoundedVec::new();
-    serialized.push(l1_recipient.to_field());
+    serialized.push(executor.to_field());
+    serialized.push(user_payload_hash);
     serialized.push(amount.to_field());
-    serialized.push(processor_tip.to_field());
     serialized.push(prover_tip.to_field());
     serialized.push(randomness);
     serialized.extend_from_array(signature.serialize());
@@ -36,7 +36,7 @@ pub fn publish_withdrawal(
     context.emit_private_log_unsafe(WITHDRAWAL_PUBLISHING_TAG, serialized);
 
     // Safety: Offchain effects are by definition unconstrained.
-    unsafe { emit_withdrawal_effect(l1_recipient, amount, processor_tip, prover_tip, randomness) };
+    unsafe { emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness) };
 }
 
 global OXIDE_TOKEN_WITHDRAWAL_SIGNATURE_CAPSULE_SLOT: Field =

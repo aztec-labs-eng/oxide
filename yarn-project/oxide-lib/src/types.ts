@@ -353,18 +353,18 @@ export const SpentDepositSchema = zodFor<SpentDeposit>()(
  * The content hash is computed from these values.
  */
 export interface OutboxWithdrawal {
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   amount: bigint;
-  processorTip: bigint;
   proverTip: bigint;
   randomness: Fr;
 }
 
 export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   z.object({
-    l1Recipient: EthAddress.schema,
+    executor: EthAddress.schema,
+    userPayloadHash: schemas.Fr,
     amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
     proverTip: schemas.BigInt,
     randomness: schemas.Fr,
   }),

@@ -1,12 +1,22 @@
+import { createEthereumChain } from '@aztec/ethereum/chain';
+import type { ViemClient } from '@aztec/ethereum/types';
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import {
+  PlainWithdrawalExecutorContract,
+  assertPlainWithdrawalExecutorBinding,
+} from '@oxide/l1-contracts/plain_withdrawal_executor.js';
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createPublicClient, http } from 'viem';
 
 import {
   type DeploymentEntry,
@@ -82,6 +92,19 @@ export async function run(opts?: StepOpts): Promise<void> {
     frozenDepositRefundVkSha256,
     unprocessedDepositRefundVkSha256,
   };
+
+  const l1RpcUrl = await state.l1RpcUrl();
+  const chain = createEthereumChain([l1RpcUrl], Number(await state.chainId())).chainInfo;
+  const client = createPublicClient({ chain, transport: http(l1RpcUrl) });
+  const oxideClient = client as unknown as ViemClient;
+  if (!entry.plainWithdrawalExecutor) {
+    throw new Error('The deployment entry has no PlainWithdrawalExecutor address.');
+  }
+  const portal = new OxidePortalContract(oxideClient, EthAddress.fromString(entry.portal));
+  await assertPlainWithdrawalExecutorBinding(
+    new PlainWithdrawalExecutorContract(oxideClient, EthAddress.fromString(entry.plainWithdrawalExecutor)),
+    portal,
+  );
 
   validateDeploymentEntry(loadValidator(), entry);
 

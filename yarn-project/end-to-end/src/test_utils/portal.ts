@@ -24,6 +24,12 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
+import {
+  decodePlainWithdrawalPayload,
+  encodePlainRelayerPayload,
+  encodePlainWithdrawalPayload,
+} from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -86,6 +92,7 @@ export class Portal {
   readonly proverSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
+  readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one
@@ -93,6 +100,7 @@ export class Portal {
    * per-batch builder object — call `submit` to drain it.
    */
   private pendingOperations: l2Ops.Operation[] = [];
+  private readonly withdrawalPayloads = new Map<string, Buffer>();
 
   constructor(
     private readonly rollupSetup: RollupSetup,
@@ -116,6 +124,7 @@ export class Portal {
     this.proverSubsidyManagerAddress = l1Contracts.proverSubsidyManagerAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
+    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
@@ -165,7 +174,14 @@ export class Portal {
     processorTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): this {
-    this.pendingOperations.push({ kind: 'withdraw', from, l1Recipient, amount, processorTip, proverTip });
+    this.pendingOperations.push({
+      kind: 'withdraw',
+      from,
+      executor: this.plainWithdrawalExecutorAddress,
+      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip }),
+      amount,
+      proverTip,
+    });
     return this;
   }
 
@@ -181,7 +197,7 @@ export class Portal {
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
-    return await l2Ops.submit(this.subCtx(), from, {
+    const result = await l2Ops.submit(this.subCtx(), from, {
       contract: this.contract,
       signer: this.signer,
       operations,
@@ -191,7 +207,36 @@ export class Portal {
           await this.getFundedAccountsCompleteAddressAndFbsk(recipient);
         return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
       },
+      plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
+      fpcFundingCut: await this.portal.getFpcFundingCut(),
+      portalFrozen: await this.portal.isFrozen(),
     });
+    for (let withdrawalIndex = 0; withdrawalIndex < result.tokenOperation.withdrawals.length; withdrawalIndex++) {
+      const withdrawal = result.tokenOperation.withdrawals[withdrawalIndex];
+      const userPayload = result.withdrawalUserPayloads[withdrawalIndex];
+      if (!withdrawal || !userPayload) {
+        throw new Error(`No user payload for withdrawal index ${withdrawalIndex}.`);
+      }
+      this.withdrawalPayloads.set(
+        this.withdrawalPayloadKey(
+          getWithdrawAndExecuteContentHash(
+            withdrawal.executor,
+            withdrawal.userPayloadHash,
+            withdrawal.amount,
+            withdrawal.proverTip,
+            withdrawal.randomness,
+          ),
+          withdrawal.userPayloadHash,
+        ),
+        userPayload,
+      );
+    }
+    return result;
+  }
+
+  /** Resolve a retained payload for the withdrawal processor. */
+  resolveWithdrawalPayload(contentHash: Fr, userPayloadHash: Fr): Promise<Buffer | undefined> {
+    return Promise.resolve(this.withdrawalPayloads.get(this.withdrawalPayloadKey(contentHash, userPayloadHash)));
   }
 
   /**
@@ -200,7 +245,12 @@ export class Portal {
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdraw');
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
+    const userPayload = this.getWithdrawalUserPayload(initiation, withdrawalIndex);
+    await l1Ops.withdraw(
+      this.l1Ctx(),
+      { initiation, withdrawalIndex, userPayload, relayerPayload: this.getRelayerPayload(userPayload) },
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -213,16 +263,52 @@ export class Portal {
    * finalize with a different approved enclave than the one that burned the withdrawal.
    */
   async completeWithdrawPublished(
+    initiation: l1Ops.WithdrawInitiation,
+    withdrawalIndex: number,
+    signer?: TeeSigner,
+  ): Promise<void>;
+  async completeWithdrawPublished(
     burnTxHash: TxHash,
     withdrawalIndex: number,
-    signer: TeeSigner = this.signer,
+    userPayload: Buffer,
+    signer?: TeeSigner,
+  ): Promise<void>;
+  async completeWithdrawPublished(
+    initiationOrTxHash: l1Ops.WithdrawInitiation | TxHash,
+    withdrawalIndex: number,
+    userPayloadOrSigner?: Buffer | TeeSigner,
+    suppliedSigner: TeeSigner = this.signer,
   ): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdrawPublished');
+    const isInitiation = 'tokenOperation' in initiationOrTxHash;
+    const burnTxHash = isInitiation ? initiationOrTxHash.receipt.txHash : initiationOrTxHash;
+    const userPayload = isInitiation
+      ? this.getWithdrawalUserPayload(initiationOrTxHash, withdrawalIndex)
+      : userPayloadOrSigner instanceof Buffer
+        ? userPayloadOrSigner
+        : undefined;
+    if (!userPayload) {
+      throw new Error('completeWithdrawPublished requires the exact withdrawal user payload.');
+    }
+    let signer: TeeSigner;
+    if (!isInitiation) {
+      signer = suppliedSigner;
+    } else if (userPayloadOrSigner instanceof Buffer || userPayloadOrSigner === undefined) {
+      signer = this.signer;
+    } else {
+      signer = userPayloadOrSigner as TeeSigner;
+    }
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(
       this.l1Ctx(signer),
-      { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+      {
+        txHash: burnTxHash,
+        archiveRoot,
+        withdrawalIndex,
+        userPayload,
+        relayerPayload: this.getRelayerPayload(userPayload),
+      },
       { waitForReceipt: true },
     );
   }
@@ -487,5 +573,27 @@ export class Portal {
       signer,
       l2Token: this.contract.address,
     };
+  }
+
+  private getWithdrawalUserPayload(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Buffer {
+    const userPayload = initiation.withdrawalUserPayloads[withdrawalIndex];
+    if (!userPayload) {
+      throw new Error(`No user payload for withdrawal index ${withdrawalIndex}.`);
+    }
+    return userPayload;
+  }
+
+  private getRelayerPayload(userPayload: Buffer): Buffer {
+    // The canonical payload pays a direct tip to the L1 account that submits the Portal call.
+    const { relayerTip: tip } = decodePlainWithdrawalPayload(userPayload);
+    const tipRecipient =
+      tip === 0n
+        ? EthAddress.ZERO
+        : EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
+    return encodePlainRelayerPayload({ tipRecipient, subsidyManager: EthAddress.ZERO });
+  }
+
+  private withdrawalPayloadKey(contentHash: Fr, userPayloadHash: Fr): string {
+    return `${contentHash.toString()}:${userPayloadHash.toString()}`;
   }
 }

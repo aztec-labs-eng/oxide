@@ -8,15 +8,17 @@ import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol"
 
 interface IOxidePortal is IOxidePortalDeposit {
   struct WithdrawContent {
-    address recipient;
+    address executor;
+    bytes32 userPayloadHash;
     uint256 amount;
-    uint256 processorTip;
     uint256 proverTip;
     uint256 randomness;
   }
 
   struct WithdrawArgs {
     WithdrawContent content;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 epochNumber;
     uint256 numCheckpointsInEpoch;
     uint256 leafIndex;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -211,17 +213,20 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _withdrawFrozen(p, 2, 0, path, sig);
   }
 
-  function test_GivenTippedFreezeEpochWithdraw_WhenWithdrawIsCalled()
+  function test_GivenPlainFreezeEpochWithdrawalTip_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-pool-dispatch")
   {
-    // it should pay the processor tip to the caller
+    // it should let the committed executor pay the relayer tip to the caller
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
-    p.processorTip = 1 ether;
+    uint256 relayerTip = 1 ether;
+    p.userPayload = abi.encode(p.recipient, relayerTip);
+    p.userPayloadHash = Hash.sha256ToField(p.userPayload);
+    p.relayerPayload = abi.encode(address(this), address(0));
     p.proverTip = 2 ether;
-    uint256 expectedRecipientAmount = p.amount - p.processorTip - p.proverTip;
+    uint256 expectedRecipientAmount = p.amount - relayerTip - p.proverTip;
     _freezeFreezeEpoch(2);
 
     bytes32[] memory path = new bytes32[](0);
@@ -231,6 +236,8 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
     IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(p),
+      userPayload: p.userPayload,
+      relayerPayload: p.relayerPayload,
       epochNumber: p.epochNumber,
       numCheckpointsInEpoch: 2,
       leafIndex: uint256(0),
@@ -240,14 +247,11 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
       teeSignature: sig
     });
 
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
-
     uint256 callerBalanceBefore = underlying.balanceOf(address(this));
     portal.withdraw(args);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + relayerTip);
     assertEq(underlying.balanceOf(address(portal)), p.proverTip);
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }

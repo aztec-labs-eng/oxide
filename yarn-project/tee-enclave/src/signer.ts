@@ -348,8 +348,8 @@ export class LocalTeeSigner implements TeeSigner {
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
-      if (withdrawal.l1Recipient.isZero()) {
-        throw new Error('Withdrawal l1Recipient is the zero address');
+      if (withdrawal.executor.isZero()) {
+        throw new Error('Withdrawal executor is the zero address');
       }
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);

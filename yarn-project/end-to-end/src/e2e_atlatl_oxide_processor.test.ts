@@ -90,6 +90,9 @@ describe('e2e_atlatl_oxide_processor', () => {
       node: aztecNode,
       portalAddress: portalUnderTest.portal.address,
       operationExecutor,
+      plainWithdrawalExecutor: portalUnderTest.plainWithdrawalExecutorAddress,
+      resolveWithdrawalPayload: (contentHash, userPayloadHash) =>
+        portalUnderTest.resolveWithdrawalPayload(contentHash, userPayloadHash),
       teeSigner: portalUnderTest.signer,
       l1TxUtils,
       priceOracle,

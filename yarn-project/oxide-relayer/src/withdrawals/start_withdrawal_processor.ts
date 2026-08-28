@@ -4,6 +4,10 @@ import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import {
+  PlainWithdrawalExecutorContract,
+  assertPlainWithdrawalExecutorBinding,
+} from '@oxide/l1-contracts/plain_withdrawal_executor.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -30,6 +34,10 @@ export async function startWithdrawalProcessor(
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
+  await assertPlainWithdrawalExecutorBinding(
+    new PlainWithdrawalExecutorContract(l1TxUtils.client, publicConfig.plainWithdrawalExecutor),
+    portalContract,
+  );
   const teeSigner = await FleetSigner.connect(enclaveUrl, portalContract);
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
@@ -40,6 +48,9 @@ export async function startWithdrawalProcessor(
     node,
     portalAddress: publicConfig.portal,
     operationExecutor: publicConfig.operationExecutor,
+    plainWithdrawalExecutor: publicConfig.plainWithdrawalExecutor,
+    resolveWithdrawalPayload: async (contentHash, userPayloadHash) =>
+      (await state.getWithdrawalPayload(contentHash, userPayloadHash))?.payload,
     teeSigner,
     l1TxUtils,
     l1SubmissionBatcher,

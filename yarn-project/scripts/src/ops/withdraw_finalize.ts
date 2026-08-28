@@ -1,21 +1,25 @@
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
   const withdrawalIndexStr = process.argv[3];
-  if (!burnTxHashStr || withdrawalIndexStr === undefined) {
+  const userPayloadHex = process.argv[4];
+  if (!burnTxHashStr || withdrawalIndexStr === undefined || !userPayloadHex) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <burn-tx-hash> <withdrawal-index>\n' +
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <burn-tx-hash> <withdrawal-index> <user-payload>\n' +
         '  <withdrawal-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
         'emitted multiple withdrawals. Use 0 for the only/first withdrawal.',
     );
   }
   const burnTxHash = TxHash.fromString(burnTxHashStr);
+  const userPayload = parsePayload(userPayloadHex);
   const withdrawalIndex = Number.parseInt(withdrawalIndexStr, 10);
   if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0) {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
@@ -51,10 +55,26 @@ async function main() {
   console.log(`Submitting portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.withdrawPublished(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-    { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+    {
+      txHash: burnTxHash,
+      archiveRoot,
+      withdrawalIndex,
+      userPayload,
+      relayerPayload: encodePlainRelayerPayload({
+        tipRecipient: EthAddress.fromString(l1Client.account.address),
+        subsidyManager: EthAddress.ZERO,
+      }),
+    },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 withdraw tx: ${txHash}`);
+}
+
+function parsePayload(value: string): Buffer {
+  if (!/^0x(?:[0-9a-fA-F]{2})+$/.test(value)) {
+    throw new Error('user-payload must be a non-empty, even-length hex string.');
+  }
+  return Buffer.from(value.slice(2), 'hex');
 }
 
 main().catch(err => {

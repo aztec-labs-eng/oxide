@@ -47,6 +47,8 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows funds, settles exits, registers enclave signers, owns prover claims, and exposes recovery paths.                                              |
 | **Deposit Gateway**  | Permissionless contract that routes deposits into one Portal. It enforces deposit fees, calls fixed swap adapters, and pays deposit relayers.                                                        |
 | **Swap adapter**     | Ownerless contract that converts one fixed input token into the Portal token through one fixed venue route.                                                                                          |
+| **Withdrawal executor** | Contract that receives one committed withdrawal amount and executes its committed user payload.                                                                                                  |
+| **Operation executor**  | Generic paid-call wrapper that measures the current call's payout and pays the submitting relayer.                                                                                                 |
 | **Prover subsidy**   | Optional contract that pays a flat subsidy for each valid prover claim. Only its fixed Portal can release funds.                                                                                      |
 | **FPC Funder**       | Smart contract on Ethereum (`FPCFunder`) that receives the cut the portal skims from deposits and withdrawals, and converts it into fee juice for the L2 FPC ([fpc_funding.md](./fpc_funding.md)).   |
 | **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
@@ -276,13 +278,23 @@ The co-signature binds a specific archive root, which the portal derives from a 
 
 ### Step 1: L2 withdrawal
 
-This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(l1Recipient, amount, processorTip, proverTip)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
+This L2 withdrawal is similar to a transfer. It uses the same signing entry point.
+
+The enclave receives input notes, an optional change note, and each withdrawal tuple. The tuple is `(executor, userPayloadHash, amount, proverTip)`.
+
+The executor is an L1 contract. The user payload hash commits the executor-specific intent. An operation can emit one L2-to-L1 message per protocol slot.
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`. `processorTip` and `proverTip` are user-funded amounts the L1 portal deducts from `amount` at settlement to pay the parties that move the withdrawal forward; they live inside `amount`, so value conservation is checked against the gross figure.
+The enclave checks `sum(input amounts) == change amount + sum(withdrawal amounts)`. The committed prover tip is part of each gross withdrawal amount.
 
-For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount, processorTip, proverTip)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing the other four fields carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(l1Recipient, amount, processorTip, proverTip, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
+For each withdrawal, the L2 contract adds prover-chosen `randomness` to the content hash. The complete preimage is `(executor, userPayloadHash, amount, proverTip, randomness)`.
+
+Distinct withdrawals need distinct message hashes. A prover that creates a collision can make one payout unavailable.
+
+The enclave computes each message hash and adds it to `withdrawalMessageHashes`. Change note hashes go in `teeNotes`.
+
+The wallet publishes the user payload through the withdrawal payload broadcast in the same transaction. Relayers authenticate the recovered bytes against `userPayloadHash`.
 
 It then produces one standard NOTE-domain signature per change note, and one WITHDRAWAL-domain signature per withdrawal, each of which includes:
 
@@ -314,7 +326,9 @@ The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per
 - A `withdrawalId` that uniquely names this (operation, withdrawal) pair
 - The L2-to-L1 message hash (which already folds in the per-withdrawal randomness)
 
-The user submits each signature to L1 in a separate `withdraw` call, carrying the matching `(amount, processorTip, proverTip, randomness)` in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
+The caller submits each signature through a separate Portal `withdraw` call. The calldata includes the committed content, the user payload, and a relayer payload.
+
+The Portal hashes the user payload and reconstructs the exact L2-to-L1 message. The withdrawal identifier provides replay protection independent of Outbox leaf consumption.
 
 ### L1 portal verification
 
@@ -325,7 +339,15 @@ When processing a withdrawal, the L1 portal performs four checks:
 3. **Archive root.** The portal re-derives the archive root from the caller-named checkpoint, which must be proven, so callers cannot name an unrecorded or unproven root. Enclaves sign over block hashes chaining to prior ones, so the anchor inherently ties the withdrawal to the whole history of funds that led to it. The withdrawal's backing comes from the outbox check above.
 4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
-All checks must pass. The portal transfers `amount - processorTip - proverTip - FPC_FUNDING_CUT` to the destination address. The portal transfers `processorTip` to the successful `withdraw` caller. Portal pays the prover tip through `claimProverTips`. The optional prover subsidy manager can add a flat claim subsidy. The FPC funding cut goes directly to the FPC funder. The cut cannot exceed the amount after tips. The portal waives the cut after a freeze.
+All checks must pass. The Portal also verifies the executor code and the committed user payload hash.
+
+The Portal calculates the capped FPC cut from `amount - proverTip`. It waives this cut after a freeze.
+
+The Portal transfers the cut to the FPC funder. It transfers the exact remaining amount to the committed executor.
+
+The Portal calls the executor with the asset, exact amount, user payload, and relayer payload. An executor revert rolls back the complete withdrawal.
+
+Portal pays the prover tip through `claimProverTips`. The optional prover subsidy manager can add a flat claim subsidy.
 
 ## FPC funding cut
 

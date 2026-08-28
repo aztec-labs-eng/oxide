@@ -64,8 +64,9 @@ describe('PortalJobBuilder', () => {
 
   const message = (withdrawalIndex: number): DecodedMessage => ({
     content: Fr.random(),
-    l1Recipient: EthAddress.random(),
-    processorTip: 100n,
+    executor: EthAddress.random(),
+    userPayloadHash: Fr.random(),
+    relayerTip: 100n,
     proverTip: 10n,
     withdrawalIndex,
   });
@@ -107,7 +108,7 @@ describe('PortalJobBuilder', () => {
     };
     binding = { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 };
     decoded = [message(0)];
-    buildResult = { status: 'success', portalCalldata: '0xabcd' };
+    buildResult = { status: 'success', portalCalldata: '0xabcd', relayerTip: 100n, screeningAddresses: [] };
     decodeMessages = jest.fn(() => decoded);
     buildPortalCalldata = jest.fn(() => buildResult);
     onError = jest.fn();
@@ -254,6 +255,8 @@ describe('PortalJobBuilder', () => {
     buildResult = {
       status: 'success',
       portalCalldata: '0xabcd',
+      relayerTip: 100n,
+      screeningAddresses: [],
     };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
@@ -319,7 +322,7 @@ describe('PortalJobBuilder', () => {
     expect((await store.getJobs())[0].status).toBe('discovered');
 
     // The transient condition clears; the retry pass (the entry point the periodic loop uses) promotes it.
-    buildResult = { status: 'success', portalCalldata: '0xabcd' };
+    buildResult = { status: 'success', portalCalldata: '0xabcd', relayerTip: 100n, screeningAddresses: [] };
     await builder.processDiscovered();
     expect((await store.getJobs())[0].status).toBe('proven');
   });
@@ -349,7 +352,7 @@ describe('PortalJobBuilder', () => {
     expect((await store.getJobs())[0].status).toBe('failed');
 
     // Even if a build would now succeed, the failed job is excluded from the discovery query and never rebuilt.
-    buildResult = { status: 'success', portalCalldata: '0xabcd' };
+    buildResult = { status: 'success', portalCalldata: '0xabcd', relayerTip: 100n, screeningAddresses: [] };
     await builder.processDiscovered();
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
@@ -372,7 +375,7 @@ describe('PortalJobBuilder', () => {
         },
       } as any,
     ]);
-    buildResult = { status: 'success', portalCalldata: '0xfresh' };
+    buildResult = { status: 'success', portalCalldata: '0xfresh', relayerTip: 100n, screeningAddresses: [] };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 

@@ -60,8 +60,8 @@ const NULLIFICATION_EFFECT_LEN = 13;
 const INSERTION_EFFECT_LEN = 5;
 
 // WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128),
-//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
+//   [0] typ (u8), [1] executor (EthAddress as Field), [2] user_payload_hash (Field),
+//   [3] amount (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6;
 
 // DepositEffect serialization layout (from effects.nr):
@@ -345,9 +345,9 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
     throw new PermanentError(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
   }
   return {
-    l1Recipient: EthAddress.fromField(data[1]),
-    amount: data[2].toBigInt(),
-    processorTip: data[3].toBigInt(),
+    executor: EthAddress.fromField(data[1]),
+    userPayloadHash: data[2],
+    amount: data[3].toBigInt(),
     proverTip: data[4].toBigInt(),
     randomness: data[5],
   };

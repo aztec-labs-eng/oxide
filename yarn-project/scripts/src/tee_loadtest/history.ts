@@ -188,9 +188,9 @@ export async function buildSpendHistory(args: {
     const withdrawals: OutboxWithdrawal[] =
       t === 0
         ? Array.from({ length: withdrawalsPerTx }, () => ({
-            l1Recipient: EthAddress.random(),
+            executor: EthAddress.random(),
+            userPayloadHash: Fr.random(),
             amount: INPUT_UNIT_AMOUNT,
-            processorTip: 0n,
             proverTip: 0n,
             randomness: Fr.random(),
           }))

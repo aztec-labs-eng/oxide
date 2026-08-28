@@ -25,9 +25,9 @@ import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from
 
 export interface ProverClaimArgs {
   content: {
-    recipient: Hex;
+    executor: Hex;
+    userPayloadHash: Hex;
     amount: bigint;
-    processorTip: bigint;
     proverTip: bigint;
     randomness: bigint;
   };
@@ -511,11 +511,9 @@ export class OxidePortalContract {
   }
 
   async withdraw(
-    recipient: EthAddress,
-    amount: bigint,
-    processorTip: bigint,
-    proverTip: bigint,
-    randomness: Fr,
+    content: { executor: EthAddress; userPayloadHash: Fr; amount: bigint; proverTip: bigint; randomness: Fr },
+    userPayload: Buffer,
+    relayerPayload: Buffer,
     epochNumber: EpochNumber,
     numCheckpointsInEpoch: bigint,
     leafIndex: bigint,
@@ -530,12 +528,14 @@ export class OxidePortalContract {
         cw.withdraw([
           {
             content: {
-              recipient: recipient.toString(),
-              amount,
-              processorTip,
-              proverTip,
-              randomness: randomness.toBigInt(),
+              executor: content.executor.toString(),
+              userPayloadHash: content.userPayloadHash.toString(),
+              amount: content.amount,
+              proverTip: content.proverTip,
+              randomness: content.randomness.toBigInt(),
             },
+            userPayload: `0x${userPayload.toString('hex')}`,
+            relayerPayload: `0x${relayerPayload.toString('hex')}`,
             epochNumber: BigInt(epochNumber),
             numCheckpointsInEpoch,
             leafIndex,

@@ -101,9 +101,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, PUBLISHED_WITHDRAW);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
-      // else from on-chain state, including the withdrawal signature.
-      await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */);
+      await portal.completeWithdrawPublished(initiation, 0 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(PUBLISHED_WITHDRAW);
     },

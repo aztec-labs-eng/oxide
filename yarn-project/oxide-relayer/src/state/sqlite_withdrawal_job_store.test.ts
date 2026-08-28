@@ -39,8 +39,9 @@ describe('SqliteWithdrawalJobStore', () => {
     },
     message: {
       content: Fr.random(),
-      l1Recipient: EthAddress.random(),
-      processorTip: 100n,
+      executor: EthAddress.random(),
+      userPayloadHash: Fr.random(),
+      relayerTip: 100n,
       proverTip: 10n,
       withdrawalIndex: 0,
       messageIndexInTx: 0,
@@ -204,7 +205,7 @@ describe('SqliteWithdrawalJobStore', () => {
     await db.close();
   });
 
-  it('copies pending jobs from the policy schema', async () => {
+  it('keeps pending and terminal jobs from the policy schema isolated from new jobs', async () => {
     const db = await openDb();
     const txHash = TxHash.random();
     const content = Fr.random();
@@ -219,39 +220,48 @@ describe('SqliteWithdrawalJobStore', () => {
         status TEXT NOT NULL, retries INTEGER NOT NULL, failure_reason TEXT, updated_at INTEGER NOT NULL
       );
     `);
-    await db.run(
-      `INSERT INTO withdrawal_jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      'pending',
-      portal.l1Portal.toString(),
-      4,
-      8,
-      12,
-      txHash.toString(),
-      content.toString(),
-      '0x12345678',
-      EthAddress.random().toString(),
-      '100',
-      '10',
-      '0x',
-      2,
-      3,
-      messageHash.toString(),
-      'retrying',
-      5,
-      null,
-      99,
-    );
+    const insertLegacyJob = async (id: string, status: string) =>
+      await db.run(
+        `INSERT INTO withdrawal_jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        portal.l1Portal.toString(),
+        4,
+        8,
+        12,
+        txHash.toString(),
+        content.toString(),
+        '0x12345678',
+        EthAddress.random().toString(),
+        '100',
+        '10',
+        '0x',
+        2,
+        3,
+        messageHash.toString(),
+        status,
+        5,
+        status === 'failed' ? 'non-compliant' : null,
+        99,
+      );
+    await insertLegacyJob('pending', 'retrying');
+    await insertLegacyJob('terminal', 'failed');
 
     const store = await SqliteWithdrawalJobStore.create(db, [portal]);
+    expect(await store.getJobs()).toHaveLength(0);
+
+    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
     const [job] = await store.getJobs();
-    expect(job).toMatchObject({ id: 'pending', status: 'discovered', retries: 5, updatedAt: 99 });
-    expect(job.tx).toMatchObject({ epochNumber: 4, checkpointNumber: 8, blockNumber: 12 });
-    expect(job.tx.txHash.equals(txHash)).toBe(true);
-    expect(job.message).toMatchObject({ processorTip: 100n, proverTip: 10n, withdrawalIndex: 2, messageIndexInTx: 3 });
-    expect(job.message.content.equals(content)).toBe(true);
-    expect(job.message.messageHash.equals(messageHash)).toBe(true);
-    const columns = await db.all<Array<{ name: string }>>('PRAGMA table_info(withdrawal_jobs)');
-    expect(columns.some(column => column.name === 'operation_selector')).toBe(false);
+    expect(job.status).toBe('discovered');
+
+    const legacyRows = await db.all<Array<{ id: string; status: string }>>(
+      'SELECT id, status FROM withdrawal_jobs_legacy_v1 ORDER BY id',
+    );
+    expect(legacyRows).toEqual([
+      { id: 'pending', status: 'retrying' },
+      { id: 'terminal', status: 'failed' },
+    ]);
+    const currentRows = await db.all<Array<{ id: string }>>('SELECT id FROM withdrawal_jobs');
+    expect(currentRows).toEqual([{ id: job.id }]);
     await db.close();
   });
 });

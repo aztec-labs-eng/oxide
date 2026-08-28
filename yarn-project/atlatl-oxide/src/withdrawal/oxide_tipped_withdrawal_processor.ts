@@ -1,4 +1,5 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
@@ -30,6 +31,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   portalAddress: EthAddress;
   // OperationExecutor checks each exit's realized reward against minPayout.
   operationExecutor: EthAddress;
+  plainWithdrawalExecutor?: EthAddress;
+  resolveWithdrawalPayload?: (contentHash: Fr, userPayloadHash: Fr) => Promise<Buffer | undefined>;
   teeSigner: TeeSigner;
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
@@ -69,7 +72,15 @@ export class OxideTippedWithdrawalProcessor {
       token,
     };
 
-    const withdrawalAdaptor = await WithdrawalAdaptor.create(config.node, portalContract, rollup, config.teeSigner);
+    const withdrawalAdaptor = await WithdrawalAdaptor.create(
+      config.node,
+      portalContract,
+      rollup,
+      config.teeSigner,
+      config.plainWithdrawalExecutor?.toString() ?? EthAddress.ZERO.toString(),
+      config.operationExecutor.toString(),
+      config.resolveWithdrawalPayload ?? (() => Promise.resolve(undefined)),
+    );
     let adaptor: PortalAdaptor = withdrawalAdaptor;
     if (config.sanctionsScreening) {
       const screener = new PredicateScreener(config.sanctionsScreening);

@@ -7,18 +7,266 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IWithdrawalExecutor} from "@core/interfaces/IWithdrawalExecutor.sol";
+import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
+
+contract RevertingWithdrawalExecutor is IWithdrawalExecutor {
+  error ExecutorReverted();
+
+  function execute(IERC20, uint256, bytes calldata, bytes calldata) external pure {
+    revert ExecutorReverted();
+  }
+}
+
+contract GasBurningWithdrawalExecutor is IWithdrawalExecutor {
+  function execute(IERC20, uint256, bytes calldata, bytes calldata) external pure {
+    assembly {
+      for {} 1 {} {}
+    }
+  }
+}
+
+contract NestedWithdrawalExecutor is IWithdrawalExecutor {
+  IOxidePortal internal immutable PORTAL;
+  bytes internal nestedCall;
+  bool public nestedCallBlocked;
+
+  constructor(IOxidePortal _portal) {
+    PORTAL = _portal;
+  }
+
+  function setNestedCall(bytes calldata _nestedCall) external {
+    nestedCall = _nestedCall;
+  }
+
+  function execute(IERC20, uint256, bytes calldata, bytes calldata) external {
+    (bool success,) = address(PORTAL).call(nestedCall);
+    nestedCallBlocked = !success;
+  }
+}
+
+contract ReenteringWithdrawalExecutor is IWithdrawalExecutor {
+  IOxidePortal internal immutable PORTAL;
+  bool public reentryBlocked;
+
+  constructor(IOxidePortal _portal) {
+    PORTAL = _portal;
+  }
+
+  function execute(IERC20, uint256, bytes calldata, bytes calldata) external {
+    (bool success,) = address(PORTAL)
+      .call(
+        abi.encodeCall(
+          IOxidePortal.claimProverTips, (new IOxidePortal.ProverClaim[](0), IProverSubsidyManager(address(0)))
+        )
+      );
+    reentryBlocked = !success;
+  }
+}
+
+contract RedepositingWithdrawalExecutor is IWithdrawalExecutor {
+  IOxidePortal internal immutable PORTAL;
+
+  constructor(IOxidePortal _portal) {
+    PORTAL = _portal;
+  }
+
+  function execute(IERC20 _asset, uint256 _amount, bytes calldata, bytes calldata) external {
+    _asset.approve(address(PORTAL), _amount);
+    PORTAL.deposit(bytes32(uint256(1)), _amount);
+  }
+}
 
 contract OxidePortalWithdrawTest is OxidePortalBase {
+  function test_GivenPayloadHashMismatch_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-payload-mismatch")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    p.userPayload = abi.encode(address(0xBEEF), 0);
+
+    vm.expectRevert(Errors.OxidePortal__UserPayloadHashMismatch.selector);
+    _withdraw(p, path, sig);
+
+    assertFalse(portal.$isWithdrawalSpent(p.withdrawalId));
+    assertEq(outbox.callCount(), 0);
+  }
+
+  function test_GivenExecutorReverts_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-revert")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = address(new RevertingWithdrawalExecutor());
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(RevertingWithdrawalExecutor.ExecutorReverted.selector);
+    _withdraw(p, path, sig);
+
+    assertFalse(portal.$isWithdrawalSpent(p.withdrawalId));
+    assertEq(outbox.callCount(), 0);
+    assertEq(underlying.balanceOf(address(portal)), p.amount);
+  }
+
+  function test_GivenExecutorRunsOutOfGas_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-oog")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = address(new GasBurningWithdrawalExecutor());
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
+      content: _content(p),
+      userPayload: p.userPayload,
+      relayerPayload: p.relayerPayload,
+      epochNumber: p.epochNumber,
+      numCheckpointsInEpoch: 1,
+      leafIndex: p.leafIndex,
+      path: path,
+      checkpointNumber: p.checkpointNumber,
+      withdrawalId: p.withdrawalId,
+      teeSignature: sig
+    });
+
+    (bool success,) = address(portal).call{gas: 2_000_000}(abi.encodeCall(IOxidePortal.withdraw, (args)));
+
+    assertFalse(success);
+    assertFalse(portal.$isWithdrawalSpent(p.withdrawalId));
+    assertEq(outbox.callCount(), 0);
+    assertEq(underlying.balanceOf(address(portal)), p.amount);
+  }
+
+  function test_GivenExecutorStartsNestedWithdrawal_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-nested")
+  {
+    NestedWithdrawalExecutor executor = new NestedWithdrawalExecutor(portal);
+    WithdrawParams memory outer = _defaultWithdrawParams();
+    outer.executor = address(executor);
+    WithdrawParams memory nested = _defaultWithdrawParams();
+    nested.executor = address(executor);
+    nested.withdrawalId = bytes32(uint256(2));
+    nested.randomness = 2;
+    nested.leafIndex = 1;
+    bytes32[] memory path = _dummyPath();
+    bytes memory nestedSig = _signTee(teePk, _finalDigest(nested));
+    IOxidePortal.WithdrawArgs memory nestedArgs = IOxidePortal.WithdrawArgs({
+      content: _content(nested),
+      userPayload: nested.userPayload,
+      relayerPayload: nested.relayerPayload,
+      epochNumber: nested.epochNumber,
+      numCheckpointsInEpoch: 1,
+      leafIndex: nested.leafIndex,
+      path: path,
+      checkpointNumber: nested.checkpointNumber,
+      withdrawalId: nested.withdrawalId,
+      teeSignature: nestedSig
+    });
+    executor.setNestedCall(abi.encodeCall(IOxidePortal.withdraw, (nestedArgs)));
+    underlying.mint(address(portal), outer.amount + nested.amount);
+
+    _withdraw(outer, path, _signTee(teePk, _finalDigest(outer)));
+
+    assertTrue(executor.nestedCallBlocked());
+    assertTrue(portal.$isWithdrawalSpent(outer.withdrawalId));
+    assertFalse(portal.$isWithdrawalSpent(nested.withdrawalId));
+  }
+
+  function test_GivenExecutorReceivesWithdrawalValue_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-value")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    ReenteringWithdrawalExecutor executor = new ReenteringWithdrawalExecutor(portal);
+    p.executor = address(executor);
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(address(executor)), p.amount);
+  }
+
+  function test_GivenExecutorReentersClaim_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-reentry")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    ReenteringWithdrawalExecutor executor = new ReenteringWithdrawalExecutor(portal);
+    p.executor = address(executor);
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _withdraw(p, path, sig);
+
+    assertTrue(executor.reentryBlocked());
+  }
+
+  function test_GivenExecutorRedeposits_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-redeposit")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    RedepositingWithdrawalExecutor executor = new RedepositingWithdrawalExecutor(portal);
+    p.executor = address(executor);
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    uint256 inboxCallsBefore = inbox.callCount();
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(address(executor)), 0);
+    assertEq(underlying.balanceOf(address(portal)), p.amount);
+    assertEq(inbox.callCount(), inboxCallsBefore + 1);
+  }
+
+  function test_GivenExecutorIsZero_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = address(0);
+    bytes32[] memory path = _dummyPath();
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__InvalidWithdrawalExecutor.selector, address(0)));
+    _withdraw(p, path, "");
+  }
+
+  function test_GivenExecutorHasNoCode_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = address(0xBEEF);
+    bytes32[] memory path = _dummyPath();
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__InvalidWithdrawalExecutor.selector, address(0xBEEF)));
+    _withdraw(p, path, "");
+  }
+
   function test_GivenPortalIsUninitialized_WhenWithdrawIsCalled() external {
     // it should revert
     bytes32[] memory path = new bytes32[](0);
 
+    WithdrawParams memory p = _defaultWithdrawParams();
     vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
-        content: IOxidePortal.WithdrawContent({
-          recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
-        }),
+        content: _content(p),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: 0,
         numCheckpointsInEpoch: 1,
         leafIndex: 0,
@@ -44,7 +292,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount);
+    emit WithdrawalExecuted(p.withdrawalId, p.executor, p.amount);
 
     _withdraw(p, path, sig);
 
@@ -92,6 +340,23 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
+  function testFuzz_GivenWithdrawalIdIsAlreadySpent_WhenWithdrawIsCalled(bytes32 _withdrawalId)
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-replay-fuzz")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.withdrawalId = _withdrawalId;
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount * 2);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _withdraw(p, path, sig);
+
+    vm.expectRevert(Errors.OxidePortal__WithdrawalAlreadyClaimed.selector);
+    _withdraw(p, path, sig);
+  }
+
   function test_GivenSignerIsUnregistered_WhenWithdrawIsCalled() external givenPortalIsInitialized {
     // it should revert
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unreg");
@@ -104,7 +369,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenRecipientWasTampered_WhenWithdrawIsCalled()
+  function test_GivenExecutorWasTampered_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-recipient")
@@ -115,16 +380,19 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
+    address tamperedExecutor = address(new RevertingWithdrawalExecutor());
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: IOxidePortal.WithdrawContent({
-          recipient: address(0xBEEF),
+          executor: tamperedExecutor,
+          userPayloadHash: _content(p).userPayloadHash,
           amount: p.amount,
-          processorTip: p.processorTip,
           proverTip: p.proverTip,
           randomness: p.randomness
         }),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -151,12 +419,14 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: IOxidePortal.WithdrawContent({
-          recipient: p.recipient,
+          executor: p.executor,
+          userPayloadHash: _content(p).userPayloadHash,
           amount: p.amount + 1,
-          processorTip: p.processorTip,
           proverTip: p.proverTip,
           randomness: p.randomness
         }),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -197,13 +467,9 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
-        content: IOxidePortal.WithdrawContent({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          proverTip: p.proverTip,
-          randomness: p.randomness
-        }),
+        content: _content(p),
+        userPayload: p.userPayload,
+        relayerPayload: p.relayerPayload,
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -322,14 +588,17 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertEq(epoch, p.epochNumber);
   }
 
-  function test_GivenDirectCallerSubmitsProcessorTip_WhenWithdrawIsCalled()
+  function test_GivenExecutorPaysRelayerTip_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-direct-processor-tip")
   {
-    // it should pay the processor tip to the caller
+    // it should pay the committed relayer tip to the caller
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.processorTip = 1 ether;
+    uint256 relayerTip = 1 ether;
+    p.userPayload = abi.encode(p.recipient, relayerTip);
+    p.userPayloadHash = Hash.sha256ToField(p.userPayload);
+    p.relayerPayload = abi.encode(address(this), address(0));
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
@@ -337,7 +606,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     uint256 callerBalanceBefore = underlying.balanceOf(address(this));
     _withdraw(p, path, sig);
 
-    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + relayerTip);
     assertEq(underlying.balanceOf(address(portal)), 0);
   }
 
@@ -356,7 +625,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+    emit WithdrawalExecuted(p.withdrawalId, p.executor, expectedRecipientAmount);
 
     _withdraw(p, path, sig);
 
@@ -365,16 +634,19 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 
-  function test_GivenTippedWithdrawal_WhenWithdrawIsCalled()
+  function test_GivenPlainWithdrawalTips_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-dispatch-withdraw")
+    givenTeeIsRegistered("tee-plain-withdrawal-tips")
   {
-    // it should pay the processor tip to the caller
+    // it should let the committed executor pay the relayer tip to the caller
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.processorTip = 1 ether;
+    uint256 relayerTip = 1 ether;
+    p.userPayload = abi.encode(p.recipient, relayerTip);
+    p.userPayloadHash = Hash.sha256ToField(p.userPayload);
+    p.relayerPayload = abi.encode(address(this), address(0));
     p.proverTip = 2 ether;
-    uint256 expectedRecipientAmount = p.amount - p.processorTip - p.proverTip;
+    uint256 expectedRecipientAmount = p.amount - relayerTip - p.proverTip;
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
@@ -382,6 +654,8 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
     IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(p),
+      userPayload: p.userPayload,
+      relayerPayload: p.relayerPayload,
       epochNumber: p.epochNumber,
       numCheckpointsInEpoch: 1,
       leafIndex: p.leafIndex,
@@ -391,16 +665,11 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
       teeSignature: sig
     });
 
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit TipReleased(address(this), p.processorTip);
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
-
     uint256 callerBalanceBefore = underlying.balanceOf(address(this));
     portal.withdraw(args);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + relayerTip);
     assertEq(underlying.balanceOf(address(portal)), p.proverTip);
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
@@ -427,7 +696,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount - CUT);
+    emit WithdrawalExecuted(p.withdrawalId, p.executor, p.amount - CUT);
 
     _withdraw(p, path, sig);
 
@@ -470,7 +739,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, 0);
+    emit WithdrawalExecuted(p.withdrawalId, p.executor, 0);
 
     _withdraw(p, path, sig);
 

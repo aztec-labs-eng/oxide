@@ -80,9 +80,9 @@ function buildOutputs(total: bigint, variant: Variant): { createdNotes: NoteData
     randomness,
   }));
   const withdrawals = variant.withdrawalRandomness.map((randomness, i) => ({
-    l1Recipient: variant.l1Recipient,
+    executor: variant.l1Recipient,
+    userPayloadHash: Fr.random(),
     amount: amounts[createdNotes.length + i],
-    processorTip: 0n,
     proverTip: 0n,
     randomness,
   }));

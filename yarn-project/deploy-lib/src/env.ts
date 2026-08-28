@@ -40,6 +40,11 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
+/** Canonical L1 executor for recipient-and-tip withdrawals. */
+export function plainWithdrawalExecutorAddress(): Hex {
+  return requireEnv('PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS') as Hex;
+}
+
 /** L1 AccountRegistry — the deployment-env-shared `shared.accountRegistry` record store. */
 export function accountRegistryAddress(): Hex {
   return requireEnv('ACCOUNT_REGISTRY_ADDRESS') as Hex;

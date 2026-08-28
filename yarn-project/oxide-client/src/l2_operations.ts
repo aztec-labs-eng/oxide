@@ -13,9 +13,13 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
 
+import type { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { getUserPayloadHash, getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
+import { broadcastWithdrawalPayload } from './broadcaster.js';
 import {
   buildNoteSignatureCapsule,
   buildSeedCapsule,
@@ -64,9 +68,9 @@ export type Operation =
   | {
       kind: 'withdraw';
       from: AztecAddress;
-      l1Recipient: EthAddress;
+      executor: EthAddress;
+      userPayload: Buffer;
       amount: bigint;
-      processorTip: bigint;
       proverTip: bigint;
       authwitNonce?: Fr;
     };
@@ -83,6 +87,8 @@ export interface SubmitResult {
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
+  /** Exact user payloads for withdrawals, in withdrawal order. */
+  withdrawalUserPayloads: Buffer[];
   /** PXE timings + node-call stats for the simulation pass; populated when `collectStats` is set. */
   simulationStats?: SimulationStats;
 }
@@ -115,7 +121,14 @@ function buildOperationCall(
         .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
-        .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip, authwitNonce)
+        .withdraw_and_execute(
+          op.from,
+          op.executor,
+          getUserPayloadHash(op.userPayload),
+          op.amount,
+          op.proverTip,
+          authwitNonce,
+        )
         .with({ capsules, authWitnesses });
   }
 }
@@ -138,6 +151,14 @@ export async function submit(
     collectStats?: boolean;
     /** Mining-wait options for the final send (timeout, poll interval). */
     wait?: WaitOpts;
+    /** When set, the submission publishes each committed withdrawal payload in the same L2 transaction. */
+    withdrawalPayloadBroadcaster?: SIPABroadcasterContract;
+    /** The canonical plain executor. The tip bound does not apply to other executors. */
+    plainWithdrawalExecutor?: EthAddress;
+    /** Current Portal funding cut. Required with `plainWithdrawalExecutor`. */
+    fpcFundingCut?: bigint;
+    /** Current Portal freeze state. A frozen Portal has a zero funding cut. */
+    portalFrozen?: boolean;
   },
 ): Promise<SubmitResult> {
   const {
@@ -149,9 +170,28 @@ export async function submit(
     onPhase,
     collectStats,
     wait,
+    withdrawalPayloadBroadcaster,
+    plainWithdrawalExecutor,
+    fpcFundingCut,
+    portalFrozen = false,
   } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
+  }
+  for (const op of operations) {
+    if (op.kind !== 'withdraw' || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
+      continue;
+    }
+    if (fpcFundingCut === undefined) {
+      throw new Error('Plain withdrawals require the current Portal funding cut.');
+    }
+    assertPlainWithdrawalTip(
+      op.amount,
+      op.proverTip,
+      decodePlainWithdrawalPayload(op.userPayload).relayerTip,
+      fpcFundingCut,
+      portalFrozen,
+    );
   }
   const { wallet, chain } = ctx;
 
@@ -182,7 +222,6 @@ export async function submit(
   operations.forEach((op, i) => {
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
   });
-
   const simPayload = await new BatchCall(wallet, simBatchCalls).request();
   const simResult = await wallet.simulateTx(
     simPayload,
@@ -288,6 +327,21 @@ export async function submit(
   operations.forEach((op, i) => {
     realBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], realCallCapsules, authWitnesses[i]));
   });
+  if (withdrawalPayloadBroadcaster) {
+    let withdrawalIndex = 0;
+    for (const op of operations) {
+      if (op.kind !== 'withdraw') {
+        continue;
+      }
+      const withdrawal = tokenOperation.withdrawals[withdrawalIndex++];
+      if (!withdrawal) {
+        throw new Error('Withdrawal effect is missing for a withdraw_and_execute call.');
+      }
+      realBatchCalls.push(
+        broadcastWithdrawalPayload(withdrawalPayloadBroadcaster, withdrawalContentHash(withdrawal), 1, op.userPayload),
+      );
+    }
+  }
   realBatchCalls.push(
     contract.methods.publish_da().with({
       capsules: [
@@ -310,5 +364,23 @@ export async function submit(
     wait,
   });
 
-  return { receipt, tokenOperation, signOutput, simulationStats: simResult.stats };
+  return {
+    receipt,
+    tokenOperation,
+    signOutput,
+    withdrawalUserPayloads: operations
+      .filter((op): op is Extract<Operation, { kind: 'withdraw' }> => op.kind === 'withdraw')
+      .map(op => op.userPayload),
+    simulationStats: simResult.stats,
+  };
+}
+
+function withdrawalContentHash(withdrawal: TokenOperation['withdrawals'][number]): Fr {
+  return getWithdrawAndExecuteContentHash(
+    withdrawal.executor,
+    withdrawal.userPayloadHash,
+    withdrawal.amount,
+    withdrawal.proverTip,
+    withdrawal.randomness,
+  );
 }

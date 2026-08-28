@@ -36,6 +36,10 @@ Relayers set `minPayout` to the break-even payout for their submitted transactio
 
 Do not add a `PortalOperationExecutor`. It would duplicate this wrapper. It would also confuse the generic wrapper with a committed withdrawal executor.
 
+`OperationExecutor` is the outer paid-call wrapper. `IWithdrawalExecutor` is the inner contract that a withdrawal message commits.
+
+For a plain withdrawal, `OperationExecutor` calls the Portal. The Portal then calls `PlainWithdrawalExecutor` with the committed user payload.
+
 ## Trust model
 
 - A broadcast is unauthenticated data, so relayers need to make sure they'll break even by relaying the l1 operation.

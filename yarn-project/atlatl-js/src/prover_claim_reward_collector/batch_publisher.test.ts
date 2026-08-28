@@ -14,7 +14,13 @@ const POLL_MS = 5;
 // Structurally valid claim: goes through toProverClaimArgs and the real Portal ABI.
 const claim: ProverClaim = {
   args: {
-    content: { recipient: EthAddress.ZERO.toString(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    content: {
+      executor: EthAddress.ZERO.toString(),
+      userPayloadHash: `0x${'00'.repeat(32)}`,
+      amount: 1n,
+      proverTip: 1n,
+      randomness: 0n,
+    },
     checkpointNumber: 1n,
     withdrawalId: `0x${'00'.repeat(32)}`,
     teeSignature: '0x',

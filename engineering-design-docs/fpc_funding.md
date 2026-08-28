@@ -12,9 +12,9 @@ The cut is a flat amount in the underlying token. It is fixed when the portal is
 
 On a deposit, the portal takes the cut out of the deposited amount and credits the remainder on L2 to the recipient. The net amount is the deposit for all purposes after that: the L2 message, the deposit event, and the portal's rate limits all use it. A deposit that is not larger than the cut is rejected.
 
-On a withdrawal, the portal takes the cut from the amount that is left after the processor tip and the prover tip. Two rules apply:
+On a withdrawal, the portal takes the cut from `amount - proverTip`. It sends the remaining value to the committed withdrawal executor. Two rules apply:
 
-- The cut is capped at that net amount. The L2→L1 message is already fixed when it arrives on L1, so a revert would strand the withdrawal forever. A withdrawal smaller than the cut therefore cuts for fee juice what it holds, and the recipient gets nothing.
+- The cut is capped at that net amount. A withdrawal smaller than the cut sends no value to its executor.
 - The cut is waived while the portal is frozen. A frozen portal has no live L2 to sponsor.
 
 The refund flows never pay the cut, because they are only reachable when the portal is frozen.

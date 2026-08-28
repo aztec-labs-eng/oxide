@@ -33,10 +33,10 @@ const createdNote = (amount: bigint, randomness = Fr.ZERO): NoteData => ({
   randomness,
 });
 
-const withdrawal = (amount: bigint, l1Recipient: EthAddress = EthAddress.fromField(new Fr(1))): OutboxWithdrawal => ({
-  l1Recipient,
+const withdrawal = (amount: bigint, executor: EthAddress = EthAddress.fromField(new Fr(1))): OutboxWithdrawal => ({
+  executor,
+  userPayloadHash: Fr.ZERO,
   amount,
-  processorTip: 0n,
   proverTip: 0n,
   randomness: Fr.ZERO,
 });
@@ -79,10 +79,10 @@ describe('LocalTeeSigner cap enforcement', () => {
     );
   });
 
-  it('refuses to sign a withdrawal to the zero address', async () => {
+  it('refuses to sign a withdrawal with a zero executor', async () => {
     await expect(
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(1n, EthAddress.ZERO)] })),
-    ).rejects.toThrow(/l1Recipient is the zero address/);
+    ).rejects.toThrow(/executor is the zero address/);
   });
 
   // The zero-recipient guard is the first statement in each refund signer, so a minimal input with only

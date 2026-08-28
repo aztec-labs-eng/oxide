@@ -44,8 +44,9 @@ describe('ProfitableJobSubmitter', () => {
     },
     message: {
       content: Fr.random(),
-      l1Recipient: EthAddress.random(),
-      processorTip: tip,
+      executor: EthAddress.random(),
+      userPayloadHash: Fr.random(),
+      relayerTip: tip,
       proverTip: 10n,
       withdrawalIndex: 0,
       messageHash: Fr.random(),

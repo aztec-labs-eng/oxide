@@ -4,6 +4,7 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
 import { buildProverClaim, buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
+import { encodePlainRelayerPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 import { jest } from '@jest/globals';
 
@@ -26,6 +27,7 @@ describe('Refund withdrawal', () => {
   let alice: AztecAddress;
   let processorAddress: EthAddress;
   let receipt: TxReceipt;
+  let userPayload: Buffer;
   let freezeArchiveRoot: Fr;
   let bobBalanceBefore: bigint;
   let processorBalanceBefore: bigint;
@@ -55,6 +57,7 @@ describe('Refund withdrawal', () => {
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
+    userPayload = initiation.withdrawalUserPayloads[0]!;
 
     logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
     freezeArchiveRoot = await portal.freeze();
@@ -73,7 +76,16 @@ describe('Refund withdrawal', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
+        {
+          txHash: receipt.txHash,
+          archiveRoot: freezeArchiveRoot,
+          withdrawalIndex: 0,
+          userPayload,
+          relayerPayload: encodePlainRelayerPayload({
+            tipRecipient: processorAddress,
+            subsidyManager: EthAddress.ZERO,
+          }),
+        },
       );
 
       await portal.submitPortalCalldata(request);

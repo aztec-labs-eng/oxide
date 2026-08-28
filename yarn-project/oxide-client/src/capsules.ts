@@ -6,7 +6,7 @@ import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Capsule } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { K1NoteSignature, OutboxWithdrawal, TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
@@ -38,10 +38,10 @@ export async function buildWithdrawalSignatureCapsule(
   withdrawal: OutboxWithdrawal,
   signature: K1NoteSignature,
 ): Promise<Capsule> {
-  const contentHash = getWithdrawContentHash(
-    withdrawal.l1Recipient,
+  const contentHash = getWithdrawAndExecuteContentHash(
+    withdrawal.executor,
+    withdrawal.userPayloadHash,
     withdrawal.amount,
-    withdrawal.processorTip,
     withdrawal.proverTip,
     withdrawal.randomness,
   );

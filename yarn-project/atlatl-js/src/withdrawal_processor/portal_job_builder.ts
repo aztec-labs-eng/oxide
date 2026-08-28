@@ -224,6 +224,7 @@ export class PortalJobBuilder {
 
     const message = {
       ...job.message,
+      relayerTip: buildResult.relayerTip,
       leafId,
       membershipWitness,
     };

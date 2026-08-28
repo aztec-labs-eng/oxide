@@ -22,6 +22,7 @@ import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidyManager} from "./interfaces/IProverSubsidyManager.sol";
+import {IWithdrawalExecutor} from "./interfaces/IWithdrawalExecutor.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -99,7 +100,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   /// @notice `amount` is the net amount sent to l2, the received amount minus the FPC funding cut (if any).
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
 
-  /// @notice `amount` is net — gross withdrawal minus the tips and the FPC funding cut.
+  /// @notice The Portal transferred `executorAmount` to the committed executor and completed its call.
+  event WithdrawalExecuted(bytes32 indexed withdrawalId, address indexed executor, uint256 executorAmount);
+
+  /// @notice `amount` is the refund amount after the processor tip.
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
   event TipReleased(address indexed to, uint256 amount);
@@ -298,16 +302,27 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
    *      from `_checkpointNumber` via `archiveAt`, which must be a proven checkpoint whose archive contains the burn.
    *      Membership and leaf consumption rest on `OUTBOX.consume`, which requires the burn epoch to be proven.
    */
-  function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) {
+  function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
     _withdraw(_args);
   }
 
-  function _withdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 netAfterTips) {
+  function _withdraw(IOxidePortal.WithdrawArgs calldata _args) internal {
     require($initialized, Errors.OxidePortal__Uninitialized());
     _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
-    require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
-    $isWithdrawalSpent[_args.withdrawalId] = true;
     _enforceTxCap(_args.content.amount);
+    require(
+      _args.content.executor != address(0) && _args.content.executor.code.length > 0,
+      Errors.OxidePortal__InvalidWithdrawalExecutor(_args.content.executor)
+    );
+    require(
+      Hash.sha256ToField(_args.userPayload) == _args.content.userPayloadHash,
+      Errors.OxidePortal__UserPayloadHashMismatch()
+    );
+    require(
+      _args.content.proverTip <= _args.content.amount,
+      Errors.OxidePortal__ProverTipExceedsAmount(_args.content.proverTip, _args.content.amount)
+    );
+    require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
 
@@ -319,21 +334,20 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     bytes32 messageHash = Hash.sha256ToField(message);
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
+    $isWithdrawalSpent[_args.withdrawalId] = true;
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.path);
 
-    netAfterTips = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
-    uint256 fpcCut = _fpcFundingCutOn(netAfterTips);
-    uint256 recipientAmount = netAfterTips - fpcCut;
+    uint256 amountAfterProverTip = _args.content.amount - _args.content.proverTip;
+    uint256 fpcCut = _fpcFundingCutOn(amountAfterProverTip);
+    uint256 executorAmount = amountAfterProverTip - fpcCut;
     if (fpcCut > 0) {
       UNDERLYING.safeTransfer(FPC_FUNDER, fpcCut);
     }
-    UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
-    if (_args.content.processorTip > 0) {
-      UNDERLYING.safeTransfer(msg.sender, _args.content.processorTip);
-      emit TipReleased(msg.sender, _args.content.processorTip);
-    }
+    UNDERLYING.safeTransfer(_args.content.executor, executorAmount);
+    IWithdrawalExecutor(_args.content.executor)
+      .execute(UNDERLYING, executorAmount, _args.userPayload, _args.relayerPayload);
 
-    emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
+    emit WithdrawalExecuted(_args.withdrawalId, _args.content.executor, executorAmount);
   }
 
   /// @dev Capped by the net amount — the L2->L1 message is fixed, so reverting would strand the withdrawal. Zero
@@ -403,7 +417,11 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   /**
    * @notice Refund notes that were not spend before rollup freeze.
    */
-  function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args) external override(IOxidePortal) {
+  function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
+    external
+    override(IOxidePortal)
+    nonReentrant
+  {
     _refundFrozenNotes(_args);
   }
 
@@ -465,7 +483,11 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
    *      L2 nullifier `consume_l1_to_l2_message` would emit for this deposit; marking it spent in
    *      `$isRefundNullifierSpent` prevents the same frozen deposit from being refunded twice.
    */
-  function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args) external override(IOxidePortal) {
+  function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
+    external
+    override(IOxidePortal)
+    nonReentrant
+  {
     _refundFrozenDeposit(_args);
   }
 
@@ -515,6 +537,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   function refundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
     external
     override(IOxidePortal)
+    nonReentrant
   {
     _refundUnprocessedDeposit(_args);
   }
@@ -732,10 +755,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   function _withdrawalContentHash(WithdrawContent memory _content) internal pure returns (bytes32) {
     return Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        _content.recipient,
+        "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+        _content.executor,
+        _content.userPayloadHash,
         _content.amount,
-        _content.processorTip,
         _content.proverTip,
         _content.randomness
       )

@@ -12,8 +12,10 @@ export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
-  l1Recipient: EthAddress;
-  processorTip: bigint;
+  executor: EthAddress;
+  userPayloadHash: Fr;
+  /** User-funded canonical plain-executor tip. Generic executors use zero. */
+  relayerTip: bigint;
   proverTip: bigint;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
@@ -27,6 +29,9 @@ export type BuildPortalCalldataResult =
   | {
       status: 'success';
       portalCalldata: Hex;
+      relayerTip: bigint;
+      /** Addresses decoded from the committed payload and checked by operator policy. */
+      screeningAddresses: EthAddress[];
     }
   | {
       status: 'error';

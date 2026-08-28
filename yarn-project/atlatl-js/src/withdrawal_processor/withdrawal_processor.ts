@@ -80,6 +80,12 @@ export class WithdrawalProcessor {
 
     this.publisher = new WithdrawalPublisher({
       store,
+      portals: options.portals,
+      defaultWithdrawalPolicy: {
+        minWithdrawalTip: config.WITHDRAWAL_POLICY__MIN_TIP,
+        minWithdrawalProfit: config.WITHDRAWAL_POLICY__MIN_PROFIT,
+        minWithdrawalProfitMarginBps: config.WITHDRAWAL_POLICY__MIN_PROFIT_MARGIN_BPS,
+      },
       outbox: options.outbox,
       operationExecutor: options.operationExecutor,
       priceOracle: options.priceOracle,
