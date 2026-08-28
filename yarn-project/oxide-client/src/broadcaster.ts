@@ -7,6 +7,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { encodeWithdrawalPayload } from '@oxide/oxide-lib/withdrawal_payload.js';
 
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
@@ -41,6 +42,21 @@ export function broadcastL1Operation(
 ): ContractFunctionInteraction {
   const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata);
   return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
+}
+
+/**
+ * Publish future withdrawal payload bytes through the smallest fixed SIPABroadcaster tier.
+ *
+ * The current withdrawal message does not consume this broadcast.
+ */
+export function broadcastWithdrawalPayload(
+  broadcaster: SIPABroadcasterContract,
+  contentHash: Fr,
+  payloadType: number,
+  payload: Buffer,
+): ContractFunctionInteraction {
+  const encoded = encodeWithdrawalPayload(payload, payloadType);
+  return broadcaster.methods[encoded.tier.method](contentHash, encoded.payloadType, encoded.bytesLen, encoded.fields);
 }
 
 /** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */

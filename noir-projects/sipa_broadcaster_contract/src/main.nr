@@ -2,6 +2,7 @@ use aztec::macros::aztec;
 
 pub mod sipa_broadcast;
 pub mod sipa_note;
+pub mod withdrawal_payload_broadcast;
 
 #[aztec]
 pub contract SIPABroadcaster {
@@ -21,10 +22,17 @@ pub contract SIPABroadcaster {
     use oxide_lib::constants::{
         L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_32K,
         L1_OPERATION_CALLDATA_FIELDS_64K, L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS,
+        WITHDRAWAL_PAYLOAD_FIELDS_16K, WITHDRAWAL_PAYLOAD_FIELDS_1K,
     };
 
     #[event]
     struct L1Operation {}
+
+    #[event]
+    struct WithdrawalPayload {
+        content_hash: Field,
+        payload_type: u8,
+    }
 
     // Signals a SIPA broadcast; the intent lives in the enqueued call's arguments, not the event.
     #[event]
@@ -149,6 +157,57 @@ pub contract SIPABroadcaster {
         );
     }
 
+    // Withdrawal payloads are temporary data. The current withdrawal message does not consume this channel.
+    #[external("private")]
+    fn broadcast_withdrawal_payload_1k(
+        content_hash: Field,
+        payload_type: u8,
+        payload_bytes_len: u32,
+        payload: [Field; WITHDRAWAL_PAYLOAD_FIELDS_1K],
+    ) {
+        enqueue_withdrawal_payload(
+            self.context,
+            content_hash,
+            payload_type,
+            payload_bytes_len,
+            payload,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_withdrawal_payload_16k(
+        content_hash: Field,
+        payload_type: u8,
+        payload_bytes_len: u32,
+        payload: [Field; WITHDRAWAL_PAYLOAD_FIELDS_16K],
+    ) {
+        enqueue_withdrawal_payload(
+            self.context,
+            content_hash,
+            payload_type,
+            payload_bytes_len,
+            payload,
+        );
+    }
+
+    #[contract_library_method]
+    fn enqueue_withdrawal_payload<let N: u32>(
+        context: &mut PrivateContext,
+        content_hash: Field,
+        payload_type: u8,
+        payload_bytes_len: u32,
+        payload: [Field; N],
+    ) {
+        let metadata =
+            crate::withdrawal_payload_broadcast::build_metadata(content_hash, payload_type, payload_bytes_len);
+        context.call_public_function(
+            context.this_address(),
+            comptime { FunctionSelector::from_signature("withdrawal_payload_event(Field,u8)") },
+            metadata.concat(payload.serialize()),
+            false,
+        );
+    }
+
     #[contract_library_method]
     fn enqueue_l1_operation<let N: u32>(
         context: &mut PrivateContext,
@@ -173,6 +232,12 @@ pub contract SIPABroadcaster {
     #[external("public")]
     fn l1_operation_event() {
         self.emit(L1Operation {});
+    }
+
+    // Payload fields after `content_hash` and `payload_type` remain in public-call calldata for temporary recovery.
+    #[external("public")]
+    fn withdrawal_payload_event(content_hash: Field, payload_type: u8) {
+        self.emit(WithdrawalPayload { content_hash, payload_type });
     }
 
     // The metadata + payload are the enqueued call's arguments, held node-side until the tx finalizes; the event is

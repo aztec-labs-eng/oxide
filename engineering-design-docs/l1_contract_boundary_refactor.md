@@ -344,15 +344,25 @@ Keep its amount, prover tip, randomness, and TEE signature fields. Update the un
 
 The wallet will keep loading the TEE signature from a capsule keyed by the withdrawal content hash.
 
-The wallet will batch `withdraw_and_execute` with a typed L2 payload broadcast in the same transaction.
+PR 8 will add the typed L2 payload broadcast and durable relayer storage. It will not add a shadow payload to the current `withdraw` API.
+
+PR 12 will batch `withdraw_and_execute` with its payload broadcast in the same transaction. The wallet will compute the key after simulation supplies withdrawal randomness.
 
 The broadcast will contain the withdrawal content hash, payload length, and fixed-capacity payload fields.
 
 Its public log will contain the content hash and a small type tag. Relayers will fetch the transaction calldata and persist the exact payload.
 
-This channel will reuse the temporary-data pattern from L1 operation broadcast. It will use fixed payload-size variants.
+Type `1` means raw user payload bytes. The tag selects a delivery codec. It does not change the Portal commitment or executor input.
+
+This channel will reuse the temporary-data pattern from L1 operation broadcast. It will provide 1 KiB and 16 KiB payload variants.
+
+Payloads above 16 KiB will require out-of-band delivery. A later protocol version can add another fixed variant without changing Portal custody.
 
 The relayer will verify `sha256_to_field(userPayload) == userPayloadHash` before it stores a withdrawal job.
+
+Before that message exists, the relayer will store payload candidates by `(contentHash, payloadHash)`. A corrupt broadcast cannot replace another candidate.
+
+PR 12 will select the candidate whose payload hash matches the withdrawal message. Repeated identical broadcasts will collapse into one candidate.
 
 The L2 token does not need to validate the broadcast. Omitting the broadcast harms withdrawal liveness but cannot redirect funds.
 
@@ -875,8 +885,9 @@ This order keeps deposit and prover subsidies active. Exit subsidy is absent onl
 ### PR 8: Add withdrawal payload broadcast
 
 - Add the typed fixed-size L2 payload broadcast channel.
-- Add wallet batching and relayer payload persistence.
+- Add payload codecs, client broadcast helpers, and relayer payload persistence.
 - Key payloads by the future content-hash shape without switching the token message.
+- Do not add a shadow payload to the current withdrawal API.
 - Add missed-data and out-of-band recovery tests.
 
 ### PR 9: Add withdrawal executor primitives
@@ -905,6 +916,7 @@ This order keeps deposit and prover subsidies active. Exit subsidy is absent onl
 ### PR 12: Switch fully to withdraw-and-execute
 
 - Change the Noir token function, effect, log, and withdrawal content hash.
+- Batch each wallet withdrawal with its payload broadcast after simulation supplies randomness.
 - Change Portal `withdraw` to verify payloads, transfer to the executor, and call it atomically.
 - Remove normal withdrawal `processorTip` from Noir, Portal, clients, and relayer jobs.
 - Guard withdrawals, refunds, and `claimProverTips` against settlement re-entry.

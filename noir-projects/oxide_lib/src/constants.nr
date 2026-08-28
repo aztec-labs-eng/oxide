@@ -82,6 +82,14 @@ pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 
+// Future withdrawal-payload broadcast (SIPABroadcaster). The enqueued `withdrawal_payload_event()` calldata is
+// [fn selector, metadata (content_hash, payload_type, payload_bytes_len), payload]. The payload uses 31-byte field
+// chunks. The 1 KiB tier covers canonical executor payloads. The 16 KiB tier supports future protocol payloads.
+pub global WITHDRAWAL_PAYLOAD_METADATA_FIELDS: u32 = 3;
+pub global WITHDRAWAL_PAYLOAD_FIELDS_1K: u32 = 34;
+pub global WITHDRAWAL_PAYLOAD_FIELDS_16K: u32 = 529;
+pub global WITHDRAWAL_PAYLOAD_TYPE_RAW_USER: u8 = 1;
+
 // SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
 // [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
 // payload byte length: [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,

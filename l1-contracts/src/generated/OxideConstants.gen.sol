@@ -44,6 +44,10 @@ library OxideConstants {
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_32K = 1058;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_64K = 2115;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_128K = 4229;
+  uint32 internal constant WITHDRAWAL_PAYLOAD_METADATA_FIELDS = 3;
+  uint32 internal constant WITHDRAWAL_PAYLOAD_FIELDS_1K = 34;
+  uint32 internal constant WITHDRAWAL_PAYLOAD_FIELDS_16K = 529;
+  uint8 internal constant WITHDRAWAL_PAYLOAD_TYPE_RAW_USER = 1;
   uint32 internal constant SIPA_INTENT_BROADCAST_METADATA_FIELDS = 6;
   uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS = 40;
 }

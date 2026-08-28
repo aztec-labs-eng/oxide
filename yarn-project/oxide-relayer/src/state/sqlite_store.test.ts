@@ -1,6 +1,9 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
+
+import { getWithdrawalPayloadHash } from '@oxide/oxide-lib/withdrawal_payload.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -9,7 +12,7 @@ import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
-import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore } from './types.js';
+import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore, WithdrawalPayload } from './types.js';
 import { LogCursorSources } from './types.js';
 
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
@@ -46,6 +49,20 @@ const PENDING_SWEEP: PendingSIPASweep = {
 };
 
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
+
+function withdrawalPayload(overrides: Partial<WithdrawalPayload> = {}): WithdrawalPayload {
+  return {
+    contentHash: Fr.random(),
+    payloadType: 1,
+    payload: Buffer.from('deadbeef', 'hex'),
+    payloadHash: getWithdrawalPayloadHash(Buffer.from('deadbeef', 'hex')),
+    source: 'broadcast',
+    sipaBroadcaster: SIPA_BROADCASTER,
+    sourceTxHash: '0xpayload',
+    sourceBlockNumber: 17n,
+    ...overrides,
+  };
+}
 
 describe('SqliteStateStore', () => {
   it('ties the database to one relayer deployment', async () => {
@@ -405,6 +422,63 @@ describe('SqliteStateStore', () => {
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
       expect((await store.listBlockedSIPAs()).map(a => a.toString())).toEqual([SIPA.toString()]);
+    });
+  });
+
+  it('stores payload candidates by content and payload hash without replacing a duplicate', async () => {
+    await withStore(async store => {
+      const first = withdrawalPayload();
+      const secondBytes = Buffer.from('c0ffee', 'hex');
+      const second = withdrawalPayload({
+        contentHash: first.contentHash,
+        payload: secondBytes,
+        payloadHash: getWithdrawalPayloadHash(secondBytes),
+      });
+      await store.upsertWithdrawalPayload(first);
+      await store.upsertWithdrawalPayload(first);
+      await store.upsertWithdrawalPayload(second);
+
+      const candidates = await store.listWithdrawalPayloads(first.contentHash);
+      expect(candidates).toHaveLength(2);
+      const firstStored = await store.getWithdrawalPayload(first.contentHash, first.payloadHash);
+      const secondStored = await store.getWithdrawalPayload(first.contentHash, second.payloadHash);
+      expect(firstStored?.payload.equals(first.payload)).toBe(true);
+      expect(secondStored?.payload.equals(second.payload)).toBe(true);
+    });
+  });
+
+  it('rejects a payload type outside the u8 range', async () => {
+    await withStore(async store => {
+      await expect(store.upsertWithdrawalPayload(withdrawalPayload({ payloadType: 256 }))).rejects.toThrow(
+        /payload type must be a u8/,
+      );
+    });
+  });
+
+  it('rejects a supplied payload hash that does not match the payload bytes', async () => {
+    await withStore(async store => {
+      await expect(store.upsertWithdrawalPayload(withdrawalPayload({ payloadHash: Fr.random() }))).rejects.toThrow(
+        /payload hash does not match/,
+      );
+    });
+  });
+
+  it('stores a valid out-of-band payload without broadcast metadata', async () => {
+    await withStore(async store => {
+      const supplied = withdrawalPayload({
+        source: 'out-of-band',
+        sipaBroadcaster: undefined,
+        sourceTxHash: undefined,
+        sourceBlockNumber: undefined,
+      });
+      await store.upsertWithdrawalPayload(supplied);
+
+      await expect(store.getWithdrawalPayload(supplied.contentHash, supplied.payloadHash)).resolves.toMatchObject({
+        source: 'out-of-band',
+        sipaBroadcaster: undefined,
+        sourceTxHash: undefined,
+        sourceBlockNumber: undefined,
+      });
     });
   });
 });

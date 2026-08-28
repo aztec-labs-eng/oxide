@@ -13,7 +13,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { getWithdrawContentHash } from './content_hash.js';
+import { getUserPayloadHash, getWithdrawAndExecuteContentHash, getWithdrawContentHash } from './content_hash.js';
 import { computeRecipientCommitment } from './recipient_commitment.js';
 import { updateInlineTestData } from './testing/files.js';
 
@@ -31,6 +31,7 @@ const FIXTURE_AMOUNT = 1234567890n;
 const FIXTURE_PROCESSOR_TIP = 225588n;
 const FIXTURE_PROVER_TIP = 75317531n;
 const FIXTURE_RANDOMNESS = Fr.fromHexString('0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff');
+const FIXTURE_EXECUTOR = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
 
 describe('content_hash TS ↔ Noir parity', () => {
   it('pins expected hashes for the Noir #[test]', async () => {
@@ -93,5 +94,42 @@ describe('content_hash TS ↔ Noir parity', () => {
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_over_u128_hash', overU128Hash.toString());
     updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_truncated_hash', truncatedHash.toString());
+  });
+
+  it('commits the future executor and user payload hash', () => {
+    const userPayload = Buffer.from('deadbeef', 'hex');
+    const userPayloadHash = getUserPayloadHash(userPayload);
+    const contentHash = getWithdrawAndExecuteContentHash(
+      FIXTURE_EXECUTOR,
+      userPayloadHash,
+      FIXTURE_AMOUNT,
+      FIXTURE_PROVER_TIP,
+      FIXTURE_RANDOMNESS,
+    );
+
+    expect(contentHash.toString()).toMatchInlineSnapshot(
+      `"0x0006c73a9188553e055cea40a071468f98b4606f06740bed386d99a7a91ab515"`,
+    );
+    expect(getUserPayloadHash(Buffer.from('deadbeee', 'hex')).equals(userPayloadHash)).toBe(false);
+    expect(
+      getWithdrawAndExecuteContentHash(
+        FIXTURE_EXECUTOR,
+        userPayloadHash,
+        FIXTURE_AMOUNT,
+        FIXTURE_PROVER_TIP + 1n,
+        FIXTURE_RANDOMNESS,
+      ).equals(contentHash),
+    ).toBe(false);
+  });
+
+  it('rejects future withdrawal values outside the L2 u128 range', () => {
+    const userPayloadHash = getUserPayloadHash(Buffer.alloc(0));
+    const hash = (amount: bigint, proverTip: bigint) =>
+      getWithdrawAndExecuteContentHash(FIXTURE_EXECUTOR, userPayloadHash, amount, proverTip, FIXTURE_RANDOMNESS);
+
+    expect(() => hash(-1n, 0n)).toThrow(/amount must fit in u128/);
+    expect(() => hash(1n << 128n, 0n)).toThrow(/amount must fit in u128/);
+    expect(() => hash(0n, -1n)).toThrow(/proverTip must fit in u128/);
+    expect(() => hash(0n, 1n << 128n)).toThrow(/proverTip must fit in u128/);
   });
 });

@@ -1,9 +1,11 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
+import { getWithdrawalPayloadHash } from '@oxide/oxide-lib/withdrawal_payload.js';
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,6 +38,7 @@ import type {
   SIPASweepTrigger,
   StateStore,
   UpsertPendingSIPASweepOptions,
+  WithdrawalPayload,
 } from './types.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
@@ -623,6 +626,71 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
+  async upsertWithdrawalPayload(payload: WithdrawalPayload): Promise<void> {
+    const now = iso(payload.updatedAt ?? new Date());
+    if (!Number.isInteger(payload.payloadType) || payload.payloadType < 0 || payload.payloadType > 0xff) {
+      throw new Error(`withdrawal payload type must be a u8: ${payload.payloadType}`);
+    }
+    if (!getWithdrawalPayloadHash(payload.payload).equals(payload.payloadHash)) {
+      throw new Error('withdrawal payload hash does not match payload bytes');
+    }
+    if (
+      (payload.source === 'broadcast' &&
+        (payload.sipaBroadcaster === undefined ||
+          payload.sourceTxHash === undefined ||
+          payload.sourceBlockNumber === undefined)) ||
+      (payload.source === 'out-of-band' &&
+        (payload.sipaBroadcaster !== undefined ||
+          payload.sourceTxHash !== undefined ||
+          payload.sourceBlockNumber !== undefined))
+    ) {
+      throw new Error(`withdrawal payload source metadata does not match ${payload.source}`);
+    }
+    await this.db.run(
+      `
+        INSERT INTO withdrawal_payloads
+          (
+            content_hash, payload_hash, payload_type, payload, source, sipa_broadcaster, source_tx_hash,
+            source_block_number, created_at, updated_at
+          )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(content_hash, payload_hash) DO UPDATE SET
+          updated_at = excluded.updated_at
+      `,
+      payload.contentHash.toString(),
+      payload.payloadHash.toString(),
+      payload.payloadType,
+      payload.payload,
+      payload.source,
+      payload.sipaBroadcaster === undefined ? null : normalizeL2Address(payload.sipaBroadcaster),
+      payload.sourceTxHash ?? null,
+      payload.sourceBlockNumber?.toString() ?? null,
+      iso(payload.createdAt ?? new Date()),
+      now,
+    );
+  }
+
+  async getWithdrawalPayload(contentHash: Fr, payloadHash: Fr): Promise<WithdrawalPayload | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT * FROM withdrawal_payloads WHERE content_hash = ? AND payload_hash = ?',
+      contentHash.toString(),
+      payloadHash.toString(),
+    );
+    return row ? withdrawalPayloadFromRow(row) : undefined;
+  }
+
+  async listWithdrawalPayloads(contentHash: Fr): Promise<WithdrawalPayload[]> {
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT * FROM withdrawal_payloads
+        WHERE content_hash = ?
+        ORDER BY created_at ASC, payload_hash ASC
+      `,
+      contentHash.toString(),
+    );
+    return rows.map(withdrawalPayloadFromRow);
+  }
+
   private async migrate(): Promise<void> {
     await this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -721,6 +789,28 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
+
+      CREATE TABLE IF NOT EXISTS withdrawal_payloads (
+        content_hash TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+        payload_type INTEGER NOT NULL CHECK (payload_type >= 0 AND payload_type <= 255),
+        payload BLOB NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('broadcast', 'out-of-band')),
+        sipa_broadcaster TEXT,
+        source_tx_hash TEXT,
+        source_block_number TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (content_hash, payload_hash),
+        CHECK (
+          (source = 'broadcast' AND sipa_broadcaster IS NOT NULL AND source_tx_hash IS NOT NULL AND source_block_number IS NOT NULL)
+          OR
+          (source = 'out-of-band' AND sipa_broadcaster IS NULL AND source_tx_hash IS NULL AND source_block_number IS NULL)
+        )
+      );
+
+      CREATE INDEX IF NOT EXISTS withdrawal_payloads_content_hash_idx
+        ON withdrawal_payloads(content_hash);
     `);
   }
 }
@@ -824,6 +914,30 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
+}
+
+function withdrawalPayloadFromRow(row: Row): WithdrawalPayload {
+  const payload = row.payload;
+  if (!Buffer.isBuffer(payload)) {
+    throw new Error(`withdrawal_payloads.payload is not a BLOB for ${stringField(row, 'content_hash')}`);
+  }
+  return {
+    contentHash: Fr.fromString(stringField(row, 'content_hash')),
+    payloadType: numberField(row, 'payload_type'),
+    payloadHash: Fr.fromString(stringField(row, 'payload_hash')),
+    payload,
+    source: stringField(row, 'source') as WithdrawalPayload['source'],
+    sipaBroadcaster: optionalL2Address(row, 'sipa_broadcaster'),
+    sourceTxHash: stringField(row, 'source_tx_hash', { optional: true }),
+    sourceBlockNumber: bigintField(row, 'source_block_number', { optional: true }),
+    createdAt: dateField(row, 'created_at'),
+    updatedAt: dateField(row, 'updated_at'),
+  };
+}
+
+function optionalL2Address(row: Row, key: string): AztecAddress | undefined {
+  const value = stringField(row, key, { optional: true });
+  return value === undefined ? undefined : AztecAddress.fromStringUnsafe(value);
 }
 
 function pendingSweepReasonSql(): string {

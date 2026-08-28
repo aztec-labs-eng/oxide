@@ -32,7 +32,7 @@ import { RelayerTelemetry } from './relayer_telemetry.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
-import { startWithdrawalProcessor } from './withdrawals/index.js';
+import { WithdrawalPayloadWatcher, startWithdrawalProcessor } from './withdrawals/index.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -175,6 +175,9 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
             telemetry,
           )
         : undefined;
+    const withdrawalPayloads = config.modes.includes('withdrawals')
+      ? startWithdrawalPayloadWatcher(config, manifest.publicConfig, state, node)
+      : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
     }
@@ -212,6 +215,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
       deposits?.stop() ?? Promise.resolve(),
       l1Operations?.stop() ?? Promise.resolve(),
       withdrawals?.stop() ?? Promise.resolve(),
+      withdrawalPayloads?.stop() ?? Promise.resolve(),
       earlyProofs?.stop() ?? Promise.resolve(),
       proverClaims?.stop() ?? Promise.resolve(),
       fpcFunding?.stop() ?? Promise.resolve(),
@@ -293,10 +297,28 @@ function relayerDeploymentFromConfig(
   if (modes.includes('deposits')) {
     deployment.registry = publicConfig.registry.toString();
   }
-  if (modes.includes('deposits') || modes.includes('l1-operations')) {
+  if (modes.includes('deposits') || modes.includes('l1-operations') || modes.includes('withdrawals')) {
     deployment.sipaBroadcaster = publicConfig.sipaBroadcaster.toString();
   }
   return deployment;
+}
+
+/** Start payload discovery even when submission is disabled. Payload availability does not require a signer. */
+function startWithdrawalPayloadWatcher(
+  config: RunConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
+  state: StateStore,
+  node: AztecNode,
+): WithdrawalPayloadWatcher {
+  const watcher = WithdrawalPayloadWatcher.create({
+    node,
+    store: state,
+    sipaBroadcaster: publicConfig.sipaBroadcaster,
+    rollupVersion: publicConfig.rollupVersion,
+    pollIntervalMs: config.l1OperationsPollIntervalMs,
+  });
+  watcher.start();
+  return watcher;
 }
 
 /** Build deposit-mode clients, start the deposit poll loop, and return the relayer handle. */

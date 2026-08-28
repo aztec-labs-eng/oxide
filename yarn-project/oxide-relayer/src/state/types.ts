@@ -1,5 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Buffer32 } from '@aztec/foundation/buffer';
+import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
@@ -20,6 +21,7 @@ export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
   l1OperationBroadcaster: 'l1OperationBroadcaster',
+  withdrawalPayloadBroadcaster: 'withdrawalPayloadBroadcaster',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
@@ -189,6 +191,25 @@ export interface PendingL1OperationFilter {
   limit?: number;
 }
 
+/**
+ * One decoded candidate for a future withdrawal payload.
+ *
+ * The broadcast content hash identifies the future withdrawal. The payload hash identifies the exact byte sequence.
+ * Multiple byte sequences can exist before the withdrawal message commits to one payload hash.
+ */
+export interface WithdrawalPayload {
+  contentHash: Fr;
+  payloadType: number;
+  payloadHash: Fr;
+  payload: Buffer;
+  source: 'broadcast' | 'out-of-band';
+  sipaBroadcaster?: AztecAddress;
+  sourceTxHash?: string;
+  sourceBlockNumber?: bigint;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
 /** Deployment-env manifest Oxide deployment coordinates persisted with relayer state. */
 export interface RelayerDeployment {
   chainId: bigint;
@@ -232,6 +253,12 @@ export interface StateStore {
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
+  /** Stores a payload candidate. The `(contentHash, payloadHash)` pair is immutable after the first insert. */
+  upsertWithdrawalPayload(payload: WithdrawalPayload): Promise<void>;
+  /** Gets the candidate selected by a future withdrawal message's committed payload hash. */
+  getWithdrawalPayload(contentHash: Fr, payloadHash: Fr): Promise<WithdrawalPayload | undefined>;
+  /** Lists candidates for recovery when the future withdrawal message does not yet reveal its payload hash. */
+  listWithdrawalPayloads(contentHash: Fr): Promise<WithdrawalPayload[]>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
   createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }

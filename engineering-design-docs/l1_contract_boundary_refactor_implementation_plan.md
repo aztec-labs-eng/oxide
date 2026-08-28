@@ -281,20 +281,22 @@ Run each task's focused checks before starting its dependent task.
 
 ### Task 8: Add withdrawal payload broadcast
 
-**Outcome:** Wallets can publish future executor payloads without changing withdrawal settlement.
+**Outcome:** Clients and relayers can publish and retain future executor payloads without changing withdrawal settlement.
 
 **Design trace:** Withdrawal payload availability, `INV-2`, `INV-3`.
 
-**Scope:** L2 broadcast contract, client batching, relayer discovery, persistence, and availability tests.
+**Scope:** L2 broadcast contract, client helper, relayer discovery, persistence, and availability tests.
 
 **Changes:**
 
-- Add fixed-size typed payload broadcast variants.
+- Add 1 KiB and 16 KiB typed payload broadcast variants.
 - Key broadcasts by the future withdrawal content hash.
-- Batch payload broadcast with the current wallet operation.
+- Add a client helper that broadcasts a supplied content hash and payload.
 - Persist exact payload bytes before transaction data expires.
-- Verify payload hashes before job storage.
+- Store candidates by `(contentHash, payloadHash)` until the new withdrawal message identifies the committed hash.
+- Store the computed payload hash with the bytes.
 - Keep out-of-band payload recovery.
+- Do not change the current withdrawal API or message.
 
 **Dependencies:** Task 7.
 
@@ -304,7 +306,7 @@ Run each task's focused checks before starting its dependent task.
 - Test restart and reorg behavior.
 - Confirm the current withdrawal message remains unchanged.
 
-**Completion:** A future withdrawal job can recover authenticated payload bytes.
+**Completion:** A future withdrawal job can recover payload bytes and authenticate them against its committed payload hash.
 
 ### Task 9: Add withdrawal executor primitives
 
