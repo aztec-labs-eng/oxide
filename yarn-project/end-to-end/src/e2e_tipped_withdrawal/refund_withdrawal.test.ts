@@ -65,7 +65,7 @@ describe('Refund withdrawal', () => {
   it(
     'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
     async () => {
-      logger.info('Finalising on L1 through Pool.processWithdrawals against the freeze archive');
+      logger.info('Finalising one L1 exit through Pool.relayExit against the freeze archive');
       const request = await buildProcessWithdrawalRequest(
         {
           portal: portal.portal,
@@ -76,7 +76,7 @@ describe('Refund withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
+      await portal.pool.relayExit(portal.portal.address, portal.withdrawalSubsidyManagerAddress, request, {
         waitForReceipt: true,
       });
 

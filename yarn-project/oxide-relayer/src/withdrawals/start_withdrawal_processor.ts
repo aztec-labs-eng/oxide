@@ -52,10 +52,10 @@ export async function startWithdrawalProcessor(
     l1TxUtils,
     l1SubmissionBatcher,
     priceOracle,
-    batchingPolicy: {
+    withdrawalPolicy: {
       minWithdrawalTip: config.withdrawalMinTip,
-      minBatchProfit: config.withdrawalMinBatchProfit,
-      minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
+      minWithdrawalProfit: config.withdrawalMinProfit,
+      minWithdrawalProfitMarginBps: config.withdrawalMinProfitMarginBps,
     },
     allowUnprofitable: config.allowUnprofitable,
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
@@ -70,7 +70,7 @@ export async function startWithdrawalProcessor(
       telemetry.observeWithdrawalJobs(store);
       return meterTombstones(store, telemetry);
     },
-    onBatchReconciled: telemetry && (outcome => telemetry.withdrawalBatchReconciled(outcome)),
+    onJobReconciled: telemetry && (outcome => telemetry.withdrawalJobReconciled(outcome)),
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);
     },

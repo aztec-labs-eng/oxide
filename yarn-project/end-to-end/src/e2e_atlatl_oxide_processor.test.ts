@@ -70,7 +70,7 @@ const MIN_PAYOUT_TX_UTILS_CONFIG = {
 const MIN_PAYOUT_PROCESSOR_TIP = 15n * 10n ** 17n;
 const MIN_PAYOUT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const MIN_PAYOUT_WITHDRAW_AMOUNT = 1_500n * 10n ** 18n;
-// Several batch-submitter poll intervals: long enough that the job was priced and declined, not merely not-yet-seen.
+// Several job-submitter poll intervals: long enough that the job was priced and declined, not merely not-yet-seen.
 const DECLINE_OBSERVATION_MS = 10_000;
 
 describe('e2e_atlatl_oxide_processor', () => {
@@ -92,7 +92,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   let profitProcessorAddress: EthAddress;
   // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
-  // OperationExecutor every processor submits its batches through; deployed once for all portals.
+  // OperationExecutor every processor submits its exits through; deployed once for all portals.
   let operationExecutor: EthAddress;
   let priceOracle: ChainlinkPriceOracle;
   const logger = getLogger();
@@ -116,7 +116,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       allowUnprofitable: false,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
-      jobBatchSubmitterOptions: { intervalMs: 500 },
+      jobSubmitterOptions: { intervalMs: 500 },
       onError: error => logger.error(`Processor error: ${error}`),
       ...overrides,
     });
@@ -158,7 +158,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     }
     await Promise.all(processors.map(p => p.start()));
 
-    // Profit test: a withdrawal subsidy manager that reimburses the batch's modeled gas, on its own portal with
+    // Profit test: a withdrawal subsidy manager that reimburses the exit's modeled gas, on its own portal with
     // a single processor.
     profitPortal = await factory.deployPortal({
       mintAmount: PROFIT_DEPOSIT_AMOUNT,
@@ -226,7 +226,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       const recipientAfter0 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       expect(recipientAfter0 - recipientBefore).toBe(withdrawnAmount0 - processorTip0 - proverTip0 - FPC_FUNDING_CUT);
 
-      // Exactly one processor settled the batch and collected the processor tip; the other settled nothing.
+      // Exactly one processor settled the exit and collected the processor tip; the other settled nothing.
       const processorAfter0 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));
       const balanceIncrements0 = processorAfter0.map((balance, i) => balance - processorBefore[i]);
       expect(balanceIncrements0).toContain(processorTip0);
@@ -356,7 +356,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   );
 
   it(
-    'defers a batch whose payout is below the executor minPayout, submitting nothing',
+    'defers an exit whose payout is below the executor minPayout, submitting nothing',
     async () => {
       // Own portal + processor, withdrawals and prover claims priced by the suite's real oracle. The processor floors
       // its priority fee far above the chain's, so its break-even payout - what the publisher passes as the

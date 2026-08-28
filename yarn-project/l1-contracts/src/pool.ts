@@ -106,24 +106,17 @@ export class PoolContract {
     return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
   }
 
-  /**
-   * Best-effort batch: a withdrawal whose Portal call reverts is skipped and the tx still succeeds.
-   *
-   * That makes `eth_estimateGas` unsound here. The node binary-searches for the smallest limit at which the tx
-   * succeeds, and a limit too small for the Portal call still "succeeds" — the inner call runs out of gas, the Pool
-   * catches it, and the batch settles nothing. Pass an explicit `options.gas` whenever the entries must actually
-   * land, sized for the real per-op cost rather than for whatever estimation returns.
-   */
-  async processWithdrawals(
+  /** Relay one withdrawal or refund through Pool. */
+  async relayExit(
     portal: EthAddress,
     subsidyManager: EthAddress,
-    withdrawals: ProcessWithdrawalRequest[],
+    request: ProcessWithdrawalRequest,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       (cw, txOptions) =>
-        cw.processWithdrawals(
-          [portal.toString(), subsidyManager.toString(), withdrawals.map(toProcessWithdrawalRequestArgs)],
+        cw.relayExit(
+          [portal.toString(), subsidyManager.toString(), toProcessWithdrawalRequestArgs(request)],
           txOptions,
         ),
       options,

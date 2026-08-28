@@ -82,7 +82,7 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   disableSubmission: boolean;
-  /** Submit sweeps and withdrawal batches even when unprofitable. */
+  /** Submit sweeps and withdrawals even when unprofitable. */
   allowUnprofitable: boolean;
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
@@ -101,10 +101,10 @@ export interface RunConfig {
   withdrawalDeferralBackoffMs?: number;
   /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
   withdrawalMinTip?: bigint;
-  /** Minimum withdrawal batch profit in the price oracle's common quote currency. */
-  withdrawalMinBatchProfit?: bigint;
-  /** Minimum withdrawal batch profit margin in basis points of the reward value. */
-  withdrawalMinBatchProfitMarginBps?: bigint;
+  /** Minimum profit for one withdrawal in the price oracle's quote currency. */
+  withdrawalMinProfit?: bigint;
+  /** Minimum profit margin for one withdrawal in basis points. */
+  withdrawalMinProfitMarginBps?: bigint;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -155,8 +155,8 @@ export interface CommanderRunOptions {
   withdrawalMaxRetries?: number;
   withdrawalDeferralBackoffMs?: number;
   withdrawalMinTip?: string;
-  withdrawalMinBatchProfit?: string;
-  withdrawalMinBatchProfitMarginBps?: number;
+  withdrawalMinProfit?: string;
+  withdrawalMinProfitMarginBps?: number;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;

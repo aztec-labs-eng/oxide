@@ -51,8 +51,8 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_PROFIT',
+  'OXIDE_RELAYER_WITHDRAWAL_MIN_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
@@ -217,7 +217,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   {
     flags: '--withdrawal-subsidy-manager <address>',
     description:
-      'WithdrawalSubsidyManager for Pool withdrawal batches (defaults from the env manifest; required if ' +
+      'WithdrawalSubsidyManager for Pool exits (defaults from the env manifest; required if ' +
       'unpublished and withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
@@ -249,16 +249,16 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseNonNegativeIntString(value, 'withdrawal min tip'),
   },
   {
-    flags: '--withdrawal-min-batch-profit <amount>',
-    description: "minimum withdrawal batch profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
-    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min batch profit'),
+    flags: '--withdrawal-min-profit <amount>',
+    description: "minimum profit for one withdrawal in the price oracle's common quote currency",
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_PROFIT',
+    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min profit'),
   },
   {
-    flags: '--withdrawal-min-batch-profit-margin-bps <bps>',
-    description: 'minimum withdrawal batch profit margin in basis points of the reward value (0-9999)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
-    parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
+    flags: '--withdrawal-min-profit-margin-bps <bps>',
+    description: 'minimum profit margin for one withdrawal in basis points (0-9999)',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_PROFIT_MARGIN_BPS',
+    parseVal: value => parseBps(value, 'withdrawal min profit margin'),
   },
   {
     flags: '--l1-operations-poll-interval-ms <ms>',

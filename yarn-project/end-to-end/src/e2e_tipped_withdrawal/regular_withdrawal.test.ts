@@ -63,7 +63,7 @@ describe('Regular withdrawal', () => {
   it(
     'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
     async () => {
-      logger.info('Finalising on L1 through Pool.processWithdrawals');
+      logger.info('Finalising one L1 exit through Pool.relayExit');
       const request = await buildProcessWithdrawalRequest(
         {
           portal: portal.portal,
@@ -74,7 +74,7 @@ describe('Regular withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
+      await portal.pool.relayExit(portal.portal.address, portal.withdrawalSubsidyManagerAddress, request, {
         waitForReceipt: true,
       });
 

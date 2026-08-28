@@ -12,7 +12,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { OxidePortalAbi, type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
+import { type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
@@ -28,11 +28,12 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import { type GetContractReturnType, decodeEventLog } from 'viem';
+import type { GetContractReturnType } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
-import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
+import { registerTeeSigner } from './register_tee_signer.js';
+import type { TeeAttestationChain } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -64,7 +65,6 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
  * Gas limit pinned on single-entry refund batches. Comfortably above the heaviest op — the ZK-proof refunds run a few
  * million gas each — so the Portal call can never run out of gas inside the Pool's best-effort loop.
  */
-const REFUND_DISPATCH_GAS_LIMIT = 8_000_000n;
 
 export interface FreezeResult {
   /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
@@ -410,34 +410,11 @@ export class Portal {
     await this.dispatchSingleWithdrawal(request);
   }
 
-  /**
-   * Send a one-entry batch through the Pool and assert the entry actually landed. The Pool skips a withdrawal whose
-   * Portal call reverts and still succeeds, so the tx receipt alone says nothing about the entry's outcome.
-   *
-   * The gas limit is pinned rather than estimated: `eth_estimateGas` converges on the smallest limit at which the tx
-   * succeeds, and a best-effort batch succeeds even when the inner Portal call runs out of gas and is skipped. The
-   * proof-verifying refunds cost a few million gas per op, so an estimated limit silently under-provisions them.
-   */
+  /** Relay one exit. A Portal failure reverts the complete transaction. */
   private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    const { receipt } = await this.pool.processWithdrawals(
-      this.portal.address,
-      this.withdrawalSubsidyManagerAddress,
-      [request],
-      { waitForReceipt: true, gas: REFUND_DISPATCH_GAS_LIMIT },
-    );
-    const processed = receipt!.logs
-      .filter(log => log.address.toLowerCase() === this.portal.address.toString().toLowerCase())
-      .flatMap(log => {
-        try {
-          const event = decodeEventLog({ abi: OxidePortalAbi, data: log.data, topics: log.topics });
-          return event.eventName === 'WithdrawFromAztec' ? [event.args] : [];
-        } catch {
-          return [];
-        }
-      });
-    if (processed.length !== 1) {
-      throw new Error(`Pool skipped the withdrawal: ${JSON.stringify(processed, (_k, v) => String(v))}`);
-    }
+    await this.pool.relayExit(this.portal.address, this.withdrawalSubsidyManagerAddress, request, {
+      waitForReceipt: true,
+    });
   }
 
   /**

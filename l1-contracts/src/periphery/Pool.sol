@@ -84,21 +84,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     ITippedPortal.RewardContext subsidyContext;
   }
 
-  /// @notice Per-entry outcome. `success == false` means the Portal call reverted and the entry was
-  ///         skipped without aborting the batch.
-  struct ProcessResult {
-    bool success;
-  }
-
-  struct BatchTotals {
-    uint256 tip;
-    uint256 subsidy;
-    uint256 successCount;
-    uint256 totalPathLength;
-    uint256 startGas;
-    uint256 failedAttemptGas;
-  }
-
   constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
     require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
     ROLLUP = _rollup;
@@ -234,41 +219,24 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   // ─── processor flow ───
 
-  /// @dev we return results and totalSubsidy as there is no way to get events or balance deltas from `eth_call`.
-  function processWithdrawals(
+  /// @notice Relay one withdrawal or refund and settle its processor reward.
+  /// @dev The subsidy quote remains batch-shaped until the exit subsidy is replaced. This call always quotes one
+  /// successful operation. The return value lets relayers inspect the subsidy through `eth_call`.
+  function relayExit(
     address _portal,
     IWithdrawalSubsidyManager _subsidyManager,
-    ProcessWithdrawalRequest[] calldata _withdrawals
-  ) external returns (ProcessResult[] memory results, uint256 totalSubsidy) {
-    BatchTotals memory t;
-    t.startGas = gasleft();
+    ProcessWithdrawalRequest calldata _request
+  ) external returns (uint256 subsidy) {
+    uint256 startGas = gasleft();
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
-    results = new ProcessResult[](_withdrawals.length);
+    ITippedPortal.RewardContext memory portalContext = ITippedPortal(_portal).processWithdrawal(_request.processData);
+    _assertContextsMatch(portalContext, _request.subsidyContext);
+    subsidy = _subsidyManager.batchWithdrawalSubsidy(_portal, 1, portalContext.pathLength, startGas - gasleft());
 
-    for (uint256 i = 0; i < _withdrawals.length; i++) {
-      uint256 before = gasleft();
-      try ITippedPortal(_portal)
-        .processWithdrawal(_withdrawals[i].processData) returns (ITippedPortal.RewardContext memory portalContext) {
-        _assertContextsMatch(portalContext, _withdrawals[i].subsidyContext);
-        results[i].success = true;
-        t.successCount++;
-        t.tip += portalContext.tip;
-        t.totalPathLength += portalContext.pathLength;
-      } catch {
-        // We don't subsidize gas of reverted withdrawals to prevent subsidy griefing
-        t.failedAttemptGas += before - gasleft();
-      }
-    }
-
-    if (t.successCount > 0) {
-      t.subsidy = _subsidyManager.batchWithdrawalSubsidy(
-        _portal, t.successCount, t.totalPathLength, (t.startGas - gasleft()) - t.failedAttemptGas
-      );
-    }
-
-    _settleTo(ITippedPortal(_portal), _subsidyManager, $tokenOf[ITippedPortal(_portal)], msg.sender, t.tip, t.subsidy);
-    return (results, t.subsidy);
+    _settleTo(
+      ITippedPortal(_portal), _subsidyManager, $tokenOf[ITippedPortal(_portal)], msg.sender, portalContext.tip, subsidy
+    );
   }
 
   // ─── prover flow ───
