@@ -4,9 +4,11 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
+import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { PublicClient } from 'viem';
 
+import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1LogCursor, LogCursorSources, type PendingSIPASweep, type StateStore } from '../state/types.js';
 
 /** How stale a SIPA's last balance check must be before it's due for periodic revalidation. */
@@ -25,9 +27,12 @@ export interface DepositSyncerDeps {
   networkName: string;
   /** Max blocks per `eth_getLogs` call. */
   logWindow: bigint;
+  /** Screens the sender of every deposit into a known SIPA; a listed sender blocks the SIPA. */
+  sanctionsList: SanctionsList;
   fullRevalidationIntervalMs?: number;
   maxBalanceChecksPerPoll?: number;
   maxReorgDepth?: bigint;
+  telemetry?: RelayerTelemetry;
   logger?: Logger;
 }
 
@@ -109,8 +114,10 @@ export class DepositSyncer {
   }
 
   /**
-   * Matches ingested transfer recipients against known SIPAs with one indexed DB lookup for the whole batch.
-   * @returns the number of matching transfers recorded.
+   * Matches ingested transfer recipients against known SIPAs with one indexed DB lookup for the whole batch, and
+   * screens each matching transfer's sender. This is the earliest gate: it blocks a listed sender before a sweep
+   * is queued. The funder scan at sweep time reads the same transfers again, because its window follows the tip.
+   * @returns how many matching transfers were acted on: queued for a sweep, or blocked.
    */
   private async recordMatches(events: TransferEvent[]): Promise<number> {
     const recipients = dedupeAddresses(events.map(e => e.recipient));
@@ -121,7 +128,19 @@ export class DepositSyncer {
     const matchedKeys = new Set(matched.map(a => a.toString().toLowerCase()));
     let recorded = 0;
     for (const event of events) {
-      if (!matchedKeys.has(event.recipient.toString().toLowerCase())) {
+      const recipientKey = event.recipient.toString().toLowerCase();
+      if (!matchedKeys.has(recipientKey)) {
+        continue;
+      }
+      // The funder gates only count transfers with value > 0; a zero-value transfer forged from a listed
+      // address must not block the SIPA, and it funds nothing, so it queues nothing.
+      if (event.value === 0n) {
+        continue;
+      }
+      if (this.deps.sanctionsList.isListed(event.sender)) {
+        matchedKeys.delete(recipientKey);
+        await this.blockSIPA(event);
+        recorded++;
         continue;
       }
       const target = this.pendingTarget(event.token, event.recipient);
@@ -148,6 +167,22 @@ export class DepositSyncer {
       recorded++;
     }
     return recorded;
+  }
+
+  /** Blocks a SIPA for good: pending sweeps go with it, and the recipient's funds are only recoverable via the
+   *  recovery kit. */
+  private async blockSIPA(event: TransferEvent): Promise<void> {
+    this.log.warn('L1 ERC20 Transfer into SIPA from a sanctioned address; blocking SIPA', {
+      event: 'deposit_sweep_blocked',
+      cause: 'non_compliant',
+      l1Block: Number(event.block),
+      l1TxHash: event.txHash,
+      l1LogIndex: event.logIndex,
+      sipa: event.recipient.toString().toLowerCase(),
+      token: event.token.toString().toLowerCase(),
+    });
+    await this.deps.store.blockSIPA(event.recipient, 'non_compliant');
+    this.deps.telemetry?.sweepOutcome('blocked');
   }
 
   /** A rewound reorg range invalidates any transfer triggers recorded from the blocks that got reorged out. */

@@ -133,6 +133,8 @@ export class DepositRelayer {
       chainId: config.chainId,
       networkName: l1Net,
       logWindow: logScanWindow,
+      sanctionsList: config.sanctionsList,
+      telemetry: config.telemetry,
       logger: log.createChild('deposit-syncer'),
     });
 
