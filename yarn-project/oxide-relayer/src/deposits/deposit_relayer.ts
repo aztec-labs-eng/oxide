@@ -26,6 +26,8 @@ export interface DepositRelayerConfig {
   l1TxUtils?: QueuedL1TxUtils;
   store: StateStore;
   registry: EthAddress;
+  /** SIPAFactory — SIPA address derivation and sweep deploys target it; record reads stay on the registry. */
+  sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
@@ -96,6 +98,7 @@ export class DepositRelayer {
       store: config.store,
       resolverReader,
       registry: config.registry,
+      sipaFactory: config.sipaFactory,
       sipaBroadcaster: config.sipaBroadcaster,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
@@ -123,7 +126,7 @@ export class DepositRelayer {
         l1TxUtils: config.l1TxUtils,
         store: config.store,
         resolverReader,
-        registry: config.registry,
+        sipaFactory: config.sipaFactory,
         portal: config.portal,
         portalToken,
         depositSubsidyManager,

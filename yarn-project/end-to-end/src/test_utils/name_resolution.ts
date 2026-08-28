@@ -7,12 +7,13 @@ import {
   DepositFeeStoreBytecode,
   type UserArg,
   buildNameClaimTypedData,
-  deployAccountRegistryAndSIPAFactory,
+  deployAccountRegistryStack,
   deployContract,
   deployMockDepositPool,
   deployResolverVerifierAndZkTranscriptLib,
-  resolverSignup,
-  userSignup,
+  registerUser,
+  updateRegistrationController,
+  updateResolverOperator,
 } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -26,6 +27,7 @@ import {
   keccak256,
   parseAbi,
   toBytes,
+  zeroAddress,
 } from 'viem';
 import { foundry } from 'viem/chains';
 
@@ -52,10 +54,10 @@ export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
   0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn,
   32,
 );
-export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
+export const RESOLVER_OPERATOR_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
-export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
+export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
@@ -64,9 +66,12 @@ export type ResolverStack = {
   depositPoolAddress: Address;
   depositFeeStoreAddress: Address;
   registryAddress: Address;
+  sipaFactoryAddress: Address;
+  sipaResolverAddress: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the AccountRegistry. */
+/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the SIPA registry stack
+ * (SIPAFactory + AccountRegistry + wired SIPAResolver). */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -83,41 +88,46 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [],
   );
-  const { accountRegistry: registryAddress } = await deployAccountRegistryAndSIPAFactory(
+  // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
+  // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
+  const { accountRegistry, sipaFactory, sipaResolver } = await deployAccountRegistryStack(
     deployerWallet,
     publicClient,
     verifierAddress,
     domainOwner.address,
-    // Resolution-only e2e: the 4337 factory is a placeholder (deployer address); registration-by-deposit is not
-    // exercised, so no RegistrationController is deployed or blessed.
-    domainOwner.address,
   );
-  return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
+  return {
+    verifierAddress,
+    depositPoolAddress,
+    depositFeeStoreAddress,
+    registryAddress: accountRegistry,
+    sipaFactoryAddress: sipaFactory,
+    sipaResolverAddress: sipaResolver,
+  };
 }
 
 /**
- * Registers the resolver (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. The user is keyed by
+ * Registers the resolver operator (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. The user is keyed by
  * its own address; the domain owner authorizes that address to claim the name.
  */
-export async function registerResolverAndUser(params: {
+export async function registerResolverOperatorAndUser(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
   user: PrivateKeyAccount;
-  userWallet: WalletClient;
   registryAddress: Address;
   depositPoolAddress: Address;
   depositFeeStoreAddress: Address;
   resolverUrl: string;
 }): Promise<void> {
-  const { deployerWallet, publicClient, deployer, domainOwner, user, userWallet, registryAddress } = params;
+  const { deployerWallet, publicClient, deployer, domainOwner, user, registryAddress } = params;
 
-  await resolverSignup(deployerWallet, publicClient, registryAddress, {
-    publicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
-    l2Address: RESOLVER_L2_ADDRESS.toString() as Hex,
+  await updateResolverOperator(deployerWallet, publicClient, registryAddress, {
+    publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+    l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
-    depositPool: params.depositPoolAddress,
+    oxidePortal: params.depositPoolAddress,
     depositFeeStore: params.depositFeeStoreAddress,
   });
 
@@ -126,7 +136,8 @@ export async function registerResolverAndUser(params: {
     l2Address: USER_L2_ADDRESS.toString() as Hex,
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
-    resolver: deployer.address,
+    resolverOperator: deployer.address,
+    resolver: zeroAddress, // ignored: registration stamps the registry's latest module
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
   const domainNonce = 1n;
@@ -144,5 +155,9 @@ export async function registerResolverAndUser(params: {
       }),
     ),
   };
-  await userSignup(userWallet, publicClient, registryAddress, userRecord, domainAuth);
+  // Records are only created through `registerUser`, gated on the blessed registration controller. This resolution
+  // e2e never exercises registration-by-deposit, so the deployer EOA is blessed as a stand-in controller and drives
+  // the registration directly.
+  await updateRegistrationController(deployerWallet, publicClient, registryAddress, deployer.address);
+  await registerUser(deployerWallet, publicClient, registryAddress, user.address, userRecord, domainAuth);
 }

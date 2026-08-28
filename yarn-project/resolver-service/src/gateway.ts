@@ -3,7 +3,14 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { encodeDepositIntentData, predictSIPA, readDepositSIPAImplementation } from '@oxide/l1-contracts';
+import {
+  encodeDepositIntentData,
+  getUser,
+  predictSIPA,
+  readDepositSIPAImplementation,
+  readLatestResolver,
+  readUserAddress,
+} from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -18,10 +25,10 @@ import {
   decodeFunctionData,
   encodeAbiParameters,
   getAbiItem,
-  isAddressEqual,
   keccak256,
   parseAbi,
   parseAbiParameters,
+  zeroAddress,
 } from 'viem';
 
 import type { ProxyKind, ResolverConfig } from './config.js';
@@ -47,7 +54,14 @@ export type GatewayDeps = {
    * instance never needs to re-check.
    */
   cursorSeen: boolean;
-  /** The deposit SIPA implementation the AccountRegistry clones. Deployment-constant; read once and memoized here. */
+  /**
+   * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
+   * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
+   * the life of the instance. Misses re-check the chain (and sit behind the rate limiter, so unknown-sender spam
+   * cannot farm RPC calls).
+   */
+  knownSenders: Set<string>;
+  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
   depositSIPAImplementation?: Address;
 };
 
@@ -55,7 +69,7 @@ export type GatewayDeps = {
 async function depositImplementation(deps: GatewayDeps): Promise<Address> {
   return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
     deps.publicClient,
-    deps.config.accountRegistryAddress.toString(),
+    deps.config.sipaFactoryAddress.toString(),
   ));
 }
 
@@ -78,10 +92,10 @@ export function decodeNameHash(callData: Hex): Hex {
 
 /**
  * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the AccountRegistry's
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
  * `resolveWithProof` consumes.
  *
- * @dev `expectedSIPA` is the address persisted for the deposit watcher; the AccountRegistry reverts if its own
+ * @dev `expectedSIPA` is the address persisted for the deposit watcher; the SIPAResolver reverts if its own
  * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
  * address.
  */
@@ -90,7 +104,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolver }, block] = await Promise.all([
+  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
     readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
@@ -123,13 +137,13 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     depositImplementation(deps).then(implementation =>
       predictSIPA(
         publicClient,
-        config.accountRegistryAddress.toString(),
+        config.sipaFactoryAddress.toString(),
         implementation,
         intentHash,
         recoveryAddress.toString(),
         user.rollupVersion,
-        resolver.depositPool,
-        resolver.depositFeeStore,
+        resolverOperator.oxidePortal,
+        resolverOperator.depositFeeStore,
         true, // CCIP resolutions always produce resweepable SIPAs.
       ),
     ),
@@ -141,8 +155,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     recoveryAddress,
     recipientL2Address: user.l2Address,
     rollupVersion: user.rollupVersion,
-    depositPool: EthAddress.fromString(resolver.depositPool),
-    depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
+    depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
+    depositFeeStore: EthAddress.fromString(resolverOperator.depositFeeStore),
     sipa: EthAddress.fromString(sipa),
     day,
     nonce,
@@ -240,6 +254,38 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
 }
 
 /**
+ * Accepts the registry's `latestResolver` or the module stamped on the record of the name being resolved, so a
+ * module swap never strands anyone: ENS points fresh lookups at the latest module while records still pinned to an
+ * older module keep resolving through it. Records are only ever stamped from `latestResolver`, so the reachable
+ * set of senders is owner-blessed; a miss costs at most three `eth_call`s.
+ */
+async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promise<void> {
+  const key = sender.toLowerCase();
+  if (deps.knownSenders.has(key)) {
+    return;
+  }
+  let listed: boolean;
+  try {
+    const registry = deps.config.accountRegistryAddress.toString();
+    listed = (await readLatestResolver(deps.publicClient, registry)).toLowerCase() === key;
+    if (!listed) {
+      const userAddress = await readUserAddress(deps.publicClient, registry, nameHash);
+      listed =
+        userAddress !== zeroAddress &&
+        (await getUser(deps.publicClient, registry, userAddress)).resolver.toLowerCase() === key;
+    }
+  } catch (err) {
+    deps.log.error(`sender membership check failed: ${(err as Error).message}`);
+    // Fail closed: an unreachable registry must never become a sender-check bypass.
+    throw new GatewayError(503, 'sender check unavailable');
+  }
+  if (!listed) {
+    throw new GatewayError(400, `unexpected sender ${sender}`);
+  }
+  deps.knownSenders.add(key);
+}
+
+/**
  * Refuses to hand out SIPAs until the watcher has seeded its scan cursor — a resolution predating the cursor could
  * receive a deposit nothing ever scans for. Checked per request rather than at init or /health, so instances come up
  * healthy during a cutover and start resolving the moment the cursor appears.
@@ -260,12 +306,11 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   }
   try {
     const { sender, data } = await parseRequest(req);
-    if (!isAddressEqual(sender, deps.config.accountRegistryAddress.toString())) {
-      throw new GatewayError(400, `unexpected sender ${sender}`);
-    }
     const nameHash = decodeNameHash(data);
-    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
+    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
+    // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
+    await checkSender(deps, sender, nameHash);
     await checkWatcherInitialized(deps);
     const response = await deps.resolve(deps, nameHash);
     sendJson(res, 200, { data: response });
@@ -303,6 +348,7 @@ export async function startGateway(
     log,
     resolve: computeResolveResponse,
     cursorSeen: false,
+    knownSenders: new Set<string>(),
     ...overrides,
   };
 

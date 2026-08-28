@@ -75,6 +75,7 @@ export async function stageServices(
     // the CCIP gateway fleet reads too — hence the store URL on both halves.
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
     OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
+    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: contracts.sipaFactory,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
     OXIDE_RESOLVER_REDIS_URL: redisUrl,

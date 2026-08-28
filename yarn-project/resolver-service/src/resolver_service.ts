@@ -42,7 +42,7 @@ export class ResolverService {
     }
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
     const depositSIPAImplementation = EthAddress.fromString(
-      await readDepositSIPAImplementation(publicClient, config.accountRegistryAddress.toString()),
+      await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString()),
     );
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(config.dataDir, 'transfers.sqlite3'));

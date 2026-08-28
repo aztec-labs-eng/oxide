@@ -9,7 +9,10 @@ import { type GatewayDeps, type RunningGateway, decodeNameHash, parseRequest, st
 import type { RateLimiter } from './rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
 
-const REGISTRY = '0x00000000000000000000000000000000000000aa';
+const SIPA_RESOLVER = '0x00000000000000000000000000000000000000aa';
+const OLD_SIPA_RESOLVER = '0x00000000000000000000000000000000000000ab';
+const REGISTRY_ADDRESS = '0x00000000000000000000000000000000000000cc';
+const USER_ADDRESS = '0x00000000000000000000000000000000000000dd';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
@@ -44,8 +47,8 @@ function fakePost(body: string): IncomingMessage {
 
 describe('parseRequest', () => {
   it('parses the EIP-3668 GET form and strips the .json suffix', async () => {
-    const parsed = await parseRequest(fakeGet(`/${REGISTRY}/0xdata.json`));
-    expect(parsed).toEqual({ sender: REGISTRY, data: '0xdata' });
+    const parsed = await parseRequest(fakeGet(`/${SIPA_RESOLVER}/0xdata.json`));
+    expect(parsed).toEqual({ sender: SIPA_RESOLVER, data: '0xdata' });
   });
 
   it('rejects GETs without exactly {sender}/{data}', async () => {
@@ -54,9 +57,11 @@ describe('parseRequest', () => {
   });
 
   it('parses the POST form and rejects malformed bodies', async () => {
-    const parsed = await parseRequest(fakePost(JSON.stringify({ sender: REGISTRY, data: '0xdata' })));
-    expect(parsed).toEqual({ sender: REGISTRY, data: '0xdata' });
-    await expect(parseRequest(fakePost(JSON.stringify({ sender: REGISTRY })))).rejects.toMatchObject({ status: 400 });
+    const parsed = await parseRequest(fakePost(JSON.stringify({ sender: SIPA_RESOLVER, data: '0xdata' })));
+    expect(parsed).toEqual({ sender: SIPA_RESOLVER, data: '0xdata' });
+    await expect(parseRequest(fakePost(JSON.stringify({ sender: SIPA_RESOLVER })))).rejects.toMatchObject({
+      status: 400,
+    });
   });
 
   it('rejects other methods', async () => {
@@ -87,6 +92,10 @@ async function startStubbedGateway(opts: {
   cursor?: { block: bigint; hash: Hex };
   cursorReads?: { count: number };
   resolve?: GatewayDeps['resolve'];
+  /** What the stubbed registry's `latestResolver` returns; defaults to SIPA_RESOLVER. */
+  latestResolver?: string;
+  /** The resolver module stamped on the resolved user's record; defaults to SIPA_RESOLVER. */
+  userResolver?: string;
 }): Promise<RoundTrip> {
   const limiterCalls: RoundTrip['limiterCalls'] = [];
   const rateLimiter: RateLimiter = {
@@ -106,12 +115,28 @@ async function startStubbedGateway(opts: {
   const config = {
     mode: opts.mode ?? 'gateway',
     proxyKind: opts.proxyKind ?? ((opts.mode ?? 'gateway') === 'gateway' ? 'apigw' : 'none'),
-    accountRegistryAddress: EthAddress.fromString(REGISTRY),
+    accountRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
     httpHost: '127.0.0.1',
     httpPort: 0,
   } as ResolverConfig;
 
-  const gateway = await startGateway(config, store, rateLimiter, {} as PublicClient, {
+  // The sender check reads `latestResolver`, then falls back to the resolved user's stamped `resolver`.
+  const publicClient = {
+    readContract: ({ functionName }: { functionName: string }) => {
+      switch (functionName) {
+        case 'latestResolver':
+          return Promise.resolve(opts.latestResolver ?? SIPA_RESOLVER);
+        case 'userByNameHash':
+          return Promise.resolve(USER_ADDRESS);
+        case 'getUser':
+          return Promise.resolve({ resolver: opts.userResolver ?? SIPA_RESOLVER });
+        default:
+          return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
+      }
+    },
+  } as unknown as PublicClient;
+
+  const gateway = await startGateway(config, store, rateLimiter, publicClient, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
   });
   return { gateway, limiterCalls, url: `http://127.0.0.1:${gateway.port}` };
@@ -135,17 +160,28 @@ describe('gateway HTTP round-trip', () => {
   it('answers the GET and POST forms with the resolve response', async () => {
     const t = await startStubbedGateway({ cursor: CURSOR });
     try {
-      const get = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      const get = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(get.status).toBe(200);
       expect(await get.json()).toEqual({ data: RESOLVE_RESPONSE });
 
       const post = await fetch(t.url, {
         method: 'POST',
-        body: JSON.stringify({ sender: REGISTRY, data: resolveCallData() }),
+        body: JSON.stringify({ sender: SIPA_RESOLVER, data: resolveCallData() }),
       });
       expect(post.status).toBe(200);
       expect(await post.json()).toEqual({ data: RESOLVE_RESPONSE });
       expect(t.limiterCalls.map(c => c.nameHash)).toEqual([NAME_HASH, NAME_HASH]);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('accepts the module stamped on the resolved record, so records pinned to an old module keep resolving', async () => {
+    const t = await startStubbedGateway({ cursor: CURSOR, userResolver: OLD_SIPA_RESOLVER });
+    try {
+      const res = await fetch(`${t.url}/${OLD_SIPA_RESOLVER}/${resolveCallData()}.json`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: RESOLVE_RESPONSE });
     } finally {
       await t.gateway.close();
     }
@@ -168,7 +204,7 @@ describe('gateway HTTP round-trip', () => {
   it('returns 429 when the limit is exceeded', async () => {
     const t = await startStubbedGateway({ cursor: CURSOR, allow: () => false });
     try {
-      const res = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      const res = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(res.status).toBe(429);
     } finally {
       await t.gateway.close();
@@ -181,7 +217,7 @@ describe('gateway HTTP round-trip', () => {
       allow: () => Promise.reject(new Error('connection refused')),
     });
     try {
-      const res = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      const res = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ message: 'rate limiter unavailable' });
     } finally {
@@ -199,16 +235,16 @@ describe('gateway HTTP round-trip', () => {
       },
     });
     try {
-      const before = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      const before = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(before.status).toBe(503);
       expect(await before.json()).toEqual({ message: 'watcher not initialized' });
 
       cursor = CURSOR;
-      const after = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      const after = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(after.status).toBe(200);
       const readsAfterLatch = cursorReads.count;
 
-      const again = await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`);
+      const again = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(again.status).toBe(200);
       expect(cursorReads.count).toBe(readsAfterLatch);
     } finally {
@@ -221,10 +257,10 @@ describe('gateway HTTP round-trip', () => {
     try {
       // A spoofer controls every entry but the last one, which the trusted proxy hop appended. Both requests must
       // therefore land in the same bucket rather than minting a fresh allowance each time.
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6, 9.9.9.9' },
       });
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '7.7.7.7, 9.9.9.9' },
       });
       expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '9.9.9.9']);
@@ -237,11 +273,11 @@ describe('gateway HTTP round-trip', () => {
     const t = await startStubbedGateway({ mode: 'gateway', cursor: CURSOR });
     try {
       // Whitespace and a trailing empty entry must not shift which entry is authoritative...
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6 ,  9.9.9.9 , ' },
       });
       // ...and an empty header falls back to the socket address, never to nothing.
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, { headers: { 'x-forwarded-for': '' } });
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, { headers: { 'x-forwarded-for': '' } });
       expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '127.0.0.1']);
     } finally {
       await t.gateway.close();
@@ -251,7 +287,7 @@ describe('gateway HTTP round-trip', () => {
   it('ignores X-Forwarded-For entirely with no trusted proxy', async () => {
     const t = await startStubbedGateway({ mode: 'all', proxyKind: 'none', cursor: CURSOR });
     try {
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6' },
       });
       expect(t.limiterCalls).toHaveLength(1);
@@ -266,18 +302,18 @@ describe('gateway HTTP round-trip', () => {
     try {
       // CloudFront sets this header itself and strips any client-supplied version, so the IP is authoritative even
       // when XFF (which now carries a two-hop chain: CloudFront then API Gateway) points at the CloudFront edge.
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: {
           'cloudfront-viewer-address': '203.0.113.7:52345',
           'x-forwarded-for': '203.0.113.7, 130.176.0.10',
         },
       });
       // IPv6 form: brackets and port must both come off.
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'cloudfront-viewer-address': '[2001:db8::1]:65535' },
       });
       // Missing header falls back to the socket peer, never to XFF.
-      await fetch(`${t.url}/${REGISTRY}/${resolveCallData()}.json`, {
+      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6' },
       });
       expect(t.limiterCalls.map(c => c.ip)).toEqual(['203.0.113.7', '2001:db8::1', '127.0.0.1']);

@@ -226,6 +226,7 @@ async function startDepositRelayer(
     l1TxUtils,
     store: state,
     registry,
+    sipaFactory: publicConfig.sipaFactory,
     sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,

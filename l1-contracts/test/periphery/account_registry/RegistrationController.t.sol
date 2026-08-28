@@ -8,9 +8,9 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Unit tests for the payment-policy split: the terms contract owns the fee token, floor, beneficiary
+/// @notice Unit tests for the payment-policy split: the controller owns the fee token, floor, beneficiary
 ///         allowlist, and signed terms and authenticates the funded SIPA; the registry's record-write only accepts the
-///         blessed terms address. The end-to-end registration behaviour lives in `Register.t.sol`.
+///         blessed controller address. The end-to-end registration behaviour lives in `Register.t.sol`.
 contract RegistrationControllerTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -28,7 +28,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
 
   // ── caller authentication ──
 
-  /// @dev The terms contract registers only for a genuine registration SIPA, so a name is never claimed (and the
+  /// @dev The controller registers only for a genuine registration SIPA, so a name is never claimed (and the
   ///      NameClaim never consumed) without a real funded deposit. A direct caller is not one.
   function test_registerRejectsNonSIPACaller() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
@@ -36,16 +36,16 @@ contract RegistrationControllerTest is RegistrationTestBase {
     registrationController.register(address(underlying), DEPOSIT, registrationData, _proofs(registrationData));
   }
 
-  /// @dev The registry's record-write is gated on the blessed terms address; nothing else may write a registration.
-  function test_writeRegistrationRejectsNonTermsCaller() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+  /// @dev The registry's record-write is gated on the blessed controller address; nothing else may write a
+  ///      registration.
+  function test_registerUserRejectsNonControllerCaller() external {
+    bytes memory recordData = _recordData(NAME_HASH, defaultOwner);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.AccountRegistry__CallerNotRegistrationController.selector, address(this))
     );
-    accountRegistry.writeRegistration(registrationData, consent, auth);
+    accountRegistry.registerUser(recordData, auth);
   }
 
   // ── fee token ──
@@ -110,7 +110,13 @@ contract RegistrationControllerTest is RegistrationTestBase {
   function test_unallowlistedBeneficiaryReverts() external {
     uint256 badId = 999; // never added
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, badId
+      NAME_HASH,
+      defaultOwner,
+      AccountRegistry.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      badId
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
 
@@ -130,7 +136,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, nameResolver, ROLLUP_VERSION, id
+      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     _sweepRegistration(

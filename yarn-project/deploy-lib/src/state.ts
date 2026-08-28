@@ -358,7 +358,11 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level AccountRegistry the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs. */
+  sipaFactory(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('sipa-factory'));
+  }
+  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
   }

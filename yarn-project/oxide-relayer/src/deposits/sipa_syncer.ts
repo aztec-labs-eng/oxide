@@ -24,6 +24,8 @@ export interface SIPASyncerDeps {
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
+  /** SIPAFactory the SIPA create2 addresses are derived against. */
+  sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   /** Configured rollup version of the SIPABroadcaster deployment; the broadcast itself does not carry it. */
   rollupVersion: bigint;
@@ -153,7 +155,7 @@ export class SIPASyncer {
     // The SIPA address commits to `intentHash`, so a swapped intent lands at a different address the payer never
     // funded. The sweep re-checks `keccak256(intentData) == intentHash`, so a wrong recompute only reverts.
     const intentHash = keccak256(intentData) as Hex;
-    const sipa = await predictSIPA(this.deps.publicClient, this.deps.registry, {
+    const sipa = await predictSIPA(this.deps.publicClient, this.deps.sipaFactory, {
       implementation,
       intentHash: Buffer32.fromString(intentHash),
       recoveryAddress,

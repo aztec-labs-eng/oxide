@@ -16,7 +16,8 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  deployAccountRegistryAndSIPAFactory,
+  SIPAFactoryAbi,
+  deployAccountRegistryStack,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployOxidePortal,
@@ -78,10 +79,11 @@ interface DeployedDepositL1 {
   token: Address;
   verifier: Address;
   registry: Address;
+  sipaFactory: Address;
   depositPool: Address;
   depositFeeStore: Address;
   portal: Address;
-  resolver: Address;
+  resolverOperator: Address;
   depositSubsidyManager: Address;
 }
 
@@ -146,6 +148,7 @@ describe('e2e_deposit_relayer_submission', () => {
           portal: l1.portal,
           rollupVersion: BigInt(rollupVersion),
           registry: l1.registry,
+          sipaFactory: l1.sipaFactory,
           sipaBroadcaster: broadcaster.address.toString(),
         });
 
@@ -159,7 +162,7 @@ describe('e2e_deposit_relayer_submission', () => {
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: statePath },
           resolverScope: 'allowlist',
-          resolverAllowlist: [EthAddress.fromString(l1.resolver)],
+          resolverAllowlist: [EthAddress.fromString(l1.resolverOperator)],
           workerId: 'e2e-deposit-relayer',
           leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
@@ -182,8 +185,8 @@ describe('e2e_deposit_relayer_submission', () => {
         const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
         const implementation = EthAddress.fromString(
           await getContract({
-            address: l1.registry,
-            abi: AccountRegistryAbi,
+            address: l1.sipaFactory,
+            abi: SIPAFactoryAbi,
             client: l1Client,
           }).read.depositSIPAImplementation(),
         );
@@ -357,6 +360,7 @@ async function writeRelayerDeploymentEnvManifest(
     portal: Address;
     rollupVersion: bigint;
     registry: Address;
+    sipaFactory: Address;
     sipaBroadcaster: string;
   },
 ): Promise<void> {
@@ -367,6 +371,7 @@ async function writeRelayerDeploymentEnvManifest(
         schemaVersion: '3',
         shared: {
           accountRegistry: args.registry,
+          sipaFactory: args.sipaFactory,
         },
         versions: {
           local: {
@@ -451,13 +456,12 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
+  // Deposit-relayer e2e: registration-by-deposit is not exercised, so no RegistrationController is deployed or
+  // blessed.
+  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryStack(
     l1Client,
     publicClient,
     verifier,
-    l1Client.account.address,
-    // Deposit-relayer e2e: registration-by-deposit is not exercised, so the 4337 factory is a placeholder (deployer
-    // address) and no RegistrationController is deployed or blessed.
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
@@ -511,13 +515,15 @@ async function deployDepositL1(
     await l1Client.writeContract({
       address: registry,
       abi: AccountRegistryAbi,
-      functionName: 'resolverSignup',
+      functionName: 'updateResolverOperator',
       args: [
         {
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          depositPool: depositPoolAddress,
+          // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
+          // relayer's scope check must agree on it.
+          oxidePortal: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,
         },
       ],
@@ -528,10 +534,11 @@ async function deployDepositL1(
     token,
     verifier,
     registry,
+    sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
-    resolver: l1Client.account.address,
+    resolverOperator: l1Client.account.address,
     depositSubsidyManager,
   };
 }
