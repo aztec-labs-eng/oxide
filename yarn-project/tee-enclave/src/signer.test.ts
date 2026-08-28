@@ -85,19 +85,6 @@ describe('LocalTeeSigner token operations', () => {
     ).rejects.toThrow(/exceeds cap/);
   });
 
-  it('rejects a deposit one base-unit over the cap', async () => {
-    const deposits = await depositFixture([TX_AMOUNT_CAP + 1n]);
-
-    await expect(
-      signer.signTokenOperation(
-        operation({
-          anchorBlockHeader: deposits.anchorBlockHeader,
-          deposits: deposits.deposits,
-        }),
-      ),
-    ).rejects.toThrow(/Deposit amount .* exceeds cap/);
-  });
-
   it('signs a created note at exactly the cap when a deposit balances it', async () => {
     const deposits = await depositFixture([TX_AMOUNT_CAP]);
     const output = await signer.signTokenOperation(

@@ -303,10 +303,6 @@ export class LocalTeeSigner implements TeeSigner {
     let amountDeposited = 0n;
 
     for (const deposit of deposits) {
-      if (deposit.amount > TX_AMOUNT_CAP) {
-        throw new Error(`Deposit amount ${deposit.amount} exceeds cap ${TX_AMOUNT_CAP}`);
-      }
-
       // For each deposit we first validate that the deposit message in the tree
       const preimage = {
         sharedSecretSalt: deposit.sharedSecretSalt,
