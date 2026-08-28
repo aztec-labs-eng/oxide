@@ -4,7 +4,7 @@ import { loadServerConfig, startServer } from './server.js';
 import { createBundlerService } from './services/bundler/index.js';
 import { DomainSignerService, loadDomainConfig } from './services/domain/index.js';
 import { createPaymasterService } from './services/paymaster/index.js';
-import type { SubService } from './subservice.js';
+import type { SubService } from './sub_service.js';
 
 const log = createLogger('oxide:account-service');
 

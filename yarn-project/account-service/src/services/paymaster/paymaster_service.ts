@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { optionalEnv, requireAddress, requireEnv, requireHex32, requireNumber } from '../../env.js';
 import { type SponsoredFields, loadPimlicoConfig } from '../../pimlico_client.js';
-import type { SubService } from '../../subservice.js';
+import type { SubService } from '../../sub_service.js';
 import { PimlicoPaymasterService } from './pimlico_paymaster_service.js';
 import { SelfPaymasterService } from './self_paymaster_service.js';
 

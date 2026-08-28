@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { requireEnv, requireHex32, requireNumber } from '../../env.js';
 import { loadPimlicoConfig } from '../../pimlico_client.js';
-import type { SubService } from '../../subservice.js';
+import type { SubService } from '../../sub_service.js';
 import { PimlicoBundlerService } from './pimlico_bundler_service.js';
 import { SelfBundlerService } from './self_bundler_service.js';
 

@@ -3,7 +3,7 @@ import { createLogger } from '@aztec/foundation/log';
 import type { NextFunction, Request, Response, Router } from 'express';
 import { ZodError } from 'zod';
 
-import { HttpError } from './errors.js';
+import { HttpError } from './http_error.js';
 
 const log = createLogger('oxide:account-service:server');
 

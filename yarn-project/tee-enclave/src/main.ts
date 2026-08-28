@@ -10,7 +10,7 @@
 // The portal context (l1Portal, chainId, l2Portal, rollupVersion) is read from env at boot.
 // In production these env vars are baked into the EIF via Dockerfile ARGs so they end up inside
 // PCR0; the protocol-wide constant secret is hardcoded in `@oxide/oxide-lib/types.ts`.
-import { NsmAttestationProvider } from './attestation.js';
+import { NsmAttestationProvider } from './nsm_attestation_provider.js';
 import { startEnclave } from './start.js';
 
 startEnclave(new NsmAttestationProvider()).catch(err => {

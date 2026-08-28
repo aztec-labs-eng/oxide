@@ -13,7 +13,7 @@ import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { DiscoveredMessage, ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
-import { WithdrawalAdaptor } from './adaptor.js';
+import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 
 // The adaptor derives its siloed tag from `getL2Portal()`, so mock portals return this and logs carry the
 // matching siloed tag as their first field.
