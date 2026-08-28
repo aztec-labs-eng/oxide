@@ -15,9 +15,8 @@ name: ci-required
 
 on:
   pull_request:
-    # labeled/unlabeled: the deployment-env-wide change guard flips on the `environment-breaking` label, so the
-    # umbrella must re-evaluate when labels change. ready_for_review: re-poll once e2e actually
-    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+    # Label changes can flip the deployment-env guard or opt a draft into CI.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -33,6 +32,11 @@ concurrency:
 jobs:
   required:
     name: ci-required
+    # Draft validation is opt-in so work-in-progress PRs consume no runner minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     # Long-enough for the slowest required check (ci-e2e's build → matrix
     # chain, 30m + 30m max) plus margin.
