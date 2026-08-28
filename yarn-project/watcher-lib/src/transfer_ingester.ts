@@ -23,6 +23,7 @@ function* l1BlockWindows(range: {
 
 export interface TransferEvent {
   token: EthAddress;
+  sender: EthAddress;
   recipient: EthAddress;
   value: bigint;
   block: bigint;
@@ -105,9 +106,12 @@ export class TransferIngester {
     logs: GetContractEventsReturnType<typeof ERC20_TRANSFER_ABI, 'Transfer'>,
   ): TransferEvent[] {
     return logs
-      .filter(l => l.transactionHash !== null && l.blockNumber !== null && l.logIndex !== null && l.args.to)
+      .filter(
+        l => l.transactionHash !== null && l.blockNumber !== null && l.logIndex !== null && l.args.from && l.args.to,
+      )
       .map(l => ({
         token,
+        sender: EthAddress.fromString(l.args.from!),
         recipient: EthAddress.fromString(l.args.to!),
         value: l.args.value ?? 0n,
         block: l.blockNumber!,

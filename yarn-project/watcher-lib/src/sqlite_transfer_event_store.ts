@@ -19,10 +19,14 @@ export interface TransferEventStore {
   insert(events: TransferEvent[]): Promise<void>;
   /** Recipients among `candidates` that ever received a transfer of one of `tokens`. */
   findRecipients(tokens: EthAddress[], candidates: EthAddress[]): Promise<EthAddress[]>;
+  findFunders(tokens: EthAddress[], sipa: EthAddress): Promise<EthAddress[]>;
   /** Purges rows at or above `block`. */
   deleteFromBlock(block: bigint): Promise<void>;
-  /** Drops rows observed before `cutoff`. Returns the number of rows dropped. */
-  pruneObservedBefore(cutoff: Date): Promise<number>;
+  /**
+   * Drops rows observed before `cutoff`, except rows whose recipient is in `keepRecipients`: their funder evidence
+   * must outlive the retention window. Returns the number of rows dropped.
+   */
+  pruneObservedBefore(cutoff: Date, keepRecipients?: EthAddress[]): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -31,6 +35,8 @@ export interface TransferEventStore {
  * per candidate, so a large candidate set is chunked.
  */
 export const MAX_CANDIDATES_PER_QUERY = 500;
+
+const SCHEMA_VERSION = 2;
 
 /** SQLite implementation of {@link TransferEventStore}. */
 export class SqliteTransferEventStore implements TransferEventStore {
@@ -49,13 +55,17 @@ export class SqliteTransferEventStore implements TransferEventStore {
   }
 
   private async migrate(): Promise<void> {
+    await this.db.exec('PRAGMA journal_mode = WAL');
+    const stored = await this.db.get<{ user_version: number }>('PRAGMA user_version');
+    if (stored?.user_version !== SCHEMA_VERSION) {
+      await this.db.exec('DROP TABLE IF EXISTS l1_transfer_events');
+    }
     await this.db.exec(`
-      PRAGMA journal_mode = WAL;
-
       CREATE TABLE IF NOT EXISTS l1_transfer_events (
         tx_hash TEXT NOT NULL,
         log_index INTEGER NOT NULL,
         token TEXT NOT NULL,
+        sender TEXT NOT NULL,
         recipient TEXT NOT NULL,
         value TEXT NOT NULL,
         block_number TEXT NOT NULL,
@@ -68,6 +78,8 @@ export class SqliteTransferEventStore implements TransferEventStore {
 
       CREATE INDEX IF NOT EXISTS l1_transfer_events_block_idx
         ON l1_transfer_events(block_number);
+
+      PRAGMA user_version = ${SCHEMA_VERSION};
     `);
   }
 
@@ -84,14 +96,15 @@ export class SqliteTransferEventStore implements TransferEventStore {
         await this.db.run(
           `
             INSERT INTO l1_transfer_events
-              (tx_hash, log_index, token, recipient, value, block_number, observed_at)
+              (tx_hash, log_index, token, sender, recipient, value, block_number, observed_at)
             VALUES
-              (?, ?, ?, ?, ?, ?, ?)
+              (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(tx_hash, log_index) DO NOTHING
           `,
           event.txHash.toLowerCase(),
           event.logIndex,
           event.token.toString(),
+          event.sender.toString(),
           event.recipient.toString(),
           event.value.toString(),
           event.block.toString(),
@@ -122,6 +135,7 @@ export class SqliteTransferEventStore implements TransferEventStore {
           SELECT DISTINCT recipient
           FROM l1_transfer_events
           WHERE token IN (${tokenPlaceholders}) AND recipient IN (${candidatePlaceholders})
+            AND value <> '0'
         `,
         ...tokenStrings,
         ...chunk.map(c => c.toString()),
@@ -131,6 +145,23 @@ export class SqliteTransferEventStore implements TransferEventStore {
     return [...matched].map(r => EthAddress.fromString(r));
   }
 
+  async findFunders(tokens: EthAddress[], sipa: EthAddress): Promise<EthAddress[]> {
+    if (tokens.length === 0) {
+      return [];
+    }
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT DISTINCT sender
+        FROM l1_transfer_events
+        WHERE token IN (${tokens.map(() => '?').join(', ')}) AND recipient = ?
+          AND value <> '0'
+      `,
+      ...tokens.map(t => t.toString()),
+      sipa.toString(),
+    );
+    return rows.map(row => EthAddress.fromString(String(row.sender)));
+  }
+
   async deleteFromBlock(block: bigint): Promise<void> {
     await this.db.run(
       'DELETE FROM l1_transfer_events WHERE CAST(block_number AS INTEGER) >= CAST(? AS INTEGER)',
@@ -138,8 +169,16 @@ export class SqliteTransferEventStore implements TransferEventStore {
     );
   }
 
-  async pruneObservedBefore(cutoff: Date): Promise<number> {
-    const result = await this.db.run('DELETE FROM l1_transfer_events WHERE observed_at < ?', cutoff.toISOString());
+  // `keepRecipients` binds one parameter per address and stays far below the 32766-parameter cap: it is the set of
+  // resolutions between FUNDED and finalization, not a full candidate list, so no chunking is needed.
+  async pruneObservedBefore(cutoff: Date, keepRecipients: EthAddress[] = []): Promise<number> {
+    const keepClause =
+      keepRecipients.length > 0 ? ` AND recipient NOT IN (${keepRecipients.map(() => '?').join(', ')})` : '';
+    const result = await this.db.run(
+      `DELETE FROM l1_transfer_events WHERE observed_at < ?${keepClause}`,
+      cutoff.toISOString(),
+      ...keepRecipients.map(r => r.toString()),
+    );
     return result.changes ?? 0;
   }
 

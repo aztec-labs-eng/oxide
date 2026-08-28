@@ -339,6 +339,16 @@ export const RESOLVER_FEE_JUICE_BALANCE = defineMetric({
   optionalAttributes: [],
 });
 
+export const RESOLVER_SDN_LIST_AGE = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.sdn_list.age',
+  description: 'Age of the OFAC SDN list the watcher screens SIPA funders against, since its last successful download.',
+  unit: 's',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -380,6 +390,7 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_RESOLUTIONS,
   RESOLVER_SIPA_EXPIRED,
   RESOLVER_FEE_JUICE_BALANCE,
+  RESOLVER_SDN_LIST_AGE,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 

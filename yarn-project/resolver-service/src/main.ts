@@ -27,7 +27,7 @@ async function start(): Promise<Stoppable> {
   }
   const { ResolverService } = await import('./resolver_service.js');
   const service = await ResolverService.create(config, telemetry);
-  service.start();
+  await service.start();
   return service;
 }
 

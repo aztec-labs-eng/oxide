@@ -114,7 +114,7 @@ export const RESOLVER_OUTCOME = defineAttribute({
     'invalid_request',
     'rate_limited',
     'limiter_unavailable',
-    'watcher_uninitialized',
+    'watcher_unavailable',
     'unknown_name',
     'nonce_exhausted',
     'proof_error',
@@ -126,9 +126,10 @@ export const RESOLVER_OUTCOME = defineAttribute({
 
 export const RESOLVER_BROADCAST_OUTCOME = defineAttribute({
   name: 'oxide.resolver.broadcast_outcome',
-  description: 'Outcome of one SIPA broadcast attempt on L2.',
+  description:
+    'Outcome of one attempt to process a funded SIPA: a broadcast on L2, a sanctions block, or a screen that cannot complete.',
   valueType: 'string',
-  allowedValues: ['sent', 'failed', 'dropped'] as const,
+  allowedValues: ['sent', 'failed', 'dropped', 'blocked', 'unscreenable'] as const,
   privacy: 'A fixed operational enum; SIPA addresses and tx hashes are excluded.',
 });
 
@@ -136,7 +137,7 @@ export const RESOLVER_SIPA_STATE = defineAttribute({
   name: 'oxide.resolver.sipa_state',
   description: 'Lifecycle state of a resolution in the resolver store.',
   valueType: 'string',
-  allowedValues: ['unfunded', 'funded', 'broadcasted'] as const,
+  allowedValues: ['unfunded', 'funded', 'broadcasted', 'blocked'] as const,
   privacy: 'A fixed state enum; resolution identifiers are excluded.',
 });
 

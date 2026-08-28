@@ -35,8 +35,9 @@ import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration } from './registry_reads.js';
-import type { ResolverStore } from './resolver_store.js';
+import { type ResolverStore, isWatcherReady } from './resolver_store.js';
 import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
+import { sendJson } from './send_json.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
@@ -51,17 +52,13 @@ export type GatewayDeps = {
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
   /**
-   * Latches true once the watcher's scan cursor has been observed; the cursor row is only ever upserted, so a warm
-   * instance never needs to re-check.
-   */
-  cursorSeen: boolean;
-  /**
    * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
    * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
    * the life of the instance. Misses re-check the chain (and sit behind the rate limiter, so unknown-sender spam
    * cannot farm RPC calls).
    */
   knownSenders: Set<string>;
+  now: () => Date;
   telemetry?: ResolverTelemetry;
   /**
    * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
@@ -108,8 +105,8 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
     if (err.message === 'rate limiter unavailable') {
       return 'limiter_unavailable';
     }
-    if (err.message === 'watcher not initialized') {
-      return 'watcher_uninitialized';
+    if (err.message === 'watcher unavailable') {
+      return 'watcher_unavailable';
     }
     if (err.status < 500) {
       return 'invalid_request';
@@ -307,14 +304,6 @@ export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex;
   throw new GatewayError(405, 'method not allowed');
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const buf = Buffer.from(JSON.stringify(body), 'utf8');
-  res.statusCode = status;
-  res.setHeader('content-type', 'application/json');
-  res.setHeader('content-length', String(buf.length));
-  res.end(buf);
-}
-
 /** Spends one rate-limit token. Limiter errors are 503, not 429 — no limit was exceeded, the check was unavailable. */
 async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Promise<void> {
   let allowed: boolean;
@@ -362,19 +351,11 @@ async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promi
   deps.knownSenders.add(key);
 }
 
-/**
- * Refuses to hand out SIPAs until the watcher has seeded its scan cursor — a resolution predating the cursor could
- * receive a deposit nothing ever scans for. Checked per request rather than at init or /health, so instances come up
- * healthy during a cutover and start resolving the moment the cursor appears.
- */
-async function checkWatcherInitialized(deps: GatewayDeps): Promise<void> {
-  if (deps.cursorSeen) {
-    return;
+async function checkWatcherReady(deps: GatewayDeps): Promise<void> {
+  const heartbeat = await deps.store.getWatcherHeartbeat();
+  if (!isWatcherReady(heartbeat, deps.config.pollIntervalMs, deps.now())) {
+    throw new GatewayError(503, 'watcher unavailable');
   }
-  if ((await deps.store.getLastScannedBlock()) === undefined) {
-    throw new GatewayError(503, 'watcher not initialized');
-  }
-  deps.cursorSeen = true;
 }
 
 async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -392,7 +373,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
     await checkSender(deps, sender, nameHash);
-    await checkWatcherInitialized(deps);
+    await checkWatcherReady(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;
     body = { data: response };
@@ -425,7 +406,7 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'cursorSeen' | 'telemetry' | 'flushAfterEachRequest'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
@@ -437,8 +418,8 @@ export async function startGateway(
     rateLimiter,
     log,
     resolve: computeResolveResponse,
-    cursorSeen: false,
     knownSenders: new Set<string>(),
+    now: () => new Date(),
     // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
     flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,

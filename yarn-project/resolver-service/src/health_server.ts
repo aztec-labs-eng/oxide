@@ -2,6 +2,8 @@ import { createLogger } from '@aztec/foundation/log';
 
 import { type Server, createServer } from 'node:http';
 
+import { sendJson } from './send_json.js';
+
 export type RunningHealthServer = {
   server: Server;
   port: number;
@@ -9,15 +11,29 @@ export type RunningHealthServer = {
 };
 
 /** `/health`-only listener for watcher mode, which runs no gateway but is health-gated by the host staging. */
-export async function startHealthServer(host: string, port: number): Promise<RunningHealthServer> {
+export async function startHealthServer(
+  host: string,
+  port: number,
+  isReady: () => Promise<boolean>,
+): Promise<RunningHealthServer> {
   const log = createLogger('oxide:resolver:health');
   const server = createServer((req, res) => {
-    const status = req.method === 'GET' && req.url === '/health' ? 200 : 404;
-    const body = Buffer.from(JSON.stringify(status === 200 ? { status: 'ok' } : { message: 'not found' }), 'utf8');
-    res.statusCode = status;
-    res.setHeader('content-type', 'application/json');
-    res.setHeader('content-length', String(body.length));
-    res.end(body);
+    void (async () => {
+      if (req.method !== 'GET' || req.url !== '/health') {
+        sendJson(res, 404, { message: 'not found' });
+        return;
+      }
+      if (await isReady()) {
+        sendJson(res, 200, { status: 'ok' });
+        return;
+      }
+      sendJson(res, 503, { status: 'unavailable' });
+    })().catch(err => {
+      log.error(`health check failed: ${(err as Error).message}`);
+      if (!res.headersSent) {
+        sendJson(res, 503, { status: 'unavailable' });
+      }
+    });
   });
 
   await new Promise<void>((resolve, reject) => {

@@ -5,12 +5,12 @@ import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
+import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import type { PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
-import { EXPIRATION_TIME_DAYS } from './resolver_store.js';
 import type { ResolverStore } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
@@ -21,6 +21,8 @@ const RECONCILE_EVERY_N_POLLS = 10;
 /** Prune nonce/expired records ~once a day (assuming the default ~12s poll interval). */
 const PRUNE_EVERY_N_POLLS = 7200;
 
+const TRANSFER_RETENTION_DAYS = 7;
+
 export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
@@ -30,6 +32,8 @@ export type WatcherDeps = {
   transferIngester: TransferIngester;
   /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
   getTxStatus: (txHash: TxHash) => Promise<TxStatus>;
+  sipaScreener: SipaScreener;
+  now?: () => Date;
   telemetry?: ResolverTelemetry;
   log: ReturnType<typeof createLogger>;
 };
@@ -88,6 +92,8 @@ export class SIPAWatcher {
       }
     }
 
+    await store.setWatcherHeartbeat(this.deps.now?.() ?? new Date());
+
     // `#reconcileBroadcast` checks if broadcast txs dropped and reverts resolution state back to FUNDED if so. Hence
     // calling it before #broadcastFunded lets those reverts re-submit in the same poll instead of the next one.
     if (this.pollCount % RECONCILE_EVERY_N_POLLS === 0) {
@@ -126,33 +132,58 @@ export class SIPAWatcher {
     const nonces = await store.pruneNonces(currentDay);
     const resolutions = await store.pruneExpired(currentDay);
     this.deps.telemetry?.sipasExpired(resolutions);
-    const transferCutoff = new Date(Date.now() - EXPIRATION_TIME_DAYS * 24 * 60 * 60 * 1000);
-    const transfers = await transferStore.pruneObservedBefore(transferCutoff);
+    const transferCutoff = new Date(Date.now() - TRANSFER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    // Funder rows of resolutions that can still broadcast survive the cutoff: the screen reads them on every
+    // attempt, and a resolution can stay FUNDED for longer than the retention window.
+    const screened = [...(await store.getFundedResolutions()), ...(await store.getBroadcastedResolutions())];
+    const transfers = await transferStore.pruneObservedBefore(
+      transferCutoff,
+      screened.map(r => r.sipa),
+    );
     if (nonces > 0 || resolutions > 0 || transfers > 0) {
       log.info(`pruned ${nonces} nonce counters, ${resolutions} resolutions, and ${transfers} ingested transfers`);
     }
   }
 
-  /** Broadcasts every funded-but-unbroadcast SIPA to L2; failures wait for the next poll to retry. */
+  /**
+   * Broadcasts every funded-but-unbroadcast SIPA to L2 unless a sanctioned address funded it or is its recovery
+   * address, in which case the resolution is blocked. Failures, screening included, wait for the next poll to retry.
+   */
   async #broadcastFunded(): Promise<void> {
-    const { store, broadcaster, log } = this.deps;
+    const { store, broadcaster, sipaScreener, telemetry, log } = this.deps;
     // TODO(benesjan): Shall we try to `BatchCall` these?
     for (const record of await store.getFundedResolutions()) {
       try {
+        if (await sipaScreener.isSanctioned(record)) {
+          await store.blockResolution(record.sipa);
+          telemetry?.broadcastOutcome('blocked');
+          log.warn(`sipa ${record.sipa} was funded by or recovers to a sanctioned address, resolution blocked`);
+          continue;
+        }
         const broadcastTxHash = await broadcaster.broadcast(record);
         await store.flipToBroadcasted(record.sipa, broadcastTxHash);
-        this.deps.telemetry?.broadcastOutcome('sent');
+        telemetry?.broadcastOutcome('sent');
       } catch (err) {
-        this.deps.telemetry?.broadcastOutcome('failed');
-        log.error(`broadcast failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+        // An unscreenable SIPA means the index has no funder for it: an operator must refill the index (see the
+        // README), so it gets its own outcome for an alarm rather than blending into transient failures.
+        if (err instanceof UnscreenableSipaError) {
+          telemetry?.broadcastOutcome('unscreenable');
+          log.error(`${err.message}; will retry every poll until the index holds its funders`);
+        } else {
+          telemetry?.broadcastOutcome('failed');
+          log.error(`processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+        }
       }
     }
   }
 
-  start(): void {
+  async start(): Promise<void> {
     if (this.runner) {
       return;
     }
+    // Sets the watcher heartbeat in shared storage so gateways can satisfy requests
+    // immediately after `start` rather than after pollIntervalMs
+    await this.pollOnce();
     this.deps.telemetry?.watcherStarted();
     this.runner = new RunningPromise(() => this.pollOnce(), this.deps.log, this.deps.config.pollIntervalMs);
     this.runner.start();
