@@ -1,10 +1,7 @@
-// SIPA v2 resolution-index allocation: the mapping from a durable per-(node, day) counter to the public nonce.
-// Sequential nonces would publish how many payments a name has received and let an observer walk that name's address
-// set, so the counter is encrypted with FF1 (ff1.ts) under a per-day key and a per-node tweak. FF1 is a permutation,
-// so the million counters of a day produce a million distinct nonces with no collision retries and no used-nonce table.
-//
-// This module is the crypto primitive alone. The durable counter row, its `dayKeyId` check and the day-transition
-// policy belong to the resolver's store.
+// SIPA v2 resolution-index allocation
+// Provides a mapping [0; MAX_NONCE) <-> [0; MAX_NONCE)
+// Used to transform local Resolver's counter to public Nonce, 
+// which will be used in proof
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { hkdf } from '@noble/hashes/hkdf.js';
@@ -13,11 +10,9 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { address20, ascii, fixed, node32, u32, u256 } from './encodings.js';
 import { ff1Encrypt } from './ff1.js';
 
-/** The FF1 radix and numeral count of the nonce domain, which is exactly `[0, MAX_NONCE)`. */
 export const NONCE_RADIX = 10;
 export const NONCE_DIGITS = 6;
 
-/** `K_day` is an AES-128 key, so HKDF is asked for exactly 16 bytes. */
 export const DAY_KEY_BYTES = 16;
 
 if (NONCE_RADIX ** NONCE_DIGITS !== MAX_NONCE) {

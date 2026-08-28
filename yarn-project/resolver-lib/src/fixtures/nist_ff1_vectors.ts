@@ -1,10 +1,7 @@
-// The nine published FF1 samples from NIST's "Cryptographic Standards and Guidelines" examples page, the normative
-// conformance set for SP 800-38G FF1. They cover AES-128, AES-192 and AES-256 over radix 10 and radix 36, with empty,
-// 10-byte and 11-byte tweaks. See https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values.
+// FF1 test samples from NIST
+// https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/FF1samples.pdf
 export type NistFf1Vector = {
-  /** The sample number in the published document. */
   sample: number;
-  /** The numeral alphabet; a character's index in it is its numeral value. */
   alphabet: string;
   radix: number;
   key: string;

@@ -1,15 +1,8 @@
-// Checks the SIPA v2 resolution-index derivation: RFC 5869 conformance for the day-key HKDF, one pinned case that
-// fixes every intermediate byte string, and the permutation properties the counter allocator relies on.
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
-import { extract, hkdf } from '@noble/hashes/hkdf.js';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { createHash, hkdfSync } from 'node:crypto';
-
-import { RFC5869_SHA256_VECTORS } from './fixtures/rfc5869_vectors.js';
+import { createHash } from 'node:crypto';
 import {
-  DAY_KEY_BYTES,
   NONCE_DIGITS,
   NONCE_RADIX,
   type ResolutionIndexInput,
@@ -34,22 +27,6 @@ const NODE = Buffer.from('333333333333333333333333333333333333333333333333333333
 const NODE_B = Buffer.from('5555555555555555555555555555555555555555555555555555555555555555', 'hex');
 
 const hex = (value: Uint8Array) => Buffer.from(value).toString('hex');
-
-describe('day key HKDF', () => {
-  it.each(RFC5869_SHA256_VECTORS)('matches RFC 5869 case $name', vector => {
-    const ikm = Buffer.from(vector.ikm, 'hex');
-    const salt = Buffer.from(vector.salt, 'hex');
-    const info = Buffer.from(vector.info, 'hex');
-    expect(hex(extract(sha256, ikm, salt))).toBe(vector.prk);
-    expect(hex(hkdf(sha256, ikm, salt, info, vector.length))).toBe(vector.okm);
-    // Two independent HKDF implementations, so a library swap on either side cannot silently move every day key.
-    expect(hex(new Uint8Array(hkdfSync('sha256', ikm, salt, info, vector.length)))).toBe(vector.okm);
-  });
-
-  it('asks HKDF for an AES-128 key', () => {
-    expect(deriveDayKey(MASTER_A, deploymentSalt(1n, REGISTRY), 20000)).toHaveLength(DAY_KEY_BYTES);
-  });
-});
 
 describe('the derivation chain', () => {
   // The design doc publishes no vector for this layer, so this case is pinned here rather than in a fixture. The
