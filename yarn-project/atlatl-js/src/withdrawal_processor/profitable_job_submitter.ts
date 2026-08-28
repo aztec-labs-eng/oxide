@@ -4,10 +4,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
-import { encodeFunctionData, getContract, maxUint256 } from 'viem';
+import { getContract, maxUint256 } from 'viem';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalPolicy, omitUndefined } from './types.js';
@@ -17,7 +16,6 @@ export interface ProfitableJobSubmitterOptions {
   portals: PortalConfig[];
   store: WithdrawalJobStore;
   outbox: OutboxContract;
-  pool: PoolContract;
   operationExecutor: EthAddress;
   client: ViemClient;
   senderAddress: EthAddress;
@@ -163,12 +161,7 @@ export class ProfitableJobSubmitter {
     const portalFailedJobs: ProvenWithdrawalJob[] = [];
 
     for (const job of eligible) {
-      const relayData = encodeFunctionData({
-        abi: PoolAbi,
-        functionName: 'relayExit',
-        args: [job.processData],
-      });
-      const args = [this.options.pool.address.toString(), relayData, context.token.toString(), 0n] as const;
+      const args = [context.l1Portal.toString(), job.portalCalldata, context.token.toString(), 0n] as const;
       let reward: bigint;
       try {
         const result = await executor.simulate.execute(args, {

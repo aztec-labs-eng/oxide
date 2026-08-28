@@ -136,10 +136,6 @@ export class OxidePortalContract {
     return EthAddress.fromString(await this.portal.read.owner());
   }
   @memoize
-  async getPool(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.POOL());
-  }
-  @memoize
   async getUnderlying(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.UNDERLYING());
   }

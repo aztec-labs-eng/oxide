@@ -32,11 +32,9 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   OxidePortalContract,
-  PoolContract,
   deployAccountRegistryStack,
   deployContract,
   deployFirstProverProofSubmitter,
-  deployPool,
 } from '@oxide/l1-contracts';
 
 import path from 'node:path';
@@ -59,7 +57,7 @@ export type SequencerMode =
   | 'pipelined'
   /**
    * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
-   * Pool so every proof records first-prover status.
+   * Portal so every proof records first-prover status.
    */
   | 'prover';
 
@@ -193,24 +191,6 @@ export class RollupSetup {
       l1Client.account.address,
     );
     return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
-  }
-
-  private static async deployPoolFor(ctx: EndToEndContext, token: EthAddress): Promise<PoolContract> {
-    const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const address = await deployPool(
-      l1Client,
-      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
-      token,
-      EthAddress.fromString(l1Client.account.address),
-    );
-    return new PoolContract(l1Client, address);
-  }
-
-  /**
-   * Deploy a fresh Pool for one underlying token.
-   */
-  deployPool(token: EthAddress): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, token);
   }
 
   /**

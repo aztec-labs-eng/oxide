@@ -258,14 +258,13 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
-  function test_GivenPoolDispatchesRefundFrozenNotes_WhenProcessWithdrawalIsCalled()
+  function test_GivenRefundFrozenNotes_WhenCalledDirectly()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-dispatch-frozen-notes")
     givenPortalIsFrozen
   {
-    // it should route the operation through the Pool dispatcher and return a context anchored
-    // to the freeze snapshot with a zero processor tip
+    // it should refund the recipient against the frozen snapshot
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
@@ -276,40 +275,32 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundFrozenNotes.selector,
-      abi.encode(
-        IOxidePortal.RefundFrozenNotesArgs({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          nullifiers: nullifiers,
-          proof: proof,
-          teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.RefundFrozenNotesArgs memory args = IOxidePortal.RefundFrozenNotesArgs({
+      recipient: p.recipient,
+      amount: p.amount,
+      processorTip: p.processorTip,
+      nullifiers: nullifiers,
+      proof: proof,
+      teeSignature: sig
+    });
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, p.amount);
 
-    vm.prank(address(pool));
-    uint256 processorTip = portal.processWithdrawal(processData);
-
-    assertEq(processorTip, 0);
+    portal.refundFrozenNotes(args);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(nullifiers[0]));
     assertTrue(portal.$isRefundNullifierSpent(nullifiers[1]));
   }
 
-  function test_GivenPoolDispatchesTippedRefundFrozenNotes_ThenRecipientReceivesNetOfTip()
+  function test_GivenTippedRefundFrozenNotes_WhenCalledDirectly_ThenCallerReceivesTip()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-dispatch-frozen-notes-tipped")
     givenPortalIsFrozen
   {
-    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
+    // it should release `amount - processorTip` to the recipient and pay the caller
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 5 ether;
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
@@ -319,34 +310,29 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    uint256 portalBalanceBefore = underlying.balanceOf(address(portal));
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundFrozenNotes.selector,
-      abi.encode(
-        IOxidePortal.RefundFrozenNotesArgs({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          nullifiers: nullifiers,
-          proof: proof,
-          teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.RefundFrozenNotesArgs memory args = IOxidePortal.RefundFrozenNotesArgs({
+      recipient: p.recipient,
+      amount: p.amount,
+      processorTip: p.processorTip,
+      nullifiers: nullifiers,
+      proof: proof,
+      teeSignature: sig
+    });
 
     uint256 expectedRecipientAmount = p.amount - p.processorTip;
     vm.expectEmit(true, true, true, true, address(portal));
+    emit TipReleased(address(this), p.processorTip);
+    vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
-    vm.prank(address(pool));
-    uint256 processorTip = portal.processWithdrawal(processData);
+    uint256 callerBalanceBefore = underlying.balanceOf(address(this));
+    portal.refundFrozenNotes(args);
 
-    assertEq(processorTip, p.processorTip);
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    // The tip stays in the portal's escrow for the Pool to drain via `release`.
-    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(address(portal)), 0);
   }
 
   function _defaultFrozenNotesRefundNullifiers() internal pure returns (bytes32[] memory nullifiers) {

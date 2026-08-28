@@ -32,17 +32,6 @@ library Errors {
   // ── OxideAccountFactory ──
   error OxideAccountFactory__InvalidBootstrapOwner();
 
-  // ── Pool ──
-  error Pool__InvalidToken();
-  error Pool__InvalidPortal();
-  error Pool__PortalAlreadyBound();
-  error Pool__WrongRewardPool();
-  error Pool__WrongToken();
-  error Pool__WrongRollup();
-  error Pool__WrongOutbox();
-  error Pool__WrongRollupVersion();
-  error Pool__PortalNotRegistered();
-
   // ── DepositGateway ──
   error DepositGateway__InvalidPortal();
   error DepositGateway__MissingAccountRegistry();

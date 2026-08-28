@@ -9,7 +9,6 @@ import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -18,7 +17,6 @@ import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -111,7 +109,6 @@ contract DeployOxide is Script {
   struct Deployment {
     address portal;
     address plainWithdrawalExecutor;
-    address pool;
     address depositGateway;
     address usdcToDaiAdapter;
     address usdtToDaiAdapter;
@@ -131,8 +128,6 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.token, i.owner);
-    d.pool = address(poolContract);
     d.operationExecutor = address(new OperationExecutor());
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
     d.frozenDeposit = address(new FrozenDepositRefundVerifier());
@@ -142,7 +137,6 @@ contract DeployOxide is Script {
     d.portal = address(
       new OxidePortal(
         i.owner,
-        d.pool,
         OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
         i.certManager,
         i.nitroValidator,
@@ -181,15 +175,10 @@ contract DeployOxide is Script {
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
 
-    poolContract.bindPortal(ITippedPortal(d.portal));
-    // We currently only support one portal, so we can renounce ownership after setting it up.
-    poolContract.renounceOwnership();
-
     vm.stopBroadcast();
 
     console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
     console.log("  owner                          ", i.postDeployOwner);
-    console.log("Pool                             ", d.pool);
     console.log("DepositGateway                   ", d.depositGateway);
     console.log("USDC to DAI adapter              ", d.usdcToDaiAdapter);
     console.log("USDT to DAI adapter              ", d.usdtToDaiAdapter);
@@ -237,7 +226,6 @@ contract DeployOxide is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
-    vm.serializeAddress(obj, "pool", d.pool);
     vm.serializeAddress(obj, "depositGateway", d.depositGateway);
     vm.serializeAddress(obj, "usdcToDaiAdapter", d.usdcToDaiAdapter);
     vm.serializeAddress(obj, "usdtToDaiAdapter", d.usdtToDaiAdapter);

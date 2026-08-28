@@ -30,7 +30,6 @@ export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNi
 export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
-export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { DepositGatewayAbi, DepositGatewayBytecode } from './abis/DepositGateway.js';
 export { Curve3PoolSwapAdapterAbi, Curve3PoolSwapAdapterBytecode } from './abis/Curve3PoolSwapAdapter.js';
 export { IWithdrawalExecutorAbi } from './abis/IWithdrawalExecutor.js';

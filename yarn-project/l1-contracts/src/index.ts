@@ -15,8 +15,6 @@ export {
   TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
-  PoolAbi,
-  PoolBytecode,
   DepositGatewayAbi,
   DepositGatewayBytecode,
   Curve3PoolSwapAdapterAbi,
@@ -48,7 +46,6 @@ export {
   deployUnprocessedDepositRefundVerifier,
   deployDepositFeeStore,
   deployNitroValidator,
-  deployPool,
   deployDepositGateway,
   deployPlainWithdrawalExecutor,
   deployFirstProverProofSubmitter,
@@ -68,7 +65,6 @@ export {
   type TEEKeys,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { PoolContract } from './pool.js';
 export { DepositGatewayContract } from './deposit_gateway.js';
 export { Curve3PoolSwapAdapterContract } from './curve3_pool_swap_adapter.js';
 export { PlainWithdrawalExecutorContract } from './plain_withdrawal_executor.js';

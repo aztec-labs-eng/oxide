@@ -16,7 +16,6 @@ library Errors {
   error OxidePortal__ZeroL2Portal();
   error OxidePortal__ZeroRecipientCommitment();
   error OxidePortal__AmountNotAboveFpcFundingCut();
-  error OxidePortal__ZeroReleaseTarget();
   error OxidePortal__WithdrawalAlreadyClaimed();
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error OxidePortal__UnregisteredTEE();
@@ -37,10 +36,6 @@ library Errors {
   error OxidePortal__InvalidFrozenNotesRefundProof();
   error OxidePortal__InvalidFrozenDepositRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
-  error OxidePortal__NotPool();
-  error OxidePortal__DirectCallTipped();
-  error OxidePortal__PoolMustUseDispatch();
-  error OxidePortal__UnsupportedOperation(bytes4 selector);
   error OxidePortal__InvalidProver();
   error OxidePortal__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error OxidePortal__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
@@ -72,7 +67,4 @@ library Errors {
   error TEERegistration__UnapprovedTEEPcr0(bytes32 pcr0Hash);
   error TEERegistration__StaleTEEAttestation();
   error TEERegistration__InvalidTEERegistrationUserData();
-
-  // ── Decoder ──
-  error Decoder__ProcessDataTooShort();
 }

@@ -95,7 +95,12 @@ describe('SqliteWithdrawalJobStore', () => {
     const [provenSeed, failedSeed] = await store.getJobs();
     // Promote one to proven (build artifacts are not persisted) and tombstone the other.
     await store.updateJobs([
-      { ...provenSeed, status: 'proven', processData: '0xdead', message: { ...provenSeed.message, leafId: 1n } } as any,
+      {
+        ...provenSeed,
+        status: 'proven',
+        portalCalldata: '0xdead',
+        message: { ...provenSeed.message, leafId: 1n },
+      } as any,
       { ...failedSeed, status: 'failed', failureReason: 'non-compliant' } as WithdrawalJob,
     ]);
     await db.close();
@@ -107,7 +112,7 @@ describe('SqliteWithdrawalJobStore', () => {
     const failed = jobs.find(j => j.id === failedSeed.id)!;
     expect(proven.status).toBe('discovered');
     // The build artifact did not survive.
-    expect((proven as any).processData).toBeUndefined();
+    expect((proven as any).portalCalldata).toBeUndefined();
     expect(failed.status).toBe('failed');
     expect((failed as any).failureReason).toBe('non-compliant');
     await db2.close();

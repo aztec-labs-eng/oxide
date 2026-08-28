@@ -9,8 +9,6 @@ import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {Pool} from "@periphery/Pool.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -19,7 +17,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {OxidePortalBase} from "../core/OxidePortalBase.t.sol";
 
 /// Runs the deploy script's entrypoints against the mock Aztec fixtures, pinning the env-var
-/// wiring, the token gate, the deposit config, and the portal registration the Pool renounce closes.
+/// wiring, the token gate, and the deposit config.
 contract DeployOxideTest is OxidePortalBase {
   /// Env wiring and rollup fixtures every `run()` needs. Returns the fee asset the FPCFunder binds to.
   function _prepareRun() internal returns (TestERC20 feeAsset) {
@@ -90,18 +88,6 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(manager.owner(), postDeployOwner);
     (uint128 approximateMinProfit,,) = manager.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18); // configured before the handover
-  }
-
-  /// The Portal must be bound before the script gives up the Pool ownership that binding needs.
-  function test_runBindsPortalThenRenouncesPoolOwnership() public {
-    _prepareRun();
-
-    DeployOxide.Deployment memory d = new DeployOxide().run();
-
-    Pool pool = Pool(d.pool);
-    assertEq(address(pool.$portal()), d.portal);
-    assertEq(address(pool.TOKEN()), address(underlying));
-    assertEq(pool.owner(), address(0));
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {

@@ -23,10 +23,10 @@ export interface DecodedMessage {
 /** Withdrawal processing does not use a subsidy manager. */
 export type WithdrawalPortalContext = Omit<PortalContext, 'subsidyManager'>;
 
-export type BuildProcessDataResult =
+export type BuildPortalCalldataResult =
   | {
       status: 'success';
-      processData: Hex;
+      portalCalldata: Hex;
     }
   | {
       status: 'error';
@@ -39,11 +39,11 @@ export type BuildProcessDataResult =
 
 export interface PortalAdaptor {
   decodeMessages(tx: ObservedTx, portal: WithdrawalPortalContext): DecodedMessage[];
-  buildProcessData(
+  buildPortalCalldata(
     tx: TxRef,
     message: DiscoveredMessage,
     portal: WithdrawalPortalContext,
-  ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
+  ): BuildPortalCalldataResult | Promise<BuildPortalCalldataResult>;
 }
 
 export interface WithdrawalPolicy {
@@ -96,11 +96,11 @@ interface WithdrawalJobBase {
 // optional fields? This is type system torture.
 export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'discovered'; message: DiscoveredMessage })
-  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; portalCalldata: Hex })
+  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; portalCalldata: Hex })
+  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; portalCalldata: Hex })
   // Parked by operator policy (tip below the configured minimum). Terminal for this process. A restart re-screens them.
-  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; portalCalldata: Hex })
   | (WithdrawalJobBase & {
       status: 'failed';
       message: DiscoveredMessage;

@@ -90,7 +90,7 @@ const makePortalContext = async (): Promise<WithdrawalPortalContext> => ({
   token: EthAddress.random(),
 });
 
-describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
+describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
   it('routes a pre-freeze withdrawal to the withdraw path, deferring until the archive reference block exists', async () => {
     const portal = {
       isFrozen: () => Promise.resolve(false),
@@ -103,7 +103,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
-    const result = await adaptor.buildProcessData(txRef(1, 3), message(), await makePortalContext());
+    const result = await adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
 
     expect(result.status).toBe('retry');
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(3));
@@ -125,7 +125,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
     // Freeze epoch (2), checkpoint 3 at or before the freeze checkpoint (5): within the boundary.
-    const result = await adaptor.buildProcessData(txRef(2, 3), message(), await makePortalContext());
+    const result = await adaptor.buildPortalCalldata(txRef(2, 3), message(), await makePortalContext());
 
     expect(result.status).toBe('retry');
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(3));
@@ -134,7 +134,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
 
   it('cuts off a withdrawal past the freeze boundary, re-derived on each call', async () => {
     // The processor discovers the withdrawal while the portal is live and builds it as an ordinary withdraw. When
-    // its settlement reverts on the now-frozen portal the job is rebuilt, and this second `buildProcessData` must
+    // its settlement reverts on the frozen portal. The job is rebuilt. This second `buildPortalCalldata` must
     // re-check the freeze boundary and drop the burn now past it.
     let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
     const portal = {
@@ -152,7 +152,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
 
     const tx = txRef(2, 5);
 
-    const live = await adaptor.buildProcessData(tx, message(), await makePortalContext());
+    const live = await adaptor.buildPortalCalldata(tx, message(), await makePortalContext());
     expect(live.status).toBe('retry');
     expect(rollup.archiveAt).toHaveBeenCalledWith(CheckpointNumber(5));
     expect(node.getBlockData).toHaveBeenLastCalledWith({ archive: ordinaryArchive });
@@ -167,7 +167,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     });
     rollup.archiveAt.mockClear();
 
-    const cutOff = await adaptor.buildProcessData(tx, message(), await makePortalContext());
+    const cutOff = await adaptor.buildPortalCalldata(tx, message(), await makePortalContext());
     expect(cutOff.status).toBe('error');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
   });
@@ -200,7 +200,7 @@ describe('WithdrawalAdaptor.buildProcessData operation routing', () => {
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
 
     // A burn past the freeze boundary is cut off, proving the freeze registered despite `isFrozen()` returning false.
-    const result = await adaptor.buildProcessData(txRef(2, 6), message(), await makePortalContext());
+    const result = await adaptor.buildPortalCalldata(txRef(2, 6), message(), await makePortalContext());
     expect(result.status).toBe('error');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
   });
@@ -227,7 +227,7 @@ describe('WithdrawalAdaptor.decodeMessages', () => {
   });
 });
 
-describe('WithdrawalAdaptor.buildProcessData error classification', () => {
+describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
   const buildWith = async (getTxEffect: () => unknown) => {
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
     const node = {
@@ -240,7 +240,7 @@ describe('WithdrawalAdaptor.buildProcessData error classification', () => {
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
-    return adaptor.buildProcessData(txRef(1, 3), message(), await makePortalContext());
+    return adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
   };
 
   it('maps a PermanentError to error', async () => {

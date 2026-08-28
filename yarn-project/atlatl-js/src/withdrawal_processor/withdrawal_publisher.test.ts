@@ -5,7 +5,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
@@ -35,7 +35,6 @@ describe('WithdrawalPublisher', () => {
   let store: InMemoryWithdrawalJobStore;
   let context: WithdrawalPortalContext;
   let operationExecutor: EthAddress;
-  let poolAddress: EthAddress;
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
   let estimateGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
   let getGasPrice: jest.Mock<() => Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>>;
@@ -67,7 +66,7 @@ describe('WithdrawalPublisher', () => {
       leafId,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
-    processData: '0xabcd',
+    portalCalldata: '0xabcd',
     updatedAt: 0,
     retries: 0,
   });
@@ -93,7 +92,7 @@ describe('WithdrawalPublisher', () => {
     const job = {
       ...discovered,
       status: 'candidate',
-      processData: '0xabcd',
+      portalCalldata: '0xabcd',
       message: {
         ...discovered.message,
         leafId,
@@ -125,7 +124,6 @@ describe('WithdrawalPublisher', () => {
 
     return new WithdrawalPublisher({
       store,
-      pool: { address: poolAddress } as any,
       outbox: {
         hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
       } as any,
@@ -159,7 +157,6 @@ describe('WithdrawalPublisher', () => {
       token: EthAddress.random(),
     };
     operationExecutor = EthAddress.random();
-    poolAddress = EthAddress.random();
     simulateContract = jest.fn(() => Promise.resolve({ result: QUOTED_PAYOUT }));
     estimateGas = jest.fn(() => Promise.resolve(MIN_PAYOUT_0_GAS_ESTIMATE));
     getGasPrice = jest.fn(() => Promise.resolve({ maxFeePerGas: MAX_FEE_PER_GAS, maxPriorityFeePerGas: 5n }));
@@ -171,7 +168,7 @@ describe('WithdrawalPublisher', () => {
     publisher = makePublisher();
   });
 
-  it('submits execute(pool, poolCalldata, portalToken, minPayout) to the executor', async () => {
+  it('submits execute(portal, portalCalldata, portalToken, minPayout) to the executor', async () => {
     weiToUSD.mockResolvedValue(123n);
     const job = await seedCandidate(1n);
 
@@ -181,13 +178,10 @@ describe('WithdrawalPublisher', () => {
     const [request] = sendWithGasPrice.mock.calls[0] as [{ to: string; data: Hex }];
     expect(request.to.toLowerCase()).toBe(operationExecutor.toString());
     const decoded = decodeExecute(request.data);
-    expect(decoded.target.toLowerCase()).toBe(poolAddress.toString());
+    expect(decoded.target.toLowerCase()).toBe(context.l1Portal.toString());
     expect(decoded.payoutToken.toLowerCase()).toBe(context.token.toString());
     expect(decoded.minPayout).toBe(123n);
-    // The wrapped calldata is the singular Pool call.
-    const inner = decodeFunctionData({ abi: PoolAbi, data: decoded.data });
-    expect(inner.functionName).toBe('relayExit');
-    expect(inner.args).toEqual(['0xabcd']);
+    expect(decoded.data).toBe('0xabcd');
   });
 
   it('quotes the payout through the executor with minPayout 0 before sending', async () => {

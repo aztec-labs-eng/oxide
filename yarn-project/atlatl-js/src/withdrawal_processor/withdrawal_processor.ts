@@ -5,7 +5,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
@@ -26,7 +26,6 @@ export type JobSubmitterOptions = Partial<Pick<ProfitableJobSubmitterOptions, 'i
 
 export interface WithdrawalProcessorCreateOptions {
   node: AztecNode;
-  poolAddress: EthAddress;
   // OperationExecutor checks each exit's realized reward against minPayout.
   operationExecutor: EthAddress;
   portals: PortalConfig[];
@@ -49,7 +48,6 @@ export interface WithdrawalProcessorCreateOptions {
 }
 
 export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOptions {
-  pool: PoolContract;
   outbox: OutboxContract;
   binding: Binding;
 }
@@ -82,7 +80,6 @@ export class WithdrawalProcessor {
 
     this.publisher = new WithdrawalPublisher({
       store,
-      pool: options.pool,
       outbox: options.outbox,
       operationExecutor: options.operationExecutor,
       priceOracle: options.priceOracle,
@@ -100,7 +97,6 @@ export class WithdrawalProcessor {
       portals: options.portals,
       store,
       outbox: options.outbox,
-      pool: options.pool,
       operationExecutor: options.operationExecutor,
       client: options.l1TxUtils.client,
       senderAddress: options.l1TxUtils.getSenderAddress(),
@@ -134,9 +130,9 @@ export class WithdrawalProcessor {
 
   static async create(options: WithdrawalProcessorCreateOptions): Promise<WithdrawalProcessor> {
     const l1Client = options.l1TxUtils.client;
-    const pool = new PoolContract(l1Client, options.poolAddress);
-    const outbox = new OutboxContract(l1Client, await pool.outbox());
-    const rollup = new RollupContract(l1Client, await pool.rollup());
+    const portal = new OxidePortalContract(l1Client, options.portals[0].context.l1Portal);
+    const outbox = new OutboxContract(l1Client, await portal.getOutbox());
+    const rollup = new RollupContract(l1Client, await portal.getRollup());
     const [rollupVersion, chainId, epochDuration] = await Promise.all([
       rollup.getVersion(),
       l1Client.getChainId(),
@@ -171,7 +167,6 @@ export class WithdrawalProcessor {
     return new WithdrawalProcessor({
       ...options,
       store,
-      pool,
       outbox,
       binding,
       txSourceOptions,

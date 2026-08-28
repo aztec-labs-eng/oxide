@@ -2,11 +2,11 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
 
-interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
+interface IOxidePortal is IOxidePortalDeposit {
   struct WithdrawContent {
     address recipient;
     uint256 amount;
@@ -57,8 +57,8 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   }
 
   /// @notice Arguments for a withdraw-shape prover claim. `checkpointNumber` is the archive anchor
-  ///         of the TEE finalization signature — can be different from the message's own
-  ///         checkpoint, which the Pool carries as `ProverClaim.checkpointNumber`.
+  ///         of the TEE finalization signature. It can differ from the message checkpoint in
+  ///         `ProverClaim.checkpointNumber`.
   struct ProverClaimArgs {
     WithdrawContent content;
     uint256 checkpointNumber;
@@ -126,6 +126,10 @@ interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
   ) external returns (bytes32 key, uint256 index);
 
   function initialize(bytes32 _l2Portal) external;
+
+  function UNDERLYING() external view returns (IERC20);
+
+  function ROLLUP_VERSION() external view returns (uint256);
 
   function freeze() external;
 

@@ -12,18 +12,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import {
-  type DepositGatewayContract,
-  type OxidePortalContract,
-  type PoolContract,
-  TestERC20Abi,
-} from '@oxide/l1-contracts';
+import { type DepositGatewayContract, type OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
-  buildProcessRefundFrozenDepositRequest,
-  buildProcessRefundFrozenNotesRequest,
-  buildProcessRefundUnprocessedDepositRequest,
+  buildFrozenDepositRefundPortalCalldata,
+  buildFrozenNotesRefundPortalCalldata,
+  buildUnprocessedDepositRefundPortalCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -67,7 +62,7 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
 
 /**
  * Gas limit pinned on single-entry refund batches. Comfortably above the heaviest op — the ZK-proof refunds run a few
- * million gas each — so the Portal call can never run out of gas inside the Pool's best-effort loop.
+ * million gas each. The Portal call then has sufficient gas.
  */
 
 export interface FreezeResult {
@@ -87,7 +82,6 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
-  readonly pool: PoolContract;
   readonly depositGateway: DepositGatewayContract;
   readonly proverSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -118,7 +112,6 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
-    this.pool = l1Contracts.pool;
     this.depositGateway = l1Contracts.depositGateway;
     this.proverSubsidyManagerAddress = l1Contracts.proverSubsidyManagerAddress;
     this.token = l1Contracts.token;
@@ -360,7 +353,7 @@ export class Portal {
   }
 
   /**
-   * Frozen-notes refund dispatched through the Atlatl `Pool`.
+   * Frozen-notes refund sent directly to the Portal.
    */
   async processRefundFrozenNotes(args: {
     owner: AztecAddress;
@@ -368,14 +361,14 @@ export class Portal {
     notesToRefund: NullificationEffectData[];
     processorTip: bigint;
   }): Promise<void> {
-    const request = await buildProcessRefundFrozenNotesRequest(this.l1Ctx(), {
+    const request = await buildFrozenNotesRefundPortalCalldata(this.l1Ctx(), {
       ...args,
       resolveSpendMetadata: this.resolveSpendMetadata,
     });
-    await this.dispatchSingleWithdrawal(request);
+    await this.submitPortalCalldata(request);
   }
 
-  /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
+  /** Frozen-deposit refund sent directly to the Portal. */
   async processRefundFrozenDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
@@ -386,16 +379,16 @@ export class Portal {
     messageLeafIndex: bigint;
   }): Promise<void> {
     const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
-    const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), {
+    const request = await buildFrozenDepositRefundPortalCalldata(this.l1Ctx(), {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
     });
-    await this.dispatchSingleWithdrawal(request);
+    await this.submitPortalCalldata(request);
   }
 
-  /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
+  /** Unprocessed-deposit refund sent directly to the Portal. */
   async processRefundUnprocessedDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
@@ -406,21 +399,24 @@ export class Portal {
   }): Promise<void> {
     const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
     const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
-    const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {
+    const request = await buildUnprocessedDepositRefundPortalCalldata(this.l1Ctx(), {
       ...args,
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
       l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
       inboxSiblingPath,
     });
-    await this.dispatchSingleWithdrawal(request);
+    await this.submitPortalCalldata(request);
   }
 
-  /** Relay one exit. A Portal failure reverts the complete transaction. */
-  private async dispatchSingleWithdrawal(processData: Hex): Promise<void> {
-    await this.pool.relayExit(processData, {
-      waitForReceipt: true,
+  /** Submit one direct Portal call. A Portal failure reverts the complete transaction. */
+  async submitPortalCalldata(portalCalldata: Hex): Promise<void> {
+    const l1Client = this.rollupSetup.context.deployL1ContractsValues.l1Client;
+    const hash = await l1Client.sendTransaction({
+      to: this.portal.address.toString(),
+      data: portalCalldata,
     });
+    await l1Client.waitForTransactionReceipt({ hash });
   }
 
   /**

@@ -3,7 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessWithdrawalRequest, buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProverClaim, buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/index.js';
 
 import { jest } from '@jest/globals';
 
@@ -63,10 +63,10 @@ describe('Refund withdrawal', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
+    'pays the L1 recipient and releases the escrowed processor tip through Portal',
     async () => {
-      logger.info('Finalising one L1 exit through Pool.relayExit against the freeze archive');
-      const request = await buildProcessWithdrawalRequest(
+      logger.info('Finalising one L1 exit through the Portal against the freeze archive');
+      const request = await buildWithdrawalPortalCalldata(
         {
           portal: portal.portal,
           chain: rollupSetup.context.aztecNode,
@@ -76,9 +76,7 @@ describe('Refund withdrawal', () => {
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
       );
 
-      await portal.pool.relayExit(request, {
-        waitForReceipt: true,
-      });
+      await portal.submitPortalCalldata(request);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
@@ -88,7 +86,7 @@ describe('Refund withdrawal', () => {
   );
 
   it(
-    'releases the escrowed prover tip through Pool',
+    'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);

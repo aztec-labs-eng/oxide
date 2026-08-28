@@ -9,11 +9,11 @@ import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
 
-/** Build a `Pool.relayExit` request for one withdrawal published in `txHash`'s burn
+/** Build direct Portal calldata for one withdrawal published in `txHash`'s burn
  *  tx. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint whose archive covers
  *  the burn, or the freeze archive for a freeze-epoch withdrawal on a frozen portal.
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */
-export async function buildProcessWithdrawalRequest(
+export async function buildWithdrawalPortalCalldata(
   ctx: L1SubmitContext,
   args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; messageIndexInTx?: number },
 ): Promise<Hex> {

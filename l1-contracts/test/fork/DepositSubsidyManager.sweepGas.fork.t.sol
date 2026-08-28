@@ -9,7 +9,6 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -18,7 +17,6 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {DAI, USDC, USDT} from "@periphery/DepositTokens.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
@@ -65,10 +63,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
-    pool = new Pool(IRollup(address(rollup)), DAI, OWNER);
     daiPortal = new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
@@ -83,10 +79,8 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
       RATE,
       GLOBAL_LIMIT
     );
-    vm.startPrank(OWNER);
-    pool.bindPortal(ITippedPortal(address(daiPortal)));
+    vm.prank(OWNER);
     daiPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
     IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](2);
     adapters[0] = new Curve3PoolSwapAdapter(USDC, DAI, THREE_POOL, 1, 0);
     adapters[1] = new Curve3PoolSwapAdapter(USDT, DAI, THREE_POOL, 2, 0);

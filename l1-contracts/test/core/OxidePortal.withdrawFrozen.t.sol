@@ -211,12 +211,12 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _withdrawFrozen(p, 2, 0, path, sig);
   }
 
-  function test_GivenPoolDispatchesFreezeEpochWithdraw_WhenProcessWithdrawalIsCalled()
+  function test_GivenTippedFreezeEpochWithdraw_WhenWithdrawIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-pool-dispatch")
   {
-    // it should run the withdraw path and return the reward context for the freeze epoch
+    // it should pay the processor tip to the caller
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     p.processorTip = 1 ether;
@@ -229,32 +229,26 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.withdraw.selector,
-      abi.encode(
-        IOxidePortal.WithdrawArgs({
-          content: _content(p),
-          epochNumber: p.epochNumber,
-          numCheckpointsInEpoch: 2,
-          leafIndex: uint256(0),
-          path: path,
-          checkpointNumber: p.checkpointNumber,
-          withdrawalId: p.withdrawalId,
-          teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
+      content: _content(p),
+      epochNumber: p.epochNumber,
+      numCheckpointsInEpoch: 2,
+      leafIndex: uint256(0),
+      path: path,
+      checkpointNumber: p.checkpointNumber,
+      withdrawalId: p.withdrawalId,
+      teeSignature: sig
+    });
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
-    vm.prank(address(pool));
-    uint256 processorTip = portal.processWithdrawal(processData);
-
-    assertEq(processorTip, p.processorTip);
+    uint256 callerBalanceBefore = underlying.balanceOf(address(this));
+    portal.withdraw(args);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);
+    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(address(portal)), p.proverTip);
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 }

@@ -7,7 +7,6 @@ import type { Logger } from '@aztec/foundation/log';
 import {
   DepositGatewayContract,
   OxidePortalContract,
-  PoolContract,
   ProverSubsidyManagerAbi,
   TestERC20Abi,
   TestERC20Bytecode,
@@ -104,8 +103,6 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
-  /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
-  pool: PoolContract;
   /** High-level wrapper around the Portal's SIPA deposit gateway. */
   depositGateway: DepositGatewayContract;
   proverSubsidyManagerAddress: EthAddress;
@@ -117,8 +114,7 @@ export interface DeployedPortalL1Contracts {
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
- * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
- * `RollupSetup`, unless `deployPortal` is given its own `pool`.
+ * and its own TEE signer. Portals share the rollup, accounts, wallet, and aztec node through `RollupSetup`.
  *
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
@@ -244,12 +240,10 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const pool = await this.rollupSetup.deployPool(EthAddress.fromString(token.address));
     // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
     const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      pool: pool.address,
       fpcFunder: fpcFunderAddress,
       fpcFundingCut,
       certManager: certManagerAddress,
@@ -280,8 +274,6 @@ export class PortalFactory {
       );
     }
 
-    await pool.bindPortal(portal.address, { waitForReceipt: true });
-    logger.info(`Bound portal ${portal.address} to pool ${pool.address}`);
     const depositGatewayAddress = await deployDepositGateway(
       l1Client,
       portal.address,
@@ -332,7 +324,6 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
-      pool,
       depositGateway,
       proverSubsidyManagerAddress,
       token,

@@ -15,7 +15,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Routes SIPA balances into one Portal.
-/// @dev This contract owns deposit fees and optional deposit-subsidy settlement. Pool does not own either flow.
+/// @dev This contract owns deposit fees and optional deposit-subsidy settlement.
 contract DepositGateway is IDepositGateway, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 

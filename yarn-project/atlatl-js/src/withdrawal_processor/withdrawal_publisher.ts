@@ -4,8 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
-import { OperationExecutorAbi, PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
 
 import { type Hex, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
@@ -30,7 +29,6 @@ export interface JobReconciliation {
 
 export interface WithdrawalPublisherOptions {
   store: WithdrawalJobStore;
-  pool: PoolContract;
   outbox: OutboxContract;
   operationExecutor: EthAddress;
   priceOracle: ChainlinkPriceOracle;
@@ -181,7 +179,7 @@ export class WithdrawalPublisher {
       address: this.options.operationExecutor.toString(),
       abi: OperationExecutorAbi,
       functionName: 'execute',
-      args: [this.options.pool.address.toString(), relayData, job.portal.token.toString(), 0n],
+      args: [job.portal.l1Portal.toString(), relayData, job.portal.token.toString(), 0n],
       account,
       gasPrice: gasPriceWei,
       stateOverride: [{ address: account, balance: maxUint256 }],
@@ -202,18 +200,14 @@ export class WithdrawalPublisher {
   }
 
   #relayCalldata(job: ProvenWithdrawalJob | CandidateWithdrawalJob): Hex {
-    return encodeFunctionData({
-      abi: PoolAbi,
-      functionName: 'relayExit',
-      args: [job.processData],
-    });
+    return job.portalCalldata;
   }
 
   #executeCalldata(job: CandidateWithdrawalJob, relayData: Hex, minPayout: bigint): Hex {
     return encodeFunctionData({
       abi: OperationExecutorAbi,
       functionName: 'execute',
-      args: [this.options.pool.address.toString(), relayData, job.portal.token.toString(), minPayout],
+      args: [job.portal.l1Portal.toString(), relayData, job.portal.token.toString(), minPayout],
     });
   }
 

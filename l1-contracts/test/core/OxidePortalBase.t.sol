@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
@@ -15,7 +14,6 @@ import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -40,7 +38,6 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
-  Pool internal pool;
   DepositGateway internal depositGateway;
   AccountRegistry internal accountRegistry;
   RegistrationController internal registrationController;
@@ -179,10 +176,8 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), IERC20(address(underlying)), OWNER);
     portal = new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
@@ -201,9 +196,6 @@ abstract contract OxidePortalBase is Test {
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositGateway = new DepositGateway(portal, address(accountRegistry), new IDepositSwapAdapter[](0));
     depositSubsidyManager = new DepositSubsidyManager(OWNER, depositGateway, feed);
-    vm.prank(OWNER);
-    pool.bindPortal(ITippedPortal(address(portal)));
-
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
@@ -586,98 +578,5 @@ abstract contract OxidePortalBase is Test {
     path[1] = bytes32(uint256(0x2222));
     path[2] = bytes32(uint256(0x3333));
     path[3] = bytes32(uint256(0x4444));
-  }
-
-  /// @dev A path of `_length` sibling hashes. The mock outbox ignores the path, so any length works and the
-  ///      length alone is what the reward context carries to the subsidy manager.
-  function _pathOfLength(uint256 _length) internal pure returns (bytes32[] memory path) {
-    path = new bytes32[](_length);
-    for (uint256 i = 0; i < _length; i++) {
-      // A real sibling is a hash, so keep every byte non-zero — calldata gas depends on it.
-      path[i] = keccak256(abi.encode("sibling", i));
-    }
-  }
-
-  /// @dev Build the `withdraw` process data that the Pool forwards to `OxidePortal.processWithdrawal`.
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed
-  ) internal view returns (bytes memory processData) {
-    return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _dummyPath());
-  }
-
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed,
-    bytes32[] memory _path
-  ) internal view returns (bytes memory processData) {
-    return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _path, teePk);
-  }
-
-  /// @dev `_teePk` signs the finalisation digest. Passing a key the Portal does not know builds a withdrawal
-  ///      that reverts late, after the Portal did nearly all of its work.
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed,
-    bytes32[] memory _path,
-    uint256 _teePk
-  ) internal view returns (bytes memory processData) {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.recipient = _recipient;
-    p.amount = _amount;
-    p.processorTip = _processorTip;
-    p.proverTip = _proverTip;
-    p.withdrawalId = _withdrawalId;
-    p.randomness = _seed;
-
-    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
-      content: _content(p),
-      epochNumber: p.epochNumber,
-      numCheckpointsInEpoch: 1,
-      leafIndex: p.leafIndex,
-      path: _path,
-      checkpointNumber: p.checkpointNumber,
-      withdrawalId: p.withdrawalId,
-      teeSignature: _signTee(_teePk, _finalDigest(p))
-    });
-
-    processData = abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args));
-  }
-
-  /// @dev Build frozen-notes refund process data. Call only on a frozen Portal.
-  function _buildRefundFrozenNotes(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    bytes32[] memory _nullifiers,
-    bytes memory _proof
-  ) internal view returns (bytes memory processData) {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.recipient = _recipient;
-    p.amount = _amount;
-    p.processorTip = _processorTip;
-
-    IOxidePortal.RefundFrozenNotesArgs memory args = IOxidePortal.RefundFrozenNotesArgs({
-      recipient: _recipient,
-      amount: _amount,
-      processorTip: _processorTip,
-      nullifiers: _nullifiers,
-      proof: _proof,
-      teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, _nullifiers))
-    });
-
-    processData = abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args));
   }
 }

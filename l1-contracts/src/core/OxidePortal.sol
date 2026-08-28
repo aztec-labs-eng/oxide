@@ -17,11 +17,9 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {Decoder} from "./lib/Decoder.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidyManager} from "./interfaces/IProverSubsidyManager.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
@@ -52,9 +50,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   ICertManager public immutable TEE_CERT_MANAGER;
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
-
-  /// @notice Reward Pool authorised to submit tipped withdrawals and to drain accrued processor / prover tips.
-  address public immutable POOL;
 
   /// @notice Receives the FPC funding cut skimmed from deposits and non-frozen withdrawals.
   address public immutable FPC_FUNDER;
@@ -125,7 +120,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   constructor(
     address _owner,
-    address _pool,
     FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
@@ -136,7 +130,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
-    POOL = _pool;
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
@@ -306,14 +299,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
    *      Membership and leaf consumption rest on `OUTBOX.consume`, which requires the burn epoch to be proven.
    */
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.content.processorTip);
-    _runWithdraw(_args);
+    _withdraw(_args);
   }
 
-  /// @dev Body shared by the public `withdraw` (direct path) and `processWithdrawal` (Pool path).
-  ///      The direct-call rule is enforced at each external entrypoint, not here, so callers reach
-  ///      this helper only after the rule has been checked or bypassed by the Pool.
-  function _runWithdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 netAfterTips) {
+  function _withdraw(IOxidePortal.WithdrawArgs calldata _args) internal returns (uint256 netAfterTips) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
     require(!$isWithdrawalSpent[_args.withdrawalId], Errors.OxidePortal__WithdrawalAlreadyClaimed());
@@ -339,6 +328,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
       UNDERLYING.safeTransfer(FPC_FUNDER, fpcCut);
     }
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
+    if (_args.content.processorTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, _args.content.processorTip);
+      emit TipReleased(msg.sender, _args.content.processorTip);
+    }
 
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
   }
@@ -346,7 +339,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   /// @dev Capped by the net amount — the L2->L1 message is fixed, so reverting would strand the withdrawal. Zero
   ///      once frozen.
   function _fpcFundingCutOn(uint256 _netAfterTips) internal view returns (uint256) {
-    // This is the second time we SLOAD this value in `_runWithdraw`. TODO: Consider restructuring the function.
+    // This is the second time this function loads the frozen state. TODO: Consider restructuring the function.
     if ($frozen) {
       return 0;
     }
@@ -411,12 +404,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
    * @notice Refund notes that were not spend before rollup freeze.
    */
   function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.processorTip);
-    _runRefundFrozenNotes(_args);
+    _refundFrozenNotes(_args);
   }
 
-  /// @dev Body shared by the public `refundFrozenNotes` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
+  function _refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args)
     internal
     returns (uint256 recipientAmount)
   {
@@ -456,9 +447,12 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
       Errors.OxidePortal__InvalidFrozenNotesRefundProof()
     );
 
-    // Tip stays in escrow for the Pool to drain via `release`; recipient gets the net.
     recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
+    if (_args.processorTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, _args.processorTip);
+      emit TipReleased(msg.sender, _args.processorTip);
+    }
 
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
   }
@@ -472,12 +466,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
    *      `$isRefundNullifierSpent` prevents the same frozen deposit from being refunded twice.
    */
   function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args) external override(IOxidePortal) {
-    _enforceDirectCallRule(_args.processorTip);
-    _runRefundFrozenDeposit(_args);
+    _refundFrozenDeposit(_args);
   }
 
-  /// @dev Body shared by the public `refundFrozenDeposit` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
+  function _refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args)
     internal
     returns (uint256 recipientAmount)
   {
@@ -512,6 +504,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
+    if (_args.processorTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, _args.processorTip);
+      emit TipReleased(msg.sender, _args.processorTip);
+    }
 
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
   }
@@ -520,12 +516,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     external
     override(IOxidePortal)
   {
-    _enforceDirectCallRule(_args.processorTip);
-    _runRefundUnprocessedDeposit(_args);
+    _refundUnprocessedDeposit(_args);
   }
 
-  /// @dev Body shared by the public `refundUnprocessedDeposit` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
+  function _refundUnprocessedDeposit(IOxidePortal.RefundUnprocessedDepositArgs calldata _args)
     internal
     returns (uint256 recipientAmount)
   {
@@ -568,6 +562,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
+    if (_args.processorTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, _args.processorTip);
+      emit TipReleased(msg.sender, _args.processorTip);
+    }
 
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
   }
@@ -592,46 +590,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
-  }
-
-  /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
-  // TODO(benesjan): make it clearer that this processes refunds as well.
-  function processWithdrawal(bytes calldata _processData)
-    external
-    override(ITippedPortal)
-    returns (uint256 processorTip)
-  {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    bytes4 selector = Decoder.selectorOf(_processData);
-
-    if (selector == IOxidePortal.withdraw.selector) {
-      IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      _runWithdraw(args);
-      return args.content.processorTip;
-    }
-
-    // The noir-proof refund paths share the same shape from the Pool's perspective: they all run
-    // post-freeze and verify against the freeze snapshot, so they all report the freeze epoch.
-
-    if (selector == IOxidePortal.refundFrozenNotes.selector) {
-      IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      _runRefundFrozenNotes(args);
-      return args.processorTip;
-    }
-
-    if (selector == IOxidePortal.refundFrozenDeposit.selector) {
-      IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      _runRefundFrozenDeposit(args);
-      return args.processorTip;
-    }
-
-    if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
-      IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      _runRefundUnprocessedDeposit(args);
-      return args.processorTip;
-    }
-
-    revert Errors.OxidePortal__UnsupportedOperation(selector);
   }
 
   /// @notice Claim the prover tips for typed withdrawal claims.
@@ -739,28 +697,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
     return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
-  }
-
-  /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
-  ///         address allowed to drain accrued processor/prover tips. The Portal does no further
-  ///         accounting here; the Pool is responsible for tracking what each processor/prover is
-  ///         owed and calling `release` for the right amount.
-  function release(uint256 _amount, address _to) external override(ITippedPortal) {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    require(_to != address(0), Errors.OxidePortal__ZeroReleaseTarget());
-    UNDERLYING.safeTransfer(_to, _amount);
-    emit TipReleased(_to, _amount);
-  }
-
-  /// @dev Gate the direct calls. The Pool's only Portal route is `processWithdrawal`, so a direct
-  ///      call from `POOL` is rejected outright — that keeps processor reward accounting and
-  ///      subsidies on a single code path. Non-Pool callers may still finalize directly, but
-  ///      only with `processorTip == 0`; prover tips remain claimable by eligible provers through
-  ///      the Pool regardless of who finalized, so a non-zero prover tip does not block a direct
-  ///      call.
-  function _enforceDirectCallRule(uint256 _processorTip) internal view {
-    require(msg.sender != POOL, Errors.OxidePortal__PoolMustUseDispatch());
-    require(_processorTip == 0, Errors.OxidePortal__DirectCallTipped());
   }
 
   function _enforceTxCap(uint256 _amount) internal pure {

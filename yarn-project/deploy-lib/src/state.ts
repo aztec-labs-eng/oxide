@@ -113,7 +113,6 @@ export const L2_ACCOUNT_KEYS = [
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'plain-withdrawal-executor',
-  'pool',
   'deposit-gateway',
   'usdc-to-dai-adapter',
   'usdt-to-dai-adapter',
@@ -203,7 +202,6 @@ export interface VersionDeployment {
   portal: string;
   /** The version's PlainWithdrawalExecutor. Absent on versions before withdraw-and-execute support. */
   plainWithdrawalExecutor?: string;
-  pool: string;
   /** The version's DepositGateway. Absent on versions that predate the gateway split. */
   depositGateway?: string;
   /** The version's mainnet USDC-to-DAI adapter. Absent without a Curve route. */
@@ -415,11 +413,11 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory used to deploy SIPAs. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
+  /** The deployment-env-level AccountRegistry that the gateway exposes for registration SIPA compatibility. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
   }
@@ -828,14 +826,7 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
-  /** The version's Atlatl Pool — the resolver record is re-pointed at this once the version exists. */
-  getPool(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('pool'));
-  }
-  setPool(address: string): Promise<void> {
-    return this.put(this.versionParam('pool'), address);
-  }
-  /** The version's DepositGateway, which SIPAs use as their deposit pool. */
+  /** The version's DepositGateway, which SIPAs use for deposits. */
   getDepositGateway(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-gateway'));
   }
@@ -878,7 +869,7 @@ export class VersionState {
     return this.put(this.versionParam('operation-executor'), address);
   }
   /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
-   * so a proof captures first-prover status in the Pool atomically with its submission. */
+   * so a proof captures first-prover status in the Portal atomically with its submission. */
   getFirstProverProofSubmitter(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('first-prover-proof-submitter'));
   }
@@ -983,7 +974,6 @@ export class VersionState {
     const [
       portal,
       plainWithdrawalExecutor,
-      pool,
       depositGateway,
       usdcToDaiAdapter,
       usdtToDaiAdapter,
@@ -998,7 +988,6 @@ export class VersionState {
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
       this.getPlainWithdrawalExecutor(),
-      this.getRequired(this.versionParam('pool')),
       this.getDepositGateway(),
       this.getUsdcToDaiAdapter(),
       this.getUsdtToDaiAdapter(),
@@ -1028,7 +1017,6 @@ export class VersionState {
     return {
       portal,
       ...(plainWithdrawalExecutor ? { plainWithdrawalExecutor } : {}),
-      pool,
       ...(depositGateway ? { depositGateway } : {}),
       ...(usdcToDaiAdapter ? { usdcToDaiAdapter } : {}),
       ...(usdtToDaiAdapter ? { usdtToDaiAdapter } : {}),

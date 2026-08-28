@@ -13,7 +13,7 @@ import type { NullificationEffectData, SpendMetadataResolver } from '../token_op
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
 
-export async function buildProcessRefundFrozenNotesRequest(
+export async function buildFrozenNotesRefundPortalCalldata(
   ctx: L1SubmitContext,
   args: {
     l1Recipient: EthAddress;
@@ -49,10 +49,10 @@ export async function buildProcessRefundFrozenNotesRequest(
 }
 
 /**
- * Build a `Pool.relayExit` request for one `refundFrozenDeposit` operation against
+ * Build direct Portal calldata for one `refundFrozenDeposit` operation against
  * the already-frozen portal.
  */
-export async function buildProcessRefundFrozenDepositRequest(
+export async function buildFrozenDepositRefundPortalCalldata(
   ctx: L1SubmitContext,
   args: {
     l1Recipient: EthAddress;
@@ -98,10 +98,10 @@ export async function buildProcessRefundFrozenDepositRequest(
 }
 
 /**
- * Build a `Pool.relayExit` request for one `refundUnprocessedDeposit` operation
+ * Build direct Portal calldata for one `refundUnprocessedDeposit` operation
  * against the already-frozen portal.
  */
-export async function buildProcessRefundUnprocessedDepositRequest(
+export async function buildUnprocessedDepositRefundPortalCalldata(
   ctx: L1SubmitContext,
   args: {
     l1Recipient: EthAddress;

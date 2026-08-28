@@ -37,11 +37,6 @@ import {
 import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
-/** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
-const DepositPoolAbi = [
-  { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
-] as const;
-
 const DepositGatewayBelowFeeError = getAbiItem({ abi: DepositGatewayAbi, name: 'DepositGateway__DepositBelowFee' });
 const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
   abi: OxidePortalAbi,
@@ -537,7 +532,7 @@ export class DepositSweepSubmitter {
   private async rollupVersionMatches(known: KnownSIPA): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
       address: known.depositPool.toString(),
-      abi: DepositPoolAbi,
+      abi: DepositGatewayAbi,
       functionName: 'rollupVersion',
     });
     return BigInt(onchain) === known.rollupVersion;

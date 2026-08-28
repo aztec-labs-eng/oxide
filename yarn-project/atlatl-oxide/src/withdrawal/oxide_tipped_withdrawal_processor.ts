@@ -3,7 +3,6 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
@@ -28,7 +27,6 @@ import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
-  poolAddress: EthAddress;
   portalAddress: EthAddress;
   // OperationExecutor checks each exit's realized reward against minPayout.
   operationExecutor: EthAddress;
@@ -63,8 +61,7 @@ export class OxideTippedWithdrawalProcessor {
   static async create(config: OxideTippedWithdrawalProcessorConfig): Promise<OxideTippedWithdrawalProcessor> {
     const client = config.l1TxUtils.client;
     const portalContract = new OxidePortalContract(client, config.portalAddress);
-    const pool = new PoolContract(client, config.poolAddress);
-    const rollup = new RollupContract(client, await pool.rollup());
+    const rollup = new RollupContract(client, await portalContract.getRollup());
     const [l2Portal, token] = await Promise.all([portalContract.getL2Portal(), portalContract.getUnderlying()]);
     const context: WithdrawalPortalContext = {
       l1Portal: config.portalAddress,
@@ -87,7 +84,6 @@ export class OxideTippedWithdrawalProcessor {
 
     const processor = await WithdrawalProcessor.create({
       node: config.node,
-      poolAddress: config.poolAddress,
       operationExecutor: config.operationExecutor,
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,

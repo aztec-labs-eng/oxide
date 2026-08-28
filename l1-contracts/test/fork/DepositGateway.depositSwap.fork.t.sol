@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -11,7 +10,6 @@ import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManag
 import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {DAI, USDC, USDT} from "@periphery/DepositTokens.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
@@ -61,12 +59,9 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     _selectMainnetFork();
     super.setUp();
 
-    pool = new Pool(IRollup(address(rollup)), DAI, OWNER);
     daiPortal = _buildPortal(address(DAI));
-    vm.startPrank(OWNER);
-    pool.bindPortal(ITippedPortal(address(daiPortal)));
+    vm.prank(OWNER);
     daiPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
     depositGateway = _daiGateway(daiPortal);
 
     zeroSubsidy = new ZeroSubsidyManager();
@@ -163,12 +158,9 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
-    Pool usdcPool = new Pool(IRollup(address(rollup)), USDC, OWNER);
-    OxidePortal usdcPortal = _buildPortalFor(address(usdcPool), address(USDC));
-    vm.startPrank(OWNER);
-    usdcPool.bindPortal(ITippedPortal(address(usdcPortal)));
+    OxidePortal usdcPortal = _buildPortalFor(address(USDC));
+    vm.prank(OWNER);
     usdcPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
     DepositGateway usdcGateway = new DepositGateway(usdcPortal, address(accountRegistry), new IDepositSwapAdapter[](0));
     ZeroFeeStore zeroFee = new ZeroFeeStore();
 
@@ -227,13 +219,12 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
-    return _buildPortalFor(address(pool), _underlying);
+    return _buildPortalFor(_underlying);
   }
 
-  function _buildPortalFor(address _pool, address _underlying) internal returns (OxidePortal) {
+  function _buildPortalFor(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      _pool,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,

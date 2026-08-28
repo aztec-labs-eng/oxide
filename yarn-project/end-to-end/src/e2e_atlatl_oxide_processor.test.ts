@@ -88,7 +88,6 @@ describe('e2e_atlatl_oxide_processor', () => {
   ): Promise<OxideTippedWithdrawalProcessor> =>
     OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
-      poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
       operationExecutor,
       teeSigner: portalUnderTest.signer,
@@ -192,7 +191,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount0, processorTip0, proverTip0);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-      logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
+      logger.info('Polling until the recipient is paid through the Portal');
       await retryUntil(
         async () => (await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) > recipientBefore,
         'withdrawal finalized',
@@ -227,7 +226,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount1, processorTip1, proverTip1);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-      logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
+      logger.info('Polling until the recipient is paid through the Portal');
       await retryUntil(
         async () => (await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) > recipientAfter0,
         'withdrawal finalized',
@@ -254,7 +253,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount2, processorTip2, proverTip2);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-      logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
+      logger.info('Polling until the recipient is paid through the Portal');
       await retryUntil(
         async () => (await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) > recipientAfter1,
         'withdrawal finalized',

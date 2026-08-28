@@ -30,7 +30,7 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
  * SQLite-backed withdrawal job store, structured as a write-through cache over an in-memory map.
  *
  * The in-memory map is the live source of truth: it holds full job shapes including the build-time artifacts
- * (`membershipWitness`, `leafId`, `processData`) the pipeline reads. Those artifacts are NOT persisted — they
+ * (`membershipWitness`, `leafId`, `portalCalldata`) the pipeline reads. Those artifacts are NOT persisted — they
  * may contain data that is bound to the state at build time, so a restart must rebuild them rather than reuse
  * a stale one. Only the durable subset needed to re-derive a job is written to SQLite; on load every job with
  * a built status is normalized back to `discovered` so the pipeline rebuilds its artifacts.
@@ -309,7 +309,7 @@ function jobId(job: NewWithdrawalJob): string {
 }
 
 // Rehydrate a durable row into a live job. Built statuses become 'discovered' so the pipeline rebuilds the
-// membership witness / processData that were never persisted; 'failed' tombstones survive.
+// membership witness / portal calldata that were never persisted; 'failed' tombstones survive.
 function jobFromRow(row: Row, portal: WithdrawalPortalContext): WithdrawalJob {
   const status = stringField(row, 'status') === 'failed' ? 'failed' : 'discovered';
   const message = {

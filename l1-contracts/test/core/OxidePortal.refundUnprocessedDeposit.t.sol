@@ -285,14 +285,13 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
-  function test_GivenPoolDispatchesRefundUnprocessedDeposit_WhenProcessWithdrawalIsCalled()
+  function test_GivenRefundUnprocessedDeposit_WhenCalledDirectly()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-dispatch-unprocessed")
     givenPortalIsFrozen
   {
-    // it should route the operation through the Pool dispatcher; the returned context carries the
-    // L1 inbox messageLeafIndex (anchored at the freeze snapshot) and a zero processor tip
+    // it should refund the recipient against the frozen snapshot
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
@@ -311,42 +310,34 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
       )
     );
 
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundUnprocessedDeposit.selector,
-      abi.encode(
-        IOxidePortal.RefundUnprocessedDepositArgs({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          siloedNullifier: DEFAULT_SILOED_NULLIFIER,
-          messageHash: DEFAULT_MESSAGE_HASH,
-          messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
-          inboxSiblingPath: inboxSiblingPath,
-          proof: proof,
-          teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.RefundUnprocessedDepositArgs memory args = IOxidePortal.RefundUnprocessedDepositArgs({
+      recipient: p.recipient,
+      amount: p.amount,
+      processorTip: p.processorTip,
+      siloedNullifier: DEFAULT_SILOED_NULLIFIER,
+      messageHash: DEFAULT_MESSAGE_HASH,
+      messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
+      inboxSiblingPath: inboxSiblingPath,
+      proof: proof,
+      teeSignature: sig
+    });
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, p.amount);
 
-    vm.prank(address(pool));
-    uint256 processorTip = portal.processWithdrawal(processData);
-
-    assertEq(processorTip, 0);
+    portal.refundUnprocessedDeposit(args);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
-  function test_GivenPoolDispatchesTippedRefundUnprocessedDeposit_ThenRecipientReceivesNetOfTip()
+  function test_GivenTippedRefundUnprocessedDeposit_WhenCalledDirectly_ThenCallerReceivesTip()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-pool-dispatch-unprocessed-tipped")
     givenPortalIsFrozen
   {
-    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
+    // it should release `amount - processorTip` to the recipient and pay the caller
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 5 ether;
     bytes memory proof = hex"c0ffee";
@@ -359,7 +350,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    uint256 portalBalanceBefore = underlying.balanceOf(address(portal));
     bytes memory sig = _signTee(
       teePk,
       _unprocessedDepositRefundFinalDigest(
@@ -367,33 +357,27 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
       )
     );
 
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundUnprocessedDeposit.selector,
-      abi.encode(
-        IOxidePortal.RefundUnprocessedDepositArgs({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          siloedNullifier: DEFAULT_SILOED_NULLIFIER,
-          messageHash: DEFAULT_MESSAGE_HASH,
-          messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
-          inboxSiblingPath: inboxSiblingPath,
-          proof: proof,
-          teeSignature: sig
-        })
-      )
-    );
+    IOxidePortal.RefundUnprocessedDepositArgs memory args = IOxidePortal.RefundUnprocessedDepositArgs({
+      recipient: p.recipient,
+      amount: p.amount,
+      processorTip: p.processorTip,
+      siloedNullifier: DEFAULT_SILOED_NULLIFIER,
+      messageHash: DEFAULT_MESSAGE_HASH,
+      messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
+      inboxSiblingPath: inboxSiblingPath,
+      proof: proof,
+      teeSignature: sig
+    });
 
     uint256 expectedRecipientAmount = p.amount - p.processorTip;
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
-    vm.prank(address(pool));
-    uint256 processorTip = portal.processWithdrawal(processData);
+    uint256 callerBalanceBefore = underlying.balanceOf(address(this));
+    portal.refundUnprocessedDeposit(args);
 
-    assertEq(processorTip, p.processorTip);
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    // The tip stays in the portal's escrow for the Pool to drain via `release`.
-    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(this)), callerBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(address(portal)), 0);
   }
 }

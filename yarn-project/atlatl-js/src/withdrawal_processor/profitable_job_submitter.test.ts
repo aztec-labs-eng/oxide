@@ -53,14 +53,14 @@ describe('ProfitableJobSubmitter', () => {
       leafId,
       membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
     },
-    processData: '0xabcd',
+    portalCalldata: '0xabcd',
     updatedAt: 0,
     retries: 0,
   });
 
   const portalConfig = (policy: Partial<WithdrawalPolicy> = {}): PortalConfig => ({
     context,
-    adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
+    adaptor: { decodeMessages: () => [], buildPortalCalldata: () => ({ status: 'error' }) },
     policy,
   });
 
@@ -74,7 +74,7 @@ describe('ProfitableJobSubmitter', () => {
     const job = {
       ...discovered,
       status: 'proven',
-      processData: '0xabcd',
+      portalCalldata: '0xabcd',
       message: { ...discovered.message, leafId, membershipWitness: source.message.membershipWitness },
     } as ProvenWithdrawalJob;
     await store.updateJobs([job]);
@@ -86,7 +86,6 @@ describe('ProfitableJobSubmitter', () => {
       portals: [],
       store,
       outbox: { hasMessageBeenConsumedAtEpoch: (...args: any[]) => consumed(...args) } as any,
-      pool: { address: EthAddress.random() } as any,
       operationExecutor: EthAddress.random(),
       client: {
         simulateContract: (...args: any[]) => simulateContract(...args),
