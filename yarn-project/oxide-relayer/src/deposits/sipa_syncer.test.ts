@@ -85,7 +85,12 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildSyncer(store: StateStore, node: AztecNode, inScope = true, publicClient = fakePublicClient()): SIPASyncer {
+function buildSyncer(
+  store: StateStore,
+  node: AztecNode,
+  inScope = true,
+  publicClient = fakePublicClient(),
+): SIPASyncer {
   return new SIPASyncer({
     node,
     publicClient,
