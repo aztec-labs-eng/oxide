@@ -10,9 +10,13 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
+import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DAI, USDC, USDT} from "@periphery/DepositTokens.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -107,6 +111,8 @@ contract DeployOxide is Script {
     address portal;
     address pool;
     address depositGateway;
+    address usdcToDaiAdapter;
+    address usdtToDaiAdapter;
     address depositSubsidyManager;
     address frozenNotes;
     address frozenDeposit;
@@ -150,7 +156,9 @@ contract DeployOxide is Script {
         i.globalLimit
       )
     );
-    d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry));
+    IDepositSwapAdapter[] memory adapters;
+    (adapters, d.usdcToDaiAdapter, d.usdtToDaiAdapter) = _deployDepositAdapters();
+    d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry, adapters));
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
     {
       DepositSubsidyManager depositSubsidyManagerContract =
@@ -180,6 +188,8 @@ contract DeployOxide is Script {
     console.log("  owner                          ", i.postDeployOwner);
     console.log("Pool                             ", d.pool);
     console.log("DepositGateway                   ", d.depositGateway);
+    console.log("USDC to DAI adapter              ", d.usdcToDaiAdapter);
+    console.log("USDT to DAI adapter              ", d.usdtToDaiAdapter);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
@@ -201,12 +211,31 @@ contract DeployOxide is Script {
     return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
   }
 
+  /// @dev Mainnet receives the two fixed Curve 3pool routes. Other chains receive no non-underlying deposit routes.
+  function _deployDepositAdapters()
+    internal
+    returns (IDepositSwapAdapter[] memory adapters, address usdcToDaiAdapter, address usdtToDaiAdapter)
+  {
+    if (block.chainid != 1) {
+      return (new IDepositSwapAdapter[](0), address(0), address(0));
+    }
+
+    ICurve3Pool threePool = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
+    usdcToDaiAdapter = address(new Curve3PoolSwapAdapter(USDC, DAI, threePool, 1, 0));
+    usdtToDaiAdapter = address(new Curve3PoolSwapAdapter(USDT, DAI, threePool, 2, 0));
+    adapters = new IDepositSwapAdapter[](2);
+    adapters[0] = IDepositSwapAdapter(usdcToDaiAdapter);
+    adapters[1] = IDepositSwapAdapter(usdtToDaiAdapter);
+  }
+
   function _writeManifest(Deployment memory d) internal {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "pool", d.pool);
     vm.serializeAddress(obj, "depositGateway", d.depositGateway);
+    vm.serializeAddress(obj, "usdcToDaiAdapter", d.usdcToDaiAdapter);
+    vm.serializeAddress(obj, "usdtToDaiAdapter", d.usdtToDaiAdapter);
     vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);

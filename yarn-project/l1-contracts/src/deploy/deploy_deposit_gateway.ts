@@ -9,10 +9,12 @@ export async function deployDepositGateway(
   client: ExtendedViemWalletClient,
   portal: EthAddress,
   accountRegistry: EthAddress,
+  adapters: readonly EthAddress[] = [],
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositGatewayAbi, DepositGatewayBytecode, [
     portal.toString(),
     accountRegistry.toString(),
+    adapters.map(adapter => adapter.toString()),
   ]);
   return address;
 }

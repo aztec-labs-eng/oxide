@@ -339,6 +339,7 @@ export class PortalFactory {
       l1Client,
       portal.address,
       this.rollupSetup.accountRegistry,
+      [],
     );
     const depositGateway = new DepositGatewayContract(l1Client, depositGatewayAddress);
 

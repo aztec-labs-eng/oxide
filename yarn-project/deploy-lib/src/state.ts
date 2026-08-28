@@ -114,6 +114,8 @@ export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'pool',
   'deposit-gateway',
+  'usdc-to-dai-adapter',
+  'usdt-to-dai-adapter',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'prover-subsidy-manager',
@@ -202,6 +204,10 @@ export interface VersionDeployment {
   pool: string;
   /** The version's DepositGateway. Absent on versions that predate the gateway split. */
   depositGateway?: string;
+  /** The version's mainnet USDC-to-DAI adapter. Absent without a Curve route. */
+  usdcToDaiAdapter?: string;
+  /** The version's mainnet USDT-to-DAI adapter. Absent without a Curve route. */
+  usdtToDaiAdapter?: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   /** The version's ProverSubsidyManager. Absent on versions that predate Portal-owned prover claims. */
@@ -827,6 +833,20 @@ export class VersionState {
   setDepositGateway(address: string): Promise<void> {
     return this.put(this.versionParam('deposit-gateway'), address);
   }
+  /** The version's mainnet USDC-to-DAI deposit adapter. */
+  getUsdcToDaiAdapter(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('usdc-to-dai-adapter'));
+  }
+  setUsdcToDaiAdapter(address: string): Promise<void> {
+    return this.put(this.versionParam('usdc-to-dai-adapter'), address);
+  }
+  /** The version's mainnet USDT-to-DAI deposit adapter. */
+  getUsdtToDaiAdapter(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('usdt-to-dai-adapter'));
+  }
+  setUsdtToDaiAdapter(address: string): Promise<void> {
+    return this.put(this.versionParam('usdt-to-dai-adapter'), address);
+  }
   /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getDepositSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-subsidy-manager'));
@@ -962,6 +982,8 @@ export class VersionState {
       portal,
       pool,
       depositGateway,
+      usdcToDaiAdapter,
+      usdtToDaiAdapter,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       proverSubsidyManager,
@@ -975,6 +997,8 @@ export class VersionState {
       this.getRequired(this.versionParam('portal')),
       this.getRequired(this.versionParam('pool')),
       this.getDepositGateway(),
+      this.getUsdcToDaiAdapter(),
+      this.getUsdtToDaiAdapter(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getProverSubsidyManager(),
@@ -1003,6 +1027,8 @@ export class VersionState {
       portal,
       pool,
       ...(depositGateway ? { depositGateway } : {}),
+      ...(usdcToDaiAdapter ? { usdcToDaiAdapter } : {}),
+      ...(usdtToDaiAdapter ? { usdtToDaiAdapter } : {}),
       depositSubsidyManager,
       withdrawalSubsidyManager,
       ...(proverSubsidyManager ? { proverSubsidyManager } : {}),

@@ -252,6 +252,16 @@ Each Deposit Gateway serves one Portal. Its constructor pins Portal and Account 
 
 The gateway has no owner. It calls the permissionless Portal deposit function and cannot release Portal escrow.
 
+The gateway constructor pins each accepted input token to one swap adapter. The gateway has no route setter.
+
+Each adapter pins its input token, output token, venue, and venue indices. The initial mainnet adapters use Curve 3pool for USDC and USDT.
+
+The adapter grants Curve an exact allowance for each swap. It resets the allowance to zero after the swap.
+
+The adapter returns only the output balance increase. Existing token donations do not increase a deposit.
+
+The gateway also measures its Portal token balance increase. It does not trust the amount that an adapter reports.
+
 New SIPAs use Deposit Gateway as their `depositPool` immutable argument. Existing SIPAs keep their original Pool address.
 
 The deposit fee lives in a standalone `DepositFeeStore` contract. The fee is immutable and each SIPA pins the store's address, so the fee applied at sweep is the fee the sender approved by depositing (see the resolver trust model).
@@ -296,7 +306,7 @@ The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.m
 
 The portal escrows a single token. Mainnet uses DAI. Senders can pay SIPAs in any supported stablecoin.
 
-`relayedDeposit` swaps the swept balance into the Portal token before it deposits. This functionality lives in Deposit Gateway rather than SIPA.
+`relayedDeposit` sends the swept balance to the input token's fixed adapter. The adapter returns the Portal token before the gateway deposits it.
 
 The gateway can change for new SIPAs without a new SIPA implementation or Account Registry deployment.
 

@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
+import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
@@ -203,7 +204,7 @@ abstract contract OxidePortalBase is Test {
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositGateway = new DepositGateway(portal, address(accountRegistry));
+    depositGateway = new DepositGateway(portal, address(accountRegistry), new IDepositSwapAdapter[](0));
     depositSubsidyManager = new DepositSubsidyManager(OWNER, depositGateway, feed);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 

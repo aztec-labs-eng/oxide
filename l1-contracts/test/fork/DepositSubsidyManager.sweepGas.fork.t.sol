@@ -10,10 +10,14 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {DepositGateway, DAI, USDC, USDT} from "@periphery/DepositGateway.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
+import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {DAI, USDC, USDT} from "@periphery/DepositTokens.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -38,11 +42,12 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   /// @dev Mirrors of the internal constants under measurement (keep in sync with `DepositSubsidyManager`).
-  uint256 internal constant SWEEP_GAS_USDC = 190_000;
-  uint256 internal constant SWEEP_GAS_USDT = 189_000;
+  uint256 internal constant SWEEP_GAS_USDC = 210_000;
+  uint256 internal constant SWEEP_GAS_USDT = 210_000;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
+  ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
   address internal relayer = makeAddr("relayer");
 
@@ -82,15 +87,12 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     pool.bindPortal(ITippedPortal(address(daiPortal)));
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
-    depositGateway = new DepositGateway(daiPortal, address(accountRegistry));
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](2);
+    adapters[0] = new Curve3PoolSwapAdapter(USDC, DAI, THREE_POOL, 1, 0);
+    adapters[1] = new Curve3PoolSwapAdapter(USDT, DAI, THREE_POOL, 2, 0);
+    depositGateway = new DepositGateway(daiPortal, address(accountRegistry), adapters);
 
     feeStore = new DepositFeeStore();
-    uint128 fee = uint128(feeStore.depositFee(DAI));
-
-    sm = new DepositSubsidyManager(OWNER, depositGateway, ETH_USD_FEED);
-    vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee);
-    deal(address(DAI), address(sm), 10_000e18);
 
     // High basefee so every quote clears the fee and the subsidy `release` leg is part of each measured sweep.
     vm.fee(50 gwei);
@@ -140,9 +142,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   ///      `deal`s the setUp amount back so each measured sweep clears the balance slot to its tx-start original,
   ///      reproducing the batched farmer's refund pattern.
   function _steadySweepNet(IERC20 _token, uint256 _amount, string memory _label) internal returns (uint256) {
-    uint256 smBefore = DAI.balanceOf(address(sm));
     _sweepNet(_token, _amount);
-    require(DAI.balanceOf(address(sm)) < smBefore, "subsidy leg did not fire");
 
     uint256 a = _sweepNet(_token, _amount);
     uint256 b = _sweepNet(_token, _amount);
@@ -152,9 +152,16 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   }
 
   function _sweepNet(IERC20 _token, uint256 _amount) internal returns (uint256) {
+    sm = new DepositSubsidyManager(OWNER, depositGateway, ETH_USD_FEED);
+    uint128 fee = uint128(feeStore.depositFee(DAI));
+    vm.prank(OWNER);
+    sm.setDepositConfig(fee, type(uint128).max, fee);
+    deal(address(DAI), address(sm), 10_000e18);
+    uint256 smBefore = DAI.balanceOf(address(sm));
     deal(address(_token), address(sipa), _amount);
     sipa.sweep(address(_token), relayer, address(sm), _depositIntent(), "");
     Vm.Gas memory g = vm.lastCallGas();
+    require(DAI.balanceOf(address(sm)) < smBefore, "subsidy leg did not fire");
     return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }
 }

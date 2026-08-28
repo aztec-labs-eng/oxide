@@ -9,7 +9,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {USDC, USDT} from "./DepositGateway.sol";
+import {USDC, USDT} from "./DepositTokens.sol";
 import {IDepositGateway} from "./interfaces/IDepositGateway.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -62,8 +62,8 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
   /// @dev Cheapest deposit gas of the USDC/USDT routes: `CHEAPEST_PERMISSIONLESS_DEPOSIT_GAS` plus the marginal of the
   /// single 3pool hop into DAI, measured in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
-  uint256 internal constant SWEEP_GAS_USDC = 190_000;
-  uint256 internal constant SWEEP_GAS_USDT = 189_000;
+  uint256 internal constant SWEEP_GAS_USDC = 210_000;
+  uint256 internal constant SWEEP_GAS_USDT = 210_000;
 
   /// @dev Prevents a caller from collecting repeated warm-state subsidies in one transaction.
   bytes32 private constant SUBSIDY_PAID_SLOT = keccak256("oxide.DepositSubsidyManager.subsidyPaid");

@@ -19,6 +19,8 @@ export {
   PoolBytecode,
   DepositGatewayAbi,
   DepositGatewayBytecode,
+  Curve3PoolSwapAdapterAbi,
+  Curve3PoolSwapAdapterBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   DepositFeeStoreAbi,
@@ -67,6 +69,7 @@ export {
 } from './oxide_portal.js';
 export { type ProcessWithdrawalRequest, type RewardContext, PoolContract } from './pool.js';
 export { DepositGatewayContract } from './deposit_gateway.js';
+export { Curve3PoolSwapAdapterContract } from './curve3_pool_swap_adapter.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

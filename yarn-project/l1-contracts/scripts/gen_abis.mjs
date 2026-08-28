@@ -24,6 +24,7 @@ const TARGETS = {
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
   Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
   DepositGateway: { root: FOUNDRY_OUT, rel: 'DepositGateway.sol/DepositGateway.json' },
+  Curve3PoolSwapAdapter: { root: FOUNDRY_OUT, rel: 'Curve3PoolSwapAdapter.sol/Curve3PoolSwapAdapter.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',

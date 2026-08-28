@@ -41,6 +41,17 @@ library Errors {
   error DepositGateway__DepositBelowFee(uint256 amount, uint256 fee);
   error DepositGateway__MissingSubsidyManager();
   error DepositGateway__MissingDepositFeeStore();
+  error DepositGateway__InvalidAdapter();
+  error DepositGateway__InvalidAdapterToken();
+  error DepositGateway__DirectTokenAdapter();
+  error DepositGateway__WrongAdapterOutput();
+  error DepositGateway__DuplicateAdapterToken();
+
+  // ── Curve3PoolSwapAdapter ──
+  error Curve3PoolSwapAdapter__InvalidToken();
+  error Curve3PoolSwapAdapter__InvalidPool();
+  error Curve3PoolSwapAdapter__InvalidIndex();
+  error Curve3PoolSwapAdapter__CoinMismatch();
 
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();

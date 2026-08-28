@@ -59,6 +59,8 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(gateway.PORTAL(), d.portal);
     assertEq(gateway.ACCOUNT_REGISTRY(), address(accountRegistry));
     assertEq(address(gateway.TOKEN()), address(underlying));
+    assertEq(d.usdcToDaiAdapter, address(0));
+    assertEq(d.usdtToDaiAdapter, address(0));
     assertEq(DepositSubsidyManager(d.depositSubsidyManager).GATEWAY(), d.depositGateway);
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));

@@ -509,13 +509,15 @@ Each non-underlying token will map to one constructor-configured adapter. No rou
 
 The initial mainnet adapter will swap USDC or USDT to DAI through Curve 3pool.
 
-The gateway will approve only the current input amount and remove remaining allowance after the call.
+The fixed adapter will approve only the current input amount. It will remove the remaining venue allowance after the call.
 
 The gateway will require the adapter to consume that complete amount. Fee-on-transfer input tokens will remain unsupported.
 
 The adapter will use an external call boundary. The gateway will not use `delegatecall`.
 
-The gateway will measure underlying output as a balance delta. Existing donations will not enter a deposit.
+The adapter will measure underlying output as a balance delta. Existing donations will not enter a deposit.
+
+The gateway will also measure its own underlying balance delta. It will not trust an adapter's reported amount.
 
 The current SIPA data contains no minimum output. The initial adapter will preserve the current zero-minimum behavior.
 

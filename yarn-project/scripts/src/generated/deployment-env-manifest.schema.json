@@ -179,6 +179,16 @@
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
+        "usdcToDaiAdapter": {
+          "description": "L1 Curve adapter for the USDC-to-DAI deposit route. Absent when the gateway has no mainnet route.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "usdtToDaiAdapter": {
+          "description": "L1 Curve adapter for the USDT-to-DAI deposit route. Absent when the gateway has no mainnet route.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
         "depositSubsidyManager": {
           "description": "L1 Atlatl DepositSubsidyManager paired with this version's SIPA deposits — the subsidy budget the relayer's deposit sweeps top up from.",
           "type": "string",

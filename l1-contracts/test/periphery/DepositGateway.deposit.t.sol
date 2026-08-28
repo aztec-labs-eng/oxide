@@ -11,7 +11,9 @@ import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManag
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -57,6 +59,54 @@ contract PermissionlessDepositor {
   ) external {
     _token.approve(address(_pool), _amount);
     _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment, _subsidyManager, _feeStore);
+  }
+}
+
+contract StaticSwapAdapter is IDepositSwapAdapter {
+  using SafeERC20 for IERC20;
+  IERC20 public immutable INPUT_TOKEN;
+  IERC20 public immutable OUTPUT_TOKEN;
+  uint256 internal immutable OUTPUT_AMOUNT;
+
+  constructor(IERC20 _inputToken, IERC20 _outputToken, uint256 _outputAmount) {
+    INPUT_TOKEN = _inputToken;
+    OUTPUT_TOKEN = _outputToken;
+    OUTPUT_AMOUNT = _outputAmount;
+  }
+
+  function swap(uint256) public virtual returns (uint256) {
+    OUTPUT_TOKEN.safeTransfer(msg.sender, OUTPUT_AMOUNT);
+    return OUTPUT_AMOUNT;
+  }
+}
+
+contract FalseReturnSwapAdapter is StaticSwapAdapter {
+  constructor(IERC20 _inputToken, IERC20 _outputToken, uint256 _outputAmount)
+    StaticSwapAdapter(_inputToken, _outputToken, _outputAmount)
+  {}
+
+  function swap(uint256 _amount) public override returns (uint256) {
+    super.swap(_amount);
+    return 0;
+  }
+}
+
+contract ReenteringSwapAdapter is StaticSwapAdapter {
+  bytes internal reentryData;
+  bool public reentryRejected;
+
+  constructor(IERC20 _inputToken, IERC20 _outputToken, uint256 _outputAmount)
+    StaticSwapAdapter(_inputToken, _outputToken, _outputAmount)
+  {}
+
+  function setReentryData(bytes calldata _reentryData) external {
+    reentryData = _reentryData;
+  }
+
+  function swap(uint256 _amount) public override returns (uint256) {
+    (bool ok,) = msg.sender.call(reentryData);
+    reentryRejected = !ok;
+    return super.swap(_amount);
   }
 }
 
@@ -247,12 +297,125 @@ contract DepositGatewayDepositTest is OxidePortalBase {
 
   function test_constructorRejectsZeroPortal() external {
     vm.expectRevert(Errors.DepositGateway__InvalidPortal.selector);
-    new DepositGateway(IOxidePortal(address(0)), address(accountRegistry));
+    new DepositGateway(IOxidePortal(address(0)), address(accountRegistry), new IDepositSwapAdapter[](0));
   }
 
   function test_constructorRejectsZeroRegistry() external {
     vm.expectRevert(Errors.DepositGateway__MissingAccountRegistry.selector);
-    new DepositGateway(portal, address(0));
+    new DepositGateway(portal, address(0), new IDepositSwapAdapter[](0));
+  }
+
+  function test_constructorRejectsAdapterForDirectToken() external {
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = new StaticSwapAdapter(IERC20(address(underlying)), IERC20(address(underlying)), 1);
+
+    vm.expectRevert(Errors.DepositGateway__DirectTokenAdapter.selector);
+    new DepositGateway(portal, address(accountRegistry), adapters);
+  }
+
+  function test_constructorRejectsAdapterWithoutCode() external {
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = IDepositSwapAdapter(makeAddr("adapter"));
+
+    vm.expectRevert(Errors.DepositGateway__InvalidAdapter.selector);
+    new DepositGateway(portal, address(accountRegistry), adapters);
+  }
+
+  function test_constructorRejectsAdapterWithWrongOutput() external {
+    TestERC20 sentToken = new TestERC20("Sent", "SNT", address(this));
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = new StaticSwapAdapter(IERC20(address(sentToken)), IERC20(address(sentToken)), 1);
+
+    vm.expectRevert(Errors.DepositGateway__WrongAdapterOutput.selector);
+    new DepositGateway(portal, address(accountRegistry), adapters);
+  }
+
+  function test_constructorRejectsDuplicateAdapterToken() external {
+    TestERC20 sentToken = new TestERC20("Sent", "SNT", address(this));
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](2);
+    adapters[0] = new StaticSwapAdapter(IERC20(address(sentToken)), IERC20(address(underlying)), 1);
+    adapters[1] = new StaticSwapAdapter(IERC20(address(sentToken)), IERC20(address(underlying)), 1);
+
+    vm.expectRevert(Errors.DepositGateway__DuplicateAdapterToken.selector);
+    new DepositGateway(portal, address(accountRegistry), adapters);
+  }
+
+  function test_constructorStoresImmutableAdapterRoute() external {
+    TestERC20 sentToken = new TestERC20("Sent", "SNT", address(this));
+    StaticSwapAdapter adapter = new StaticSwapAdapter(IERC20(address(sentToken)), IERC20(address(underlying)), 1);
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = adapter;
+
+    DepositGateway gateway = new DepositGateway(portal, address(accountRegistry), adapters);
+
+    assertEq(address(gateway.$adapterForToken(address(sentToken))), address(adapter));
+  }
+
+  function test_adapterCannotReenterRelayedDeposit() external {
+    TestERC20 sentToken = new TestERC20("Sent", "SNT", address(this));
+    uint256 amount = 10 ether;
+    ReenteringSwapAdapter adapter =
+      new ReenteringSwapAdapter(IERC20(address(sentToken)), IERC20(address(underlying)), amount);
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = adapter;
+    DepositGateway gateway = new DepositGateway(portal, address(accountRegistry), adapters);
+    sentToken.mint(address(this), amount);
+    sentToken.approve(address(gateway), amount);
+    underlying.mint(address(adapter), amount);
+    adapter.setReentryData(
+      abi.encodeCall(
+        IDepositPool.relayedDeposit,
+        (address(sentToken), relayer, amount, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore))
+      )
+    );
+
+    gateway.relayedDeposit(
+      address(sentToken), relayer, amount, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+    );
+
+    assertTrue(adapter.reentryRejected());
+  }
+
+  function test_adapterCannotUseGatewayTokenDonationAsSwapOutput() external {
+    TestERC20 sentToken = new TestERC20("Sent", "SNT", address(this));
+    uint256 donation = 100 ether;
+    uint256 output = 10 ether;
+    StaticSwapAdapter adapter = new StaticSwapAdapter(IERC20(address(sentToken)), IERC20(address(underlying)), output);
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = adapter;
+    DepositGateway gateway = new DepositGateway(portal, address(accountRegistry), adapters);
+    sentToken.mint(address(this), output);
+    sentToken.approve(address(gateway), output);
+    underlying.mint(address(gateway), donation);
+    underlying.mint(address(adapter), output);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    gateway.relayedDeposit(
+      address(sentToken), relayer, output, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+    );
+
+    assertEq(underlying.balanceOf(address(gateway)), donation);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, output - fee);
+  }
+
+  function test_gatewayUsesMeasuredAdapterOutputWhenAdapterReturnsZero() external {
+    TestERC20 sentToken = new TestERC20("Sent", "SNT", address(this));
+    uint256 output = 10 ether;
+    FalseReturnSwapAdapter adapter =
+      new FalseReturnSwapAdapter(IERC20(address(sentToken)), IERC20(address(underlying)), output);
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](1);
+    adapters[0] = adapter;
+    DepositGateway gateway = new DepositGateway(portal, address(accountRegistry), adapters);
+    sentToken.mint(address(this), output);
+    sentToken.approve(address(gateway), output);
+    underlying.mint(address(adapter), output);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    gateway.relayedDeposit(
+      address(sentToken), relayer, output, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+    );
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, output - fee);
   }
 
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.

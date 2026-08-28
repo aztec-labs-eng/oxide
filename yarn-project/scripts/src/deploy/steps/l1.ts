@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibility } from '../fpc_beneficiary.js';
@@ -63,6 +64,8 @@ interface DeployManifest {
   portal: string;
   pool: string;
   depositGateway: string;
+  usdcToDaiAdapter: string;
+  usdtToDaiAdapter: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -268,6 +271,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
     await state.setDepositGateway(manifest.depositGateway);
+    if (!isZeroAddress(manifest.usdcToDaiAdapter)) {
+      await state.setUsdcToDaiAdapter(manifest.usdcToDaiAdapter);
+    }
+    if (!isZeroAddress(manifest.usdtToDaiAdapter)) {
+      await state.setUsdtToDaiAdapter(manifest.usdtToDaiAdapter);
+    }
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setProverSubsidyManager(proverSubsidyManager);
@@ -303,6 +312,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
         `depositGateway=${manifest.depositGateway} depositSubsidyManager=${manifest.depositSubsidyManager} ` +
+        `usdcToDaiAdapter=${manifest.usdcToDaiAdapter} usdtToDaiAdapter=${manifest.usdtToDaiAdapter} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} proverSubsidyManager=${proverSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor}`,
@@ -340,6 +350,8 @@ function readManifest(): DeployManifest {
     'portal',
     'pool',
     'depositGateway',
+    'usdcToDaiAdapter',
+    'usdtToDaiAdapter',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
@@ -381,6 +393,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     portal,
     pool,
     depositGateway,
+    usdcToDaiAdapter,
+    usdtToDaiAdapter,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     proverSubsidyManager,
@@ -395,6 +409,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getPortal(),
     state.getPool(),
     state.getDepositGateway(),
+    state.getUsdcToDaiAdapter(),
+    state.getUsdtToDaiAdapter(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getProverSubsidyManager(),
@@ -418,6 +434,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     portal,
     pool,
     depositGateway,
+    usdcToDaiAdapter,
+    usdtToDaiAdapter,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     proverSubsidyManager,
@@ -435,6 +453,8 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
     ['depositGateway', 'src/periphery/DepositGateway.sol:DepositGateway'],
+    ['usdcToDaiAdapter', 'src/periphery/Curve3PoolSwapAdapter.sol:Curve3PoolSwapAdapter'],
+    ['usdtToDaiAdapter', 'src/periphery/Curve3PoolSwapAdapter.sol:Curve3PoolSwapAdapter'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['proverSubsidyManager', 'src/periphery/ProverSubsidyManager.sol:ProverSubsidyManager'],
@@ -453,7 +473,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   ];
   for (const [field, contract] of targets) {
     const address = manifest[field];
-    if (!address) {
+    if (!address || isZeroAddress(address)) {
       console.error(`  NOTE: no ${field} recorded — skipping.`);
       continue;
     }
@@ -477,6 +497,10 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
       console.error(`  WARNING: verification of ${contract} @ ${address} did not complete.`);
     }
   }
+}
+
+function isZeroAddress(address: string): boolean {
+  return address.toLowerCase() === ZERO_ADDRESS;
 }
 
 runAsScript(import.meta.url, run);

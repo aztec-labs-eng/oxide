@@ -420,16 +420,22 @@ describe('VersionState.readDeployment', () => {
     const deployment = await st.readDeployment({ requireRelayer: false });
 
     expect('depositGateway' in deployment).toBe(false);
+    expect('usdcToDaiAdapter' in deployment).toBe(false);
+    expect('usdtToDaiAdapter' in deployment).toBe(false);
   });
 
   it('includes depositGateway for a current deployment', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
     ssm.seed(st.versionParam('deposit-gateway'), '0xgateway');
+    ssm.seed(st.versionParam('usdc-to-dai-adapter'), '0xusdcadapter');
+    ssm.seed(st.versionParam('usdt-to-dai-adapter'), '0xusdtadapter');
 
     const deployment = await st.readDeployment({ requireRelayer: false });
 
     expect(deployment.depositGateway).toBe('0xgateway');
+    expect(deployment.usdcToDaiAdapter).toBe('0xusdcadapter');
+    expect(deployment.usdtToDaiAdapter).toBe('0xusdtadapter');
   });
 
   it('includes the prover subsidy manager when the version records one', async () => {

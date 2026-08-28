@@ -510,7 +510,7 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, exitPool);
   await pool.bindPortal(portal.address, { waitForReceipt: true });
-  const depositGateway = await deployDepositGateway(l1Client, portal.address, EthAddress.fromString(registry));
+  const depositGateway = await deployDepositGateway(l1Client, portal.address, EthAddress.fromString(registry), []);
   const depositGatewayAddress = depositGateway.toString() as Address;
   const depositSubsidyManager = (
     await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(depositGatewayAddress), args.priceFeed)

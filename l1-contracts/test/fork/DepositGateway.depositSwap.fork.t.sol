@@ -4,9 +4,13 @@ pragma solidity >=0.8.27;
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {DepositGateway, DAI, USDC, USDT} from "@periphery/DepositGateway.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
+import {Curve3PoolSwapAdapter} from "@periphery/Curve3PoolSwapAdapter.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
+import {IDepositSwapAdapter} from "@periphery/interfaces/IDepositSwapAdapter.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
+import {DAI, USDC, USDT} from "@periphery/DepositTokens.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
@@ -39,6 +43,7 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
   using SafeERC20 for IERC20;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
+  ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
   address internal relayer = makeAddr("relayer");
 
@@ -62,7 +67,7 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     pool.bindPortal(ITippedPortal(address(daiPortal)));
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
-    depositGateway = new DepositGateway(daiPortal, address(accountRegistry));
+    depositGateway = _daiGateway(daiPortal);
 
     zeroSubsidy = new ZeroSubsidyManager();
     feeStore = new DepositFeeStore();
@@ -70,7 +75,7 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenUsdc_WhenDeposited_ThenSwappedAmountMinusFeeForwarded() external {
-    uint256 threePoolUsdcBefore = USDC.balanceOf(address(depositGateway.THREE_POOL()));
+    uint256 threePoolUsdcBefore = USDC.balanceOf(address(THREE_POOL));
 
     _sweep(_sipa(address(depositGateway), address(feeStore)), USDC, AMOUNT_6DEC, address(zeroSubsidy));
     uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
@@ -81,7 +86,7 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     // Fee lands on the relayer in DAI; the sent token goes to the 3pool, none of the route sticks to the Gateway.
     assertEq(DAI.balanceOf(relayer), fee);
     assertEq(USDC.balanceOf(relayer), 0);
-    assertEq(USDC.balanceOf(address(depositGateway.THREE_POOL())) - threePoolUsdcBefore, AMOUNT_6DEC);
+    assertEq(USDC.balanceOf(address(THREE_POOL)) - threePoolUsdcBefore, AMOUNT_6DEC);
     assertEq(USDC.balanceOf(address(depositGateway)), 0);
     assertEq(DAI.balanceOf(address(depositGateway)), 0);
   }
@@ -99,16 +104,17 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenDonatedDai_WhenUsdtDeposited_ThenDonationIsNotForwarded() external {
-    // The swap output is read as a DAI balance delta, so a donation must stay on the Gateway instead of riding along.
+    // The adapter reads its DAI balance delta, so a donation must stay on the adapter instead of riding along.
     uint256 donation = 1_000_000e18;
-    deal(address(DAI), address(depositGateway), donation);
+    address adapter = address(depositGateway.$adapterForToken(address(USDT)));
+    deal(address(DAI), adapter, donation);
 
     _sweep(_sipa(address(depositGateway), address(feeStore)), USDT, AMOUNT_6DEC, address(zeroSubsidy));
     uint256 forwardedAmount = DAI.balanceOf(address(daiPortal));
 
     assertGt(forwardedAmount + fee, 2450e18);
     assertLt(forwardedAmount + fee, 2550e18);
-    assertEq(DAI.balanceOf(address(depositGateway)), donation);
+    assertEq(DAI.balanceOf(adapter), donation);
   }
 
   function test_GivenUsdc_WhenDeposited_ThenGasPricedSubsidyPaidInDai() external {
@@ -146,10 +152,11 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     sipa.sweep(address(other), relayer, address(zeroSubsidy), _depositIntent(), "");
   }
 
-  function test_GivenNonMainnetChain_WhenUsdcDeposited_ThenReverts() external {
-    DepositSIPA sipa = _sipa(address(depositGateway), address(feeStore));
+  function test_GivenGatewayWithoutRoute_WhenUsdcDeposited_ThenReverts() external {
+    DepositGateway noRouteGateway =
+      new DepositGateway(daiPortal, address(accountRegistry), new IDepositSwapAdapter[](0));
+    DepositSIPA sipa = _sipa(address(noRouteGateway), address(feeStore));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
-    vm.chainId(31_337);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__UnsupportedToken.selector, address(USDC)));
     sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
@@ -162,14 +169,12 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     usdcPool.bindPortal(ITippedPortal(address(usdcPortal)));
     usdcPortal.initialize(L2_PORTAL);
     vm.stopPrank();
-    DepositGateway usdcGateway = new DepositGateway(usdcPortal, address(accountRegistry));
+    DepositGateway usdcGateway = new DepositGateway(usdcPortal, address(accountRegistry), new IDepositSwapAdapter[](0));
     ZeroFeeStore zeroFee = new ZeroFeeStore();
-    uint256 threePoolUsdcBefore = USDC.balanceOf(address(usdcGateway.THREE_POOL()));
 
     _sweep(_sipa(address(usdcGateway), address(zeroFee)), USDC, AMOUNT_6DEC, address(zeroSubsidy));
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC);
-    assertEq(USDC.balanceOf(address(usdcGateway.THREE_POOL())), threePoolUsdcBefore);
     assertEq(DAI.balanceOf(address(daiPortal)), 0);
   }
 
@@ -179,10 +184,19 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     assertEq(depositGateway.rollupVersion(), ROLLUP_VERSION);
   }
 
-  function test_HardcodedCoinIndicesMatchMainnetGateway() external view {
-    assertEq(depositGateway.THREE_POOL().coins(0), address(DAI));
-    assertEq(depositGateway.THREE_POOL().coins(1), address(USDC));
-    assertEq(depositGateway.THREE_POOL().coins(2), address(USDT));
+  function test_AdaptersUseMainnetCurveCoinIndices() external view {
+    Curve3PoolSwapAdapter usdcAdapter = Curve3PoolSwapAdapter(address(depositGateway.$adapterForToken(address(USDC))));
+    Curve3PoolSwapAdapter usdtAdapter = Curve3PoolSwapAdapter(address(depositGateway.$adapterForToken(address(USDT))));
+    assertEq(usdcAdapter.POOL().coins(0), address(DAI));
+    assertEq(usdcAdapter.POOL().coins(1), address(USDC));
+    assertEq(usdtAdapter.POOL().coins(2), address(USDT));
+  }
+
+  function _daiGateway(OxidePortal _portal) internal returns (DepositGateway gateway) {
+    IDepositSwapAdapter[] memory adapters = new IDepositSwapAdapter[](2);
+    adapters[0] = new Curve3PoolSwapAdapter(USDC, DAI, THREE_POOL, 1, 0);
+    adapters[1] = new Curve3PoolSwapAdapter(USDT, DAI, THREE_POOL, 2, 0);
+    gateway = new DepositGateway(_portal, address(accountRegistry), adapters);
   }
 
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
