@@ -97,18 +97,14 @@ LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
 
 function lint {
   local package_dirs=()
-  local num_cpus jobs lint_status
+  local jobs lint_status
 
-  num_cpus="$(get_num_cpus)"
-  if [[ ! "$num_cpus" =~ ^[1-9][0-9]*$ ]]; then
-    num_cpus=1
-  fi
   jobs="${LINT_JOBS:-2}"
   if [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
     echo "LINT_JOBS must be a positive integer" >&2
     return 1
   fi
-  jobs="$(cap_jobs "$jobs" "$num_cpus")"
+  jobs="$(get_num_cpus_max "$jobs")"
 
   if [ "$#" -gt 0 ]; then
     for selector in "$@"; do

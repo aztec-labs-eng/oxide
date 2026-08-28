@@ -79,16 +79,12 @@ require_parallel() {
 }
 
 build() {
-  local num_cpus jobs
+  local jobs
   require_parallel
   # Preflight the whole build once: contracts need `aztec`, circuits need `aztec-nargo`, `aztec-bb` and jq. The
   # children below inherit AZTEC_TOOLCHAIN_CHECKED and skip the version call.
   require_jq
   require_aztec_toolchain aztec-nargo aztec-bb
-  num_cpus="$(get_num_cpus)"
-  if [[ ! "$num_cpus" =~ ^[1-9][0-9]*$ ]]; then
-    num_cpus=1
-  fi
 
   # Follow Aztec's two-workstream build, capped by detected CPUs.
   # https://github.com/AztecProtocol/aztec-packages/blob/next/noir/bootstrap.sh
@@ -97,7 +93,7 @@ build() {
     echo "NOIR_BUILD_JOBS must be a positive integer" >&2
     return 1
   fi
-  jobs="$(cap_jobs "$jobs" "$num_cpus")"
+  jobs="$(get_num_cpus_max "$jobs")"
 
   local projects=()
   for proj in */; do

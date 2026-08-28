@@ -13,9 +13,13 @@ get_num_cpus() {
   fi
 }
 
-cap_jobs() {
+get_num_cpus_max() {
   local jobs="$1"
-  local num_cpus="$2"
+  local num_cpus
+  num_cpus="$(get_num_cpus)"
+  if [[ ! "$num_cpus" =~ ^[1-9][0-9]*$ ]]; then
+    num_cpus=1
+  fi
   [ "$jobs" -le "$num_cpus" ] || jobs="$num_cpus"
   echo "$jobs"
 }
