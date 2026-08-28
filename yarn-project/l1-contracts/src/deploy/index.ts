@@ -18,7 +18,7 @@ export { deployAccountRegistryStack } from './deploy_account_registry.js';
 export { deployRegistrationController } from './deploy_registration_controller.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
-export { deploySIPAResolver } from './deploy_sipa_resolver.js';
+export { deployResolverRouter, deploySipaV1ResolutionProfile } from './deploy_resolution.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';

@@ -1,8 +1,10 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { SIPA_V1_PROFILE_ID } from '@oxide/l1-contracts';
+
 import { describe, expect, it } from '@jest/globals';
 import type { IncomingMessage } from 'node:http';
-import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
+import { type Hex, type PublicClient, encodeAbiParameters, encodeFunctionData, keccak256, parseAbi } from 'viem';
 
 import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import {
@@ -23,18 +25,49 @@ const USER_ADDRESS = '0x00000000000000000000000000000000000000dd';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
-/** A well-formed CCIP `resolve(name, addr(node))` calldata blob for NAME_HASH. */
-function resolveCallData(): Hex {
+/** A CCIP `resolve(name, addr(node))` calldata blob with optional tampering for decoder tests. */
+function resolveCallData(
+  overrides: { profileId?: Hex; queryHash?: Hex; snapshotNameHash?: Hex; requestNameHash?: Hex } = {},
+): Hex {
+  const snapshotNameHash = overrides.snapshotNameHash ?? NAME_HASH;
+  const requestNameHash = overrides.requestNameHash ?? NAME_HASH;
+  const name = '0x6f78696465';
   const inner = encodeFunctionData({
     abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
     functionName: 'addr',
-    args: [NAME_HASH],
+    args: [requestNameHash],
   });
-  return encodeFunctionData({
-    abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
-    functionName: 'resolve',
-    args: ['0x6f78696465' as Hex, inner],
-  });
+  const requestAbi = [{ type: 'bytes' }, { type: 'bytes' }] as const;
+  const request = encodeAbiParameters(requestAbi, [name, inner]);
+  return encodeAbiParameters(
+    [
+      {
+        type: 'tuple',
+        components: [
+          { name: 'nameHash', type: 'bytes32' },
+          { name: 'owner', type: 'address' },
+          { name: 'profileId', type: 'bytes32' },
+          { name: 'userRevision', type: 'uint64' },
+          { name: 'resolverOperator', type: 'address' },
+          { name: 'operatorRevision', type: 'uint64' },
+          { name: 'queryHash', type: 'bytes32' },
+        ],
+      },
+      { type: 'bytes' },
+    ],
+    [
+      {
+        nameHash: snapshotNameHash,
+        owner: USER_ADDRESS,
+        profileId: overrides.profileId ?? SIPA_V1_PROFILE_ID,
+        userRevision: 1n,
+        resolverOperator: USER_ADDRESS,
+        operatorRevision: 1n,
+        queryHash: overrides.queryHash ?? keccak256(encodeAbiParameters(requestAbi, [name, inner])),
+      },
+      request,
+    ],
+  );
 }
 
 function fakeGet(url: string): IncomingMessage {
@@ -84,6 +117,23 @@ describe('decodeNameHash', () => {
   it('throws on junk calldata', () => {
     expect(() => decodeNameHash('0xdeadbeef')).toThrow();
   });
+
+  it('rejects unsupported profiles', () => {
+    expect(() => decodeNameHash(resolveCallData({ profileId: NAME_HASH }))).toThrow('unsupported resolution profile');
+  });
+
+  it('rejects a request name that differs from the snapshot', () => {
+    const otherNameHash = `0x${'11'.repeat(32)}` as Hex;
+    expect(() => decodeNameHash(resolveCallData({ requestNameHash: otherNameHash }))).toThrow(
+      'resolution snapshot name does not match the request',
+    );
+  });
+
+  it('rejects a query hash that differs from the profile request', () => {
+    expect(() => decodeNameHash(resolveCallData({ queryHash: NAME_HASH }))).toThrow(
+      'resolution snapshot query hash does not match the request',
+    );
+  });
 });
 
 describe('redactInfuraKeys', () => {
@@ -115,10 +165,8 @@ async function startStubbedGateway(opts: {
   heartbeatReads?: { count: number };
   now?: () => Date;
   resolve?: GatewayDeps['resolve'];
-  /** What the stubbed registry's `latestResolver` returns; defaults to SIPA_RESOLVER. */
-  latestResolver?: string;
-  /** The resolver module stamped on the resolved user's record; defaults to SIPA_RESOLVER. */
-  userResolver?: string;
+  /** What the stubbed registry's `resolverRouter` returns. */
+  resolverRouter?: string;
 }): Promise<RoundTrip> {
   const limiterCalls: RoundTrip['limiterCalls'] = [];
   const rateLimiter: RateLimiter = {
@@ -144,16 +192,11 @@ async function startStubbedGateway(opts: {
     pollIntervalMs: 1000,
   } as ResolverConfig;
 
-  // The sender check reads `latestResolver`, then falls back to the resolved user's stamped `resolver`.
   const publicClient = {
     readContract: ({ functionName }: { functionName: string }) => {
       switch (functionName) {
-        case 'latestResolver':
-          return Promise.resolve(opts.latestResolver ?? SIPA_RESOLVER);
-        case 'userByNameHash':
-          return Promise.resolve(USER_ADDRESS);
-        case 'getUser':
-          return Promise.resolve({ resolver: opts.userResolver ?? SIPA_RESOLVER });
+        case 'resolverRouter':
+          return Promise.resolve(opts.resolverRouter ?? SIPA_RESOLVER);
         default:
           return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
       }
@@ -201,12 +244,11 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('accepts the module stamped on the resolved record, so records pinned to an old module keep resolving', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT, userResolver: OLD_SIPA_RESOLVER });
+  it('rejects a profile module because only the stable router can send requests', async () => {
+    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
     try {
       const res = await fetch(`${t.url}/${OLD_SIPA_RESOLVER}/${resolveCallData()}.json`);
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: RESOLVE_RESPONSE });
+      expect(res.status).toBe(400);
     } finally {
       await t.gateway.close();
     }

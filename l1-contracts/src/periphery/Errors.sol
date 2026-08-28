@@ -4,8 +4,7 @@ pragma solidity >=0.8.27;
 /**
  * @title Errors
  * @notice Custom errors for the periphery contracts, prefixed by the contract that raises them.
- * @dev `Resolver.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
- *      exact name and selector, so it stays declared inline in `Resolver`.
+ * @dev `ResolverRouter.OffchainLookup` is intentionally absent. EIP-3668 fixes its name and selector.
  */
 library Errors {
   // ── OperationExecutor ──
@@ -68,6 +67,30 @@ library Errors {
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
   error Resolver__ResolverOperatorNotFound(address resolverOperator);
+  error Resolver__QueryContextMismatch();
+  error Resolver__NameHashMismatch();
+  error Resolver__InvalidPublicInputsLength();
+
+  // ── ResolverRouter ──
+  error ResolverRouter__ZeroRegistry();
+  error ResolverRouter__ProfileNotFound(bytes32 profileId);
+  error ResolverRouter__ProfileDisabled(bytes32 profileId);
+  error ResolverRouter__ProfileModuleCodeHashMismatch();
+  error ResolverRouter__ProfileCallFailed();
+  error ResolverRouter__UserProfileNotFound(address user, bytes32 profileId);
+  error ResolverRouter__StaleSnapshot();
+
+  // ── ResolutionProfile ──
+  error ResolutionProfile__ZeroSIPAFactory();
+  error ResolutionProfile__ZeroVerifier();
+  error ResolutionProfile__NonCanonicalRecord();
+  error ResolutionProfile__InvalidPublicKey();
+  error ResolutionProfile__EmptyUserL2Address();
+  error ResolutionProfile__ZeroResolverOperator();
+  error ResolutionProfile__EmptyOperatorURL();
+  error ResolutionProfile__EmptyOxidePortal();
+  error ResolutionProfile__EmptyDepositFeeStore();
+  error ResolutionProfile__EmptyOperatorL2Address();
 
   // ── AccountRegistry ──
   error AccountRegistry__InvalidPublicKey();
@@ -85,6 +108,33 @@ library Errors {
   error AccountRegistry__CallerNotRegistrationController(address caller);
   error AccountRegistry__ZeroRegistrationController();
   error AccountRegistry__ZeroResolver();
+  error AccountRegistry__ZeroDomainOwner();
+  error AccountRegistry__ZeroResolverRouter();
+  error AccountRegistry__ZeroProfileId();
+  error AccountRegistry__ZeroProfileModule();
+  error AccountRegistry__ProfileAlreadyRegistered(bytes32 profileId);
+  error AccountRegistry__ProfileNotFound(bytes32 profileId);
+  error AccountRegistry__ProfileResolutionDisabled(bytes32 profileId);
+  error AccountRegistry__ProfileModuleHasNoCode(address module);
+  error AccountRegistry__ProfileModuleCodeHashMismatch();
+  error AccountRegistry__ProfileIdMismatch();
+  error AccountRegistry__InvalidProfileRecordLimit();
+  error AccountRegistry__InvalidProfileGasLimit();
+  error AccountRegistry__ProfileRecordTooLarge();
+  error AccountRegistry__InvalidUserProfileRecord();
+  error AccountRegistry__InvalidOperatorProfileRecord();
+  error AccountRegistry__ProfileCallFailed();
+  error AccountRegistry__ProfileRevisionOverflow();
+  error AccountRegistry__UserProfileNotFound(address user, bytes32 profileId);
+  error AccountRegistry__OperatorProfileNotFound(address operator, bytes32 profileId);
+  error AccountRegistry__ZeroUser();
+  error AccountRegistry__ZeroResolverOperator();
+  error AccountRegistry__ZeroSIPAImplementation();
+  error AccountRegistry__ZeroSIPAFactory();
+  error AccountRegistry__SIPAImplementationHasNoCode(address implementation);
+  error AccountRegistry__SIPAFactoryHasNoCode(address factory);
+  error AccountRegistry__SIPAImplementationAlreadyRegistered(address implementation);
+  error AccountRegistry__SIPAImplementationNotRegistered(address implementation);
 
   // ── RegistrationController ──
   error RegistrationController__ZeroRegistry();

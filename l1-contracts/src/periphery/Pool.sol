@@ -175,11 +175,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /**
    * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
+   * stable resolver router checks the registry's append-only implementation catalog, so a new intent needs no Pool
+   * or router deployment.
    */
   function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
+    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).resolverRouter());
     require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 

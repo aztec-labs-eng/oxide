@@ -7,12 +7,7 @@ import {
   PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS,
   ccipGatewayUrl,
 } from '@oxide/deploy-lib/deployment_env_state.js';
-import {
-  readDomainOwner,
-  readResolverOperator,
-  transferDomainOwnership,
-  updateResolverOperator,
-} from '@oxide/l1-contracts';
+import { readDomainOwner, readResolverOperator, updateDomainOwner, updateResolverOperator } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
@@ -98,9 +93,10 @@ export async function run(opts?: StepOpts): Promise<void> {
           `configured multisig (${multisig}) — refusing to guess; transfer it by hand.`,
       );
     } else {
-      const hotWallet = createWalletClient({ account: hotOwner, chain, transport: http(l1RpcUrl) });
+      const registryOwner = privateKeyToAccount((await state.deployerKey()) as Hex);
+      const ownerWallet = createWalletClient({ account: registryOwner, chain, transport: http(l1RpcUrl) });
       console.error(`Transferring AccountRegistry.domainOwner ${hotOwner.address} → ${multisig}...`);
-      await transferDomainOwnership(hotWallet, publicClient, registry as Address, multisig as Address);
+      await updateDomainOwner(ownerWallet, publicClient, registry as Address, multisig as Address);
       console.error('Domain ownership transferred.');
     }
   }

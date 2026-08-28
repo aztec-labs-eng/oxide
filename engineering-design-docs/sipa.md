@@ -42,98 +42,59 @@ A relayer looking to deposit funds for the recipient needs to construct the SIPA
 
 ### AccountRegistry
 
-For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
+The registry stores durable name ownership and curve-neutral resolution records.
 
-A user is identified by an Ethereum address.
+The registry stores one active profile identifier for each user. It stores opaque user and operator records by profile identifier.
 
 ```solidity
-struct User {
-    nameHash: NameHash,
-    l2Address: L2Address,
-    rollupVersion: uint256, // To be updated in tandem with l2Address
-    publicKey: K1Point,
-    resolver: address,
+struct UserIdentity {
+    bytes32 nameHash;
+    bytes32 activeProfileId;
 }
 
-struct Resolver {
-    publicKey: K1Point,
-    l2Address: bytes32, // L2 account the resolver broadcasts SIPA notes from
-    url: string,
-    depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
-    depositFeeStore: address, // Store serving the flat protocol deposit fee
+struct OpaqueRecord {
+    uint64 revision;
+    bytes data;
 }
 
-mapping(address => User) public users; // account address => User
-mapping(NameHash => address) public userByNameHash; // nameHash => account address
-mapping(address => Resolver) public resolvers;
+mapping(address => UserIdentity) users;
+mapping(bytes32 => address) public userByNameHash;
+mapping(address => mapping(bytes32 => OpaqueRecord)) userProfileRecords;
+mapping(address => mapping(bytes32 => OpaqueRecord)) operatorProfileRecords;
 
 ```
 
-A name claim — at signup or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run.
+A name claim requires an EIP-712 signature from the domain owner. The signature binds the name hash to the claiming address.
 
-The registry contract performs CCIP name resolution:
+Each immutable profile module defines its record codec and validation rules. The registry calls the selected module with a fixed gas limit.
+
+The SIPA v1 user record contains the current secp256k1 fields.
 
 ```solidity
-function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
-    bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userByNameHash[nameHash]];
-    Resolver storage resolver = this.resolvers[user.resolver];
+struct UserRecord {
+    bytes32 l2Address;
+    uint256 rollupVersion;
+    K1Point publicKey;
+    address resolverOperator;
+}
 
-    bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
-    string[] memory urls = new string[](1);
-    urls[0] = resolver.url;
-    revert OffchainLookup(
-        address(this),
-        urls,
-        callData,
-        AccountRegistry.resolveWithProof.selector,
-        callData
-    );
+struct OperatorRecord {
+    K1Point publicKey;
+    bytes32 l2Address;
+    string url;
+    address oxidePortal;
+    address depositFeeStore;
 }
 
 ```
 
-Which triggers the sender to call the resolver url, and the sender comes back with resolution + proof
+The stable `ResolverRouter` performs ENSIP-10 and EIP-3668 dispatch. It selects the active profile and creates a revision snapshot.
 
-```solidity
-function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
-    bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userByNameHash[nameHash]];
-    Resolver storage resolver = this.resolvers[user.resolver];
+The router sends the query to the operator URL. The callback rejects changes to the name owner, profile, user record, operator, or operator record.
 
-    // The user has not yet migrated to the version that the portals support
-    assert(resolver.depositPool.rollupVersion() == user.rollupVersion);
+The SIPA v1 profile verifies the proof and public inputs. It checks the day, records, rollup version, recovery address, and expected SIPA.
 
-    (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
-
-    (bytes32 recipientCommitment, bytes32 sharedSecretSalt, K1Point userPublicKey, L2Address userL2Address, K1Point resolverPublicKey, uint32 day) = decodePublicInputs(publicInputs);
-
-    // Validate the salt was derived by ECDH between the two registered keys, and the commitment from that salt
-    verify(proof, publicInputs);
-    // `day` must match some instant within DAY_BOUNDARY_GRACE (30 min) of now
-    assert(
-        day >= (block.timestamp - DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY
-            && day <= (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY
-    );
-    assert(userPublicKey == user.publicKey);
-    assert(resolverPublicKey == resolver.publicKey);
-    assert(userL2Address == user.l2Address);
-    address recoveryAddress = ecrecoverStealthAdd(user.publicKey, sharedSecretSalt);
-
-    // Predict the create2 address
-    address derived = deriveDepositAddress(
-        recipientCommitment,
-        recoveryAddress,
-        user.rollupVersion,
-        resolver.depositPool,
-        resolver.depositFeeStore,
-        true // resweepable
-    );
-
-    return abi.encode(derived);
-}
-
-```
+The registry keeps an append-only SIPA implementation catalog. The router authenticates canonical factory clones against this catalog.
 
 ### Resolver
 

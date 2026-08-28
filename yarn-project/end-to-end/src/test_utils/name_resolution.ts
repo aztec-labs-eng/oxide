@@ -27,7 +27,6 @@ import {
   keccak256,
   parseAbi,
   toBytes,
-  zeroAddress,
 } from 'viem';
 import { foundry } from 'viem/chains';
 
@@ -137,7 +136,6 @@ export async function registerResolverOperatorAndUser(params: {
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
     resolverOperator: deployer.address,
-    resolver: zeroAddress, // ignored: registration stamps the registry's latest module
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
   const domainNonce = 1n;

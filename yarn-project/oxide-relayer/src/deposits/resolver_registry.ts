@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { AccountRegistryAbi } from '@oxide/l1-contracts';
+import { AccountRegistryAbi, SIPA_V1_PROFILE_ID, readResolverOperator } from '@oxide/l1-contracts';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
@@ -26,7 +26,7 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 /**
  * How the reader sources resolvers:
  * - `allowlist`: serve a fixed set, configured by the operator.
- * - `all`: discover ALL resolvers from the registry's `ResolverOperatorUpdated` events (the registry keeps no
+ * - `all`: discover all resolvers from the registry's `OperatorProfileUpdated` events (the registry keeps no
  *   on-chain enumeration), cached for `resolverRefreshMs`.
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
@@ -86,13 +86,18 @@ export class ResolverRegistryReader {
     const logs = await deps.publicClient.getContractEvents({
       address: deps.registry.toString(),
       abi: AccountRegistryAbi,
-      eventName: 'ResolverOperatorUpdated',
+      eventName: 'OperatorProfileUpdated',
       fromBlock: 'earliest',
       toBlock: 'latest',
     });
-    const normalized = [...new Set(logs.map(log => log.args.resolverOperatorAddress).filter(a => !!a) as string[])].map(
-      resolver => resolver.toLowerCase(),
-    );
+    const normalized = [
+      ...new Set(
+        logs
+          .filter(log => log.args.profileId === SIPA_V1_PROFILE_ID)
+          .map(log => log.args.operator)
+          .filter(a => !!a) as string[],
+      ),
+    ].map(resolver => resolver.toLowerCase());
     this.resolverCache = {
       resolvers: normalized,
       expiresAtMs: now + Math.max(0, deps.resolverRefreshMs ?? DEFAULT_RESOLVER_REFRESH_MS),
@@ -103,12 +108,12 @@ export class ResolverRegistryReader {
   private async readResolver(
     resolver: ViemAddress,
   ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
-    const entry = await this.deps.publicClient.readContract({
-      address: this.deps.registry.toString(),
-      abi: AccountRegistryAbi,
-      functionName: 'getResolverOperator',
-      args: [resolver],
-    });
+    const entry = await readResolverOperator(
+      this.deps.publicClient,
+      this.deps.registry.toString(),
+      resolver,
+      SIPA_V1_PROFILE_ID,
+    );
     // An unregistered address returns a zero-initialized struct (empty url).
     if (entry.url.length === 0) {
       return undefined;

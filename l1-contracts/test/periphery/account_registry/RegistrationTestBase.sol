@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {SIPAV1ResolutionProfile} from "@periphery/SIPAV1ResolutionProfile.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -55,6 +56,17 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     _initialize();
     feeStore = new DepositFeeStore();
 
+    SIPAV1ResolutionProfile.OperatorRecord memory operator = SIPAV1ResolutionProfile.OperatorRecord({
+      publicKey: SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
+      l2Address: keccak256("resolver-operator-l2"),
+      url: "https://resolver.example.com",
+      oxidePortal: address(pool),
+      depositFeeStore: feeStore
+    });
+    bytes32 profileId = resolutionProfile.profileId();
+    vm.prank(resolverOperatorAddr);
+    accountRegistry.setOperatorProfile(profileId, abi.encode(operator));
+
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);
     accountRegistry.updateDomainOwner(regDomainOwner);
@@ -74,20 +86,15 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return accountFactory.predictAccountAddress(vm.addr(_bootstrapKey));
   }
 
-  /// @dev The identity record the registry stores — `abi.encode(owner, User)`, the slice of the intent the owner's
-  ///      consent signature covers. The record's `resolver` is left zero: the registry stamps the latest module.
+  /// @dev The identity envelope and opaque profile record that the owner's consent signature covers.
   function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(
-      owner,
-      AccountRegistry.User({
-        nameHash: nameHash,
-        l2Address: L2_ADDRESS,
-        rollupVersion: ROLLUP_VERSION,
-        publicKey: AccountRegistry.K1Point(G_X, G_Y),
-        resolverOperator: resolverOperatorAddr,
-        resolver: address(0)
-      })
-    );
+    SIPAV1ResolutionProfile.UserRecord memory user = SIPAV1ResolutionProfile.UserRecord({
+      l2Address: L2_ADDRESS,
+      rollupVersion: ROLLUP_VERSION,
+      publicKey: SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
+      resolverOperator: resolverOperatorAddr
+    });
+    return abi.encode(owner, nameHash, resolutionProfile.profileId(), abi.encode(user));
   }
 
   /// @dev The full registration intent the SIPA commits to: the identity record plus the payment routing only the
@@ -99,23 +106,16 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _registrationDataFull(
     bytes32 nameHash,
     address owner,
-    AccountRegistry.K1Point memory publicKey,
+    SIPAV1ResolutionProfile.K1Point memory publicKey,
     bytes32 l2Address,
     address resolverOperator,
     uint256 rollupVersion,
     uint256 beneficiaryId
-  ) internal pure returns (bytes memory) {
-    bytes memory recordData = abi.encode(
-      owner,
-      AccountRegistry.User({
-        nameHash: nameHash,
-        l2Address: l2Address,
-        rollupVersion: rollupVersion,
-        publicKey: publicKey,
-        resolverOperator: resolverOperator,
-        resolver: address(0)
-      })
-    );
+  ) internal view returns (bytes memory) {
+    SIPAV1ResolutionProfile.UserRecord memory user = SIPAV1ResolutionProfile.UserRecord({
+      l2Address: l2Address, rollupVersion: rollupVersion, publicKey: publicKey, resolverOperator: resolverOperator
+    });
+    bytes memory recordData = abi.encode(owner, nameHash, resolutionProfile.profileId(), abi.encode(user));
     return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT);
   }
 

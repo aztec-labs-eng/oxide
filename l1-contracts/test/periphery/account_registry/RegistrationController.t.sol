@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {SIPAV1ResolutionProfile} from "@periphery/SIPAV1ResolutionProfile.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -112,7 +113,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountRegistry.K1Point(G_X, G_Y),
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -136,7 +137,13 @@ contract RegistrationControllerTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
+      NAME_HASH,
+      defaultOwner,
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     _sweepRegistration(

@@ -2,7 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-import { readLatestResolver } from '@oxide/l1-contracts';
+import { readResolverRouter } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -12,10 +12,8 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Points the deployment env's ENS name at the registry's default SIPAResolver module (read from
- * `AccountRegistry.latestResolver`), as the name owner (the deployer key), then relies on ENSIP-10 wildcard
- * resolution for every subname. Idempotent: a no-op once the name already resolves to the current default; re-run
- * after a module is added to move the ENS record with the default.
+ * Points the deployment environment ENS name at the registry's stable resolver router. The router provides ENSIP-10
+ * wildcard resolution for every subname. The step is a no-op when ENS already points to the router.
  *
  * `--ens-version` selects the ENS generation:
  *   v1 (default): the classic flat ENS registry / NameWrapper. `setResolver(bytes32 node, address)`
@@ -72,11 +70,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   const owner = privateKeyToAccount(deployerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
   const registry = getAddress(ensRegistry);
-  // ENS must point at the resolution module, not the registry: EIP-3668 clients call back the contract the record
-  // names, and only the SIPAResolver answers `resolve`.
-  const sipaResolver = await readLatestResolver(publicClient, getAddress(ourRegistry));
+  // ENS must point at the router, not the registry. EIP-3668 clients call back the contract stored in ENS.
+  const sipaResolver = await readResolverRouter(publicClient, getAddress(ourRegistry));
   if (/^0x0+$/i.test(sipaResolver)) {
-    throw new Error('AccountRegistry.latestResolver is unset — run the deployment-env contracts step first.');
+    throw new Error('AccountRegistry.resolverRouter is unset. Run the deployment environment contracts step first.');
   }
   const target = getAddress(sipaResolver);
 

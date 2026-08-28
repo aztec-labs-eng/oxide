@@ -4,12 +4,11 @@ import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
+  SIPA_V1_PROFILE_ID,
   encodeDepositIntentData,
-  getUser,
   predictSIPA,
   readDepositSIPAImplementation,
-  readLatestResolver,
-  readUserAddress,
+  readResolverRouter,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
@@ -22,13 +21,13 @@ import {
   type Hex,
   type PublicClient,
   bytesToHex,
+  decodeAbiParameters,
   decodeFunctionData,
   encodeAbiParameters,
   getAbiItem,
   keccak256,
   parseAbi,
   parseAbiParameters,
-  zeroAddress,
 } from 'viem';
 
 import type { ProxyKind, ResolverConfig } from './config.js';
@@ -40,8 +39,22 @@ import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js'
 import { sendJson } from './send_json.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
-// Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
-const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
+const ROUTER_REQUEST_ABI = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'nameHash', type: 'bytes32' },
+      { name: 'owner', type: 'address' },
+      { name: 'profileId', type: 'bytes32' },
+      { name: 'userRevision', type: 'uint64' },
+      { name: 'resolverOperator', type: 'address' },
+      { name: 'operatorRevision', type: 'uint64' },
+      { name: 'queryHash', type: 'bytes32' },
+    ],
+  },
+  { type: 'bytes' },
+] as const;
+const PROFILE_REQUEST_ABI = [{ type: 'bytes' }, { type: 'bytes' }] as const;
 
 export type GatewayDeps = {
   config: ResolverConfig;
@@ -52,10 +65,7 @@ export type GatewayDeps = {
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
   /**
-   * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
-   * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
-   * the life of the instance. Misses re-check the chain (and sit behind the rate limiter, so unknown-sender spam
-   * cannot farm RPC calls).
+   * Senders confirmed as the registry's stable resolver router. A positive result remains cached for this instance.
    */
   knownSenders: Set<string>;
   now: () => Date;
@@ -142,10 +152,21 @@ export function redactInfuraKeys(message: string): string {
 
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
 export function decodeNameHash(callData: Hex): Hex {
-  const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
-  const inner = args[1] as Hex;
+  const [snapshot, request] = decodeAbiParameters(ROUTER_REQUEST_ABI, callData);
+  if (snapshot.profileId !== SIPA_V1_PROFILE_ID) {
+    throw new Error(`unsupported resolution profile: ${snapshot.profileId}`);
+  }
+  const [name, inner] = decodeAbiParameters(PROFILE_REQUEST_ABI, request);
+  const queryHash = keccak256(encodeAbiParameters(PROFILE_REQUEST_ABI, [name, inner]));
+  if (queryHash !== snapshot.queryHash) {
+    throw new Error('resolution snapshot query hash does not match the request');
+  }
   const decoded = decodeFunctionData({ abi: ADDR_RESOLVER_ABI, data: inner });
-  return decoded.args[0] as Hex;
+  const nameHash = decoded.args[0] as Hex;
+  if (nameHash !== snapshot.nameHash) {
+    throw new Error('resolution snapshot name does not match the request');
+  }
+  return nameHash;
 }
 
 /**
@@ -320,12 +341,9 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
 }
 
 /**
- * Accepts the registry's `latestResolver` or the module stamped on the record of the name being resolved, so a
- * module swap never strands anyone: ENS points fresh lookups at the latest module while records still pinned to an
- * older module keep resolving through it. Records are only ever stamped from `latestResolver`, so the reachable
- * set of senders is owner-blessed; a miss costs at most three `eth_call`s.
+ * Accepts only the stable resolver router stored by the registry.
  */
-async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promise<void> {
+async function checkSender(deps: GatewayDeps, sender: Hex): Promise<void> {
   const key = sender.toLowerCase();
   if (deps.knownSenders.has(key)) {
     return;
@@ -333,13 +351,7 @@ async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promi
   let listed: boolean;
   try {
     const registry = deps.config.accountRegistryAddress.toString();
-    listed = (await readLatestResolver(deps.publicClient, registry)).toLowerCase() === key;
-    if (!listed) {
-      const userAddress = await readUserAddress(deps.publicClient, registry, nameHash);
-      listed =
-        userAddress !== zeroAddress &&
-        (await getUser(deps.publicClient, registry, userAddress)).resolver.toLowerCase() === key;
-    }
+    listed = (await readResolverRouter(deps.publicClient, registry)).toLowerCase() === key;
   } catch (err) {
     deps.log.error(`sender membership check failed: ${(err as Error).message}`);
     // Fail closed: an unreachable registry must never become a sender-check bypass.
@@ -372,7 +384,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
     // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
-    await checkSender(deps, sender, nameHash);
+    await checkSender(deps, sender);
     await checkWatcherReady(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;
@@ -409,8 +421,7 @@ export async function startGateway(
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest'>> = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
-  // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
-  getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
+  getAbiItem({ abi: ADDR_RESOLVER_ABI, name: 'addr' });
   const deps: GatewayDeps = {
     config,
     store,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
 
-import type { UserArg } from './account_registry.js';
+import { SIPA_V1_PROFILE_ID, type UserArg } from './account_registry.js';
 import {
   type RegistrationIntent,
   type RegistrationProofs,
@@ -25,7 +25,7 @@ const USER: UserArg = {
   rollupVersion: 4n,
   publicKey: { x: 123n, y: 456n },
   resolverOperator: '0x2222222222222222222222222222222222222222',
-  resolver: '0x0000000000000000000000000000000000000000',
+  profileId: SIPA_V1_PROFILE_ID,
 };
 
 const INTENT: RegistrationIntent = {
@@ -58,6 +58,12 @@ describe('intent codec', () => {
   test('user record round-trips', () => {
     const recordData = encodeUserRecord(OWNER, USER);
     expect(decodeUserRecord(recordData)).toEqual({ owner: OWNER, user: USER });
+  });
+
+  test('SIPA v1 user encoding rejects another profile identifier', () => {
+    expect(() => encodeUserRecord(OWNER, { ...USER, profileId: `0x${'ff'.repeat(32)}` })).toThrow(
+      'SIPA v1 codec cannot process resolution profile',
+    );
   });
 
   test('registration intent round-trips', () => {

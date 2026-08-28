@@ -7,6 +7,7 @@ import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
+  SIPA_V1_PROFILE_ID,
   deployAccountRegistryStack,
   deployContract,
   deployOxideAccountFactory,
@@ -74,11 +75,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`deployment-env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationController contract. The stack deploy
-  // writes it straight into the registry constructor (the initial resolver is a constructor arg too, so no
-  // domain-owner tx is needed at deploy time and the hot key can hold no ETH). Its hot key sends the
-  // `updateRegistrationController` tx below (the same key the resolver-signup step later uses to hand ownership to the
-  // multisig).
+  // domainOwner signs AccountRegistry NameClaims. The deployer owns registry configuration.
   const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
   const domainOwner = domainOwnerAccount.address;
 
@@ -121,9 +118,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     registrationFee,
     domainOwner,
   );
-  // Bless the terms contract as the registry's sole registration writer (domain-owner gated).
-  const domainOwnerWallet = createWalletClient({ account: domainOwnerAccount, chain, transport: http(l1RpcUrl) });
-  const setTermsHash = await domainOwnerWallet.writeContract({
+  // Bless the terms contract as the registry's sole registration writer.
+  const setTermsHash = await wallet.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'updateRegistrationController',
@@ -214,6 +210,9 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
+  const twoAddr = (a: Address, b: Address): Hex =>
+    encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
+  const oneAddr = (a: Address): Hex => encodeAbiParameters([{ type: 'address' }], [a]);
   // RegistrationController ctor: (registry, sipaFactory, feeToken, registrationMin, registrationFee,
   // initialBeneficiary).
   const registrationControllerCtorArgs = (
@@ -283,19 +282,31 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
     );
   }
 
-  // The SIPA resolution stack: factory, registry, and the current resolution module.
+  // The SIPA resolution stack: factory, registry, stable router, and immutable v1 profile.
   forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory');
   forgeVerify(forgeEnv, chainId, contracts.accountRegistry, 'src/periphery/AccountRegistry.sol:AccountRegistry', {
-    // AccountRegistry ctor: (owner, domainOwner, initialResolver), with the deployer as the owner.
-    ctorArgs: threeAddr(deployer, domainOwner, contracts.sipaResolver as Address),
+    ctorArgs: twoAddr(deployer, domainOwner),
   });
-  forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/Resolver.sol:Resolver', {
-    ctorArgs: threeAddr(
-      contracts.accountRegistry as Address,
-      contracts.sipaFactory as Address,
-      contracts.resolverProofVerifier as Address,
-    ),
+  forgeVerify(forgeEnv, chainId, contracts.sipaResolver, 'src/periphery/ResolverRouter.sol:ResolverRouter', {
+    ctorArgs: oneAddr(contracts.accountRegistry as Address),
   });
+  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const resolutionProfile = (await publicClient.readContract({
+    address: contracts.accountRegistry as Address,
+    abi: AccountRegistryAbi,
+    functionName: 'getProfile',
+    args: [SIPA_V1_PROFILE_ID],
+  })) as { module: Address };
+  forgeVerify(
+    forgeEnv,
+    chainId,
+    resolutionProfile.module,
+    'src/periphery/SIPAV1ResolutionProfile.sol:SIPAV1ResolutionProfile',
+    {
+      ctorArgs: twoAddr(contracts.sipaFactory as Address, contracts.resolverProofVerifier as Address),
+    },
+  );
 
   // Library-linked contract: verify the library, then the contract with the persisted --libraries.
   if (contracts.zkTranscriptLib) {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {AccountRegistry} from "./AccountRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
@@ -142,9 +141,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
   {
     (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
       abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
-    // The identity slice of the registration intent, decoded here for consent verification and to bind the signed
-    // terms to `(nameHash, owner)`. The registry decodes the same bytes for the record it writes.
-    (address owner, AccountRegistry.User memory user) = abi.decode(recordData, (address, AccountRegistry.User));
+    // The stable envelope keeps this controller independent from every profile record codec.
+    (address owner, bytes32 nameHash,,) = abi.decode(recordData, (address, bytes32, bytes32, bytes));
 
     // 3. consentSig binds the identity record, the chain, and the registry, and recovers to a bootstrap key whose
     //    predicted account is the record's owner. The recovered key is reused to deploy that account in step 6.
@@ -157,7 +155,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     //    a relayer cannot redirect it. The SIPA base performs the transfer from the returned routing; this only
     //    checks the floor and resolves the recipient.
     uint256 floor;
-    if (_consumeSignedTermsIfPresent(user.nameHash, owner, terms)) {
+    if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
       routing.fee = terms.fee;
       floor = terms.minDeposit + terms.fee;
     } else {

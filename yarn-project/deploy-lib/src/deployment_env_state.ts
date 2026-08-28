@@ -45,7 +45,7 @@ export interface DeploymentEnvContracts {
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
-  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  /** Stable CCIP resolver router (`AccountRegistry.resolverRouter`). */
   sipaResolver: string;
   /** Linked library (resolver verifier → ZKTranscriptLib), recorded so source verification can pass
    *  `--libraries`. Optional: deployment envs deployed before this was captured won't have it until re-deployed

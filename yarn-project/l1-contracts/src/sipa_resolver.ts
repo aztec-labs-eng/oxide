@@ -10,14 +10,12 @@ import {
 } from 'viem';
 import { namehash, packetToBytes } from 'viem/ens';
 
-import { SIPAResolverAbi } from './artifacts.js';
+import { ResolverRouterAbi } from './artifacts.js';
 
-// CCIP resolution targets a Resolver module, not the AccountRegistry. Discover the module with
-// `readLatestResolver` or per user via `getUser(...).resolver` (account_registry.ts) — the SDK follows
-// the registry.
+// CCIP resolution targets the stable router. Discover it through `AccountRegistry.resolverRouter`.
 
 export function encodeResolve(name: Hex, data: Hex): Hex {
-  return encodeFunctionData({ abi: SIPAResolverAbi as any, functionName: 'resolve', args: [name, data] });
+  return encodeFunctionData({ abi: ResolverRouterAbi as any, functionName: 'resolve', args: [name, data] });
 }
 
 /** Low-level ENSIP-10 `resolve(name, data)` */
@@ -29,7 +27,7 @@ export async function callResolve(
 ): Promise<Hex> {
   return (await publicClient.readContract({
     address: sipaResolver,
-    abi: SIPAResolverAbi,
+    abi: ResolverRouterAbi,
     functionName: 'resolve',
     args: [name, data],
   } as any)) as Hex;
@@ -54,7 +52,7 @@ export async function resolveWithProof(
 ): Promise<Hex> {
   return (await publicClient.readContract({
     address: sipaResolver,
-    abi: SIPAResolverAbi,
+    abi: ResolverRouterAbi,
     functionName: 'resolveWithProof',
     args: [response, extraData],
   } as any)) as Hex;

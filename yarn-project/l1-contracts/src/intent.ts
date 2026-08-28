@@ -1,6 +1,12 @@
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 
-import type { DomainAuthArg, UserArg } from './account_registry.js';
+import {
+  type DomainAuthArg,
+  SIPA_V1_PROFILE_ID,
+  type UserArg,
+  decodeSipaV1UserProfile,
+  encodeSipaV1UserProfile,
+} from './account_registry.js';
 
 /**
  * The intent codec a SIPA broadcast and sweep share. Each SIPA commits to `intentHash = keccak256(intentData)`; the
@@ -27,40 +33,29 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
 }
 
-/** The `recordData` codec: `abi.encode(address owner, AccountRegistry.User user)` — the identity slice the registry
- *  decodes in `registerUser` and the exact bytes the owner's consent signature covers
- *  (`keccak256(recordData, chainId, registryAddress)`). The record's `resolver` field is ignored by the registry,
- *  which stamps the latest resolution module; leave it zero. */
+/** The stable registry envelope. The profile data uses the SIPA v1 codec. */
 const USER_RECORD_ABI = [
   { name: 'owner', type: 'address' },
-  {
-    name: 'user',
-    type: 'tuple',
-    components: [
-      { name: 'nameHash', type: 'bytes32' },
-      { name: 'l2Address', type: 'bytes32' },
-      { name: 'rollupVersion', type: 'uint256' },
-      {
-        name: 'publicKey',
-        type: 'tuple',
-        components: [
-          { name: 'x', type: 'uint256' },
-          { name: 'y', type: 'uint256' },
-        ],
-      },
-      { name: 'resolverOperator', type: 'address' },
-      { name: 'resolver', type: 'address' },
-    ],
-  },
+  { name: 'nameHash', type: 'bytes32' },
+  { name: 'profileId', type: 'bytes32' },
+  { name: 'profileData', type: 'bytes' },
 ] as const;
 
 export function encodeUserRecord(owner: Address, user: UserArg): Hex {
-  return encodeAbiParameters(USER_RECORD_ABI, [owner, user]);
+  return encodeAbiParameters(USER_RECORD_ABI, [
+    owner,
+    user.nameHash,
+    user.profileId ?? SIPA_V1_PROFILE_ID,
+    encodeSipaV1UserProfile(user),
+  ]);
 }
 
 export function decodeUserRecord(recordData: Hex): { owner: Address; user: UserArg } {
-  const [owner, user] = decodeAbiParameters(USER_RECORD_ABI, recordData);
-  return { owner, user: user as UserArg };
+  const [owner, nameHash, profileId, profileData] = decodeAbiParameters(USER_RECORD_ABI, recordData);
+  return {
+    owner,
+    user: { nameHash, profileId, ...decodeSipaV1UserProfile(profileData) },
+  };
 }
 
 /** The full registration intent a registration SIPA commits to: the identity record plus the payment routing only

@@ -1,13 +1,16 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { SIPA_V1_PROFILE_ID, encodeSipaV1OperatorProfile } from '@oxide/l1-contracts';
+
 import { describe, expect, it, jest } from '@jest/globals';
+import type { Address } from 'viem';
 
 import { ResolverRegistryReader } from './resolver_registry.js';
 
 interface ResolverEntry {
   url: string;
-  oxidePortal: string;
-  depositFeeStore: string;
+  oxidePortal: Address;
+  depositFeeStore: Address;
 }
 
 type FakeClientOpts = {
@@ -18,27 +21,37 @@ type FakeClientOpts = {
 function entry(oxidePortal: EthAddress, depositFeeStore: EthAddress): ResolverEntry {
   return {
     url: 'https://resolver.example',
-    oxidePortal: oxidePortal.toString(),
-    depositFeeStore: depositFeeStore.toString(),
+    oxidePortal: oxidePortal.toString() as Address,
+    depositFeeStore: depositFeeStore.toString() as Address,
   };
 }
 
 const EMPTY: ResolverEntry = {
   url: '',
-  oxidePortal: EthAddress.ZERO.toString(),
-  depositFeeStore: EthAddress.ZERO.toString(),
+  oxidePortal: EthAddress.ZERO.toString() as Address,
+  depositFeeStore: EthAddress.ZERO.toString() as Address,
 };
 
 function fakeClient(opts: FakeClientOpts) {
   return {
     readContract: jest.fn(({ args }: { functionName: string; args?: readonly unknown[] }) => {
-      return Promise.resolve(opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY);
+      const record = opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY;
+      return Promise.resolve({
+        revision: record.url ? 1n : 0n,
+        data: record.url
+          ? encodeSipaV1OperatorProfile({
+              publicKey: { x: 1n, y: 2n },
+              l2Address: `0x${'11'.repeat(32)}`,
+              ...record,
+            })
+          : '0x',
+      });
     }),
     getContractEvents: jest.fn(() => {
       // One ResolverOperatorUpdated log per (re-)registration; duplicates are expected and deduped by the reader.
       const addresses = (opts.resolverList ?? []).map(r => r.toString());
       return Promise.resolve(
-        [...addresses, ...addresses].map(address => ({ args: { resolverOperatorAddress: address } })),
+        [...addresses, ...addresses].map(address => ({ args: { operator: address, profileId: SIPA_V1_PROFILE_ID } })),
       );
     }),
   } as any;
@@ -86,7 +99,7 @@ describe('ResolverRegistryReader', () => {
     });
   });
 
-  it('all scope discovers resolvers from ResolverOperatorUpdated events, deduped', async () => {
+  it('all scope discovers resolvers from OperatorProfileUpdated events, deduped', async () => {
     const r1 = EthAddress.random();
     const client = fakeClient({
       resolvers: { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) },
@@ -101,7 +114,7 @@ describe('ResolverRegistryReader', () => {
     const pools = await reader.inScopePools();
     expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
     expect(client.getContractEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
+      expect.objectContaining({ eventName: 'OperatorProfileUpdated' }),
     );
     // The fake emits two logs for r1 (re-registration); the record is still read once.
     expect(client.readContract).toHaveBeenCalledTimes(1);

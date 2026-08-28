@@ -4,12 +4,16 @@ import {
   type PublicClient,
   type TypedDataDefinition,
   type WalletClient,
+  decodeAbiParameters,
+  encodeAbiParameters,
   encodeFunctionData,
+  zeroAddress,
+  zeroHash,
 } from 'viem';
 
 import { AccountRegistryAbi } from './artifacts.js';
-// `intent.js` imports only types from this module, so this value import does not create a runtime cycle.
-import { encodeUserRecord } from './intent.js';
+
+export const SIPA_V1_PROFILE_ID = '0x88bcc0f1c97b8cdfc96317efe96ddb8b2ccb1febca59b384f2da54e656068c0b' as const;
 
 export type K1PointArg = { x: bigint; y: bigint };
 export type UserArg = {
@@ -17,17 +21,13 @@ export type UserArg = {
   l2Address: Hex;
   rollupVersion: bigint;
   publicKey: K1PointArg;
-  /** Which gateway operator serves this user (keys the ResolverOperator record). */
   resolverOperator: Address;
-  /** Which resolution module resolves this user; ignored at registration (leave zero) — the registry stamps the
-   *  latest module. */
-  resolver: Address;
+  /** Obsolete compatibility input. The v1 profile codec does not store this value. */
+  resolver?: Address;
+  profileId?: Hex;
 };
-export type DomainAuthArg = {
-  nonce: bigint;
-  deadline: bigint;
-  signature: Hex;
-};
+export type UserIdentityArg = { nameHash: Hex; activeProfileId: Hex };
+export type DomainAuthArg = { nonce: bigint; deadline: bigint; signature: Hex };
 export type ResolverOperatorArg = {
   publicKey: K1PointArg;
   l2Address: Hex;
@@ -44,6 +44,52 @@ export type NameClaimTypedDataArgs = {
   deadline: bigint;
 };
 
+const K1_POINT = {
+  type: 'tuple',
+  components: [
+    { name: 'x', type: 'uint256' },
+    { name: 'y', type: 'uint256' },
+  ],
+} as const;
+
+const SIPA_V1_USER_RECORD_ABI = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'l2Address', type: 'bytes32' },
+      { name: 'rollupVersion', type: 'uint256' },
+      { name: 'publicKey', ...K1_POINT },
+      { name: 'resolverOperator', type: 'address' },
+    ],
+  },
+] as const;
+
+const SIPA_V1_OPERATOR_RECORD_ABI = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'publicKey', ...K1_POINT },
+      { name: 'l2Address', type: 'bytes32' },
+      { name: 'url', type: 'string' },
+      { name: 'oxidePortal', type: 'address' },
+      { name: 'depositFeeStore', type: 'address' },
+    ],
+  },
+] as const;
+
+const USER_RECORD_ENVELOPE_ABI = [
+  { type: 'address' },
+  { type: 'bytes32' },
+  { type: 'bytes32' },
+  { type: 'bytes' },
+] as const;
+
+function requireSipaV1Profile(profileId: Hex): void {
+  if (profileId !== SIPA_V1_PROFILE_ID) {
+    throw new Error(`SIPA v1 codec cannot process resolution profile: ${profileId}`);
+  }
+}
+
 const NAME_CLAIM_TYPES = {
   NameClaim: [
     { name: 'nameHash', type: 'bytes32' },
@@ -54,7 +100,6 @@ const NAME_CLAIM_TYPES = {
 } as const;
 export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'NameClaim'>;
 
-/// The domain owner signs this to authorize `userAddress` to claim `nameHash`.
 export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaimTypedData {
   return {
     domain: {
@@ -74,13 +119,31 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
   };
 }
 
-// Calldata builders for the `msg.sender`-gated user functions. The caller is the user's account, so
-// these are meant to be wrapped in an account `execute` / UserOp rather than sent directly.
-export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint): Hex {
+export function encodeSipaV1UserProfile(user: UserArg): Hex {
+  requireSipaV1Profile(user.profileId ?? SIPA_V1_PROFILE_ID);
+  return encodeAbiParameters(SIPA_V1_USER_RECORD_ABI, [user]);
+}
+
+export function decodeSipaV1UserProfile(data: Hex): Omit<UserArg, 'nameHash'> {
+  const [user] = decodeAbiParameters(SIPA_V1_USER_RECORD_ABI, data);
+  return user as Omit<UserArg, 'nameHash'>;
+}
+
+export function encodeSipaV1OperatorProfile(operator: ResolverOperatorArg): Hex {
+  return encodeAbiParameters(SIPA_V1_OPERATOR_RECORD_ABI, [operator]);
+}
+
+export function decodeSipaV1OperatorProfile(data: Hex): ResolverOperatorArg {
+  const [operator] = decodeAbiParameters(SIPA_V1_OPERATOR_RECORD_ABI, data);
+  return operator as ResolverOperatorArg;
+}
+
+export function encodeSetUserProfile(user: UserArg, profileId: Hex = SIPA_V1_PROFILE_ID): Hex {
+  requireSipaV1Profile(profileId);
   return encodeFunctionData({
     abi: AccountRegistryAbi as any,
-    functionName: 'updateUserL2Address',
-    args: [l2Address, rollupVersion],
+    functionName: 'setUserProfile',
+    args: [profileId, encodeSipaV1UserProfile(user)],
   });
 }
 
@@ -92,28 +155,11 @@ export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthAr
   });
 }
 
-export function encodeUpdateUserPublicKey(publicKey: K1PointArg): Hex {
+export function encodeActivateUserProfile(profileId: Hex): Hex {
   return encodeFunctionData({
     abi: AccountRegistryAbi as any,
-    functionName: 'updateUserPublicKey',
-    args: [publicKey],
-  });
-}
-
-export function encodeUpdateUserResolverOperator(resolverOperator: Address): Hex {
-  return encodeFunctionData({
-    abi: AccountRegistryAbi as any,
-    functionName: 'updateUserResolverOperator',
-    args: [resolverOperator],
-  });
-}
-
-/// `updateUserResolver` takes no module argument — the registry always refreshes the caller to `latestResolver`.
-export function encodeUpdateUserResolver(): Hex {
-  return encodeFunctionData({
-    abi: AccountRegistryAbi as any,
-    functionName: 'updateUserResolver',
-    args: [],
+    functionName: 'activateUserProfile',
+    args: [profileId],
   });
 }
 
@@ -122,15 +168,46 @@ export async function getUser(
   accountRegistry: Address,
   userAddress: Address,
 ): Promise<UserArg> {
-  return (await publicClient.readContract({
+  const identity = await getUserIdentity(publicClient, accountRegistry, userAddress);
+  if (identity.nameHash === zeroHash) {
+    return {
+      nameHash: zeroHash,
+      profileId: identity.activeProfileId,
+      l2Address: zeroHash,
+      rollupVersion: 0n,
+      publicKey: { x: 0n, y: 0n },
+      resolverOperator: zeroAddress,
+    };
+  }
+  if (identity.activeProfileId !== SIPA_V1_PROFILE_ID) {
+    throw new Error(`unsupported resolution profile: ${identity.activeProfileId}`);
+  }
+  const record = (await publicClient.readContract({
     address: accountRegistry,
-    abi: AccountRegistryAbi as any,
-    functionName: 'getUser',
-    args: [userAddress],
-  } as any)) as UserArg;
+    abi: AccountRegistryAbi,
+    functionName: 'getUserProfileRecord',
+    args: [userAddress, identity.activeProfileId],
+  } as any)) as { revision: bigint; data: Hex };
+  return {
+    nameHash: identity.nameHash,
+    profileId: identity.activeProfileId,
+    ...decodeSipaV1UserProfile(record.data),
+  };
 }
 
-/** `nameHash → account address`. Zero when the name is unregistered. */
+export async function getUserIdentity(
+  publicClient: PublicClient,
+  accountRegistry: Address,
+  userAddress: Address,
+): Promise<UserIdentityArg> {
+  return (await publicClient.readContract({
+    address: accountRegistry,
+    abi: AccountRegistryAbi,
+    functionName: 'getUser',
+    args: [userAddress],
+  } as any)) as UserIdentityArg;
+}
+
 export async function readUserAddress(
   publicClient: PublicClient,
   accountRegistry: Address,
@@ -148,34 +225,44 @@ export async function readResolverOperator(
   publicClient: PublicClient,
   accountRegistry: Address,
   resolverOperator: Address,
+  profileId: Hex = SIPA_V1_PROFILE_ID,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, l2Address, url, oxidePortal, depositFeeStore] = (await publicClient.readContract({
+  requireSipaV1Profile(profileId);
+  const record = (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'resolverOperators',
-    args: [resolverOperator],
-  } as any)) as [K1PointArg, Hex, string, Address, Address];
-  return { publicKey, l2Address, url, oxidePortal, depositFeeStore };
+    functionName: 'getOperatorProfileRecord',
+    args: [resolverOperator, profileId],
+  } as any)) as { revision: bigint; data: Hex };
+  if (record.revision === 0n) {
+    return {
+      publicKey: { x: 0n, y: 0n },
+      l2Address: zeroHash,
+      url: '',
+      oxidePortal: zeroAddress,
+      depositFeeStore: zeroAddress,
+    };
+  }
+  return decodeSipaV1OperatorProfile(record.data);
 }
 
-/// Create or replace the caller's resolver-operator record — an upsert keyed by msg.sender. Discovery is via
-/// `ResolverOperatorUpdated` events; the registry keeps no operator enumeration.
 export async function updateResolverOperator(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
   resolverOperator: ResolverOperatorArg,
+  profileId: Hex = SIPA_V1_PROFILE_ID,
 ): Promise<void> {
+  requireSipaV1Profile(profileId);
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'updateResolverOperator',
-    args: [resolverOperator],
+    functionName: 'setOperatorProfile',
+    args: [profileId, encodeSipaV1OperatorProfile(resolverOperator)],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Current `AccountRegistry.domainOwner` — the EOA whose EIP-712 signature authorizes name claims.
 export async function readDomainOwner(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: accountRegistry,
@@ -185,20 +272,16 @@ export async function readDomainOwner(publicClient: PublicClient, accountRegistr
   } as any)) as Address;
 }
 
-/// Current `AccountRegistry.latestResolver` — the resolution module stamped into new user records. The SDK's
-/// resolution helpers (sipa_resolver.ts) take a module address, discovered here (or per user via
-/// `getUser(...).resolver`) with one extra `eth_call`.
-export async function readLatestResolver(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
+export async function readResolverRouter(publicClient: PublicClient, accountRegistry: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'latestResolver',
+    functionName: 'resolverRouter',
     args: [],
   } as any)) as Address;
 }
 
-/// Hand `AccountRegistry.domainOwner` to `newDomainOwner`; `walletClient` must sign as the current one.
-export async function transferDomainOwnership(
+export async function updateDomainOwner(
   walletClient: WalletClient,
   publicClient: PublicClient,
   accountRegistry: Address,
@@ -207,14 +290,12 @@ export async function transferDomainOwnership(
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
-    functionName: 'transferDomainOwnership',
+    functionName: 'updateDomainOwner',
     args: [newDomainOwner],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Bless `controller` as the registry's `registrationController` — the only caller `registerUser` accepts;
-/// `walletClient` must sign as the registry's `Ownable` owner.
 export async function updateRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -230,9 +311,6 @@ export async function updateRegistrationController(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Create `owner`'s user record through the registry's single record-creation path. Production registrations are
-/// driven by the RegistrationController on a funded registration SIPA; this direct call only works when
-/// `walletClient` signs as the blessed `registrationController` (e.g. a test stand-in).
 export async function registerUser(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -241,11 +319,19 @@ export async function registerUser(
   user: UserArg,
   domainAuth: DomainAuthArg,
 ): Promise<void> {
+  const profileId = user.profileId ?? SIPA_V1_PROFILE_ID;
+  requireSipaV1Profile(profileId);
+  const recordData = encodeAbiParameters(USER_RECORD_ENVELOPE_ABI, [
+    owner,
+    user.nameHash,
+    profileId,
+    encodeSipaV1UserProfile(user),
+  ]);
   const hash = await walletClient.writeContract({
     address: accountRegistry,
     abi: AccountRegistryAbi,
     functionName: 'registerUser',
-    args: [encodeUserRecord(owner, user), domainAuth],
+    args: [recordData, domainAuth],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }

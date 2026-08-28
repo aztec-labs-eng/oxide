@@ -9,7 +9,7 @@ import {
   dummyR1Signature,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
-  encodeUpdateUserL2Address,
+  encodeSetUserProfile,
   getUser,
   predictAccountAddressLocally,
 } from '@oxide/l1-contracts';
@@ -126,7 +126,13 @@ export async function run(): Promise<void> {
     publicClient,
     entryPoint,
     account,
-    encodeExecuteBatch([{ target: registry, value: 0n, data: encodeUpdateUserL2Address(l2Address, rollupVersion) }]),
+    encodeExecuteBatch([
+      {
+        target: registry,
+        value: 0n,
+        data: encodeSetUserProfile({ ...user, l2Address, rollupVersion }),
+      },
+    ]),
     dummyR1Signature(0n),
     hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );

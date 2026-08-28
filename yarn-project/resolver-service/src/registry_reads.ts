@@ -1,5 +1,6 @@
 import {
   type ResolverOperatorArg,
+  SIPA_V1_PROFILE_ID,
   type UserArg,
   getUser,
   readResolverOperator,
@@ -26,6 +27,9 @@ export async function readRegistration(
     throw new Error(`name not registered: ${nameHash}`);
   }
   const user = await getUser(publicClient, registry, userAddress);
-  const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
+  if (user.profileId !== SIPA_V1_PROFILE_ID) {
+    throw new Error(`unsupported resolution profile: ${user.profileId}`);
+  }
+  const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator, user.profileId);
   return { userAddress, user, resolverOperator };
 }

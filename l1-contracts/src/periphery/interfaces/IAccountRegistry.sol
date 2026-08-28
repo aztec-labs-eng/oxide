@@ -1,28 +1,50 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/// @dev A domain-owner authorization to claim a name hash. `signature` is a secp256k1 EIP-712 signature by
-///      `domainOwner` over a `NameClaim`; valid until `deadline`, single-use per `nonce`.
+/// @dev A domain-owner authorization to claim a name hash.
 struct DomainAuth {
   uint256 nonce;
   uint256 deadline;
   bytes signature;
 }
 
-/// @notice The slice of `AccountRegistry` the registration path reaches without importing the registry contract. A
-///         registration SIPA reads `registrationController` from the registry its deposit pool trusts;
-/// `RegistrationController` reads `domainOwner` and drives the gated `registerUser`.
+struct UserIdentity {
+  bytes32 nameHash;
+  bytes32 activeProfileId;
+}
+
+struct OpaqueRecord {
+  uint64 revision;
+  bytes data;
+}
+
+struct ProfileDefinition {
+  address module;
+  bytes32 moduleCodeHash;
+  uint32 maxUserRecordBytes;
+  uint32 maxOperatorRecordBytes;
+  uint64 validationGasLimit;
+  uint64 resolutionGasLimit;
+  bool resolutionEnabled;
+}
+
+struct SIPAImplementation {
+  address factory;
+  bytes32 implementationCodeHash;
+  bool enabled;
+}
+
 interface IAccountRegistry {
-  /// @notice The blessed `RegistrationController` — the only caller `registerUser` accepts.
   function registrationController() external view returns (address);
-
-  /// @notice The secp256k1 key that signs NameClaims (and, off this contract, registration terms).
   function domainOwner() external view returns (address);
+  function resolverRouter() external view returns (address);
 
-  /// @notice Persist a registration: consume the NameClaim and write the identity record (`recordData` decodes to
-  ///         `(address owner, AccountRegistry.User user)`; the `resolver` field is ignored and stamped with the
-  ///         latest module). This is the only path that creates a user record. SIPA authentication, owner consent,
-  ///         the payment policy, and the owner-account deploy live in `RegistrationController`, the only permitted
-  ///         caller. Moves no tokens.
   function registerUser(bytes calldata recordData, DomainAuth calldata domainAuth) external;
+
+  function getUser(address userAddress) external view returns (UserIdentity memory);
+  function getUserByNameHash(bytes32 nameHash) external view returns (address userAddress, UserIdentity memory identity);
+  function getUserProfileRecord(address user, bytes32 profileId) external view returns (OpaqueRecord memory);
+  function getOperatorProfileRecord(address operator, bytes32 profileId) external view returns (OpaqueRecord memory);
+  function getProfile(bytes32 profileId) external view returns (ProfileDefinition memory);
+  function getSIPAImplementation(address implementation) external view returns (SIPAImplementation memory);
 }

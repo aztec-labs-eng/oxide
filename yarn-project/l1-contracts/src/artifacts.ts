@@ -49,7 +49,8 @@ export { AccountRegistryAbi, AccountRegistryBytecode } from './abis/AccountRegis
 export { RegistrationControllerAbi, RegistrationControllerBytecode } from './abis/RegistrationController.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
-export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
+export { ResolverRouterAbi, ResolverRouterBytecode } from './abis/ResolverRouter.js';
+export { SIPAV1ResolutionProfileAbi, SIPAV1ResolutionProfileBytecode } from './abis/SIPAV1ResolutionProfile.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';

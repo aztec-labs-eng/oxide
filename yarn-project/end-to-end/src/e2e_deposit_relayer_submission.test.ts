@@ -17,6 +17,7 @@ import {
   MockVerifierBytecode,
   PoolContract,
   SIPAFactoryAbi,
+  SIPA_V1_PROFILE_ID,
   deployAccountRegistryStack,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
@@ -24,6 +25,7 @@ import {
   deployPool,
   encodeDepositIntentData,
   encodeIntentPayload,
+  encodeSipaV1OperatorProfile,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
@@ -516,9 +518,10 @@ async function deployDepositL1(
     await l1Client.writeContract({
       address: registry,
       abi: AccountRegistryAbi,
-      functionName: 'updateResolverOperator',
+      functionName: 'setOperatorProfile',
       args: [
-        {
+        SIPA_V1_PROFILE_ID,
+        encodeSipaV1OperatorProfile({
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
@@ -526,7 +529,7 @@ async function deployDepositL1(
           // relayer's scope check must agree on it.
           oxidePortal: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,
-        },
+        }),
       ],
     }),
   );

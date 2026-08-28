@@ -3,6 +3,8 @@ pragma solidity >=0.8.27;
 
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {SIPAV1ResolutionProfile} from "@periphery/SIPAV1ResolutionProfile.sol";
+import {OpaqueRecord, UserIdentity} from "@periphery/interfaces/IAccountRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
@@ -40,8 +42,11 @@ contract RegisterTest is RegistrationTestBase {
 
     // The name resolves immediately to the full signed record.
     assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
-    AccountRegistry.User memory u = accountRegistry.getUser(defaultOwner);
-    assertEq(u.nameHash, NAME_HASH);
+    UserIdentity memory identity = accountRegistry.getUser(defaultOwner);
+    OpaqueRecord memory record = accountRegistry.getUserProfileRecord(defaultOwner, resolutionProfile.profileId());
+    SIPAV1ResolutionProfile.UserRecord memory u = abi.decode(record.data, (SIPAV1ResolutionProfile.UserRecord));
+    assertEq(identity.nameHash, NAME_HASH);
+    assertEq(identity.activeProfileId, resolutionProfile.profileId());
     assertEq(u.l2Address, L2_ADDRESS);
     assertEq(u.rollupVersion, ROLLUP_VERSION);
     assertEq(u.publicKey.x, G_X);
@@ -135,7 +140,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountRegistry.K1Point(G_X, G_Y),
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -155,7 +160,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountRegistry.K1Point(G_X, G_Y),
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -483,7 +488,13 @@ contract RegisterTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
+      NAME_HASH,
+      defaultOwner,
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -543,7 +554,13 @@ contract RegisterTest is RegistrationTestBase {
     uint256 id = registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id
+      NAME_HASH,
+      defaultOwner,
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      id
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -560,7 +577,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountRegistry.K1Point(G_X, G_Y),
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -582,7 +599,13 @@ contract RegisterTest is RegistrationTestBase {
     vm.prank(regDomainOwner);
     uint256 id2 = registrationController.addBeneficiary(makeAddr("funder2"));
     bytes memory swapped = _registrationDataFull(
-      NAME_HASH, defaultOwner, AccountRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, id2
+      NAME_HASH,
+      defaultOwner,
+      SIPAV1ResolutionProfile.K1Point(G_X, G_Y),
+      L2_ADDRESS,
+      resolverOperatorAddr,
+      ROLLUP_VERSION,
+      id2
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
