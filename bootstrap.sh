@@ -31,7 +31,7 @@ build() {
   (cd yarn-project && corepack enable && yarn install)
   ./noir-projects/bootstrap.sh
   ./l1-contracts/bootstrap.sh
-  (cd yarn-project && ./bootstrap.sh)
+  (cd yarn-project && ./bootstrap.sh build --skip-install)
 }
 
 deps() {

@@ -21,9 +21,17 @@ function build {
   # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
   # install. Lives here (not at the top-level bootstrap) so `yarn-project/bootstrap.sh` is
   # self-contained — running it on a fresh clone gets you to a built TS workspace.
-  echo "→ Installing yarn deps"
-  corepack enable
-  yarn install
+  if [ "${1:-}" = "--skip-install" ]; then
+    shift
+  else
+    echo "→ Installing yarn deps"
+    corepack enable
+    yarn install
+  fi
+  if [ "$#" -gt 0 ]; then
+    echo "Unknown build flag: $1" >&2
+    return 1
+  fi
   echo "→ Generating shared constants (oxide_constants.gen.ts + OxideConstants.gen.sol)"
   (cd oxide-lib && node scripts/gen_constants.mjs)
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
@@ -154,7 +162,7 @@ case "$cmd" in
     build
     ;;
   build)
-    build
+    build "$@"
     ;;
   format)
     format "$@"
@@ -176,7 +184,7 @@ case "$cmd" in
     ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [build [--skip-install]|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
