@@ -2,6 +2,16 @@
 
 ## Environment setup
 
+Install GNU Parallel with your package manager:
+
+```bash
+# Ubuntu
+sudo apt install parallel
+
+# macOS
+brew install parallel
+```
+
 Install aztec tooling via aztec-up:
 
 ```bash
