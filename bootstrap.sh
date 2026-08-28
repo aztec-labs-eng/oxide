@@ -28,7 +28,16 @@ build() {
   # l1-contracts has its own package.json + node_modules (for @aztec/l1-artifacts and bb), so its
   # bootstrap is self-contained. yarn-project's full bootstrap (codegen + workspace build) runs at
   # the end once the contract JSON exists.
-  (cd yarn-project && corepack enable && yarn install)
+  (cd yarn-project && corepack enable)
+  if [ "${NODE_MODULES_CACHE_HIT:-false}" = "true" ] &&
+    [ -f yarn-project/.yarn/install-state.gz ] &&
+    [ -x yarn-project/node_modules/.bin/bb ] &&
+    [ -d yarn-project/node_modules/@aztec/aztec ]
+  then
+    echo "==> Reusing cached yarn-project node_modules"
+  else
+    (cd yarn-project && yarn install)
+  fi
   if [ "${NOIR_BUILD_CACHE_HIT:-false}" != "true" ]; then
     ./noir-projects/bootstrap.sh
   fi

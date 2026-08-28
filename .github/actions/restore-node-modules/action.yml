@@ -4,7 +4,8 @@ description: Restores exact dependency trees for full CI bootstraps.
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v5
+    - id: cache
+      uses: actions/cache@v5
       with:
         path: |
           yarn-project/node_modules
@@ -12,3 +13,8 @@ runs:
           l1-contracts/node_modules
           l1-contracts/.yarn/install-state.gz
         key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('yarn-project/yarn.lock', 'l1-contracts/yarn.lock', 'yarn-project/.yarnrc.yml', 'l1-contracts/.yarnrc.yml', 'yarn-project/package.json', 'yarn-project/*/package.json', 'l1-contracts/package.json', '.github/actions/setup-aztec-toolchain/action.yml', '.github/actions/restore-node-modules/action.yml') }}
+
+outputs:
+  cache-hit:
+    description: Whether the exact dependency tree cache was restored.
+    value: ${{ steps.cache.outputs.cache-hit }}
