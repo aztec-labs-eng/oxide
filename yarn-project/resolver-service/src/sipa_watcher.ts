@@ -54,8 +54,8 @@ export class SIPAWatcher {
     if (await store.getLastScannedBlock()) {
       return;
     }
-    const { number: chainTip } = await publicClient.getBlock();
-    const floor = chainTip! > DEFAULT_MAX_REORG_DEPTH ? chainTip! - DEFAULT_MAX_REORG_DEPTH : 0n;
+    const { number: chainTip } = await publicClient.getBlock({ blockTag: 'latest' });
+    const floor = chainTip > DEFAULT_MAX_REORG_DEPTH ? chainTip - DEFAULT_MAX_REORG_DEPTH : 0n;
     // Finalized, so the hash cannot be reorged out from under the first poll's reorg check.
     const { hash } = await publicClient.getBlock({ blockNumber: floor });
 
@@ -65,7 +65,7 @@ export class SIPAWatcher {
         `${stranded.length} unfunded SIPAs exist before scan cursor got initialized. This should never happen.`,
       );
     }
-    await store.setLastScannedBlock(floor, hash!);
+    await store.setLastScannedBlock(floor, hash);
     log.info(`scan cursor initialized at ${floor}`);
   }
 
@@ -75,12 +75,12 @@ export class SIPAWatcher {
   async pollOnce(): Promise<void> {
     const { store, publicClient, transferStore, transferIngester, config, telemetry, log } = this.deps;
 
-    const { number: chainTip, hash: chainTipHash, timestamp } = await publicClient.getBlock();
+    const { number: chainTip, hash: chainTipHash, timestamp } = await publicClient.getBlock({ blockTag: 'latest' });
     const cursor = await store.getLastScannedBlock();
     if (cursor !== undefined) {
-      telemetry?.scanLag(chainTip! > cursor.block ? chainTip! - cursor.block : 0n);
+      telemetry?.scanLag(chainTip > cursor.block ? chainTip - cursor.block : 0n);
     }
-    await transferIngester.ingestUpTo(chainTip!, chainTipHash!);
+    await transferIngester.ingestUpTo(chainTip, chainTipHash);
 
     const unfunded = await store.getUnfundedSIPAs();
     if (unfunded.length > 0) {

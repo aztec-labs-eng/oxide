@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { AccountRegistryAbi } from '@oxide/l1-contracts';
+import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
@@ -60,8 +61,7 @@ export class ResolverRegistryReader {
 
   async inScopePools(): Promise<ResolverPoolSet> {
     const deps = this.deps;
-    const resolvers =
-      deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.readResolvers(deps);
+    const resolvers = deps.scope === 'allowlist' ? deps.allowlist.map(addressKey) : await this.readResolvers(deps);
 
     const byPair = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
@@ -91,7 +91,7 @@ export class ResolverRegistryReader {
       toBlock: 'latest',
     });
     const normalized = [...new Set(logs.map(log => log.args.resolverOperatorAddress).filter(a => !!a) as string[])].map(
-      resolver => resolver.toLowerCase(),
+      addressKey,
     );
     this.resolverCache = {
       resolvers: normalized,
@@ -122,5 +122,5 @@ export class ResolverRegistryReader {
 }
 
 function resolverPairKey(depositPool: EthAddress, depositFeeStore: EthAddress): string {
-  return `${depositPool.toString().toLowerCase()}:${depositFeeStore.toString().toLowerCase()}`;
+  return `${addressKey(depositPool)}:${addressKey(depositFeeStore)}`;
 }

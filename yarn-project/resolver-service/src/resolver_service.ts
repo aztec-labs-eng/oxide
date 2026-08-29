@@ -6,7 +6,12 @@ import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
-import { OfacSdnList, SanctionsListScreener } from '@oxide/watcher-lib/sanctions';
+import {
+  CompositeSipaScreener,
+  OfacSdnList,
+  SipaAddressScreener,
+  SipaFunderScreener,
+} from '@oxide/watcher-lib/sanctions';
 
 import path from 'node:path';
 import { createPublicClient, http } from 'viem';
@@ -79,7 +84,10 @@ export class ResolverService {
       transferStore,
       transferIngester,
       getTxStatus: txHash => node.getTxReceipt(txHash).then(r => r.status),
-      sipaScreener: new SanctionsListScreener(sdn, requireIndexedFunders(transferStore, config.depositTokens)),
+      sipaScreener: new CompositeSipaScreener([
+        new SipaAddressScreener(sdn),
+        new SipaFunderScreener(sdn, requireIndexedFunders(transferStore, config.depositTokens)),
+      ]),
       telemetry,
       log: createLogger('oxide:resolver:watcher'),
     });

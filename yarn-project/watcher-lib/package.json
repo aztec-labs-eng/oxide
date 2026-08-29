@@ -14,6 +14,7 @@
     "./cursor": "./dest/cursor.js",
     "./ingester": "./dest/ingester.js",
     "./sanctions": "./dest/sanctions/index.js",
+    "./address-key": "./dest/address_key.js",
     "./*": "./dest/*"
   },
   "dependencies": {

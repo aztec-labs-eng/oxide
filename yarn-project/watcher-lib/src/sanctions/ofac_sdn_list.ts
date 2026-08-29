@@ -1,6 +1,7 @@
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 
+import { addressKey } from '../address_key.js';
 import { type SdnList, parseSdnList } from './parse_sdn_list.js';
 import type { SanctionsList } from './sanctions_list.js';
 
@@ -46,7 +47,7 @@ export class OfacSdnList implements SanctionsList {
   }
 
   isListed(address: EthAddress): boolean {
-    return this.list.addresses.has(address.toString().toLowerCase());
+    return this.list.addresses.has(addressKey(address));
   }
 
   get lastRefreshedAt(): Date {

@@ -2,6 +2,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type PublicClient, parseAbiItem } from 'viem';
 
+import { addressKey } from '../address_key.js';
+
 const TRANSFER_EVENT = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
 
 export interface ScanFundersInRangeOptions {
@@ -44,7 +46,7 @@ export async function scanFundersInRange({
     });
     for (const { args } of logs) {
       if (args.value > 0n) {
-        funders.set(args.from.toLowerCase(), EthAddress.fromString(args.from));
+        funders.set(addressKey(args.from), EthAddress.fromString(args.from));
       }
     }
   }
