@@ -13,6 +13,7 @@ import {
   encodeDepositIntentData,
   encodeIntentPayload,
   getSipaSweeps,
+  predictSIPA,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
@@ -148,6 +149,21 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         const { bytesLen, fields } = packIntentPayload(
           Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
         );
+        const sipa = await predictSIPA(
+          publicClient,
+          rollupSetup.sipaFactory.toString() as Address,
+          implementation.toString() as Address,
+          intentHash,
+          recoveryAddress.toString() as Address,
+          BigInt(rollupVersion),
+          portal.pool.address.toString() as Address,
+          depositPeriphery.depositFeeStore.toString() as Address,
+          false,
+        );
+
+        await expectNoContractCode(l1Client, sipa);
+        await waitForL1(l1Client, await portal.token.write.transfer([sipa, DEPOSIT_AMOUNT]));
+        expect(await portal.token.read.balanceOf([sipa])).toBe(DEPOSIT_AMOUNT);
 
         await broadcaster.methods
           .broadcast_sipa(
@@ -176,22 +192,17 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           1,
         );
 
+        expect(known.sipa.toString().toLowerCase()).toBe(sipa.toLowerCase());
         expect(known.implementation.equals(implementation)).toBe(true);
         expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(portal.pool.address)).toBe(true);
         expect(known.depositFeeStore.equals(depositPeriphery.depositFeeStore)).toBe(true);
-        await expectNoContractCode(l1Client, known.sipa.toString() as Address);
-
-        await waitForL1(
-          l1Client,
-          await portal.token.write.transfer([known.sipa.toString() as Address, DEPOSIT_AMOUNT]),
-        );
 
         const sweep = await retryUntil(
           async () => {
             runningRelayer.assertHealthy();
-            const sweeps = await getSipaSweeps(publicClient, known.sipa.toString() as Address);
+            const sweeps = await getSipaSweeps(publicClient, sipa);
             return sweeps.length === 1 ? sweeps[0] : undefined;
           },
           'SIPA sweep event',
@@ -205,8 +216,8 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           client: l1Client,
         }).read.depositFee([portal.token.address]);
         expect(sweep.amount).toBe(DEPOSIT_AMOUNT - depositFee);
-        await expectContractCode(l1Client, known.sipa.toString() as Address);
-        expect(await portal.token.read.balanceOf([known.sipa.toString() as Address])).toBe(0n);
+        await expectContractCode(l1Client, sipa);
+        expect(await portal.token.read.balanceOf([sipa])).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(sweep.amount);
 
         await storeDepositFromSweep(rollupSetup, portal, {
