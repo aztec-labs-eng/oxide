@@ -1,0 +1,103 @@
+Fix for security audit finding H-1 — blob-field authentication bypass in the TEE enclave.
+
+Two parts, both required:
+  1. yarn-project/oxide-lib/src/types.ts — bound the caller-supplied sponge counters at the wire.
+  2. yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts — assert the same invariants at
+     use time, so the function that authenticates the blob stream does not depend on how its input
+     was constructed. Part 1 alone is not sufficient: with only the schema bound applied, the
+     regression test asserting that verifyAndDecodeBlockBlobFields refuses a poisoned sponge still
+     fails, because a caller inside the process can build the object directly.
+
+Validated on commit ef2df10 with @oxide/oxide-lib and @oxide/tee-enclave installed and built:
+  - @oxide/oxide-lib   75/75 tests pass
+  - @oxide/tee-enclave 42/42 tests pass, including the 7 in h1_regression.test.ts
+  - reverted, 4 of those 7 fail, so the test is a real guard rather than a restatement
+  - eslint clean for both packages; prettier --check clean
+  - security-audit/repro/h1_sponge_bypass.mjs goes from exit 0 (reproduced) to exit 1 (blocked)
+
+Apply:
+  git apply security-audit/repro/h1_fix.patch
+  cp security-audit/repro/h1_regression.test.ts yarn-project/tee-enclave/src/sponge_forgery.test.ts
+
+diff --git a/yarn-project/oxide-lib/src/types.ts b/yarn-project/oxide-lib/src/types.ts
+index 1da056c..eaa264b 100644
+--- a/yarn-project/oxide-lib/src/types.ts
++++ b/yarn-project/oxide-lib/src/types.ts
+@@ -145,8 +145,14 @@ const poseidon2SpongeSchema = z
+   .object({
+     cache: boundedArray(schemas.Fr, 3, 'sponge.cache', { exact: true }),
+     state: boundedArray(schemas.Fr, 4, 'sponge.state', { exact: true }),
+-    cacheSize: schemas.Integer,
+-    squeezeMode: z.boolean(),
++    // A Poseidon2 sponge only behaves for cacheSize in [0, 3]. Out of range, `absorb` writes past the end of
++    // the cache array and silently stops duplexing, which makes the blob-field authentication in
++    // `verify_and_decode_tx_effects.ts` vacuous. See security-audit finding H-1.
++    cacheSize: schemas.Integer.refine(
++      n => Number.isInteger(n) && n >= 0 && n <= 3,
++      'sponge.cacheSize must be in [0, 3]',
++    ),
++    squeezeMode: z.literal(false),
+   })
+   .transform(
+     ({ cache, state, cacheSize, squeezeMode }) =>
+@@ -156,7 +162,10 @@ const poseidon2SpongeSchema = z
+ const spongeBlobSchema = z
+   .object({
+     sponge: poseidon2SpongeSchema,
+-    numAbsorbedFields: schemas.Integer,
++    numAbsorbedFields: schemas.Integer.refine(
++      n => Number.isInteger(n) && n >= 0 && n <= SpongeBlob.MAX_FIELDS,
++      'sponge.numAbsorbedFields out of range',
++    ),
+   })
+   .transform(({ sponge, numAbsorbedFields }) => new SpongeBlob(sponge, numAbsorbedFields));
+ 
+diff --git a/yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts b/yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts
+index f9db275..62b223a 100644
+--- a/yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts
++++ b/yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts
+@@ -8,6 +8,9 @@ import { type Constrained, derive, markConstrained } from '@oxide/oxide-lib/cons
+ import { verifyBlockHeaderInArchive } from '@oxide/oxide-lib/membership.js';
+ import type { ArchivedTxEffectsHints, TxEffectsAtAnchorHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
+ 
++/** Poseidon2 sponge rate: the number of cache slots `performDuplex` folds into the state. */
++const SPONGE_RATE = 3;
++
+ /**
+  * Proves that the tx was included in the chain at anchor block or one of its ancestors, and returns its effects
+  * decoded from the block's DA-committed blob fields.
+@@ -98,6 +101,12 @@ export async function verifyAndDecodeBlockBlobFields(
+   isFirstBlockInCheckpoint: boolean,
+   expectedSpongeBlobHash: Constrained<Fr>,
+ ): Promise<Constrained<BlockBlobData>> {
++  // A `Poseidon2Sponge` only behaves for `cacheSize` in [0, 3]. Out of range it silently stops duplexing and
++  // discards everything it absorbs, which would make the hash comparison below vacuous. The wire schema bounds
++  // this, but the check that authenticates the blob stream must not depend on how its input was constructed.
++  // See security-audit finding H-1.
++  assertUsableSpongeState(previousBlockEndSpongeBlob);
++
+   const sponge = previousBlockEndSpongeBlob.clone();
+   await sponge.absorb(blockBlobFields);
+   const computedSpongeBlobHash = await sponge.squeeze();
+@@ -120,6 +129,21 @@ export async function verifyAndDecodeBlockBlobFields(
+   return markConstrained(blockBlobData, 'blob fields absorb to constrained sponge hash');
+ }
+ 
++/** Rejects a sponge whose internal counters put it outside the range its own `absorb` handles. */
++function assertUsableSpongeState(spongeBlob: SpongeBlob): void {
++  const { cacheSize, squeezeMode } = spongeBlob.sponge;
++  if (!Number.isInteger(cacheSize) || cacheSize < 0 || cacheSize > SPONGE_RATE) {
++    throw new Error(`Sponge cacheSize ${cacheSize} is outside [0, ${SPONGE_RATE}]`);
++  }
++  if (squeezeMode) {
++    throw new Error('Sponge has already been squeezed');
++  }
++  const { numAbsorbedFields } = spongeBlob;
++  if (!Number.isInteger(numAbsorbedFields) || numAbsorbedFields < 0 || numAbsorbedFields > SpongeBlob.MAX_FIELDS) {
++    throw new Error(`Sponge numAbsorbedFields ${numAbsorbedFields} is outside [0, ${SpongeBlob.MAX_FIELDS}]`);
++  }
++}
++
+ /** Authenticates the previous-block-end sponge state and returns whether the target is first in its checkpoint */
+ async function verifyPreviousBlockEndSponge(
+   hints: TxEffectsHints,

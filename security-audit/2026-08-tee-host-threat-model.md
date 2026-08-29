@@ -6,17 +6,17 @@ Date: 2026-08-29. Commit: `cc05775`.
 
 The audit covers everything that runs inside the Nitro enclave and every path that carries host-controlled bytes into it: the vsock/TCP framing, the JSON-RPC envelope, HPKE, the Zod parameter schemas, the signer, the DA/blob decoders, the Merkle and sponge authentication helpers, the worker pool, the boot sequence, and the L1/L2 contracts that consume the enclave's signatures. It also covers the surrounding fleet: the host proxy, the router, the registrar Lambda, the systemd units, the launch scripts, and the Terraform IAM.
 
-Method: manual trace of every host-controlled input from the socket to the signing key, plus targeted empirical work. I pulled the pinned `@aztec/*` packages from npm and built a harness that runs the real `SpongeBlob`, `Fr`, `GrumpkinScalar`, and `secp256k1` code so the crypto claims are measured rather than assumed. `security-audit/repro/` reproduces finding H-1 against the real library.
+Method: manual trace of every host-controlled input from the socket to the signing key, plus targeted empirical work. I pulled the pinned `@aztec/*` packages from npm and built a harness that runs the real `SpongeBlob`, `Fr`, `GrumpkinScalar`, and `secp256k1` code so the crypto claims are measured rather than assumed. `security-audit/repro/` reproduces finding H-1 against the real enclave build: a runnable PoC, a regression test, and a validated fix.
 
 **Headline answer to section 9:** an attacker who controls only the parent cannot read enclave memory, cannot extract the signing key, and cannot make the enclave sign anything the protocol does not already allow any anonymous client to ask for. There is no Signal-equivalent primitive here, mostly for structural reasons — the enclave holds no per-client session state, no handle table, and no cross-request mutable state except one atomic counter, so the "stale reference across a lifecycle operation" class has nothing to bite on. The attacker does get availability control, transaction-shape metadata, and fleet-wide disruption.
 
-But one finding (H-1) is exactly the shape that would have changed that answer. The enclave's blob authentication can be bypassed completely for attacker-chosen inputs; it is currently un-exploitable only because of an invariant in a third-party encoding library that the enclave never checks. Two more (H-2, H-3) mean the trust model does not hold up as written: the documented response to a compromised image does not exist in the deployed configuration, and PCR0 is not reproducible from source.
+But one finding (H-1) is exactly the shape that would have changed that answer. The enclave's blob authentication can be bypassed completely for attacker-chosen inputs — confirmed by running the real code, which hands back a fabricated transaction byte for byte. It is un-exploitable today only because of an invariant in a third-party encoding library that the enclave never checks. Two more (H-2, H-3) mean the trust model does not hold up as written: the documented response to a compromised image does not exist in the deployed configuration, and PCR0 is not reproducible from source.
 
 ### Finding summary
 
 | ID | Severity | Class | Title |
 |---|---|---|---|
-| H-1 | High | Confirmed bug, exploit blocked by an external invariant | Blob-sponge authentication bypass via unvalidated `cacheSize` |
+| H-1 | High | **Confirmed** — reproduced end to end; exploit blocked by an external invariant | Blob-sponge authentication bypass via unvalidated `cacheSize` |
 | H-2 | High | Confirmed design gap | No revocation, and ownership is renounced, so the documented mitigation cannot be used |
 | H-3 | High | Confirmed supply-chain gap | PCR0 is not reproducible from source over time |
 | M-1 | Medium | Likely vulnerability, needs validation | Fixed-zero AEAD nonce plus unlimited request replay |
@@ -122,86 +122,114 @@ There is no client authentication at all, by design and as the README states. An
 
 ### H-1 (High). Blob-sponge authentication bypass via unvalidated `Poseidon2Sponge.cacheSize`
 
+**Status: CONFIRMED.** Reproduced end to end against the real enclave build. Runnable proof: `security-audit/repro/h1_sponge_bypass.mjs` (exit 0 = vulnerability present). Regression test: `security-audit/repro/h1_regression.test.ts`. Validated fix: `security-audit/repro/h1_fix.patch`.
+
 **Files.** `yarn-project/oxide-lib/src/types.ts:144-161` (schema), `yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts:95-121` and `124-177` (the two checks), `@aztec/blob-lib` `sponge_blob.js` (`Poseidon2Sponge.absorb` / `performDuplex`).
 
-**What the code intends.** The enclave has no chain access, so it authenticates the block's DA blob stream by replaying the checkpoint's Poseidon2 sponge. `verifyPreviousBlockEndSponge` requires the caller-supplied `previousBlockEndSpongeBlob` to squeeze to the previous block's committed `spongeBlobHash`; `verifyAndDecodeBlockBlobFields` then absorbs the caller's `blockBlobFields` into a clone of that state and requires the result to squeeze to the tx block's committed `spongeBlobHash`. The comment at `verify_and_decode_tx_effects.ts:161` calls this "the core soundness check — without it, the attacker could forge any sponge state."
+**What the code intends.** The enclave has no chain access, so it authenticates a block's DA blob stream by replaying the checkpoint's Poseidon2 sponge across two checks:
 
-**The bug.** The schema accepts the sponge's internal state as raw caller input with no bounds:
+```
+check A  (verifyPreviousBlockEndSponge)     squeeze(clone(S))            == previousBlockHeader.spongeBlobHash
+check B  (verifyAndDecodeBlockBlobFields)   squeeze(absorb(clone(S), F)) == txBlockHeader.spongeBlobHash
+```
+
+`S` is `hints.previousBlockEndSpongeBlob` and `F` is `hints.blockBlobFields`, both caller-supplied. The source comment at `verify_and_decode_tx_effects.ts:161` calls this "the core soundness check — without it, the attacker could forge any sponge state."
+
+**The bug.** `S` is rebuilt from raw caller input with no bounds on the sponge's internal counters:
 
 ```ts
 // types.ts:144-153
 const poseidon2SpongeSchema = z.object({
   cache: boundedArray(schemas.Fr, 3, 'sponge.cache', { exact: true }),
   state: boundedArray(schemas.Fr, 4, 'sponge.state', { exact: true }),
-  cacheSize: schemas.Integer,   // <-- any integer
+  cacheSize: schemas.Integer,   // <-- z.coerce.number().int(): no minimum, no maximum
   squeezeMode: z.boolean(),
 }).transform(...)
 ```
 
-`schemas.Integer` is `z.coerce.number().int()` — no minimum, no maximum. `cacheSize` must be in `[0, 3]` for the sponge to work, and nothing enforces that.
-
-Set `cacheSize = 0xFFFFFFFF`. In `Poseidon2Sponge.absorb` the loop is
+A Poseidon2 sponge only behaves for `cacheSize` in `[0, 3]`. At `cacheSize = 0xFFFFFFFF` — one past the largest valid JavaScript array index — `absorb` evaluates
 
 ```js
 if (this.cacheSize == this.cache.length) { performDuplex(); this.cache[0] = field; this.cacheSize = 1; }
 else { this.cache[this.cacheSize++] = field; }
 ```
 
-`0xFFFFFFFF` is one past the largest valid JavaScript array index, so `this.cache[0xFFFFFFFF] = field` creates a *string property* rather than an element. `cache.length` stays 3, `cacheSize` keeps incrementing, and the equality never becomes true again. **The sponge never duplexes, and every absorbed field is discarded.** `squeeze()` then performs the same single duplex that the earlier check performed, over the same untouched `state` and `cache`.
+and `this.cache[0xFFFFFFFF] = field` creates a *string property* rather than an element. `cache.length` stays 3, `cacheSize` keeps climbing, the equality never fires again, **the sponge never duplexes, and every absorbed field is discarded.** Check B then recomputes exactly what check A computed, for any `F`.
 
-Both checks therefore compute the *same* value, and `blockBlobFields` no longer influences it at all.
+**The forgery is universal and needs no cryptographic work.** `performDuplex` folds `cache[i]` into `state[i]` only for `i < cacheSize`, and caps that loop at `cache.length`. Raising `cacheSize` from its genuine value `c` to `0xFFFFFFFF` therefore folds in `cache[c..2]` as well — stale slots the honest sponge skips. Zeroing exactly those slots makes the forged sponge squeeze to a bit-identical hash:
 
-`0xFFFFFFFF` is the unique value that does this. Smaller out-of-range values (4, 5, 100, …) let the array grow until `cacheSize == cache.length` becomes true again, and the duplex then reads an array hole and throws. Values above `0xFFFFFFFF` and negatives are rejected when `clone()` round-trips `cacheSize` through `serializeToBuffer`'s UInt32BE.
-
-**Measured, against the real library** (`security-audit/repro/sponge_bypass.mjs`):
-
-```
-genuine sponge (cacheSize=3) squeezes to H_prev = 0x1b511f9281bc08ec...2f2e7a54
-forged  sponge (cacheSize=0xFFFFFFFF) squeezes to = 0x1b511f9281bc08ec...2f2e7a54   constraint A passes: true
-  stream #1 (500 fields)  -> H_tx = 0x1b511f9281bc08ec...2f2e7a54   matches H_prev: true
-  stream #2 (1234 fields) -> H_tx = 0x1b511f9281bc08ec...2f2e7a54   matches H_prev: true
-schemas.Integer.parse(0xFFFFFFFF) = 4294967295
+```js
+function forgeSponge(genuine) {                       // genuine state is public: blob data is DA
+  const g = genuine.clone();
+  const cache = [0, 1, 2].map(i => (i < g.sponge.cacheSize ? g.sponge.cache[i] : Fr.ZERO));
+  return new SpongeBlob(new Poseidon2Sponge(cache, [...g.sponge.state], 0xFFFFFFFF, false), 0);
+}
 ```
 
-Note the attacker needs no cryptographic work. A sponge whose true `cacheSize` is 3 — about one block end in three — squeezes to *exactly the same value* with `cacheSize` flipped to `0xFFFFFFFF`, because `performDuplex` clamps its loop to `cache.length`. So the attack is: take the genuine end-of-block sponge state, which is public, change one integer, done.
+Measured at every boundary of a four-block checkpoint, for genuine `cacheSize` of 3, 1 and 3: the forged sponge satisfies check A in all cases. No Poseidon2 inversion, no brute force, no dependence on the genuine `cacheSize` happening to be 3.
+
+**Measured results** (`node security-audit/repro/h1_sponge_bypass.mjs`, against `tee-enclave/dest/` built from this commit):
+
+| # | Claim | Result |
+|---|---|---|
+| §0 | The real `TxEffectsHintsSchema` accepts `cacheSize: 4294967295` from a `jsonStringify`'d wire payload, and the value survives into the `SpongeBlob` instance | PASS |
+| §1 | Honest sponge + honest fields accepted; honest sponge + fabricated fields rejected (`Sponge blob hash mismatch`) | PASS |
+| §2 | Forged sponge satisfies check A at every block boundary | PASS |
+| §2 | `verifyAndDecodeBlockBlobFields` accepts fabricated streams of 13, 25 and 286 fields under the forged sponge, decoding 1, 3 and 40 fabricated txs | PASS |
+| §3 | `verifyAndDecodeArchivedTxEffects` — the real entry point — over a real `ARCHIVE_HEIGHT=30` tree returns the attacker's chosen `TxEffect` byte for byte (`fee=0xdeadbeef`, `noteHashes=[0xf00d1,0xf00d2]`, `nullifiers=[0xbad1]`) | PASS |
+| §4 | An empty block still contributes 6 block-end fields, and no two consecutive honest blocks share a `spongeBlobHash` | PASS |
+| §5 | `0xFFFFFFFF` is the only usable value: 4 … 2^32-2 throw on an array hole, negatives and larger values are rejected by `clone()`'s UInt32BE round trip | PASS |
 
 **Exploit sequence.**
 
-1. Attacker picks a target: any operation where the enclave must authenticate a tx's effects — for example a `signFrozenNotesRefundFinalization` over a note the attacker does not own.
-2. Attacker reads public chain data for a real block `n` in the frozen archive, and takes its genuine end-of-block sponge state. If `cacheSize == 3`, use it verbatim; otherwise invert the Poseidon2 permutation once to build an equivalent state (cheap: the S-box `x^5` inverts with one modular exponentiation).
-3. Attacker sets `previousBlockEndSpongeBlob.sponge.cacheSize = 4294967295` and `numAbsorbedFields = 0`.
-4. Attacker supplies `previousBlockHeader = header(n)`, `txBlockHeader = header(n+1)` with valid archive witnesses, and a **completely fabricated** `blockBlobFields` encoding a tx whose effects contain whatever note hash, nullifier set, TEE metadata, and withdrawal messages they want.
-5. Constraint A passes because the forged state still squeezes to `spongeBlobHash(n)`. Constraint B passes because the fabricated fields are ignored and the result is the same value.
-6. `decodeBlockBlobData` parses the fabricated stream, `TxEffect.fromTxBlobData` yields the fabricated effects, and the enclave signs against them.
+1. Pick a target operation where the enclave must authenticate a tx's effects — say a frozen-notes refund over a note the attacker does not own.
+2. Replay public DA data to reconstruct the genuine end-of-block sponge for a real block `n` in the frozen archive.
+3. Zero `cache[c..2]`, set `cacheSize = 4294967295` and `numAbsorbedFields = 0`.
+4. Supply real headers for blocks `n` and `n+1` with valid archive witnesses, and a fabricated `blockBlobFields` encoding whatever note hashes, nullifiers, TEE metadata and withdrawal messages are wanted.
+5. Check A passes (the forged sponge squeezes to `spongeBlobHash(n)`); check B passes (the fabricated fields are ignored, so it yields the same value).
+6. `decodeBlockBlobData` parses the fabricated stream and the enclave signs against effects that were never on chain.
 
-**Why it does not work today.** Step 5 requires `spongeBlobHash(n) == spongeBlobHash(n+1)`, because the bug collapses both constraints into one expression. Every real block appends a block-end record to the checkpoint blob stream — `NUM_BLOCK_END_BLOB_FIELDS = 6`, `NUM_FIRST_BLOCK_END_BLOB_FIELDS = 7` in `@aztec/blob-lib` `encoding/block_blob_data.js` — so no two consecutive real blocks share a `spongeBlobHash`. On the paths where the archive root is pinned on chain (`signWithdrawalFinalization`, all three refunds), both headers must be genuine archive members, and the precondition fails. On `signTokenOperation` the anchor is attacker-chosen anyway, so the bug adds nothing there.
+**What stops it today, measured rather than assumed.** Because the bug collapses both checks onto one value, step 5 requires `previousBlockHeader.spongeBlobHash == txBlockHeader.spongeBlobHash`. Every block appends a block-end record to the checkpoint stream — measured at exactly 6 fields (`NUM_BLOCK_END_BLOB_FIELDS`; 7 for the first block in a checkpoint) — so the running sponge always advances and no two consecutive real blocks share that hash. On every path where the enclave's signature is worth anything on chain, both headers must be members of a real archive root:
 
-**Why it is still High.** The authentication routine is broken, not merely fragile. What stops it is a numeric invariant of a third-party encoding that the enclave neither checks nor mentions, in a package that is upgraded on the normal dependency cadence. A zero-field block, a change to the block-end encoding, or any new enclave path that lets the caller choose both block headers under a real archive root turns this into remote theft of L1 funds. `markConstrained(..., 'squeezes to previous block spongeBlobHash / equals init')` at `verify_and_decode_tx_effects.ts:173-176` currently brands a value that was not constrained.
+- `signWithdrawalFinalization` — `archiveRoot` is checked on L1 against `ROLLUP.archiveAt(checkpointNumber)`.
+- all three refund paths — `frozenArchiveRoot` is checked on L1 against `$freezeArchive`.
+- `signTokenOperation` — the anchor is attacker-chosen, so the precondition *is* satisfiable, but a forged anchor already makes the signature worthless because L2 checks the anchor block hash is real at note sync.
 
-**Fix.** Validate the sponge's internal invariants at the schema boundary:
+The PoC pins this precisely: with two genuine consecutive headers the forged sponge is still rejected (case §3.3), and only when the two committed hashes are made equal does the enclave hand back the fabricated transaction (case §3.4). The other branch of `verifyPreviousBlockEndSponge` — first block in a checkpoint — compares the sponge byte for byte against `SpongeBlob.init()`, so it is immune.
+
+**Why it is still High.** The authentication routine is broken, not merely fragile: `markConstrained(..., 'squeezes to previous block spongeBlobHash / equals init')` at `verify_and_decode_tx_effects.ts:173-176` brands a value that was not constrained. What stops exploitation is a numeric invariant of a third-party encoding that the enclave neither checks nor mentions, in a package upgraded on the normal dependency cadence. A zero-field block, a change to the block-end encoding, or any new enclave path that lets the caller choose both block headers under a real archive root turns this into forged tx effects on a pinned archive root, and from there into theft of L1 funds.
+
+**Fix — two parts. The schema bound alone is not sufficient.**
+
+Part 1 bounds the sponge at the wire:
 
 ```ts
-const poseidon2SpongeSchema = z
-  .object({
-    cache: boundedArray(schemas.Fr, 3, 'sponge.cache', { exact: true }),
-    state: boundedArray(schemas.Fr, 4, 'sponge.state', { exact: true }),
-    cacheSize: schemas.Integer.refine(n => Number.isInteger(n) && n >= 0 && n <= 3, 'sponge.cacheSize must be in [0, 3]'),
-    squeezeMode: z.literal(false),
-  })
-  .transform(...);
-
-const spongeBlobSchema = z
-  .object({
-    sponge: poseidon2SpongeSchema,
-    numAbsorbedFields: schemas.Integer.refine(
-      n => Number.isInteger(n) && n >= 0 && n <= SpongeBlob.MAX_FIELDS, 'sponge.numAbsorbedFields out of range'),
-  })
-  .transform(...);
+cacheSize: schemas.Integer.refine(
+  n => Number.isInteger(n) && n >= 0 && n <= 3, 'sponge.cacheSize must be in [0, 3]'),
+squeezeMode: z.literal(false),
+numAbsorbedFields: schemas.Integer.refine(
+  n => Number.isInteger(n) && n >= 0 && n <= SpongeBlob.MAX_FIELDS, 'sponge.numAbsorbedFields out of range'),
 ```
 
-Add a defence in depth check in `verifyAndDecodeBlockBlobFields`: assert `blockBlobFields.length > 0` and assert that the post-absorb hash differs from the pre-absorb hash, so a sponge that ignores its input can never satisfy both constraints.
+Part 2 makes the authenticating function self-defending, because a schema bound cannot help any caller that constructs the object in process. This was found by writing the regression test: with only Part 1 applied, the test asserting that `verifyAndDecodeBlockBlobFields` refuses a poisoned sponge still failed.
 
-Also mirror the check in the Noir refund circuits if they reconstruct a sponge from witness data the same way — the L1 refund paths require a circuit proof alongside the TEE signature, and that second gate only helps if the circuit does not share the bug.
+```ts
+function assertUsableSpongeState(spongeBlob: SpongeBlob): void {
+  const { cacheSize, squeezeMode } = spongeBlob.sponge;
+  if (!Number.isInteger(cacheSize) || cacheSize < 0 || cacheSize > SPONGE_RATE) {
+    throw new Error(`Sponge cacheSize ${cacheSize} is outside [0, ${SPONGE_RATE}]`);
+  }
+  if (squeezeMode) { throw new Error('Sponge has already been squeezed'); }
+  const { numAbsorbedFields } = spongeBlob;
+  if (!Number.isInteger(numAbsorbedFields) || numAbsorbedFields < 0 || numAbsorbedFields > SpongeBlob.MAX_FIELDS) {
+    throw new Error(`Sponge numAbsorbedFields ${numAbsorbedFields} is outside [0, ${SpongeBlob.MAX_FIELDS}]`);
+  }
+}
+```
+
+Both parts are in `security-audit/repro/h1_fix.patch`. Applied together they were measured to cause no regressions: `@oxide/oxide-lib` 75/75 and `@oxide/tee-enclave` 42/42 pass, including the 7 new tests. Reverted, 4 of those 7 fail — so the regression test is a genuine guard rather than a restatement of current behaviour.
+
+Also mirror the bound in the Noir refund circuits if they reconstruct a sponge from witness data the same way. The ZK proof is the second gate on L1, and it only backstops the TEE signature if it does not share the defect.
 
 ### H-2 (High). No revocation, and the deploy renounces ownership, so the documented mitigation does not exist
 
@@ -507,7 +535,7 @@ For each entry point I asked what a Byzantine parent could break. What I tried, 
 | Encrypted-inside-encrypted; plaintext `sign*` | Both rejected |
 | Zero-length and short Merkle sibling paths (forges any root) | Blocked by the fixed-size buffer schema → L-2 |
 | Negative and oversized bigints to break the balance invariant | Blocked by `Fr`'s constructor, incidentally → L-4 |
-| Out-of-range sponge `cacheSize` / `squeezeMode` / `numAbsorbedFields` | **`cacheSize = 0xFFFFFFFF` defeats blob authentication → H-1** |
+| Out-of-range sponge `cacheSize` / `squeezeMode` / `numAbsorbedFields` | **`cacheSize = 0xFFFFFFFF` defeats blob authentication — confirmed end to end → H-1** |
 | Poseidon2 inversion to bridge two sponge hashes | Blocked by the capacity element, ~2^127 → P-8 |
 | Non-canonical `(hi, lo)` splits for pubkeys and signatures | Truncated silently; diverges from Noir but not reachable → L-5 |
 | Identity / off-curve `fbpkM` for Schnorr forgery | Forgeable in principle, but the key is address-bound → L-6 |
@@ -607,7 +635,7 @@ So the equivalent capability set does not compose into the Signal outcome. That 
 
 | Priority | Fix | Where |
 |---|---|---|
-| 1 | Bound `cacheSize` to `[0, 3]`, force `squeezeMode: false`, bound `numAbsorbedFields`; assert the sponge hash changes across absorb | `oxide-lib/src/types.ts:144-161`, `tee-enclave/src/verify_and_decode_tx_effects.ts:95-121` |
+| 1 | Bound `cacheSize` to `[0, 3]`, force `squeezeMode: false`, bound `numAbsorbedFields` **and** assert the same invariants at use time — the schema bound alone is not sufficient. Ready to apply: `security-audit/repro/h1_fix.patch` | `oxide-lib/src/types.ts:144-161`, `tee-enclave/src/verify_and_decode_tx_effects.ts:95-121` |
 | 2 | Keep a freeze-only owner (timelock or multisig), or add revocation; fix the `approveTeePcr0` comment either way | `OxidePortal.sol:145-151,369-380`, `scripts/src/deploy/register_enclave.ts:85-90` |
 | 3 | Pin apt versions and verify the CRS downloads by SHA-256; add a CI job that rebuilds a published commit and asserts its recorded PCR0 | `enclave/Dockerfile`, `enclave/test/reproduce.sh` |
 | 4 | Random per-response nonce prepended to the response ciphertext | `oxide-lib/src/encryption.ts:139-153` |
@@ -630,8 +658,8 @@ So the equivalent capability set does not compose into the Signal outcome. That 
 Stated explicitly, with the experiment each one needs.
 
 1. **Whether M-1 is exploitable in practice.** Needs a test that drives an enclave to within one signature of its budget, then replays one captured request twice concurrently across two workers, and checks whether two ciphertexts under the same exported key and zero nonce are observed. If yes, M-1 is High.
-2. **Whether the Noir refund circuits share H-1's sponge weakness.** I read the TypeScript side. `refund_lib` and the three refund circuits need the same review: if they reconstruct a sponge from witness data without constraining `cache_size`, the ZK proof that backstops the TEE signature on L1 (P-9) does not backstop it.
-3. **Whether any Aztec block can contribute zero fields to the checkpoint blob sponge.** This is the single invariant holding H-1 back. `NUM_BLOCK_END_BLOB_FIELDS = 6` says no for the current encoding. Confirming it against the protocol circuits, and adding a test that asserts it, would let the team decide how urgent H-1 is.
+2. **Whether the Noir refund circuits share H-1's sponge weakness.** Now the highest-value open item, since H-1 is confirmed on the TypeScript side. `refund_lib` and the three refund circuits need the same review: if they reconstruct a sponge from witness data without constraining `cache_size`, the ZK proof that backstops the TEE signature on L1 (P-9) does not backstop it.
+3. **Whether any Aztec block can contribute zero fields to the checkpoint blob sponge.** This is the single invariant holding H-1 back, and it now has a measurement rather than a reading: an empty block still emits 6 block-end fields, and no two consecutive honest blocks share a `spongeBlobHash` (PoC §4). What stays unconfirmed is whether the protocol circuits guarantee that for every future block shape. A protocol-side assertion would turn the invariant into something the enclave can rely on rather than inherit.
 4. **Whether `nitro-cli run-enclave` can inject anything into the enclave environment on the pinned CLI version.** I reasoned from the documented interface and the systemd unit, which passes only `--eif-path`, `--cpu-count`, `--memory`, `--enclave-cid`. A direct test on Nitro hardware — set `SEED` in the parent environment and check whether it appears in the enclave — would close L-3 completely.
 5. **Whether the Solidity CBOR decoder resolves duplicate map keys the same way the TypeScript one does.** Needs the differential fuzzer in section 8. Not currently security-relevant because L1 is authoritative for both PCR0 and `user_data`, but it should not stay unverified.
 6. **The real memory ceiling for M-4.** Needs a load test against a production-sized enclave to find how many concurrent max-size frames it survives, which determines whether the router's per-IP budget is actually a sufficient bound.
