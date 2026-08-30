@@ -116,6 +116,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'operation-executor',
+  'plain-withdrawal-executor',
   'first-prover-proof-submitter',
   'fpc-funder',
   'fpc-beneficiary',

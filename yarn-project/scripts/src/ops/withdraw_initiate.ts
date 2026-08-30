@@ -1,14 +1,16 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { TxHash } from '@aztec/stdlib/tx';
 
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
-import { readManifest } from '../deploy/steps/l1.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
+import { assertPlainWithdrawalExecutorBinding, loadWithdrawalDeployment } from './withdrawal_deployment.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -23,7 +25,12 @@ async function main() {
     );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
-  const executor = EthAddress.fromString(readManifest().plainWithdrawalExecutor);
+  const deploymentEnv = parseDeploymentEnvFlag(process.argv);
+  const version = parseStringFlag(process.argv, 'version');
+  if (!version) {
+    throw new Error('--version is required.');
+  }
+  const deployment = await loadWithdrawalDeployment(VersionState.forDeploymentEnv(deploymentEnv, version));
   const amount = BigInt(amountStr);
   const processorTip = BigInt(processorTipStr);
   const proverTip = BigInt(proverTipStr);
@@ -33,9 +40,12 @@ async function main() {
     tee: true,
     portal: true,
     l2Token: true,
+    portalAddress: deployment.portal,
+    l2TokenAddress: deployment.l2Token,
   });
   await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, portal, l2Token } = ctx;
+  await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
   const from = accounts[fromAlias];
   const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
 
@@ -48,8 +58,10 @@ async function main() {
   const { receipt } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'withdraw', from: from.address, executor, userPayload, amount, proverTip }],
-    plainWithdrawalExecutor: executor,
+    operations: [
+      { kind: 'withdraw', from: from.address, executor: deployment.executor, userPayload, amount, proverTip },
+    ],
+    plainWithdrawalExecutor: deployment.executor,
     fpcFundingCut: await portal.getFpcFundingCut(),
     portalFrozen: await portal.isFrozen(),
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
