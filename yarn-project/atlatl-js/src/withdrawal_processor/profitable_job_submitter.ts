@@ -147,8 +147,8 @@ export class ProfitableJobSubmitter {
     underTippedJobs: ProvenWithdrawalJob[];
   }> {
     const policy = { ...this.options.defaultWithdrawalPolicy, ...omitUndefined(portalPolicy ?? {}) };
-    const underTippedJobs = candidates.filter(job => job.message.processorTip < policy.minWithdrawalTip);
-    const eligible = candidates.filter(job => job.message.processorTip >= policy.minWithdrawalTip);
+    const underTippedJobs = candidates.filter(job => job.message.relayerTip < policy.minWithdrawalTip);
+    const eligible = candidates.filter(job => job.message.relayerTip >= policy.minWithdrawalTip);
     const executor = getContract({
       address: this.options.operationExecutor.toString(),
       abi: OperationExecutorAbi,

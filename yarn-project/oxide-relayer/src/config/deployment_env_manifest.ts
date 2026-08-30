@@ -26,6 +26,7 @@ export interface DeploymentEnvManifestPublicConfig {
   sipaBroadcaster: AztecAddress;
   depositSubsidyManager: EthAddress;
   withdrawalSubsidyManager: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -62,6 +63,7 @@ interface RawDeployment {
   l2SipaBroadcaster?: unknown;
   depositSubsidyManager?: unknown;
   withdrawalSubsidyManager?: unknown;
+  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -126,6 +128,7 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
         depositSubsidyManager: field(entry, 'depositSubsidyManager', v => EthAddress.fromString(v)),
         withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
+        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },

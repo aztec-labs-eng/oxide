@@ -41,6 +41,7 @@
           "unprocessedDepositRefundVkSha256",
           "depositSubsidyManager",
           "withdrawalSubsidyManager",
+          "plainWithdrawalExecutor",
           "operationExecutor",
           "fpcFunder",
           "fpcBeneficiary",
@@ -161,6 +162,11 @@
           },
           "withdrawalSubsidyManager": {
             "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's portal — the fixed-profit budget consulted while processing tipped-withdrawal batches and early prover tips.",
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "plainWithdrawalExecutor": {
+            "description": "L1 PlainWithdrawalExecutor bound to this version's Portal and asset.; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },

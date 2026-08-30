@@ -23,6 +23,8 @@ export {
   ErrorsAbi,
   WithdrawalSubsidyManagerAbi,
   WithdrawalSubsidyManagerBytecode,
+  PlainWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   TestCertManagerAbi,
@@ -38,6 +40,7 @@ export {
   deployFirstProverProofSubmitter,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
+  deployPlainWithdrawalExecutor,
   deployOxidePortal,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
