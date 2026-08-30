@@ -42,8 +42,10 @@ describe('resolveResumeCursor', () => {
     },
     message: {
       content: Fr.random(),
-      l1Recipient: EthAddress.random(),
-      processorTip: 100n,
+      executor: EthAddress.random(),
+      userPayloadHash: Fr.random(),
+      recipient: EthAddress.random(),
+      relayerTip: 100n,
       proverTip: 10n,
       withdrawalIndex: 0,
       messageHash: Fr.random(),
