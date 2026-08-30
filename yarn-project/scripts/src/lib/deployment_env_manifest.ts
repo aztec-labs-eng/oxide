@@ -122,6 +122,9 @@ function formatErrors(validate: ValidateFunction): string {
 
 /** Validate one deployment entry in isolation — a failure here is easier to debug than in the full doc. */
 export function validateDeploymentEntry(validate: ValidateFunction, entry: DeploymentEntry): void {
+  if (!entry.plainWithdrawalExecutor || entry.plainWithdrawalExecutor === ZERO_ADDRESS) {
+    throw new Error('Input entry requires a non-zero plain withdrawal executor.');
+  }
   const wrapped: DeploymentEnvManifest = {
     schemaVersion: '3',
     shared: zeroShared(),
