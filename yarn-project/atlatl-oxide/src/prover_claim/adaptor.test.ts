@@ -23,15 +23,17 @@ beforeAll(async () => {
 });
 
 // A private log carrying the withdrawal publishing tag, laid out as `extractWithdrawalMessages` reads it:
-// [siloedTag, l1Recipient, amount, processorTip, proverTip, randomness, sLo, sHi, rLo, rHi].
+// [siloedTag, executor, userPayloadHash, amount, proverTip, randomness, recipient, relayerTip, sLo, sHi, rLo, rHi].
 const withdrawalLog = () => ({
   fields: [
     siloedTag,
     EthAddress.random().toField(),
+    Fr.random(),
     new Fr(1000n),
-    new Fr(100n),
     new Fr(10n),
     Fr.random(),
+    EthAddress.random().toField(),
+    new Fr(100n),
     Fr.ZERO,
     Fr.ZERO,
     Fr.ZERO,
