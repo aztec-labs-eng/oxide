@@ -5,20 +5,44 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortalWithdrawTest is OxidePortalBase {
+  function testPayloadHashVectors() external pure {
+    assertEq(Hash.sha256ToField(hex"deadbeef"), 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139);
+    assertEq(
+      Hash.sha256ToField(
+        abi.encodeWithSignature(
+          "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+          address(0x11223344556677889900aABbCcdDEeFF00112233),
+          0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139,
+          1_234_567_890,
+          75_317_531,
+          0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff
+        )
+      ),
+      0x0006c73a9188553e055cea40a071468f98b4606f06740bed386d99a7a91ab515
+    );
+  }
+
   function test_GivenPortalIsUninitialized_WhenWithdrawIsCalled() external {
     // it should revert
     bytes32[] memory path = new bytes32[](0);
 
     vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: IOxidePortal.WithdrawContent({
-          recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
+          executor: address(plainWithdrawalExecutor),
+          userPayloadHash: 0x00933e6c511ad85168d59c39a333286a8fec3f69d5448bb2ba1d3582c9e39f30,
+          amount: 1 ether,
+          proverTip: 0,
+          randomness: 0
         }),
+        userPayload: abi.encode(USER, 0),
+        relayerPayload: abi.encode(address(0), address(0)),
         epochNumber: 0,
         numCheckpointsInEpoch: 1,
         leafIndex: 0,
@@ -44,7 +68,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount);
+    emit WithdrawalFinalized(p.withdrawalId, p.executor, p.amount);
 
     _withdraw(p, path, sig);
 
@@ -114,17 +138,20 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes32 userPayloadHash = Hash.sha256ToField(abi.encode(address(0xBEEF), p.processorTip));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: IOxidePortal.WithdrawContent({
-          recipient: address(0xBEEF),
+          executor: p.executor,
+          userPayloadHash: userPayloadHash,
           amount: p.amount,
-          processorTip: p.processorTip,
           proverTip: p.proverTip,
           randomness: p.randomness
         }),
+        userPayload: abi.encode(address(0xBEEF), p.processorTip),
+        relayerPayload: abi.encode(address(this), address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -148,15 +175,17 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: IOxidePortal.WithdrawContent({
-          recipient: p.recipient,
+          executor: p.executor,
+          userPayloadHash: p.userPayloadHash,
           amount: p.amount + 1,
-          processorTip: p.processorTip,
           proverTip: p.proverTip,
           randomness: p.randomness
         }),
+        userPayload: _userPayload(p),
+        relayerPayload: _relayerPayload(address(this), address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -195,15 +224,17 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: IOxidePortal.WithdrawContent({
-          recipient: p.recipient,
+          executor: p.executor,
+          userPayloadHash: p.userPayloadHash,
           amount: p.amount,
-          processorTip: p.processorTip,
           proverTip: p.proverTip,
           randomness: p.randomness
         }),
+        userPayload: _userPayload(p),
+        relayerPayload: _relayerPayload(address(this), address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -344,7 +375,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount - CUT);
+    emit WithdrawalFinalized(p.withdrawalId, p.executor, p.amount - CUT);
 
     _withdraw(p, path, sig);
 
@@ -387,7 +418,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, 0);
+    emit WithdrawalFinalized(p.withdrawalId, p.executor, 0);
 
     _withdraw(p, path, sig);
 

@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
 contract OxidePortalDirectExitsTest is OxidePortalBase {
   function test_GivenProcessorTip_WhenWithdrawIsCalled_ThenCallerReceivesTip()
@@ -11,6 +12,7 @@ contract OxidePortalDirectExitsTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 1 ether;
+    p.userPayloadHash = Hash.sha256ToField(abi.encode(p.recipient, p.processorTip));
     p.proverTip = 2 ether;
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -19,8 +21,7 @@ contract OxidePortalDirectExitsTest is OxidePortalBase {
     address caller = address(0xBEEF);
     uint256 callerBalanceBefore = underlying.balanceOf(caller);
 
-    vm.prank(caller);
-    _withdraw(p, path, sig);
+    _withdrawWithTipRecipient(p, path, sig, caller);
 
     assertEq(underlying.balanceOf(p.recipient), recipientBalanceBefore + p.amount - p.processorTip - p.proverTip);
     assertEq(underlying.balanceOf(caller), callerBalanceBefore + p.processorTip);
