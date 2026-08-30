@@ -23,6 +23,10 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 const TARGETS = {
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
   DepositGateway: { root: FOUNDRY_OUT, rel: 'DepositGateway.sol/DepositGateway.json' },
+  PlainWithdrawalExecutor: {
+    root: FOUNDRY_OUT,
+    rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
+  },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
