@@ -9,16 +9,16 @@ const L2_TOKEN = `0x${'00'.repeat(31)}44`;
 
 function state() {
   return {
-    getPortal: async () => PORTAL,
-    getL2Token: async () => L2_TOKEN,
-    getPlainWithdrawalExecutor: async () => EXECUTOR,
-    token: async () => TOKEN,
+    getPortal: () => Promise.resolve(PORTAL),
+    getL2Token: () => Promise.resolve(L2_TOKEN),
+    getPlainWithdrawalExecutor: () => Promise.resolve(EXECUTOR),
+    token: () => Promise.resolve(TOKEN),
   };
 }
 
 function client(...values: string[]) {
   let index = 0;
-  return { readContract: async () => values[index++] };
+  return { readContract: () => Promise.resolve(values[index++]) };
 }
 
 describe('withdrawal deployment', () => {
