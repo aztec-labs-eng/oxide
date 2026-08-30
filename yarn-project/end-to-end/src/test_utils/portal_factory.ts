@@ -14,6 +14,7 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployPlainWithdrawalExecutor,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -124,6 +125,7 @@ export interface DeployedPortalL1Contracts {
   portal: OxidePortalContract;
   depositSubsidyManagerAddress: EthAddress;
   withdrawalSubsidyManagerAddress: EthAddress;
+  plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
@@ -314,6 +316,12 @@ export class PortalFactory {
     logger.info('Initializing portal with the L2 portal address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });
 
+    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(
+      l1Client,
+      portal.address,
+      EthAddress.fromString(token.address),
+    );
+
     // Reify the signer with the real portal context now that we know the portal + l2Portal.
     const portalContext: PortalContext = {
       l1Portal: portal.address,
@@ -351,6 +359,7 @@ export class PortalFactory {
       portal,
       depositSubsidyManagerAddress,
       withdrawalSubsidyManagerAddress,
+      plainWithdrawalExecutorAddress,
       token,
       fpcFunderAddress,
     };

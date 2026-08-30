@@ -21,6 +21,11 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import {
+  decodePlainWithdrawalPayload,
+  encodePlainRelayerPayload,
+  encodePlainWithdrawalPayload,
+} from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -75,6 +80,7 @@ export class Portal {
   readonly portal: OxidePortalContract;
   readonly depositSubsidyManagerAddress: EthAddress;
   readonly withdrawalSubsidyManagerAddress: EthAddress;
+  readonly plainWithdrawalExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly fpcFunderAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -84,6 +90,7 @@ export class Portal {
    * per-batch builder object — call `submit` to drain it.
    */
   private pendingOperations: l2Ops.Operation[] = [];
+  private readonly withdrawalPayloads = new Map<string, { userPayload: Buffer; relayerPayload: Buffer }[]>();
 
   constructor(
     private readonly rollupSetup: RollupSetup,
@@ -105,6 +112,7 @@ export class Portal {
     this.portal = l1Contracts.portal;
     this.depositSubsidyManagerAddress = l1Contracts.depositSubsidyManagerAddress;
     this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
+    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
     this.token = l1Contracts.token;
     this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
@@ -134,10 +142,10 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    processorTip: bigint = 0n,
+    relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): Promise<l1Ops.WithdrawInitiation> {
-    return await this.withdrawOps(from, l1Recipient, amount, processorTip, proverTip).submit(from);
+    return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from);
   }
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
@@ -161,10 +169,17 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    processorTip: bigint = 0n,
+    relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
   ): this {
-    this.pendingOperations.push({ kind: 'withdraw', from, l1Recipient, amount, processorTip, proverTip });
+    this.pendingOperations.push({
+      kind: 'withdraw',
+      from,
+      executor: this.plainWithdrawalExecutorAddress,
+      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip }),
+      amount,
+      proverTip,
+    });
     return this;
   }
 
@@ -184,7 +199,7 @@ export class Portal {
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
-    return await l2Ops.submit(this.subCtx(), from, {
+    const result = await l2Ops.submit(this.subCtx(), from, {
       contract: this.contract,
       signer: this.signer,
       operations,
@@ -195,7 +210,29 @@ export class Portal {
           await this.getFundedAccountsCompleteAddressAndFbsk(recipient);
         return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
       },
+      plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
+      fpcFundingCut: await this.portal.getFpcFundingCut(),
+      portalFrozen: !(await this.portal.getFreezeArchive()).equals(Fr.ZERO),
     });
+    const payloads = operations
+      .filter((operation): operation is Extract<l2Ops.Operation, { kind: 'withdraw' }> => operation.kind === 'withdraw')
+      .map(operation => {
+        const { relayerTip } = decodePlainWithdrawalPayload(operation.userPayload);
+        return {
+          userPayload: operation.userPayload,
+          relayerPayload: encodePlainRelayerPayload({
+            tipRecipient:
+              relayerTip === 0n
+                ? EthAddress.ZERO
+                : EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
+            subsidyManager: EthAddress.ZERO,
+          }),
+        };
+      });
+    if (payloads.length > 0) {
+      this.withdrawalPayloads.set(result.receipt.txHash.toString(), payloads);
+    }
+    return result;
   }
 
   /**
@@ -204,7 +241,12 @@ export class Portal {
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     this.assertProverNodeForOutbox('completeWithdraw');
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
+    const payloads = this.getWithdrawalPayloads(initiation.receipt.txHash);
+    await l1Ops.withdraw(
+      this.l1Ctx(),
+      { initiation, withdrawalIndex, ...payloads[withdrawalIndex] },
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -224,11 +266,20 @@ export class Portal {
     this.assertProverNodeForOutbox('completeWithdrawPublished');
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
+    const payloads = this.getWithdrawalPayloads(burnTxHash);
     await l1Ops.withdrawPublished(
       this.l1Ctx(signer),
-      { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+      { txHash: burnTxHash, archiveRoot, withdrawalIndex, ...payloads[withdrawalIndex] },
       { waitForReceipt: true },
     );
+  }
+
+  private getWithdrawalPayloads(txHash: TxHash): { userPayload: Buffer; relayerPayload: Buffer }[] {
+    const payloads = this.withdrawalPayloads.get(txHash.toString());
+    if (!payloads) {
+      throw new Error(`No withdrawal payloads for ${txHash}`);
+    }
+    return payloads;
   }
 
   async registerPeerSigner(): Promise<LocalTeeSigner> {
