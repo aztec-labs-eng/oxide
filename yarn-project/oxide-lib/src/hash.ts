@@ -15,7 +15,7 @@ import {
 } from '@aztec/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
 
-import { getWithdrawContentHash } from './content_hash.js';
+import { getWithdrawAndExecuteContentHash } from './content_hash.js';
 import { APPROVED_SIGNERS_STORAGE_SLOT, BALANCES_STORAGE_SLOT } from './oxide_constants.gen.js';
 import { OutboxWithdrawal, type PortalContext, type SecpPublicKey, splitSecpCoord } from './types.js';
 
@@ -28,10 +28,10 @@ export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: Ou
   return computeL2ToL1MessageHash({
     l2Sender: portal.l2Portal,
     l1Recipient: portal.l1Portal,
-    content: getWithdrawContentHash(
-      withdrawal.l1Recipient,
+    content: getWithdrawAndExecuteContentHash(
+      withdrawal.executor,
+      withdrawal.userPayloadHash,
       withdrawal.amount,
-      withdrawal.processorTip,
       withdrawal.proverTip,
       withdrawal.randomness,
     ),

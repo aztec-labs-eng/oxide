@@ -52,12 +52,12 @@ const createdNote = (amount: bigint, owner = AztecAddress.ZERO, randomness = Fr.
 
 const withdrawal = (
   amount: bigint,
-  l1Recipient: EthAddress = EthAddress.fromField(new Fr(1)),
+  executor: EthAddress = EthAddress.fromField(new Fr(1)),
   randomness = Fr.ZERO,
 ): OutboxWithdrawal => ({
-  l1Recipient,
+  executor,
+  userPayloadHash: Fr.ZERO,
   amount,
-  processorTip: 0n,
   proverTip: 0n,
   randomness,
 });
@@ -264,7 +264,7 @@ describe('LocalTeeSigner token operations', () => {
   it('refuses to sign a withdrawal to the zero address', async () => {
     await expect(
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(1n, EthAddress.ZERO)] })),
-    ).rejects.toThrow(/l1Recipient is the zero address/);
+    ).rejects.toThrow(/executor is the zero address/);
   });
 
   it('refuses to sign a withdrawal whose tips exceed the amount', async () => {

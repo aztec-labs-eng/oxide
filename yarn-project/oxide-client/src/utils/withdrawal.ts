@@ -44,9 +44,9 @@ export interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
   withdrawalSignature: K1NoteSignature;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   amount: bigint;
-  processorTip: bigint;
   proverTip: bigint;
   randomness: Fr;
 }
@@ -71,9 +71,9 @@ export async function fromInitiation(
     txHash: initiation.receipt.txHash,
     anchorBlockHash: await initiation.tokenOperation.anchorBlockHeader.hash(),
     withdrawalSignature,
-    l1Recipient: withdrawal.l1Recipient,
+    executor: withdrawal.executor,
+    userPayloadHash: withdrawal.userPayloadHash,
     amount: withdrawal.amount,
-    processorTip: withdrawal.processorTip,
     proverTip: withdrawal.proverTip,
     randomness: withdrawal.randomness,
   };
@@ -97,9 +97,9 @@ export async function fromPublished(
     txHash,
     anchorBlockHash,
     withdrawalSignature: entry.signature,
-    l1Recipient: entry.l1Recipient,
+    executor: entry.executor,
+    userPayloadHash: entry.userPayloadHash,
     amount: entry.amount,
-    processorTip: entry.processorTip,
     proverTip: entry.proverTip,
     randomness: entry.randomness,
   };
@@ -117,9 +117,9 @@ export async function computeWithdrawalWitness(
     l2Token: AztecAddress;
     /** Hash of the L2 transaction initiating the withdraw. */
     txHash: TxHash;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
+    userPayloadHash: Fr;
     amount: bigint;
-    processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
     /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
@@ -133,9 +133,9 @@ export async function computeWithdrawalWitness(
     l1ChainId: portal.getChainId(),
   };
   const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
     amount: args.amount,
-    processorTip: args.processorTip,
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
@@ -171,9 +171,9 @@ export async function computeProverClaimWitness(
     chain: ChainDataSource;
     l2Token: AztecAddress;
     txHash: TxHash;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
+    userPayloadHash: Fr;
     amount: bigint;
-    processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
     claimProofLength: bigint;
@@ -188,9 +188,9 @@ export async function computeProverClaimWitness(
     l1ChainId: portal.getChainId(),
   };
   const messageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
     amount: args.amount,
-    processorTip: args.processorTip,
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
@@ -247,7 +247,7 @@ export async function computeProverClaimWitness(
 /**
  * Build the anchor + ancestry-effects witness the TEE needs to sign the withdrawal finalisation,
  * then sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
- * recompute from `(l2Token, portal, l1Recipient, amount)` — a mismatch means the inputs were
+ * recompute from `(l2Token, portal, executor, userPayloadHash, amount)` — a mismatch means the inputs were
  * inconsistent and the on-chain call would revert.
  */
 export async function signWithdrawFinalization(
@@ -260,9 +260,9 @@ export async function signWithdrawFinalization(
     /** TEE withdrawal signature. */
     withdrawalSignature: K1NoteSignature;
     archive: ArchiveRef;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
+    userPayloadHash: Fr;
     amount: bigint;
-    processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
   },
@@ -297,9 +297,9 @@ export async function signWithdrawFinalization(
     hints,
     signature: args.withdrawalSignature,
     withdrawal: {
-      l1Recipient: args.l1Recipient,
+      executor: args.executor,
+      userPayloadHash: args.userPayloadHash,
       amount: args.amount,
-      processorTip: args.processorTip,
       proverTip: args.proverTip,
       randomness: args.randomness,
     },
@@ -314,9 +314,9 @@ export async function signWithdrawFinalization(
     l1ChainId: portal.getChainId(),
   };
   const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
-    l1Recipient: args.l1Recipient,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
     amount: args.amount,
-    processorTip: args.processorTip,
     proverTip: args.proverTip,
     randomness: args.randomness,
   });

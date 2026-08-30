@@ -63,7 +63,7 @@ pub contract OxideToken {
         PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG,
         TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TX_AMOUNT_CAP,
     };
-    use oxide_token_lib::content_hash::{get_register_signer_content_hash, get_withdraw_content_hash};
+    use oxide_token_lib::content_hash::{get_register_signer_content_hash, get_withdraw_and_execute_content_hash};
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -88,7 +88,7 @@ pub contract OxideToken {
     #[event]
     pub struct Withdraw {
         pub from: AztecAddress,
-        pub l1_recipient: EthAddress,
+        pub executor: EthAddress,
         pub amount: u128,
         /// Blob of data passed through unparsed; its format is an app concern. Sized to fill the
         /// event to the private-event capacity, so it costs no extra DA.
@@ -157,23 +157,20 @@ pub contract OxideToken {
         event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
     }
 
-    // Withdraws `amount` from `from`'s private balance to L1.
-    //
-    // `processor_tip` and `prover_tip` are user-funded amounts the L1 portal deducts from `amount` at settlement to
-    // pay the withdrawal processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
+    // Withdraws `amount` from `from`'s private balance to a committed L1 executor.
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn withdraw(
+    fn withdraw_and_execute(
         from: AztecAddress,
-        l1_recipient: EthAddress,
+        executor: EthAddress,
+        user_payload_hash: Field,
         amount: u128,
-        processor_tip: u128,
         prover_tip: u128,
         meta: [Field; WITHDRAW_META_LEN],
         authwit_nonce: Field,
     ) {
-        assert(l1_recipient != EthAddress::zero(), "withdraw recipient zero");
-        assert(processor_tip + prover_tip <= amount, "tips exceed amount");
+        assert(executor != EthAddress::zero(), "withdraw executor zero");
+        assert(prover_tip <= amount, "prover tip exceeds amount");
         assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
 
         let portal = self.storage.portal_address.read();
@@ -197,18 +194,19 @@ pub contract OxideToken {
         // to a recipient.
         let randomness = unsafe { next_randomness(self.context.this_address()) };
 
-        let content_hash = get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);
+        let content_hash =
+            get_withdraw_and_execute_content_hash(executor, user_payload_hash, amount, prover_tip, randomness);
         self.context.message_portal(portal, content_hash);
         publish_withdrawal(
             self.context,
             content_hash,
-            l1_recipient,
+            executor,
+            user_payload_hash,
             amount,
-            processor_tip,
             prover_tip,
             randomness,
         );
-        self.emit(Withdraw { from, l1_recipient, amount, meta }).deliver_to(
+        self.emit(Withdraw { from, executor, amount, meta }).deliver_to(
             from,
             MessageDelivery::onchain_unconstrained(),
         );
