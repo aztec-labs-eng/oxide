@@ -13,6 +13,12 @@ describe('plain withdrawal codec', () => {
     expect(encodePlainWithdrawalPayload({ recipient, relayerTip: 5n })).toHaveLength(64);
   });
 
+  it('rejects a zero recipient', () => {
+    expect(() => encodePlainWithdrawalPayload({ recipient: EthAddress.ZERO, relayerTip: 5n })).toThrow(
+      /must not be zero/,
+    );
+  });
+
   it('rejects malformed payload lengths', () => {
     expect(() => decodePlainWithdrawalPayload(Buffer.alloc(63))).toThrow(/64/);
     expect(() => decodePlainWithdrawalPayload(Buffer.alloc(65))).toThrow(/64/);
@@ -22,6 +28,11 @@ describe('plain withdrawal codec', () => {
     const payload = encodePlainWithdrawalPayload({ recipient, relayerTip: 5n });
     payload[0] = 1;
     expect(() => decodePlainWithdrawalPayload(payload)).toThrow(/padding/);
+  });
+
+  it('rejects a zero recipient in decoded data', () => {
+    const payload = Buffer.alloc(64);
+    expect(() => decodePlainWithdrawalPayload(payload)).toThrow(/must not be zero/);
   });
 
   it('accepts a tip equal to the executor amount', () => {

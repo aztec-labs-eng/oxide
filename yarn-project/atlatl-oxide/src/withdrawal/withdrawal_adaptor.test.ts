@@ -81,6 +81,7 @@ const liveAdaptor = () =>
     {} as any,
     {
       isFrozen: () => Promise.resolve(false),
+      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any,
@@ -107,6 +108,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
   it('routes a pre-freeze withdrawal to the withdraw path, deferring until the archive reference block exists', async () => {
     const portal = {
       isFrozen: () => Promise.resolve(false),
+      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;
@@ -134,6 +136,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     const burnArchive = Fr.random();
     const portal = {
       isFrozen: () => Promise.resolve(true),
+      getFpcFundingCut: () => Promise.resolve(0n),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
       listenToFrozen: () => () => {},
@@ -166,6 +169,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     let onFrozen: ((event: FrozenEvent) => unknown) | undefined;
     const portal = {
       isFrozen: () => Promise.resolve(false),
+      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: (cb: (event: FrozenEvent) => unknown) => {
         onFrozen = cb;
         return () => {};
@@ -225,6 +229,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
         });
         return Promise.resolve(false);
       },
+      getFpcFundingCut: () => Promise.resolve(0n),
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
       getL2Portal: () => Promise.resolve(l2Portal),
@@ -244,6 +249,93 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     const result = await adaptor.buildPortalCalldata(txRef(2, 6), message(), await makePortalContext());
     expect(result.status).toBe('error');
     expect(rollup.archiveAt).not.toHaveBeenCalled();
+  });
+});
+
+describe('WithdrawalAdaptor.buildPortalCalldata semantic validation', () => {
+  it('parks an unknown executor', async () => {
+    const adaptor = await liveAdaptor();
+    const result = await adaptor.buildPortalCalldata(
+      txRef(1, 3),
+      { ...message(), executor: EthAddress.random() },
+      await makePortalContext(),
+    );
+
+    expect(result).toMatchObject({ status: 'park', reason: expect.stringMatching(/Unknown withdrawal executor/) });
+  });
+
+  it('parks a zero recipient before TEE signing', async () => {
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      getFpcFundingCut: () => Promise.resolve(0n),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
+    const adaptor = await WithdrawalAdaptor.create(
+      {} as any,
+      portal,
+      {} as any,
+      {} as any,
+      operationExecutor,
+      plainWithdrawalExecutor,
+    );
+    const zeroRecipient = {
+      ...message(),
+      recipient: EthAddress.ZERO,
+      userPayloadHash: getUserPayloadHash(
+        encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n }),
+      ),
+    };
+
+    const result = await adaptor.buildPortalCalldata(txRef(1, 3), zeroRecipient, await makePortalContext());
+
+    expect(result).toMatchObject({ status: 'park', reason: 'Withdrawal recipient is zero' });
+  });
+
+  it('parks a user payload hash that does not match published metadata', async () => {
+    const adaptor = await liveAdaptor();
+    const result = await adaptor.buildPortalCalldata(
+      txRef(1, 3),
+      { ...message(), userPayloadHash: Fr.random() },
+      await makePortalContext(),
+    );
+
+    expect(result).toMatchObject({
+      status: 'park',
+      reason: 'Withdrawal user payload hash does not match published metadata',
+    });
+  });
+
+  it('parks a relayer tip above the current executor amount before TEE signing', async () => {
+    const log = withdrawalLog(100n, 66n, 10n);
+    const tx = txRef(1, 3);
+    const portal = {
+      isFrozen: () => Promise.resolve(false),
+      getFpcFundingCut: () => Promise.resolve(25n),
+      listenToFrozen: () => () => {},
+      getL2Portal: () => Promise.resolve(l2Portal),
+    } as any;
+    const node = {
+      getBlockData: jest.fn(() => Promise.resolve({})),
+      getTxEffect: jest.fn(() => Promise.resolve({ data: observedTx([log]).txEffect })),
+    } as any;
+    const adaptor = await WithdrawalAdaptor.create(
+      node,
+      portal,
+      { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any,
+      {} as any,
+      operationExecutor,
+      plainWithdrawalExecutor,
+    );
+    const discovered = adaptor.decodeMessages(observedTx([log]))[0];
+
+    const result = await adaptor.buildPortalCalldata(
+      tx,
+      { ...discovered, messageHash: Fr.random(), messageIndexInTx: 0 },
+      await makePortalContext(),
+    );
+
+    expect(result).toMatchObject({ status: 'park', reason: expect.stringMatching(/exceeds executor amount/) });
   });
 });
 
@@ -277,6 +369,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
     } as any;
     const portal = {
       isFrozen: () => Promise.resolve(false),
+      getFpcFundingCut: () => Promise.resolve(0n),
       listenToFrozen: () => () => {},
       getL2Portal: () => Promise.resolve(l2Portal),
     } as any;

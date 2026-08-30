@@ -1,6 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import { EthAddress } from '@aztec/foundation/eth-address';
 import { RollupContract } from '@aztec/ethereum/contracts';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -8,7 +8,11 @@ import { buildWithdrawalPortalCalldata } from '@oxide/oxide-client/atlatl/proces
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { getUserPayloadHash, getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
+import {
+  assertPlainWithdrawalTip,
+  encodePlainRelayerPayload,
+  encodePlainWithdrawalPayload,
+} from '@oxide/oxide-lib/plain_withdrawal.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -126,6 +130,9 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       if (!message.executor.equals(this.plainWithdrawalExecutor)) {
         return { status: 'park', reason: `Unknown withdrawal executor ${message.executor}` };
       }
+      if (message.recipient.equals(EthAddress.ZERO)) {
+        return { status: 'park', reason: 'Withdrawal recipient is zero' };
+      }
       const userPayload = encodePlainWithdrawalPayload({
         recipient: message.recipient,
         relayerTip: message.relayerTip,
@@ -139,6 +146,39 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       const checkpointEndBlock = await this.node.getBlockData({ archive: archiveRoot });
       if (!checkpointEndBlock) {
         return { status: 'retry', reason: 'Archive reference is not yet available' };
+      }
+
+      const [portalFrozen, fpcFundingCut, indexedTxEffect] = await Promise.all([
+        this.portal.isFrozen(),
+        this.portal.getFpcFundingCut(),
+        this.node.getTxEffect(tx.txHash),
+      ]);
+      if (!indexedTxEffect) {
+        return { status: 'retry', reason: 'Withdrawal transaction effect is not yet available' };
+      }
+      const withdrawal = extractWithdrawalMessages(indexedTxEffect.data, this.siloedWithdrawalTag)[
+        message.withdrawalIndex
+      ];
+      if (
+        !withdrawal ||
+        !withdrawal.executor.equals(message.executor) ||
+        !withdrawal.userPayloadHash.equals(message.userPayloadHash)
+      ) {
+        return { status: 'park', reason: 'Withdrawal published metadata does not match the discovered message' };
+      }
+      if (withdrawal.recipient.equals(EthAddress.ZERO)) {
+        return { status: 'park', reason: 'Withdrawal recipient is zero' };
+      }
+      try {
+        assertPlainWithdrawalTip(
+          withdrawal.amount,
+          withdrawal.proverTip,
+          withdrawal.relayerTip,
+          fpcFundingCut,
+          portalFrozen,
+        );
+      } catch (error: any) {
+        return { status: 'park', reason: error.message };
       }
 
       const relayerPayload = encodePlainRelayerPayload({
