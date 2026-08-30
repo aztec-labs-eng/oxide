@@ -27,10 +27,10 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   function _messageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        _content.recipient,
+        "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+        _content.executor,
+        _content.userPayloadHash,
         _content.amount,
-        _content.processorTip,
         _content.proverTip,
         _content.randomness
       )
@@ -81,9 +81,9 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
     args = IOxidePortal.ProverClaimArgs({
       content: IOxidePortal.WithdrawContent({
-        recipient: p.recipient,
+        executor: p.executor,
+        userPayloadHash: p.userPayloadHash,
         amount: p.amount,
-        processorTip: p.processorTip,
         proverTip: p.proverTip,
         randomness: p.randomness
       }),
@@ -128,9 +128,9 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     (, bytes32[] memory path) = _path(messageHash);
     args = IOxidePortal.ProverClaimArgs({
       content: IOxidePortal.WithdrawContent({
-        recipient: p.recipient,
+        executor: p.executor,
+        userPayloadHash: p.userPayloadHash,
         amount: p.amount,
-        processorTip: p.processorTip,
         proverTip: p.proverTip,
         randomness: p.randomness
       }),

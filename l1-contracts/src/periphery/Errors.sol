@@ -11,6 +11,16 @@ library Errors {
   // ── OperationExecutor ──
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
+  error PlainWithdrawalExecutor__UnauthorizedCaller();
+  error PlainWithdrawalExecutor__InvalidPortal();
+  error PlainWithdrawalExecutor__InvalidAsset();
+  error PlainWithdrawalExecutor__InvalidUserPayload();
+  error PlainWithdrawalExecutor__InvalidRelayerPayload();
+  error PlainWithdrawalExecutor__ZeroRecipient();
+  error PlainWithdrawalExecutor__InvalidTipRecipient();
+  error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
+  error PlainWithdrawalExecutor__InvalidPayout();
+
   // ── OxideAccount ──
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
