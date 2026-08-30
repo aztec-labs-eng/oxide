@@ -17,6 +17,12 @@ contract RevertingWithdrawalExecutor {
 contract OxidePortalWithdrawTest is OxidePortalBase {
   function testPayloadHashVectors() external pure {
     assertEq(Hash.sha256ToField(hex"deadbeef"), 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139);
+    bytes memory userPayload = abi.encode(address(0x11223344556677889900aABbCcdDEeFF00112233), 75_317_531);
+    assertEq(
+      userPayload,
+      hex"00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b"
+    );
+    assertEq(Hash.sha256ToField(userPayload), 0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6);
     assertEq(
       Hash.sha256ToField(
         abi.encodeWithSignature(
