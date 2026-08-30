@@ -29,6 +29,11 @@ describe('schema', () => {
     expect(validate(manifest(noRegistry as Deployment))).toBe(false);
   });
 
+  it('requires a plain withdrawal executor on every entry', () => {
+    const { plainWithdrawalExecutor: _dropped, ...noExecutor } = deployment('v1', 0x1000);
+    expect(validate(manifest(noExecutor as Deployment))).toBe(false);
+  });
+
   it('rejects any envelope but "4" and ignores a schemaVersion on an entry', () => {
     expect(validate({ schemaVersion: '3', deployments: [] })).toBe(false);
     expect(validate(manifest({ ...deployment('v1', 0x1000), schemaVersion: '1' } as unknown as Deployment))).toBe(true);

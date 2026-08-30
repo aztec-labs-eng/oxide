@@ -300,6 +300,7 @@ describe('VersionState required reads + deletes', () => {
     const { st } = newState('v9');
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
+    await st.setPlainWithdrawalExecutor('0xe');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
     await st.setAztecDeployment({ registry: '0xg', rollupVersion: '1' });
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
@@ -307,12 +308,14 @@ describe('VersionState required reads + deletes', () => {
       [
         '/oxide/dev/versions/v9/aztec-deployment',
         '/oxide/dev/versions/v9/l2-token',
+        '/oxide/dev/versions/v9/plain-withdrawal-executor',
         '/oxide/dev/versions/v9/portal',
         '/oxide/dev/versions/v9/verifiers',
       ].sort(),
     );
     expect(await st.hasPortal()).toBe(false);
     expect(await st.hasL2Token()).toBe(false);
+    expect(await st.getPlainWithdrawalExecutor()).toBeUndefined();
   });
 });
 

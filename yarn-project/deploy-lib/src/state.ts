@@ -135,6 +135,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'operation-executor',
+  'plain-withdrawal-executor',
   'first-prover-proof-submitter',
   'deposit-sipa-implementation',
   'registration-sipa-implementation',

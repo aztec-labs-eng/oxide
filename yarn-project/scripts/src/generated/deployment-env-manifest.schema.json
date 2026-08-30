@@ -314,6 +314,12 @@
           }
         }
       }
+    },
+    "currentDeployment": {
+      "allOf": [
+        { "$ref": "#/definitions/deployment" },
+        { "required": ["plainWithdrawalExecutor"] }
+      ]
     }
   }
 }

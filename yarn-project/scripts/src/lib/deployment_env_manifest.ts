@@ -110,6 +110,7 @@ export type Deployment = SharedConfig & {
   unprocessedDepositRefundVkSha256: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
   fpcBeneficiary: string;
