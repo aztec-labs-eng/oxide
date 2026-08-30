@@ -9,7 +9,7 @@ import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeProverClaimWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
 
-/** Build a `Portal.claimProverTips` request for a single withdrawal published in `txHash`'s burn tx.
+/** Build a Portal `claimProverTips` request for a single withdrawal published in `txHash`'s burn tx.
  *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
  *  TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
  *  the shortest proof that proves the checkpoint containing the burn tx. */
@@ -29,9 +29,9 @@ export async function buildProverClaim(
     anchorBlockHash: inputs.anchorBlockHash,
     withdrawalSignature: inputs.withdrawalSignature,
     archive,
-    l1Recipient: inputs.l1Recipient,
+    executor: inputs.executor,
+    userPayloadHash: inputs.userPayloadHash,
     amount: inputs.amount,
-    processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
   });
@@ -40,9 +40,9 @@ export async function buildProverClaim(
     chain: ctx.chain,
     l2Token: ctx.l2Token,
     txHash: inputs.txHash,
-    l1Recipient: inputs.l1Recipient,
+    executor: inputs.executor,
+    userPayloadHash: inputs.userPayloadHash,
     amount: inputs.amount,
-    processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
     claimProofLength: args.proofLength,
@@ -50,22 +50,22 @@ export async function buildProverClaim(
 
   const path = witness.path.map(p => p.toString() as Hex);
   return {
-    claimArgs: {
+    args: {
       content: {
-        recipient: inputs.l1Recipient,
+        executor: inputs.executor.toString() as Hex,
+        userPayloadHash: inputs.userPayloadHash.toString() as Hex,
         amount: inputs.amount,
-        processorTip: inputs.processorTip,
         proverTip: inputs.proverTip,
         randomness: inputs.randomness.toBigInt(),
       },
-      checkpointNumber: archive.checkpointNumber,
-      withdrawalId: finalization.withdrawalId,
-      teeSignature: finalization.signature,
+      checkpointNumber: BigInt(archive.checkpointNumber),
+      withdrawalId: finalization.withdrawalId.toString() as Hex,
+      teeSignature: finalization.signature.toString() as Hex,
     },
-    epochNumber: witness.epochNumber,
-    messageLeafIndex: witness.leafIndex,
     path,
     proofLength: args.proofLength,
-    checkpointNumber: witness.checkpointNumber,
+    messageCheckpointNumber: witness.checkpointNumber,
+    epochNumber: witness.epochNumber,
+    messageLeafIndex: witness.leafIndex,
   };
 }

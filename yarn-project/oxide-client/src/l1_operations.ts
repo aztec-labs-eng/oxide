@@ -58,12 +58,19 @@ export async function withdraw(
     /** Index of the withdrawal to finalize within `initiation.tokenOperation.withdrawals`. A burn tx may emit
      *  multiple withdrawals; the caller must pick one explicitly. */
     withdrawalIndex: number;
+    userPayload: Buffer;
+    relayerPayload: Buffer;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromInitiation(args.initiation, args.withdrawalIndex)), archiveRoot: args.archiveRoot },
+    {
+      ...(await fromInitiation(args.initiation, args.withdrawalIndex)),
+      archiveRoot: args.archiveRoot,
+      userPayload: args.userPayload,
+      relayerPayload: args.relayerPayload,
+    },
     options,
   );
 }
@@ -84,6 +91,8 @@ export async function withdrawPublished(
     /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
      *  withdrawals; the caller must pick one explicitly. */
     withdrawalIndex: number;
+    userPayload: Buffer;
+    relayerPayload: Buffer;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
@@ -92,6 +101,8 @@ export async function withdrawPublished(
     {
       ...(await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token)),
       archiveRoot: args.archiveRoot,
+      userPayload: args.userPayload,
+      relayerPayload: args.relayerPayload,
     },
     options,
   );
@@ -232,7 +243,7 @@ export async function refundUnprocessedDeposit(
  */
 async function submitWithdrawal(
   ctx: L1SubmitContext,
-  args: WithdrawalInputs & { archiveRoot?: Fr },
+  args: WithdrawalInputs & { archiveRoot?: Fr; userPayload: Buffer; relayerPayload: Buffer },
   options: WriteOptions,
 ): Promise<ContractWriteResult> {
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
@@ -242,9 +253,9 @@ async function submitWithdrawal(
     anchorBlockHash: args.anchorBlockHash,
     withdrawalSignature: args.withdrawalSignature,
     archive,
-    l1Recipient: args.l1Recipient,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
     amount: args.amount,
-    processorTip: args.processorTip,
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
@@ -253,18 +264,22 @@ async function submitWithdrawal(
     chain: ctx.chain,
     l2Token: ctx.l2Token,
     txHash: args.txHash,
-    l1Recipient: args.l1Recipient,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
     amount: args.amount,
-    processorTip: args.processorTip,
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
   return await ctx.portal.withdraw(
-    args.l1Recipient,
-    args.amount,
-    args.processorTip,
-    args.proverTip,
-    args.randomness,
+    {
+      executor: args.executor,
+      userPayloadHash: args.userPayloadHash,
+      amount: args.amount,
+      proverTip: args.proverTip,
+      randomness: args.randomness,
+    },
+    args.userPayload,
+    args.relayerPayload,
     witness.epochNumber,
     witness.numCheckpointsInEpoch,
     witness.leafIndex,
