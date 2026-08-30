@@ -23,7 +23,6 @@ pub fn publish_withdrawal(
     // Safety: Signature is not enforced by the protocol.
     let signature = unsafe { load_withdrawal_signature(context.this_address(), content_hash) };
 
-    // Safety: Offchain effects are by definition unconstrained.
     let metadata = unsafe {
         let metadata = load_withdrawal_metadata(context.this_address(), content_hash);
         emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness);

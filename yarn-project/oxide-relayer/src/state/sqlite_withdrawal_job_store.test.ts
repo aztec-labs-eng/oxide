@@ -99,7 +99,6 @@ describe('SqliteWithdrawalJobStore', () => {
       newJob({ txHash: TxHash.random() }),
     ]);
     const [provenSeed, failedSeed, unqualifiedSeed] = await store.getJobs();
-    // Promote one to proven, tombstone one, and park one under the current policy.
     await store.updateJobs([
       { ...provenSeed, status: 'proven', processData: '0xdead', message: { ...provenSeed.message, leafId: 1n } } as any,
       { ...failedSeed, status: 'failed', failureReason: 'non-compliant' } as WithdrawalJob,
