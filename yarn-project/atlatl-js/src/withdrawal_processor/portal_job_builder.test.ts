@@ -358,6 +358,17 @@ describe('PortalJobBuilder', () => {
     expect(jobs[0].status).toBe('failed');
   });
 
+  it('tombstones a job whose payload must be parked', async () => {
+    await builder.discoverJobs(cursor(5), [observedTx(5)]);
+    buildResult = { status: 'park', reason: 'payload mismatch' };
+
+    await builder.processDiscovered();
+
+    const [job] = await store.getJobs();
+    expect(job.status).toBe('failed');
+    expect((job as any).failureReason).toBe('payload mismatch');
+  });
+
   it('rebuilds a retrying job from scratch rather than reusing prior Portal calldata', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     const [discovered] = await store.getJobs();

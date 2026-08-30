@@ -305,7 +305,7 @@ function jobId(job: NewWithdrawalJob): string {
 // membership witness / processData that were never persisted; 'failed' tombstones survive.
 function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
   const storedStatus = stringField(row, 'status');
-  const status = storedStatus === 'failed' || storedStatus === 'unqualified' ? storedStatus : 'discovered';
+  const status = storedStatus === 'failed' ? storedStatus : 'discovered';
   const message = {
     content: Fr.fromString(stringField(row, 'content')),
     executor: EthAddress.fromString(stringField(row, 'executor')),
@@ -330,9 +330,6 @@ function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
     retries: numberField(row, 'retries'),
   };
   if (status === 'failed') {
-    return { ...base, status, message, failureReason: stringField(row, 'failure_reason', { optional: true }) };
-  }
-  if (status === 'unqualified') {
     return { ...base, status, message, failureReason: stringField(row, 'failure_reason', { optional: true }) };
   }
   return { ...base, status, message };
