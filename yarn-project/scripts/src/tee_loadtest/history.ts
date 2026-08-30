@@ -31,8 +31,8 @@ import {
 } from '@aztec/stdlib/trees';
 import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
-import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { computeSignerApprovalLeafSlot } from '@oxide/oxide-lib/hash.js';
 import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type {

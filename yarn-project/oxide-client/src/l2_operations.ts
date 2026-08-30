@@ -26,8 +26,8 @@ import {
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
   buildTeeWithdrawalMessageHashesCapsule,
-  buildWithdrawalSignatureCapsule,
   buildWithdrawalMetadataCapsule,
+  buildWithdrawalSignatureCapsule,
 } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import {
@@ -327,12 +327,19 @@ export async function submit(
   );
   const withdrawalMetadataCapsules = await Promise.all(
     tokenOperation.withdrawals.map((withdrawal, k) => {
-      const op = operations.filter((candidate): candidate is Extract<Operation, { kind: 'withdraw' }> => candidate.kind === 'withdraw')[k];
+      const op = operations.filter(
+        (candidate): candidate is Extract<Operation, { kind: 'withdraw' }> => candidate.kind === 'withdraw',
+      )[k];
       if (!op || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
         return undefined;
       }
       const payload = decodePlainWithdrawalPayload(op.userPayload);
-      return buildWithdrawalMetadataCapsule(contract.address, withdrawal, payload.recipient.toField(), payload.relayerTip);
+      return buildWithdrawalMetadataCapsule(
+        contract.address,
+        withdrawal,
+        payload.recipient.toField(),
+        payload.relayerTip,
+      );
     }),
   );
 

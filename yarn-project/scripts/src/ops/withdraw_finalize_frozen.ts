@@ -34,7 +34,10 @@ async function main() {
   if (!withdrawal) {
     throw new Error(`withdrawal-index ${withdrawalIndex} is not published by tx ${burnTxHashStr}`);
   }
-  const userPayload = encodePlainWithdrawalPayload({ recipient: withdrawal.recipient, relayerTip: withdrawal.relayerTip });
+  const userPayload = encodePlainWithdrawalPayload({
+    recipient: withdrawal.recipient,
+    relayerTip: withdrawal.relayerTip,
+  });
   if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
     throw new Error(`withdrawal-index ${withdrawalIndex} has an invalid user payload hash`);
   }
