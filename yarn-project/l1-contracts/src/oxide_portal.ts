@@ -70,9 +70,9 @@ export interface ProverClaim {
 
 export interface ProverClaimArgs {
   content: {
-    recipient: EthAddress;
+    executor: EthAddress;
+    userPayloadHash: Fr;
     amount: bigint;
-    processorTip: bigint;
     proverTip: bigint;
     randomness: bigint;
   };
@@ -494,7 +494,7 @@ export class OxidePortalContract {
     return { ...base, event };
   }
 
-  async withdraw(
+  async finalize(
     executor: EthAddress,
     userPayloadHash: Fr,
     amount: bigint,
@@ -513,7 +513,7 @@ export class OxidePortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdraw([
+        cw.finalize([
           {
             content: {
               executor: executor.toString(),
@@ -731,9 +731,9 @@ export class OxidePortalContract {
 function toProverClaimArgs(c: ProverClaimArgs) {
   return {
     content: {
-      recipient: c.content.recipient.toString(),
+      executor: c.content.executor.toString(),
+      userPayloadHash: c.content.userPayloadHash.toString(),
       amount: c.content.amount,
-      processorTip: c.content.processorTip,
       proverTip: c.content.proverTip,
       randomness: c.content.randomness,
     },

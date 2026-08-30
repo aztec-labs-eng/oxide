@@ -270,14 +270,12 @@ async function submitWithdrawal(
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
-  return await ctx.portal.withdraw(
-    {
-      executor: args.executor,
-      userPayloadHash: args.userPayloadHash,
-      amount: args.amount,
-      proverTip: args.proverTip,
-      randomness: args.randomness,
-    },
+  return await ctx.portal.finalize(
+    args.executor,
+    args.userPayloadHash,
+    args.amount,
+    args.proverTip,
+    args.randomness,
     args.userPayload,
     args.relayerPayload,
     witness.epochNumber,
