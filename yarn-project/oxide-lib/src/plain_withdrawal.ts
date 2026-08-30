@@ -17,6 +17,7 @@ export interface PlainRelayerPayload {
 }
 
 export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): Buffer {
+  assertPlainWithdrawalRecipient(payload.recipient);
   return Buffer.from(
     encodeAbiParameters(USER_PAYLOAD_PARAMETERS, [payload.recipient.toString() as Hex, payload.relayerTip]).slice(2),
     'hex',
@@ -27,7 +28,9 @@ export function decodePlainWithdrawalPayload(payload: Buffer): PlainWithdrawalPa
   assertPayloadLength(payload, 'Plain withdrawal user');
   assertCanonicalAddressWord(payload, 0, 'Plain withdrawal recipient');
   const [recipient, relayerTip] = decodeAbiParameters(USER_PAYLOAD_PARAMETERS, `0x${payload.toString('hex')}`);
-  return { recipient: EthAddress.fromString(recipient), relayerTip };
+  const ethRecipient = EthAddress.fromString(recipient);
+  assertPlainWithdrawalRecipient(ethRecipient);
+  return { recipient: ethRecipient, relayerTip };
 }
 
 export function encodePlainRelayerPayload(payload: PlainRelayerPayload): Buffer {
@@ -77,5 +80,11 @@ function assertPayloadLength(payload: Buffer, label: string): void {
 function assertCanonicalAddressWord(payload: Buffer, offset: number, label: string): void {
   if (payload.subarray(offset, offset + 12).some(byte => byte !== 0)) {
     throw new Error(`${label} address has non-zero padding.`);
+  }
+}
+
+function assertPlainWithdrawalRecipient(recipient: EthAddress): void {
+  if (recipient.equals(EthAddress.ZERO)) {
+    throw new Error('Plain withdrawal recipient must not be zero.');
   }
 }
