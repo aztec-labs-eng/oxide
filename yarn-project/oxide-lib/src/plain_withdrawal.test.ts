@@ -40,4 +40,3 @@ describe('plain withdrawal codec', () => {
     expect(() => assertPlainWithdrawalTip(10n, 11n, 0n, 1n, false)).toThrow(/prover tip/);
   });
 });
-
