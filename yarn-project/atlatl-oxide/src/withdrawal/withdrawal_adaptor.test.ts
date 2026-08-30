@@ -89,6 +89,7 @@ const liveAdaptor = () =>
     {} as any,
     operationExecutor,
     plainWithdrawalExecutor,
+    EthAddress.ZERO,
   );
 
 const txRef = (epoch: number, checkpoint: number): TxRef => ({
@@ -123,6 +124,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
       {} as any,
       operationExecutor,
       plainWithdrawalExecutor,
+      EthAddress.ZERO,
     );
 
     const result = await adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
@@ -152,6 +154,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
       {} as any,
       operationExecutor,
       plainWithdrawalExecutor,
+      EthAddress.ZERO,
     );
 
     // Freeze epoch (2), checkpoint 3 at or before the freeze checkpoint (5): within the boundary.
@@ -186,6 +189,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
       {} as any,
       operationExecutor,
       plainWithdrawalExecutor,
+      EthAddress.ZERO,
     );
 
     const tx = txRef(2, 5);
@@ -243,6 +247,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
       {} as any,
       operationExecutor,
       plainWithdrawalExecutor,
+      EthAddress.ZERO,
     );
 
     // A burn past the freeze boundary is cut off, proving the freeze registered despite `isFrozen()` returning false.
@@ -380,6 +385,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
       {} as any,
       operationExecutor,
       plainWithdrawalExecutor,
+      EthAddress.ZERO,
     );
     return adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());
   };

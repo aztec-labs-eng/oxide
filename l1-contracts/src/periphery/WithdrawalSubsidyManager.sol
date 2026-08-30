@@ -8,11 +8,13 @@ import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
+import {IWithdrawalSubsidy} from "./interfaces/IWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
+contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, IWithdrawalSubsidy, Ownable {
   using SafeERC20 for IERC20;
 
   struct Pricing {
@@ -24,6 +26,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   }
 
   address public immutable PORTAL;
+  address public immutable EXECUTOR;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
@@ -39,6 +42,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   uint256 public constant REFUND_OP_BASE_GAS = 110_000;
 
   uint256 public constant PER_PATH_STEP_GAS = 512;
+  uint256 public constant PLAIN_WITHDRAWAL_GAS = 60_000;
 
   uint256 public $withdrawalSubsidyStartPriceWei;
   uint256 public $refundSubsidyStartPriceWei;
@@ -46,11 +50,17 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   uint256 public $maxSubsidyPerRefund;
   uint256 public $subsidyPerProverClaim;
 
-  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+  constructor(address _owner, address _portal, address _executor, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+    require(_portal.code.length > 0, Errors.WithdrawalSubsidyManager__InvalidPortal());
+    require(_executor.code.length > 0, Errors.WithdrawalSubsidyManager__InvalidExecutor());
     require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidyManager__FeedWithoutCode());
     IOxidePortal portal = IOxidePortal(_portal);
-    PORTAL = _portal;
     IERC20 token = portal.UNDERLYING();
+    PlainWithdrawalExecutor executor = PlainWithdrawalExecutor(_executor);
+    require(executor.PORTAL() == _portal, Errors.WithdrawalSubsidyManager__WrongExecutorPortal());
+    require(address(executor.ASSET()) == address(token), Errors.WithdrawalSubsidyManager__WrongExecutorAsset());
+    PORTAL = _portal;
+    EXECUTOR = _executor;
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     PRICE_FEED = _priceFeed;
@@ -109,6 +119,20 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     require(msg.sender == PORTAL, Errors.WithdrawalSubsidyManager__UnauthorizedPortal());
     require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
+  }
+
+  function payWithdrawalSubsidy(address _tipRecipient) external override returns (uint256 subsidy) {
+    require(msg.sender == EXECUTOR, Errors.WithdrawalSubsidyManager__UnauthorizedExecutor());
+    if (IOxidePortal(PORTAL).$frozen() || block.basefee <= $withdrawalSubsidyStartPriceWei) {
+      return 0;
+    }
+    uint256 quoted =
+      Math.mulDiv(PLAIN_WITHDRAWAL_GAS * (block.basefee - $withdrawalSubsidyStartPriceWei), _tokenWeiPerEth(), 1e18);
+    subsidy = Math.min(quoted, $maxSubsidyPerWithdrawal);
+    subsidy = Math.min(TOKEN.balanceOf(address(this)), subsidy);
+    if (subsidy > 0) {
+      TOKEN.safeTransfer(_tipRecipient, subsidy);
+    }
   }
 
   function _tokenWeiPerEth() internal view returns (uint256) {

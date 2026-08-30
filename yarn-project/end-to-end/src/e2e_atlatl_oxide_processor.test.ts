@@ -73,6 +73,8 @@ describe('e2e_atlatl_oxide_processor', () => {
       portalAddress: portalUnderTest.portal.address,
       plainWithdrawalExecutor: portalUnderTest.plainWithdrawalExecutorAddress,
       operationExecutor,
+      plainWithdrawalExecutor: portalUnderTest.plainWithdrawalExecutorAddress,
+      withdrawalSubsidyManager: portalUnderTest.withdrawalSubsidyManagerAddress,
       teeSigner: portalUnderTest.signer,
       l1TxUtils,
       priceOracle,

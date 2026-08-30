@@ -43,6 +43,7 @@ export async function startWithdrawalProcessor(
     node,
     portalAddress: publicConfig.portal,
     plainWithdrawalExecutor: publicConfig.plainWithdrawalExecutor,
+    withdrawalSubsidyManager: publicConfig.withdrawalSubsidyManager,
     operationExecutor: publicConfig.operationExecutor,
     teeSigner: signer,
     l1TxUtils,

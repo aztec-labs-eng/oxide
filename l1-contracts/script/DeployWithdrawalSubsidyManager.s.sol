@@ -12,6 +12,7 @@ contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
     address postDeployOwner;
     address portal;
+    address plainWithdrawalExecutor;
     address priceFeed;
     WithdrawalSubsidyManager.Pricing pricing;
   }
@@ -22,7 +23,8 @@ contract DeployWithdrawalSubsidyManager is Script {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    manager = new WithdrawalSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
+    manager =
+      new WithdrawalSubsidyManager(deployer, p.portal, p.plainWithdrawalExecutor, AggregatorV3Interface(p.priceFeed));
     manager.setPricing(p.pricing);
 
     if (p.postDeployOwner != deployer) {
@@ -33,6 +35,7 @@ contract DeployWithdrawalSubsidyManager is Script {
 
     console.log("WithdrawalSubsidyManager ", address(manager));
     console.log("  portal                           ", p.portal);
+    console.log("  plain withdrawal executor        ", p.plainWithdrawalExecutor);
     console.log("  owner                            ", p.postDeployOwner);
 
     _writeManifest(address(manager));
@@ -49,6 +52,7 @@ contract DeployWithdrawalSubsidyManager is Script {
   function _readBusinessParams(address _deployer) internal view returns (BusinessParams memory p) {
     p.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", vm.envOr("OXIDE_OWNER", _deployer));
     p.portal = vm.envAddress("OXIDE_PORTAL");
+    p.plainWithdrawalExecutor = vm.envAddress("OXIDE_PLAIN_WITHDRAWAL_EXECUTOR");
     p.priceFeed = vm.envAddress("OXIDE_PRICE_FEED");
 
     p.pricing = WithdrawalSubsidyManager.Pricing({

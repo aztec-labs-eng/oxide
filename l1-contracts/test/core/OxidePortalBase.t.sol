@@ -204,7 +204,8 @@ abstract contract OxidePortalBase is Test {
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), IERC20(address(underlying)));
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed, sipaFactory);
-    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), ethUsdFeed);
+    withdrawalSubsidyManager =
+      new WithdrawalSubsidyManager(OWNER, address(portal), address(plainWithdrawalExecutor), ethUsdFeed);
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
