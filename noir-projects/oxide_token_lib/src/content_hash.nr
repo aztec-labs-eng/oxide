@@ -94,13 +94,7 @@ fn withdraw_u128_boundary() {
     let amount: u128 = 340282366920938463463374607431768211455;
     let prover_tip: u128 = 340282366920938463463374607431768211455;
     let randomness: Field = 0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
-    let at_limit = get_withdraw_and_execute_content_hash(
-        executor,
-        user_payload_hash,
-        amount,
-        prover_tip,
-        randomness,
-    );
+    let at_limit = get_withdraw_and_execute_content_hash(executor, user_payload_hash, amount, prover_tip, randomness);
     let below_limit = get_withdraw_and_execute_content_hash(
         executor,
         user_payload_hash,

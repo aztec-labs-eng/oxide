@@ -295,7 +295,7 @@ export async function submit(
     ),
   );
 
-  // `publish_withdrawal` (called from `withdraw`) reads the withdrawal signature from a capsule keyed
+  // `publish_withdrawal` (called from `withdraw_and_execute`) reads the withdrawal signature from a capsule keyed
   // by the withdraw content hash and emits it in the published withdrawal log, so a third party
   // can finalize on L1 from just the burn tx hash. Source `randomness` from the collected
   // withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
