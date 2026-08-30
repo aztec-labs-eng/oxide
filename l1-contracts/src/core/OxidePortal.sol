@@ -510,6 +510,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     IOxidePortal.ProverClaimArgs calldata _args,
     ProverClaimLib.ProverClaim calldata _proof
   ) internal returns (bytes32 messageContent) {
+    require(_args.content.proverTip <= _args.content.amount, Errors.OxidePortal__ProverTipExceedsAmount());
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
 
     _enforceFreezeGate(_args.checkpointNumber, _proof.epochNumber, _proof.proofLength);
