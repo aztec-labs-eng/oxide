@@ -1,4 +1,5 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
@@ -40,10 +41,12 @@ export interface SetupOptions {
   l1?: boolean;
   /** Load the TEE signer from env. */
   tee?: boolean;
-  /** Build a `OxidePortalContract` handle from `env.portalAddress()`. Implies `l1: true`. */
+  /** Build a `OxidePortalContract` handle. Implies `l1: true`. */
   portal?: boolean;
-  /** Register the L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
+  portalAddress?: EthAddress;
+  /** Register the selected L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
+  l2TokenAddress?: AztecAddress;
 }
 
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
@@ -97,7 +100,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let portal: OxidePortalContract | undefined;
   if (opts.portal || opts.tee) {
-    const portalAddr = env.portalAddress();
+    const portalAddr = opts.portalAddress ?? env.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
   }
@@ -110,7 +113,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let l2Token: Contract | undefined;
   if (opts.l2Token) {
-    const l2TokenAddress = env.l2TokenAddress();
+    const l2TokenAddress = opts.l2TokenAddress ?? env.l2TokenAddress();
     const l2TokenInstance = await node.getContract(l2TokenAddress);
     if (!l2TokenInstance) {
       throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
