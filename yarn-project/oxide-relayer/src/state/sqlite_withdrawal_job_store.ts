@@ -217,16 +217,16 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
   }
 
   private async persistJob(job: WithdrawalJob): Promise<void> {
-    const failureReason = job.status === 'failed' ? (job.failureReason ?? null) : null;
+    const failureReason = job.status === 'failed' || job.status === 'unqualified' ? (job.failureReason ?? null) : null;
     await this.db.run(
       `
         INSERT INTO withdrawal_jobs
           (
             id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content,
-            l1_recipient, processor_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash,
+            executor, user_payload_hash, recipient, relayer_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash,
             status, retries, failure_reason, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           message_hash = excluded.message_hash,
           status = excluded.status,
@@ -241,8 +241,10 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
       job.tx.blockNumber,
       job.tx.txHash.toString(),
       job.message.content.toString(),
-      job.message.l1Recipient.toString(),
-      job.message.processorTip.toString(),
+      job.message.executor.toString(),
+      job.message.userPayloadHash.toString(),
+      job.message.recipient.toString(),
+      job.message.relayerTip.toString(),
       job.message.proverTip.toString(),
       job.message.withdrawalIndex,
       job.message.messageIndexInTx,
@@ -302,11 +304,14 @@ function jobId(job: NewWithdrawalJob): string {
 // Rehydrate a durable row into a live job. Built statuses become 'discovered' so the pipeline rebuilds the
 // membership witness / processData that were never persisted; 'failed' tombstones survive.
 function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
-  const status = stringField(row, 'status') === 'failed' ? 'failed' : 'discovered';
+  const storedStatus = stringField(row, 'status');
+  const status = storedStatus === 'failed' || storedStatus === 'unqualified' ? storedStatus : 'discovered';
   const message = {
     content: Fr.fromString(stringField(row, 'content')),
-    l1Recipient: EthAddress.fromString(stringField(row, 'l1_recipient')),
-    processorTip: BigInt(stringField(row, 'processor_tip')),
+    executor: EthAddress.fromString(stringField(row, 'executor')),
+    userPayloadHash: Fr.fromString(stringField(row, 'user_payload_hash')),
+    recipient: EthAddress.fromString(stringField(row, 'recipient')),
+    relayerTip: BigInt(stringField(row, 'relayer_tip')),
     proverTip: BigInt(stringField(row, 'prover_tip')),
     withdrawalIndex: numberField(row, 'withdrawal_index'),
     messageIndexInTx: numberField(row, 'message_index_in_tx'),
@@ -327,6 +332,9 @@ function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
   if (status === 'failed') {
     return { ...base, status, message, failureReason: stringField(row, 'failure_reason', { optional: true }) };
   }
+  if (status === 'unqualified') {
+    return { ...base, status, message, failureReason: stringField(row, 'failure_reason', { optional: true }) };
+  }
   return { ...base, status, message };
 }
 
@@ -342,7 +350,7 @@ async function ensureSchema(db: SqliteDatabase): Promise<void> {
   const columns = await db.all<Row[]>('PRAGMA table_info(withdrawal_jobs)');
   if (
     columns.length > 0 &&
-    (!columns.some(col => col.name === 'message_index_in_tx') || columns.some(col => col.name === 'operation_selector'))
+    (!columns.some(col => col.name === 'user_payload_hash') || columns.some(col => col.name === 'operation_selector'))
   ) {
     await db.exec(
       'CREATE TABLE IF NOT EXISTS withdrawal_discovery_cursors (checkpoint_number INTEGER PRIMARY KEY, block_number INTEGER NOT NULL, block_hash TEXT NOT NULL)',
@@ -369,8 +377,10 @@ async function ensureSchema(db: SqliteDatabase): Promise<void> {
       block_number INTEGER NOT NULL,
       tx_hash TEXT NOT NULL,
       content TEXT NOT NULL,
-      l1_recipient TEXT NOT NULL,
-      processor_tip TEXT NOT NULL,
+      executor TEXT NOT NULL,
+      user_payload_hash TEXT NOT NULL,
+      recipient TEXT NOT NULL,
+      relayer_tip TEXT NOT NULL,
       prover_tip TEXT NOT NULL,
       withdrawal_index INTEGER NOT NULL,
       message_index_in_tx INTEGER NOT NULL,
