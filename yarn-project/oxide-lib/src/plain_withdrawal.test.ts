@@ -1,5 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { getUserPayloadHash } from './content_hash.js';
 import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
@@ -11,6 +12,18 @@ describe('plain withdrawal codec', () => {
 
   it('uses exactly 64 bytes', () => {
     expect(encodePlainWithdrawalPayload({ recipient, relayerTip: 5n })).toHaveLength(64);
+  });
+
+  it('encodes the canonical payload vector', () => {
+    const vectorRecipient = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
+    const payload = encodePlainWithdrawalPayload({ recipient: vectorRecipient, relayerTip: 75317531n });
+
+    expect(payload.toString('hex')).toBe(
+      '00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b',
+    );
+    expect(getUserPayloadHash(payload).toString()).toBe(
+      '0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6',
+    );
   });
 
   it('rejects a zero recipient', () => {
