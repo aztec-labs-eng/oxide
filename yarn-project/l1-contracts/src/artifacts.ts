@@ -31,10 +31,7 @@ export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
 export { DepositGatewayAbi, DepositGatewayBytecode } from './abis/DepositGateway.js';
-export {
-  PlainWithdrawalExecutorAbi,
-  PlainWithdrawalExecutorBytecode,
-} from './abis/PlainWithdrawalExecutor.js';
+export { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from './abis/PlainWithdrawalExecutor.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
 export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
