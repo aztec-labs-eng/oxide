@@ -50,21 +50,21 @@ export async function buildProverClaim(
 
   const path = witness.path.map(p => p.toString() as Hex);
   return {
-    args: {
+    claimArgs: {
       content: {
-        executor: inputs.executor.toString() as Hex,
-        userPayloadHash: inputs.userPayloadHash.toString() as Hex,
+        executor: inputs.executor,
+        userPayloadHash: inputs.userPayloadHash,
         amount: inputs.amount,
         proverTip: inputs.proverTip,
         randomness: inputs.randomness.toBigInt(),
       },
-      checkpointNumber: BigInt(archive.checkpointNumber),
-      withdrawalId: finalization.withdrawalId.toString() as Hex,
-      teeSignature: finalization.signature.toString() as Hex,
+      checkpointNumber: archive.checkpointNumber,
+      withdrawalId: finalization.withdrawalId,
+      teeSignature: finalization.signature,
     },
     path,
     proofLength: args.proofLength,
-    messageCheckpointNumber: witness.checkpointNumber,
+    checkpointNumber: witness.checkpointNumber,
     epochNumber: witness.epochNumber,
     messageLeafIndex: witness.leafIndex,
   };

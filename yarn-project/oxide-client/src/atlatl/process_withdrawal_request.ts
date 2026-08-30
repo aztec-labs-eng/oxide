@@ -51,7 +51,7 @@ export async function buildWithdrawalPortalCalldata(
 
   return encodeFunctionData({
     abi: OxidePortalAbi,
-    functionName: 'withdraw',
+    functionName: 'finalize',
     args: [
       {
         content: {

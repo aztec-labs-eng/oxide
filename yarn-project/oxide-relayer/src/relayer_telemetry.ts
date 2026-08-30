@@ -84,7 +84,7 @@ export class RelayerTelemetry {
   withdrawalJobReconciled(outcome: JobReconciliation): void {
     if (outcome.settled.length > 0) {
       this.withdrawalCount.add(outcome.settled.length, { [Attributes.RELAYER_OUTCOME.name]: 'settled' });
-      const tips = outcome.settled.reduce((sum, job) => sum + job.message.processorTip, 0n);
+      const tips = outcome.settled.reduce((sum, job) => sum + job.message.relayerTip, 0n);
       this.tipReceived('withdrawal', tips);
     }
     if (outcome.receipt) {
