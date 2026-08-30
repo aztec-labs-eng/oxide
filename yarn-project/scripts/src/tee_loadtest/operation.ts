@@ -1,8 +1,11 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { RpcMethod } from '@oxide/oxide-lib/codec.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
@@ -79,13 +82,16 @@ function buildOutputs(total: bigint, variant: Variant): { createdNotes: NoteData
     owner: variant.l2Owner,
     randomness,
   }));
-  const withdrawals = variant.withdrawalRandomness.map((randomness, i) => ({
-    l1Recipient: variant.l1Recipient,
-    amount: amounts[createdNotes.length + i],
-    processorTip: 0n,
-    proverTip: 0n,
-    randomness,
-  }));
+  const withdrawals = variant.withdrawalRandomness.map((randomness, i) => {
+    const userPayload = encodePlainWithdrawalPayload({ recipient: variant.l1Recipient, relayerTip: 0n });
+    return {
+      executor: EthAddress.random(),
+      userPayloadHash: getUserPayloadHash(userPayload),
+      amount: amounts[createdNotes.length + i],
+      proverTip: 0n,
+      randomness,
+    };
+  });
   return { createdNotes, withdrawals };
 }
 

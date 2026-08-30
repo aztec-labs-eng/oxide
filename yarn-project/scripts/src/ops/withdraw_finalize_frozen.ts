@@ -1,8 +1,12 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { fetchPublishedWithdrawals } from '@oxide/oxide-client/published_withdrawal.js';
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { encodePlainRelayerPayload, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
@@ -24,6 +28,19 @@ async function main() {
     tee: true,
     portal: true,
     l2Token: true,
+  });
+  const { withdrawals } = await fetchPublishedWithdrawals(node, burnTxHash, l2Token.address);
+  const withdrawal = withdrawals[withdrawalIndex];
+  if (!withdrawal) {
+    throw new Error(`withdrawal-index ${withdrawalIndex} is not published by tx ${burnTxHashStr}`);
+  }
+  const userPayload = encodePlainWithdrawalPayload({ recipient: withdrawal.recipient, relayerTip: withdrawal.relayerTip });
+  if (!getUserPayloadHash(userPayload).equals(withdrawal.userPayloadHash)) {
+    throw new Error(`withdrawal-index ${withdrawalIndex} has an invalid user payload hash`);
+  }
+  const relayerPayload = encodePlainRelayerPayload({
+    tipRecipient: EthAddress.fromString(l1Client.account.address),
+    subsidyManager: EthAddress.ZERO,
   });
 
   if (!(await portal.isFrozen())) {
@@ -64,10 +81,16 @@ async function main() {
     );
   }
 
-  console.log(`Submitting frozen portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
+  console.log(`Submitting frozen Portal.finalize on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.withdrawPublished(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-    { txHash: burnTxHash, withdrawalIndex, archiveRoot: await portal.getFreezeArchive() },
+    {
+      txHash: burnTxHash,
+      withdrawalIndex,
+      archiveRoot: await portal.getFreezeArchive(),
+      userPayload,
+      relayerPayload,
+    },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 frozen withdraw tx: ${txHash}`);
