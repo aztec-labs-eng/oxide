@@ -495,11 +495,13 @@ export class OxidePortalContract {
   }
 
   async withdraw(
-    recipient: EthAddress,
+    executor: EthAddress,
+    userPayloadHash: Fr,
     amount: bigint,
-    processorTip: bigint,
     proverTip: bigint,
     randomness: Fr,
+    userPayload: Buffer,
+    relayerPayload: Buffer,
     epochNumber: EpochNumber,
     numCheckpointsInEpoch: bigint,
     leafIndex: bigint,
@@ -514,12 +516,14 @@ export class OxidePortalContract {
         cw.withdraw([
           {
             content: {
-              recipient: recipient.toString(),
+              executor: executor.toString(),
+              userPayloadHash: userPayloadHash.toString(),
               amount,
-              processorTip,
               proverTip,
               randomness: randomness.toBigInt(),
             },
+            userPayload: `0x${userPayload.toString('hex')}`,
+            relayerPayload: `0x${relayerPayload.toString('hex')}`,
             epochNumber: BigInt(epochNumber),
             numCheckpointsInEpoch,
             leafIndex,

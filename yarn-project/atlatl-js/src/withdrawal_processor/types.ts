@@ -12,8 +12,10 @@ export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
-  l1Recipient: EthAddress;
-  processorTip: bigint;
+  executor: EthAddress;
+  userPayloadHash: Fr;
+  recipient: EthAddress;
+  relayerTip: bigint;
   proverTip: bigint;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
@@ -27,6 +29,10 @@ export type BuildPortalCalldataResult =
     }
   | {
       status: 'error';
+      reason?: string;
+    }
+  | {
+      status: 'park';
       reason?: string;
     }
   | {
@@ -94,7 +100,7 @@ export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; portalCalldata: Hex })
   | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; portalCalldata: Hex })
   // Parked by operator policy (tip below the configured minimum). Terminal for this process. A restart re-screens them.
-  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; portalCalldata: Hex })
+  | (WithdrawalJobBase & { status: 'unqualified'; message: DiscoveredMessage; failureReason?: string })
   | (WithdrawalJobBase & {
       status: 'failed';
       message: DiscoveredMessage;

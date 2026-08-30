@@ -41,6 +41,7 @@ export async function startWithdrawalProcessor(
   const processor = await OxideTippedWithdrawalProcessor.create({
     node,
     portalAddress: publicConfig.portal,
+    plainWithdrawalExecutor: publicConfig.plainWithdrawalExecutor,
     operationExecutor: publicConfig.operationExecutor,
     teeSigner: signer,
     l1TxUtils,
