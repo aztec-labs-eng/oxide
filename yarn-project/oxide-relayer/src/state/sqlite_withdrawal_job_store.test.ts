@@ -93,12 +93,17 @@ describe('SqliteWithdrawalJobStore', () => {
   it('normalizes built statuses to discovered on load and keeps failed tombstones', async () => {
     const db = await openDb();
     const store = await SqliteWithdrawalJobStore.create(db, [portal]);
-    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() }), newJob({ txHash: TxHash.random() })]);
-    const [provenSeed, failedSeed] = await store.getJobs();
-    // Promote one to proven (build artifacts are not persisted) and tombstone the other.
+    await store.addJobs(cursor(10, 5), [
+      newJob({ txHash: TxHash.random() }),
+      newJob({ txHash: TxHash.random() }),
+      newJob({ txHash: TxHash.random() }),
+    ]);
+    const [provenSeed, failedSeed, unqualifiedSeed] = await store.getJobs();
+    // Promote one to proven, tombstone one, and park one under the current policy.
     await store.updateJobs([
       { ...provenSeed, status: 'proven', processData: '0xdead', message: { ...provenSeed.message, leafId: 1n } } as any,
       { ...failedSeed, status: 'failed', failureReason: 'non-compliant' } as WithdrawalJob,
+      { ...unqualifiedSeed, status: 'unqualified' } as WithdrawalJob,
     ]);
     await db.close();
 
@@ -107,11 +112,13 @@ describe('SqliteWithdrawalJobStore', () => {
     const jobs = await reloaded.getJobs();
     const proven = jobs.find(j => j.id === provenSeed.id)!;
     const failed = jobs.find(j => j.id === failedSeed.id)!;
+    const unqualified = jobs.find(j => j.id === unqualifiedSeed.id)!;
     expect(proven.status).toBe('discovered');
     // The build artifact did not survive.
     expect((proven as any).processData).toBeUndefined();
     expect(failed.status).toBe('failed');
     expect((failed as any).failureReason).toBe('non-compliant');
+    expect(unqualified.status).toBe('discovered');
     await db2.close();
   });
 
