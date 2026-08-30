@@ -106,8 +106,13 @@ library Errors {
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPortal();
+  error WithdrawalSubsidyManager__UnauthorizedExecutor();
   error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
+  error WithdrawalSubsidyManager__InvalidPortal();
+  error WithdrawalSubsidyManager__InvalidExecutor();
+  error WithdrawalSubsidyManager__WrongExecutorPortal();
+  error WithdrawalSubsidyManager__WrongExecutorAsset();
   error WithdrawalSubsidyManager__FeedWithoutCode();
 
   // ── FPCFunder ──

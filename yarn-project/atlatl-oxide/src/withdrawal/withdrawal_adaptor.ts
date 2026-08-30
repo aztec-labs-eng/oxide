@@ -39,6 +39,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     private readonly signer: TeeSigner,
     private readonly operationExecutor: EthAddress,
     private readonly plainWithdrawalExecutor: EthAddress,
+    private readonly withdrawalSubsidyManager: EthAddress,
     /** Siloed tag identifying this portal's withdrawal logs. */
     private readonly siloedWithdrawalTag: Fr,
     /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
@@ -52,6 +53,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     signer: TeeSigner,
     operationExecutor: EthAddress,
     plainWithdrawalExecutor: EthAddress,
+    withdrawalSubsidyManager: EthAddress,
   ): Promise<WithdrawalAdaptor> {
     const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
     const adaptor = new WithdrawalAdaptor(
@@ -61,6 +63,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       signer,
       operationExecutor,
       plainWithdrawalExecutor,
+      withdrawalSubsidyManager,
       siloedWithdrawalTag,
       undefined,
     );
@@ -183,7 +186,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
 
       const relayerPayload = encodePlainRelayerPayload({
         tipRecipient: this.operationExecutor,
-        subsidyManager: EthAddress.ZERO,
+        subsidyManager: this.withdrawalSubsidyManager,
       });
       const portalCalldata = await buildWithdrawalPortalCalldata(
         { portal: this.portal, chain: this.node, signer: this.signer, l2Token: portalContext.l2Portal },

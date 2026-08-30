@@ -29,6 +29,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
   portalAddress: EthAddress;
   plainWithdrawalExecutor: EthAddress;
+  withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: RelayerL1TxUtils;
@@ -73,6 +74,7 @@ export class OxideTippedWithdrawalProcessor {
       config.teeSigner,
       config.operationExecutor,
       config.plainWithdrawalExecutor,
+      config.withdrawalSubsidyManager,
     );
     let adaptor: PortalAdaptor = withdrawalAdaptor;
     if (config.sanctionsScreening) {

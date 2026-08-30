@@ -127,6 +127,7 @@ export interface DeployedPortalL1Contracts {
   portal: OxidePortalContract;
   depositGateway: DepositGatewayContract;
   depositSubsidyManagerAddress: EthAddress;
+  plainWithdrawalExecutorAddress: EthAddress;
   withdrawalSubsidyManagerAddress: EthAddress;
   plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -297,10 +298,16 @@ export class PortalFactory {
       depositGatewayAddress,
       this.rollupSetup.priceFeed,
     );
+    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(
+      l1Client,
+      portal.address,
+      EthAddress.fromString(token.address),
+    );
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,
       owner,
       portal.address,
+      plainWithdrawalExecutorAddress,
       this.rollupSetup.priceFeed,
     );
 
@@ -367,6 +374,7 @@ export class PortalFactory {
       portal,
       depositGateway,
       depositSubsidyManagerAddress,
+      plainWithdrawalExecutorAddress,
       withdrawalSubsidyManagerAddress,
       plainWithdrawalExecutorAddress,
       token,
