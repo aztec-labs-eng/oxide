@@ -11,6 +11,7 @@ const REGISTRY = '0x0000000000000000000000000000000000000003';
 const SIPA_FACTORY = '0x0000000000000000000000000000000000000008';
 const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
+const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 const DEPOSIT_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000006';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
@@ -26,6 +27,7 @@ const CURRENT = {
   l2SipaBroadcaster: SIPA_BROADCASTER,
   depositSubsidyManager: DEPOSIT_SUBSIDY_MANAGER,
   withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
+  plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
   operationExecutor: OPERATION_EXECUTOR,
   fpcFunder: FPC_FUNDER,
 };
@@ -62,6 +64,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
     expect(publicConfig.depositSubsidyManager.toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
     expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+    expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
   });

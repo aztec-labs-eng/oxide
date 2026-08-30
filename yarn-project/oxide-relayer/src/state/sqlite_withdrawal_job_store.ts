@@ -226,7 +226,7 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
             executor, user_payload_hash, recipient, relayer_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash,
             status, retries, failure_reason, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           message_hash = excluded.message_hash,
           status = excluded.status,
