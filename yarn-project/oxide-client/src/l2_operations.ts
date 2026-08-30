@@ -311,7 +311,7 @@ export async function submit(
         (candidate): candidate is Extract<Operation, { kind: 'withdraw' }> => candidate.kind === 'withdraw',
       )[k];
       if (!op || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
-        return undefined;
+        return Promise.resolve(undefined);
       }
       const payload = decodePlainWithdrawalPayload(op.userPayload);
       return buildWithdrawalMetadataCapsule(
