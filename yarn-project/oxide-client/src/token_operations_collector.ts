@@ -321,9 +321,9 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
     throw new PermanentError(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
   }
   return {
-    l1Recipient: EthAddress.fromField(data[2]),
-    amount: data[3].toBigInt(),
-    processorTip: data[4].toBigInt(),
+    executor: EthAddress.fromField(data[2]),
+    userPayloadHash: data[3],
+    amount: data[4].toBigInt(),
     proverTip: data[5].toBigInt(),
     randomness: data[6],
   };

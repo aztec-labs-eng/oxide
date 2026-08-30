@@ -78,16 +78,27 @@ unconstrained fn transfer_over_cap_is_rejected() {
 }
 
 #[test(should_fail_with = "amount exceeds cap")]
-unconstrained fn withdraw_over_cap_is_rejected() {
+unconstrained fn withdraw_and_execute_over_cap_is_rejected() {
     let (env, token, alice, _bob) = setup();
-    let _ =
-        env.call_private(alice, OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), OVER_CAP, 0, 0, 0));
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_and_execute(alice, EthAddress::from_field(1), 0, OVER_CAP, 0, 0),
+    );
 }
 
-#[test(should_fail_with = "withdraw recipient zero")]
-unconstrained fn withdraw_zero_recipient_is_rejected() {
+#[test(should_fail_with = "withdraw executor zero")]
+unconstrained fn withdraw_and_execute_zero_executor_is_rejected() {
     let (env, token, alice, _bob) = setup();
-    let _ = env.call_private(alice, OxideToken::at(token).withdraw(alice, EthAddress::zero(), 1, 0, 0, 0));
+    let _ = env.call_private(alice, OxideToken::at(token).withdraw_and_execute(alice, EthAddress::zero(), 0, 1, 0, 0));
+}
+
+#[test(should_fail_with = "prover tip exceeds amount")]
+unconstrained fn withdraw_and_execute_excess_prover_tip_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_and_execute(alice, EthAddress::from_field(1), 0, 1, 2, 0),
+    );
 }
 
 // A valid authwit failing on "Balance too low" proves the authwit check passed: the balance subtraction runs after it.
@@ -115,16 +126,16 @@ unconstrained fn transfer_self_with_nonzero_nonce_is_rejected() {
 }
 
 #[test(should_fail_with = "Balance too low")]
-unconstrained fn withdraw_on_behalf_of_other_with_authwit() {
+unconstrained fn withdraw_and_execute_on_behalf_of_other_with_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, 1);
+    let call = OxideToken::at(token).withdraw_and_execute(alice, EthAddress::from_field(1), 0, 100, 0, 1);
     add_private_authwit_from_call(env, alice, bob, call);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
 
 #[test(should_fail_with = "Unknown auth witness for message hash")]
-unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
+unconstrained fn withdraw_and_execute_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, 1);
+    let call = OxideToken::at(token).withdraw_and_execute(alice, EthAddress::from_field(1), 0, 100, 0, 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
