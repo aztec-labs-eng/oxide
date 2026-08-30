@@ -19,7 +19,8 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
  *         `OXIDE_POST_DEPLOY_OWNER` (falling back to `OXIDE_OWNER`, then the deployer).
  *
  * @dev    Deploy:
- *        OXIDE_POST_DEPLOY_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
+ *        OXIDE_POST_DEPLOY_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PLAIN_WITHDRAWAL_EXECUTOR=0x.. \
+ *        OXIDE_PRICE_FEED=0x.. \
  *        OXIDE_WITHDRAWAL_SUBSIDY_START_PRICE_WEI=.. OXIDE_REFUND_SUBSIDY_START_PRICE_WEI=.. \
  *        OXIDE_MAX_SUBSIDY_PER_WITHDRAWAL=.. OXIDE_MAX_SUBSIDY_PER_REFUND=.. \
  *        OXIDE_SUBSIDY_PER_PROVER_CLAIM=.. \
