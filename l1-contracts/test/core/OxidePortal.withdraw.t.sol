@@ -9,6 +9,12 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
+contract RevertingWithdrawalExecutor {
+  function execute(uint256, bytes calldata, bytes calldata) external pure {
+    revert("executor reverted");
+  }
+}
+
 contract OxidePortalWithdrawTest is OxidePortalBase {
   function testPayloadHashVectors() external pure {
     assertEq(Hash.sha256ToField(hex"deadbeef"), 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139);
@@ -126,6 +132,56 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _withdraw(p, path, sig);
+  }
+
+  function test_GivenZeroExecutor_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = address(0);
+
+    vm.expectRevert(Errors.OxidePortal__InvalidWithdrawalExecutor.selector);
+    _withdraw(p, _dummyPath(), "");
+  }
+
+  function test_GivenCodelessExecutor_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = USER;
+
+    vm.expectRevert(Errors.OxidePortal__InvalidWithdrawalExecutor.selector);
+    _withdraw(p, _dummyPath(), "");
+  }
+
+  function test_GivenPayloadHashDoesNotMatch_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.userPayloadHash = bytes32(uint256(1));
+
+    vm.expectRevert(Errors.OxidePortal__InvalidWithdrawalPayload.selector);
+    _withdraw(p, _dummyPath(), "");
+  }
+
+  function test_GivenProverTipExceedsAmount_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.proverTip = p.amount + 1;
+
+    vm.expectRevert(Errors.OxidePortal__ProverTipExceedsAmount.selector);
+    _withdraw(p, _dummyPath(), "");
+  }
+
+  function test_GivenExecutorReverts_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-executor-revert")
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.executor = address(new RevertingWithdrawalExecutor());
+    p.userPayloadHash = Hash.sha256ToField(_userPayload(p));
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert();
+    _withdraw(p, _dummyPath(), sig);
+
+    assertFalse(portal.$isWithdrawalSpent(p.withdrawalId));
+    assertEq(outbox.callCount(), 0);
   }
 
   function test_GivenRecipientWasTampered_WhenWithdrawIsCalled()

@@ -343,7 +343,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   /// @dev Capped by the net amount — the L2->L1 message is fixed, so reverting would strand the withdrawal. Zero
   ///      once frozen.
   function _fpcFundingCutOn(uint256 _netAfterTips) internal view returns (uint256) {
-    // This is the second time we SLOAD this value in `withdraw`. TODO: Consider restructuring the function.
+    // This is the second time we SLOAD this value in `finalize`. TODO: Consider restructuring the function.
     if ($frozen) {
       return 0;
     }
