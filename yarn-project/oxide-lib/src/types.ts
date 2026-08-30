@@ -471,7 +471,7 @@ export interface WithdrawalFinalizationOutput {
   withdrawalId: Buffer32;
   /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
   messageHash: Fr;
-  /** 32-byte ECDSA preimage hash `OxidePortal.withdraw` recomputes. */
+  /** 32-byte ECDSA preimage hash `OxidePortal.finalize` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;

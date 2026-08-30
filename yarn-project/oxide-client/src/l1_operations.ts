@@ -239,7 +239,7 @@ export async function refundUnprocessedDeposit(
 
 /**
  * Workhorse for `withdraw` / `withdrawPublished`. Resolves the archive, computes the L2->L1 outbox
- * membership witness, signs the finalisation, and submits `OxidePortal.withdraw`.
+ * membership witness, signs the finalisation, and submits `OxidePortal.finalize`.
  */
 async function submitWithdrawal(
   ctx: L1SubmitContext,
