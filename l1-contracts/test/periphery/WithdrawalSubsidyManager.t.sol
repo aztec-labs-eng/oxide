@@ -3,8 +3,10 @@ pragma solidity >=0.8.27;
 
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
@@ -40,7 +42,9 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
-    fm = new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(priceFeed)));
+    fm = new WithdrawalSubsidyManager(
+      OWNER, address(portal), address(plainWithdrawalExecutor), AggregatorV3Interface(address(priceFeed))
+    );
     underlying.mint(address(fm), 1_000_000 ether);
   }
 
@@ -48,6 +52,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenConstructed_ThenImmutablesDerivedFromPortal() external view {
     assertEq(fm.PORTAL(), address(portal));
+    assertEq(fm.EXECUTOR(), address(plainWithdrawalExecutor));
     assertEq(address(fm.TOKEN()), address(underlying));
     assertEq(fm.TOKEN_DECIMALS(), 18);
     assertEq(address(fm.PRICE_FEED()), address(priceFeed));
@@ -56,12 +61,23 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new WithdrawalSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(priceFeed)));
+    new WithdrawalSubsidyManager(
+      address(0), address(portal), address(plainWithdrawalExecutor), AggregatorV3Interface(address(priceFeed))
+    );
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.WithdrawalSubsidyManager__FeedWithoutCode.selector);
-    new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0xFEED)));
+    new WithdrawalSubsidyManager(
+      OWNER, address(portal), address(plainWithdrawalExecutor), AggregatorV3Interface(address(0xFEED))
+    );
+  }
+
+  function test_GivenExecutorForAnotherAsset_WhenConstructed_ThenReverts() external {
+    TestERC20 otherAsset = new TestERC20("Other", "OTH", address(this));
+    PlainWithdrawalExecutor executor = new PlainWithdrawalExecutor(address(portal), IERC20(address(otherAsset)));
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongExecutorAsset.selector);
+    new WithdrawalSubsidyManager(OWNER, address(portal), address(executor), AggregatorV3Interface(address(priceFeed)));
   }
 
   // ─── setPricing ───
@@ -283,8 +299,9 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroFeedPrice_ThenZero() external {
     MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
-    WithdrawalSubsidyManager zfm =
-      new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(zeroFeed)));
+    WithdrawalSubsidyManager zfm = new WithdrawalSubsidyManager(
+      OWNER, address(portal), address(plainWithdrawalExecutor), AggregatorV3Interface(address(zeroFeed))
+    );
     underlying.mint(address(zfm), 1_000_000 ether);
     vm.prank(OWNER);
     zfm.setPricing(
@@ -429,6 +446,33 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     vm.prank(address(portal));
     fm.release(IERC20(address(underlying)), 1 ether, address(this));
     assertEq(underlying.balanceOf(address(this)), 1 ether);
+  }
+
+  function test_GivenNonExecutor_WhenWithdrawalSubsidyPaid_ThenReverts() external {
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedExecutor.selector);
+    fm.payWithdrawalSubsidy(address(this));
+  }
+
+  function test_GivenExecutor_WhenWithdrawalSubsidyPaid_ThenTransfersFixedBaseFeeQuoteToTipRecipient() external {
+    _setPricing(START_WEI);
+    _setGasPrice(GAS_PRICE_WEI);
+    uint256 expected = fm.PLAIN_WITHDRAWAL_GAS() * EXCESS_WEI * TOKEN_WEI_PER_ETH / 1e18;
+    address tipRecipient = address(0xCAFE);
+
+    vm.prank(address(plainWithdrawalExecutor));
+    uint256 subsidy = fm.payWithdrawalSubsidy(tipRecipient);
+
+    assertEq(subsidy, expected);
+    assertEq(underlying.balanceOf(tipRecipient), expected);
+  }
+
+  function test_GivenFrozenPortal_WhenWithdrawalSubsidyPaid_ThenReturnsZero() external {
+    _setPricing(START_WEI);
+    _setGasPrice(GAS_PRICE_WEI);
+    _freezePortal();
+
+    vm.prank(address(plainWithdrawalExecutor));
+    assertEq(fm.payWithdrawalSubsidy(address(0xCAFE)), 0);
   }
 
   // ─── helpers ───

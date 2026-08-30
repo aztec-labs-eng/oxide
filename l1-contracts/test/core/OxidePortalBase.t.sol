@@ -205,7 +205,8 @@ abstract contract OxidePortalBase is Test {
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositSubsidyManager = new DepositSubsidyManager(OWNER, address(gateway), feed);
-    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
+    withdrawalSubsidyManager =
+      new WithdrawalSubsidyManager(OWNER, address(portal), address(plainWithdrawalExecutor), feed);
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
