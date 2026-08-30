@@ -11,6 +11,9 @@ library Errors {
   error OxidePortal__ZeroRecipientCommitment();
   error OxidePortal__AmountNotAboveFpcFundingCut();
   error OxidePortal__WithdrawalAlreadyClaimed();
+  error OxidePortal__InvalidWithdrawalExecutor();
+  error OxidePortal__InvalidWithdrawalPayload();
+  error OxidePortal__ProverTipExceedsAmount();
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error OxidePortal__UnregisteredTEE();
   error OxidePortal__AmountTooLarge();

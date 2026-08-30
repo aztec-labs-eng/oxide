@@ -8,15 +8,17 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 interface IOxidePortal {
   struct WithdrawContent {
-    address recipient;
+    address executor;
+    bytes32 userPayloadHash;
     uint256 amount;
-    uint256 processorTip;
     uint256 proverTip;
     uint256 randomness;
   }
 
-  struct WithdrawArgs {
+  struct FinalizeArgs {
     WithdrawContent content;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 epochNumber;
     uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
@@ -107,7 +109,7 @@ interface IOxidePortal {
 
   function freeze() external;
 
-  function withdraw(WithdrawArgs calldata _args) external;
+  function finalize(FinalizeArgs calldata _args) external;
 
   function refundFrozenNotes(RefundFrozenNotesArgs calldata _args) external;
 

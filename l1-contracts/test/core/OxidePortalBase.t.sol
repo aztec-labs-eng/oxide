@@ -14,6 +14,7 @@ import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationS
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -50,6 +51,7 @@ abstract contract OxidePortalBase is Test {
   DepositSubsidyManager internal depositSubsidyManager;
   AggregatorV3Interface internal ethUsdFeed;
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
+  PlainWithdrawalExecutor internal plainWithdrawalExecutor;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -103,6 +105,7 @@ abstract contract OxidePortalBase is Test {
   );
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
+  event WithdrawalFinalized(bytes32 indexed withdrawalId, address indexed executor, uint256 executionAmount);
   event TipReleased(address indexed to, uint256 amount);
   event TEEAdded(
     address indexed tee,
@@ -121,6 +124,8 @@ abstract contract OxidePortalBase is Test {
 
   struct WithdrawParams {
     address recipient;
+    address executor;
+    bytes32 userPayloadHash;
     uint256 amount;
     uint256 processorTip;
     uint256 proverTip;
@@ -196,6 +201,7 @@ abstract contract OxidePortalBase is Test {
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
     vm.stopPrank();
+    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), IERC20(address(underlying)));
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed, sipaFactory);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), ethUsdFeed);
@@ -277,9 +283,11 @@ abstract contract OxidePortalBase is Test {
     rollup.setCheckpoint(DEFAULT_CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, _epochNumber);
   }
 
-  function _defaultWithdrawParams() internal pure returns (WithdrawParams memory p) {
+  function _defaultWithdrawParams() internal view returns (WithdrawParams memory p) {
     p = WithdrawParams({
       recipient: USER,
+      executor: address(plainWithdrawalExecutor),
+      userPayloadHash: 0x00933e6c511ad85168d59c39a333286a8fec3f69d5448bb2ba1d3582c9e39f30,
       amount: 75 ether,
       processorTip: 0,
       proverTip: 0,
@@ -295,10 +303,10 @@ abstract contract OxidePortalBase is Test {
   function _contentHash(WithdrawParams memory p) internal pure returns (bytes32) {
     return Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        p.recipient,
+        "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+        p.executor,
+        p.userPayloadHash,
         p.amount,
-        p.processorTip,
         p.proverTip,
         p.randomness
       )
@@ -357,18 +365,29 @@ abstract contract OxidePortalBase is Test {
 
   function _content(WithdrawParams memory p) internal pure returns (IOxidePortal.WithdrawContent memory) {
     return IOxidePortal.WithdrawContent({
-      recipient: p.recipient,
+      executor: p.executor,
+      userPayloadHash: p.userPayloadHash,
       amount: p.amount,
-      processorTip: p.processorTip,
       proverTip: p.proverTip,
       randomness: p.randomness
     });
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    _withdrawWithTipRecipient(p, _path, _signature, msg.sender);
+  }
+
+  function _withdrawWithTipRecipient(
+    WithdrawParams memory p,
+    bytes32[] memory _path,
+    bytes memory _signature,
+    address _tipRecipient
+  ) internal {
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: _content(p),
+        userPayload: _userPayload(p),
+        relayerPayload: _relayerPayload(_tipRecipient, address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -386,9 +405,11 @@ abstract contract OxidePortalBase is Test {
     uint256 _checkpointNumber,
     bytes memory _signature
   ) internal {
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: _content(p),
+        userPayload: _userPayload(p),
+        relayerPayload: _relayerPayload(msg.sender, address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,
         leafIndex: p.leafIndex,
@@ -407,9 +428,11 @@ abstract contract OxidePortalBase is Test {
     bytes32[] memory _path,
     bytes memory _signature
   ) internal {
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
+    portal.finalize(
+      IOxidePortal.FinalizeArgs({
         content: _content(p),
+        userPayload: _userPayload(p),
+        relayerPayload: _relayerPayload(msg.sender, address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: _numCheckpointsInEpoch,
         leafIndex: _leafIndex,
@@ -578,5 +601,13 @@ abstract contract OxidePortalBase is Test {
     for (uint256 i = 0; i < _length; i++) {
       path[i] = keccak256(abi.encode("sibling", i));
     }
+  }
+
+  function _userPayload(WithdrawParams memory p) internal pure returns (bytes memory) {
+    return abi.encode(p.recipient, p.processorTip);
+  }
+
+  function _relayerPayload(address _tipRecipient, address _subsidyManager) internal pure returns (bytes memory) {
+    return abi.encode(_tipRecipient, _subsidyManager);
   }
 }
