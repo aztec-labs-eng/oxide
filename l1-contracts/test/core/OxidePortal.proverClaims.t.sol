@@ -199,6 +199,17 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     assertTrue(portal.$claimed(CLAIM_EPOCH, leafId));
   }
 
+  function testClaimRejectsProverTipAboveAmountBeforeClaimStateChanges() external {
+    (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
+    args.content.proverTip = args.content.amount + 1;
+    IOxidePortal.ProverTipClaim[] memory claims = _lists(args, claim);
+
+    vm.expectRevert(Errors.OxidePortal__ProverTipExceedsAmount.selector);
+    portal.claimProverTips(withdrawalSubsidyManager, claims);
+
+    assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
+  }
+
   function testClaimPaysTipAndSubsidy() external {
     uint256 proverTip = 2 ether;
     uint256 subsidy = 1 ether;
