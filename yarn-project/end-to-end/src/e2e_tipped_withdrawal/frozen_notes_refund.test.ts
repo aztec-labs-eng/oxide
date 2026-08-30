@@ -67,7 +67,7 @@ describe('tipped frozen-notes refund', () => {
         portal.resolveSpendMetadata,
       );
       expect(notesToRefund).toHaveLength(1);
-      await portal.processRefundFrozenNotes({
+      await portal.refundFrozenNotes({
         owner: bob,
         l1Recipient: BOB_L1_RECIPIENT,
         notesToRefund,

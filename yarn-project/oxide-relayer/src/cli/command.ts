@@ -127,8 +127,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
     withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
-    withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
-    withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
+    withdrawalMinProfit: toOptionalBigInt(opts.withdrawalMinProfit),
+    withdrawalMinProfitMarginBps: toOptionalBigInt(opts.withdrawalMinProfitMarginBps),
     predicate: toPredicateConfig(opts),
   };
 }

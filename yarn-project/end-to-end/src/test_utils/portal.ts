@@ -12,15 +12,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { OxidePortalAbi, type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
-import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
+import { type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
-import {
-  buildProcessRefundFrozenDepositRequest,
-  buildProcessRefundFrozenNotesRequest,
-  buildProcessRefundUnprocessedDepositRequest,
-} from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
@@ -28,7 +22,7 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import { type GetContractReturnType, decodeEventLog } from 'viem';
+import { type GetContractReturnType } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
@@ -59,12 +53,6 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
     });
   };
 }
-
-/**
- * Gas limit pinned on single-entry refund batches. Comfortably above the heaviest op — the ZK-proof refunds run a few
- * million gas each — so the Portal call can never run out of gas inside the Pool's best-effort loop.
- */
-const REFUND_DISPATCH_GAS_LIMIT = 8_000_000n;
 
 export interface FreezeResult {
   /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
@@ -351,93 +339,6 @@ export class Portal {
       },
       { waitForReceipt: true },
     );
-  }
-
-  /**
-   * Frozen-notes refund dispatched through the Atlatl `Pool`.
-   */
-  async processRefundFrozenNotes(args: {
-    owner: AztecAddress;
-    l1Recipient: EthAddress;
-    notesToRefund: NullificationEffectData[];
-    processorTip: bigint;
-  }): Promise<void> {
-    const request = await buildProcessRefundFrozenNotesRequest(this.l1Ctx(), {
-      ...args,
-      resolveSpendMetadata: this.resolveSpendMetadata,
-    });
-    await this.dispatchSingleWithdrawal(request);
-  }
-
-  /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
-  async processRefundFrozenDeposit(args: {
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
-  }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
-    const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), {
-      ...args,
-      l2RecipientAddressPreimage: recipient.addressPreimage,
-      l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
-      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
-    });
-    await this.dispatchSingleWithdrawal(request);
-  }
-
-  /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
-  async processRefundUnprocessedDeposit(args: {
-    l1Recipient: EthAddress;
-    amount: bigint;
-    processorTip: bigint;
-    sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    messageLeafIndex: bigint;
-  }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
-    const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
-    const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {
-      ...args,
-      l2RecipientAddressPreimage: recipient.addressPreimage,
-      l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
-      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
-      inboxSiblingPath,
-    });
-    await this.dispatchSingleWithdrawal(request);
-  }
-
-  /**
-   * Send a one-entry batch through the Pool and assert the entry actually landed. The Pool skips a withdrawal whose
-   * Portal call reverts and still succeeds, so the tx receipt alone says nothing about the entry's outcome.
-   *
-   * The gas limit is pinned rather than estimated: `eth_estimateGas` converges on the smallest limit at which the tx
-   * succeeds, and a best-effort batch succeeds even when the inner Portal call runs out of gas and is skipped. The
-   * proof-verifying refunds cost a few million gas per op, so an estimated limit silently under-provisions them.
-   */
-  private async dispatchSingleWithdrawal(request: ProcessWithdrawalRequest): Promise<void> {
-    const { receipt } = await this.pool.processWithdrawals(
-      this.portal.address,
-      this.withdrawalSubsidyManagerAddress,
-      [request],
-      { waitForReceipt: true, gas: REFUND_DISPATCH_GAS_LIMIT },
-    );
-    const processed = receipt!.logs
-      .filter(log => log.address.toLowerCase() === this.portal.address.toString().toLowerCase())
-      .flatMap(log => {
-        try {
-          const event = decodeEventLog({ abi: OxidePortalAbi, data: log.data, topics: log.topics });
-          return event.eventName === 'WithdrawFromAztec' ? [event.args] : [];
-        } catch {
-          return [];
-        }
-      });
-    if (processed.length !== 1) {
-      throw new Error(`Pool skipped the withdrawal: ${JSON.stringify(processed, (_k, v) => String(v))}`);
-    }
   }
 
   /**

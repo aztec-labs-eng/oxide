@@ -1,13 +1,13 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  BuildProcessDataResult,
+  BuildPortalCalldataResult,
   DecodedMessage,
   DiscoveredMessage,
   ObservedTx,
   PortalAdaptor,
-  PortalContext,
   TxRef,
+  WithdrawalPortalContext,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 export class SanctionsFilteringAdaptor implements PortalAdaptor {
@@ -16,15 +16,15 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     private readonly isCompliant: (address: EthAddress) => Promise<boolean>,
   ) {}
 
-  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] {
+  decodeMessages(tx: ObservedTx, portal: WithdrawalPortalContext): DecodedMessage[] {
     return this.adaptor.decodeMessages(tx, portal);
   }
 
-  async buildProcessData(
+  async buildPortalCalldata(
     tx: TxRef,
     message: DiscoveredMessage,
-    portalContext: PortalContext,
-  ): Promise<BuildProcessDataResult> {
+    portalContext: WithdrawalPortalContext,
+  ): Promise<BuildPortalCalldataResult> {
     let compliant: boolean;
     try {
       compliant = await this.isCompliant(message.l1Recipient);
@@ -36,6 +36,6 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     if (!compliant) {
       return { status: 'error', reason: `Recipient ${message.l1Recipient} failed sanctions screening` };
     }
-    return await this.adaptor.buildProcessData(tx, message, portalContext);
+    return await this.adaptor.buildPortalCalldata(tx, message, portalContext);
   }
 }

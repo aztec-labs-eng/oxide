@@ -10,6 +10,7 @@ pragma solidity >=0.8.27;
 library Errors {
   // ── OperationExecutor ──
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
+  error OperationExecutor__ReentrantCall();
 
   // ── OxideAccount ──
   error OxideAccount__InvalidR1Key();

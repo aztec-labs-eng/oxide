@@ -6,28 +6,25 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { beforeEach, describe, expect, it } from '@jest/globals';
 
-import { DiscoveredMessage, DiscoveryCursor, PortalContext } from './types.js';
+import { DiscoveredMessage, DiscoveryCursor, WithdrawalPortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore, MAX_CURSOR_HISTORY, NewWithdrawalJob } from './withdrawal_job_store.js';
 
 describe('InMemoryWithdrawalJobStore', () => {
   let store: InMemoryWithdrawalJobStore;
-  let portal: PortalContext;
-  let otherPortal: PortalContext;
+  let portal: WithdrawalPortalContext;
+  let otherPortal: WithdrawalPortalContext;
 
-  const makePortal = async (): Promise<PortalContext> => ({
+  const makePortal = async (): Promise<WithdrawalPortalContext> => ({
     l1Portal: EthAddress.random(),
     l2Portal: await AztecAddress.random(),
     token: EthAddress.random(),
-    subsidyManager: EthAddress.random(),
   });
 
   const message = (withdrawalIndex: number): DiscoveredMessage => ({
     content: Fr.random(),
-    operationSelector: '0x12345678',
     l1Recipient: EthAddress.random(),
     processorTip: 100n,
     proverTip: 10n,
-    policyData: '0x',
     withdrawalIndex,
     messageHash: Fr.random(),
     messageIndexInTx: 0,
@@ -36,7 +33,7 @@ describe('InMemoryWithdrawalJobStore', () => {
   // A job is keyed by (l1Portal, txHash, withdrawalIndex); vary those to produce distinct or colliding ids.
   const job = (
     opts: {
-      portal?: PortalContext;
+      portal?: WithdrawalPortalContext;
       blockNumber?: number;
       checkpointNumber?: number;
       txHash?: TxHash;

@@ -27,8 +27,6 @@ const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
 
-// The tip-test portal runs with a nonzero FPC funding cut so the processors' policyData predictions are
-// exercised against the portal's skimmed payout.
 const FPC_FUNDING_CUT = 25n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -106,9 +104,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   ): Promise<OxideTippedWithdrawalProcessor> =>
     OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
-      poolAddress: portalUnderTest.pool.address,
       portalAddress: portalUnderTest.portal.address,
-      subsidyManagerAddress: portalUnderTest.withdrawalSubsidyManagerAddress,
       operationExecutor,
       teeSigner: portalUnderTest.signer,
       l1TxUtils,
@@ -116,7 +112,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       allowUnprofitable: false,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },
-      jobBatchSubmitterOptions: { intervalMs: 500 },
+      jobSubmitterOptions: { intervalMs: 500 },
       onError: error => logger.error(`Processor error: ${error}`),
       ...overrides,
     });

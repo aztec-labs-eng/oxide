@@ -61,7 +61,7 @@ describe('tipped frozen-deposit refund', () => {
       const processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
       logger.info(`Bob refunds his frozen deposit via the Pool with processorTip=${PROCESSOR_TIP}`);
-      await portal.processRefundFrozenDeposit({
+      await portal.refundFrozenDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: PROCESSOR_TIP,

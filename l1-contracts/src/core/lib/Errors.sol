@@ -38,8 +38,6 @@ library Errors {
   error OxidePortal__InvalidFrozenDepositRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__NotPool();
-  error OxidePortal__DirectCallTipped();
-  error OxidePortal__PoolMustUseDispatch();
   error OxidePortal__UnsupportedOperation(bytes4 selector);
 
   // ── TEERegistrationLib ──

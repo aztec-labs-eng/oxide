@@ -2,7 +2,7 @@
 // Methods do not throw. With no OTLP endpoint configured, recording is a no-op.
 import { Attributes, type Counter, type Meter, Metrics, type TelemetryClient } from '@oxide/telemetry';
 
-import type { BatchReconciliation } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
+import type { JobReconciliation } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 export type RelayerSubsystem = NonNullable<(typeof Attributes.RELAYER_SUBSYSTEM)['_value']>;
 export type RelayerOutcome = NonNullable<(typeof Attributes.RELAYER_OUTCOME)['_value']>;
@@ -78,8 +78,8 @@ export class RelayerTelemetry {
     this.l1OperationCount.add(1, outcomeAttributes(outcome, deferReason));
   }
 
-  /** Records one attempted withdrawal batch: settled jobs, their tips, and the batch tx gas. */
-  withdrawalBatchReconciled(outcome: BatchReconciliation): void {
+  /** Records one attempted withdrawal: its tip and transaction gas. */
+  withdrawalJobReconciled(outcome: JobReconciliation): void {
     if (outcome.settled.length > 0) {
       this.withdrawalCount.add(outcome.settled.length, { [Attributes.RELAYER_OUTCOME.name]: 'settled' });
       const tips = outcome.settled.reduce((sum, job) => sum + job.message.processorTip, 0n);

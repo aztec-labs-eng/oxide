@@ -2,7 +2,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
+import type { WithdrawalPortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 
 import { mkdir } from 'node:fs/promises';
@@ -544,7 +544,7 @@ export class SqliteStateStore implements StateStore {
   // the deposit relayer, which shares the main connection. WAL (set at migrate) lets the two connections write
   // concurrently, each waiting out the other via busy_timeout. `:memory:` databases cannot be shared across
   // connections, so those reuse the main one.
-  async createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore> {
+  async createWithdrawalJobStore(portals: WithdrawalPortalContext[]): Promise<WithdrawalJobStore> {
     let db = this.db;
     if (this.filename !== ':memory:') {
       // eslint-disable-next-line import-x/no-named-as-default-member

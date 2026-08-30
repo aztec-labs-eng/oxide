@@ -43,11 +43,6 @@ interface ITippedPortal {
   /// @dev TODO(benesjan): Exposed just because of a hacky withdrawal subsidy
   function $frozen() external view returns (bool);
 
-  /// @notice Pool-only entrypoint for finalising a withdrawal-shaped operation. The Portal
-  ///         validates the operation described by `_processData` and returns a Portal-confirmed
-  ///         `RewardContext` whose `tip` is the processor tip the message commits to.
-  function processWithdrawal(bytes calldata _processData) external returns (RewardContext memory portalContext);
-
   /// @notice Validate Portal-specific prover-claim data and return the L2->L1 message *content*
   ///         plus the Portal-authoritative reward fields decoded from `_claimData`.
   /// @dev `_epochNumber` and `_proofLength` are the claim's advertised outbox coordinates. The Pool binds them to

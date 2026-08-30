@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import type { DiscoveryCursor, PortalContext, WithdrawalJob } from '@oxide/atlatl-oxide/types.js';
+import type { DiscoveryCursor, WithdrawalJob, WithdrawalPortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { NewWithdrawalJob } from '@oxide/atlatl-oxide/withdrawal_store.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -19,7 +19,7 @@ import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
 describe('SqliteWithdrawalJobStore', () => {
   let dir: string;
   let dbPath: string;
-  let portal: PortalContext;
+  let portal: WithdrawalPortalContext;
 
   const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
     checkpointNumber: CheckpointNumber(checkpointNumber),
@@ -28,7 +28,7 @@ describe('SqliteWithdrawalJobStore', () => {
   });
 
   const newJob = (
-    opts: { portal?: PortalContext; txHash?: TxHash; checkpointNumber?: number; blockNumber?: number } = {},
+    opts: { portal?: WithdrawalPortalContext; txHash?: TxHash; checkpointNumber?: number; blockNumber?: number } = {},
   ): NewWithdrawalJob => ({
     portal: opts.portal ?? portal,
     tx: {
@@ -39,11 +39,9 @@ describe('SqliteWithdrawalJobStore', () => {
     },
     message: {
       content: Fr.random(),
-      operationSelector: '0x12345678',
       l1Recipient: EthAddress.random(),
       processorTip: 100n,
       proverTip: 10n,
-      policyData: '0x',
       withdrawalIndex: 0,
       messageIndexInTx: 0,
       messageHash: Fr.random(),
@@ -61,7 +59,6 @@ describe('SqliteWithdrawalJobStore', () => {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
   });
 
@@ -117,11 +114,10 @@ describe('SqliteWithdrawalJobStore', () => {
   });
 
   it('skips rows for a portal that is no longer configured', async () => {
-    const other: PortalContext = {
+    const other: WithdrawalPortalContext = {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
     const db = await openDb();
     const store = await SqliteWithdrawalJobStore.create(db, [portal, other]);
@@ -200,6 +196,52 @@ describe('SqliteWithdrawalJobStore', () => {
     expect(await store.getJobs()).toHaveLength(0);
     await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
     expect(await store.getJobs()).toHaveLength(1);
+    await db.close();
+  });
+
+  it('clears immediate-parent jobs and cursors so discovery replays after the selector schema is removed', async () => {
+    const db = await openDb();
+    await db.exec(`
+      CREATE TABLE withdrawal_jobs (
+        id TEXT PRIMARY KEY,
+        portal_id TEXT NOT NULL,
+        epoch_number INTEGER NOT NULL,
+        checkpoint_number INTEGER NOT NULL,
+        block_number INTEGER NOT NULL,
+        tx_hash TEXT NOT NULL,
+        content TEXT NOT NULL,
+        l1_recipient TEXT NOT NULL,
+        processor_tip TEXT NOT NULL,
+        prover_tip TEXT NOT NULL,
+        withdrawal_index INTEGER NOT NULL,
+        message_index_in_tx INTEGER NOT NULL,
+        message_hash TEXT NOT NULL,
+        operation_selector TEXT NOT NULL,
+        status TEXT NOT NULL,
+        retries INTEGER NOT NULL,
+        failure_reason TEXT,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE withdrawal_discovery_cursors (
+        checkpoint_number INTEGER PRIMARY KEY,
+        block_number INTEGER NOT NULL,
+        block_hash TEXT NOT NULL
+      );
+      INSERT INTO withdrawal_jobs (
+        id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content, l1_recipient,
+        processor_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash, operation_selector,
+        status, retries, updated_at
+      ) VALUES ('stale', 'portal', 1, 5, 10, 'tx', 'content', 'recipient', '100', '10', 0, 0, 'hash', '0x1', 'discovered', 0, 0);
+      INSERT INTO withdrawal_discovery_cursors (checkpoint_number, block_number, block_hash) VALUES (5, 10, '0xabc');
+    `);
+
+    const store = await SqliteWithdrawalJobStore.create(db, [portal]);
+
+    expect(await store.getJobs()).toHaveLength(0);
+    expect(await store.getCursor()).toBeUndefined();
+    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
+    expect(await store.getJobs()).toHaveLength(1);
+    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 5, blockNumber: 10 });
     await db.close();
   });
 });
