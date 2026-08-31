@@ -43,6 +43,18 @@ export async function readDepositSIPAImplementation(
   } as any)) as Address;
 }
 
+/** The registration-intent SIPA implementation the SIPAFactory deployed. Deployment-constant. */
+export async function readRegistrationSIPAImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: sipaFactory,
+    abi: SIPAFactoryAbi,
+    functionName: 'registrationSIPAImplementation',
+  } as any)) as Address;
+}
+
 export async function predictSIPA(
   publicClient: PublicClient,
   sipaFactory: Address,
