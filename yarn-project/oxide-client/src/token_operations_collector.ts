@@ -1,4 +1,3 @@
-import { CallAuthorizationRequest } from '@aztec/aztec.js/authorization';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
@@ -6,10 +5,11 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
+import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import {
+  ACCOUNTING_EFFECT_IDENTIFIER,
   DEPOSIT_EFFECT_TYPE,
   INSERTION_EFFECT_TYPE,
   NULLIFICATION_EFFECT_TYPE,
@@ -46,28 +46,8 @@ export const NoteStage = {
   SETTLED: 3,
 } as const;
 
-// NullificationEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
-//   [4] storage_slot (Field), [5] proven_note_hash (Field), [6] metadata.stage (u8),
-//   [7] metadata.maybe_note_nonce (Field),
-//   [8..12] signature (s_lo, s_hi, r_lo, r_hi),
-//   [12] creation_tx_hash (Field)
-const NULLIFICATION_EFFECT_LEN = 13;
-
-// InsertionEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
-//   [4] storage_slot (Field)
-const INSERTION_EFFECT_LEN = 5;
-
-// WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128),
-//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
-const WITHDRAWAL_EFFECT_LEN = 6;
-
-// DepositEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] shared_secret_salt (Field), [4] inbox_index (Field), [5] message_hash (Field)
-const DEPOSIT_EFFECT_LEN = 6;
+// Every accounting effect (from effects.nr) starts with `ACCOUNTING_EFFECT_IDENTIFIER`
+const ACCOUNTING_EFFECT_IDENTIFIER_FR = new Fr(ACCOUNTING_EFFECT_IDENTIFIER);
 
 export interface NullificationEffectData {
   amount: Fr;
@@ -102,7 +82,7 @@ export interface DepositEffectData {
   messageHash: Fr;
 }
 
-export interface CollectedTokenEffects {
+export interface CollectedAccountingEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
   withdrawals: OutboxWithdrawal[];
@@ -144,25 +124,16 @@ export type DepositSpendMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 
 /** Callback that maps a spent deposit's recipient to the metadata the TEE needs to sign it. */
 export type DepositSpendMetadataResolver = (recipient: AztecAddress) => Promise<DepositSpendMetadata>;
 
-/**
- * Parses offchain effects for the given token contract, then squashes transient create+nullify pairs so downstream we
- * don't look up creation effects for a note that never landed.
- */
-export async function collectTokenEffects(
+export function collectAccountingEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
-): Promise<CollectedTokenEffects> {
-  // Offchain messages or call authorization requests go through the same `emit_offchain_effect` oracle as
-  // the token-effect serializations parsed here so we need to filter them out.
-  const callAuthwitSelector = (await CallAuthorizationRequest.getSelector()).toField();
-  const tokenOffchainEffects = offchainEffects.filter(
-    e =>
-      e.contractAddress.equals(tokenAddress) &&
-      !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER) &&
-      !e.data[0]?.equals(callAuthwitSelector),
+): CollectedAccountingEffects {
+  // Filter out non-accounting effects from all the offchain effects
+  const accountingEffects = offchainEffects.filter(
+    e => e.contractAddress.equals(tokenAddress) && e.data[0]?.equals(ACCOUNTING_EFFECT_IDENTIFIER_FR),
   );
-  if (tokenOffchainEffects.length === 0) {
-    throw new PermanentError(`No offchain effects found for contract ${tokenAddress}`);
+  if (accountingEffects.length === 0) {
+    throw new PermanentError(`No accounting effects found for contract ${tokenAddress}`);
   }
 
   const nullifiedNotes: NullificationEffectData[] = [];
@@ -170,12 +141,12 @@ export async function collectTokenEffects(
   const withdrawals: OutboxWithdrawal[] = [];
   const deposits: DepositEffectData[] = [];
 
-  for (const effect of tokenOffchainEffects) {
-    if (effect.data.length === 0) {
-      throw new PermanentError('Empty offchain effect data');
+  for (const effect of accountingEffects) {
+    if (effect.data.length < 2) {
+      throw new PermanentError('Accounting effect has no type field');
     }
 
-    const typ = effect.data[0].toNumber();
+    const typ = effect.data[1].toNumber();
     switch (typ) {
       case NULLIFICATION_EFFECT_TYPE:
         nullifiedNotes.push(parseNullificationEffect(effect.data));
@@ -233,7 +204,7 @@ export async function buildTokenOperation(
   chain: AnchoredNodeReads,
   tokenAddress: AztecAddress,
   anchorBlockHeader: BlockHeader,
-  collected: CollectedTokenEffects,
+  collected: CollectedAccountingEffects,
   spendMetadata: SpendMetadata[],
   portal?: PortalAssertions,
 ): Promise<TokenOperation> {
@@ -303,6 +274,11 @@ export async function buildTokenOperation(
   };
 }
 
+const NULLIFICATION_EFFECT_LEN = 14;
+const INSERTION_EFFECT_LEN = 6;
+const WITHDRAWAL_EFFECT_LEN = 7;
+const DEPOSIT_EFFECT_LEN = 7;
+
 // -- Helper functions ------------------------------------------------------------
 
 function parseNullificationEffect(data: Fr[]): NullificationEffectData {
@@ -310,21 +286,21 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
     throw new PermanentError(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
   }
   return {
-    amount: data[1],
-    owner: AztecAddress.fromFieldUnsafe(data[2]),
-    randomness: data[3],
-    storageSlot: data[4],
-    provenNoteHash: data[5],
-    metadataStage: Number(data[6].toBigInt()),
-    metadataMaybeNoteNonce: data[7],
+    amount: data[2],
+    owner: AztecAddress.fromFieldUnsafe(data[3]),
+    randomness: data[4],
+    storageSlot: data[5],
+    provenNoteHash: data[6],
+    metadataStage: Number(data[7].toBigInt()),
+    metadataMaybeNoteNonce: data[8],
     // Wire order matches Noir `k1_verify::Signature { s_lo, s_hi, r_lo, r_hi }`.
     signature: {
-      sLo: data[8],
-      sHi: data[9],
-      rLo: data[10],
-      rHi: data[11],
+      sLo: data[9],
+      sHi: data[10],
+      rLo: data[11],
+      rHi: data[12],
     },
-    creationTxHash: TxHash.fromField(data[12]),
+    creationTxHash: TxHash.fromField(data[13]),
   };
 }
 
@@ -333,10 +309,10 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
     throw new PermanentError(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
   }
   return {
-    amount: data[1],
-    owner: AztecAddress.fromFieldUnsafe(data[2]),
-    randomness: data[3],
-    storageSlot: data[4],
+    amount: data[2],
+    owner: AztecAddress.fromFieldUnsafe(data[3]),
+    randomness: data[4],
+    storageSlot: data[5],
   };
 }
 
@@ -345,11 +321,11 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
     throw new PermanentError(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
   }
   return {
-    l1Recipient: EthAddress.fromField(data[1]),
-    amount: data[2].toBigInt(),
-    processorTip: data[3].toBigInt(),
-    proverTip: data[4].toBigInt(),
-    randomness: data[5],
+    l1Recipient: EthAddress.fromField(data[2]),
+    amount: data[3].toBigInt(),
+    processorTip: data[4].toBigInt(),
+    proverTip: data[5].toBigInt(),
+    randomness: data[6],
   };
 }
 
@@ -358,11 +334,11 @@ function parseDepositEffect(data: Fr[]): DepositEffectData {
     throw new PermanentError(`Expected ${DEPOSIT_EFFECT_LEN} fields for DepositEffect, got ${data.length}`);
   }
   return {
-    recipient: AztecAddress.fromFieldUnsafe(data[1]),
-    amount: data[2].toBigInt(),
-    sharedSecretSalt: data[3],
-    inboxIndex: data[4].toBigInt(),
-    messageHash: data[5],
+    recipient: AztecAddress.fromFieldUnsafe(data[2]),
+    amount: data[3].toBigInt(),
+    sharedSecretSalt: data[4],
+    inboxIndex: data[5].toBigInt(),
+    messageHash: data[6],
   };
 }
 
@@ -377,7 +353,7 @@ function parseDepositEffect(data: Fr[]): DepositEffectData {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-): Pick<CollectedTokenEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
+): Pick<CollectedAccountingEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
     const key = noteKey(note);

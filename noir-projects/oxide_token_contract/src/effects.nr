@@ -12,6 +12,9 @@
 //   the signature so the same deposit cannot fund more than one signed operation.
 // - `InsertionEffect`: a created note (output). What the TEE attests to with its signature.
 // - `WithdrawalEffect`: an L2 -> L1 withdrawal (output). Attested so the portal will release the funds on L1.
+//
+// Every effect serializes as `[ACCOUNTING_EFFECT_IDENTIFIER, typ, ...payload]`. The identifier namespaces the effects
+// on the shared `emit_offchain_effect` channel; the collector keeps effects that carry it and skips everything else.
 use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, k1_verify::Signature};
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
@@ -20,11 +23,13 @@ use aztec::{
 };
 
 use oxide_lib::constants::{
-    DEPOSIT_EFFECT_TYPE, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE, WITHDRAWAL_EFFECT_TYPE,
+    ACCOUNTING_EFFECT_IDENTIFIER, DEPOSIT_EFFECT_TYPE, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE,
+    WITHDRAWAL_EFFECT_TYPE,
 };
 
 #[derive(Serialize, Deserialize)]
 struct NullificationEffect {
+    identifier: Field,
     typ: u8,
     amount: u128,
     owner: AztecAddress,
@@ -39,6 +44,7 @@ struct NullificationEffect {
 impl NullificationEffect {
     fn new(note: ConfirmedNote<AssertedNote>, creation_tx_hash: Field) -> Self {
         Self {
+            identifier: ACCOUNTING_EFFECT_IDENTIFIER,
             typ: NULLIFICATION_EFFECT_TYPE,
             amount: note.note.amount,
             owner: note.owner,
@@ -67,6 +73,7 @@ pub unconstrained fn emit_nullification_effect(contract_address: AztecAddress, n
 
 #[derive(Serialize, Deserialize)]
 struct InsertionEffect {
+    identifier: Field,
     typ: u8,
     amount: u128,
     owner: AztecAddress,
@@ -76,7 +83,14 @@ struct InsertionEffect {
 
 impl InsertionEffect {
     fn new(amount: u128, owner: AztecAddress, randomness: Field, storage_slot: Field) -> Self {
-        Self { typ: INSERTION_EFFECT_TYPE, amount, owner, randomness, storage_slot }
+        Self {
+            identifier: ACCOUNTING_EFFECT_IDENTIFIER,
+            typ: INSERTION_EFFECT_TYPE,
+            amount,
+            owner,
+            randomness,
+            storage_slot,
+        }
     }
 }
 
@@ -88,6 +102,7 @@ pub unconstrained fn emit_insertion_effect(amount: u128, owner: AztecAddress, ra
 
 #[derive(Serialize, Deserialize)]
 struct WithdrawalEffect {
+    identifier: Field,
     typ: u8,
     recipient: EthAddress,
     amount: u128,
@@ -98,7 +113,15 @@ struct WithdrawalEffect {
 
 impl WithdrawalEffect {
     fn new(recipient: EthAddress, amount: u128, processor_tip: u128, prover_tip: u128, randomness: Field) -> Self {
-        Self { typ: WITHDRAWAL_EFFECT_TYPE, recipient, amount, processor_tip, prover_tip, randomness }
+        Self {
+            identifier: ACCOUNTING_EFFECT_IDENTIFIER,
+            typ: WITHDRAWAL_EFFECT_TYPE,
+            recipient,
+            amount,
+            processor_tip,
+            prover_tip,
+            randomness,
+        }
     }
 }
 
@@ -116,6 +139,7 @@ pub unconstrained fn emit_withdrawal_effect(
 
 #[derive(Serialize, Deserialize)]
 struct DepositEffect {
+    identifier: Field,
     typ: u8,
     recipient: AztecAddress,
     amount: u128,
@@ -132,7 +156,15 @@ impl DepositEffect {
         inbox_index: Field,
         message_hash: Field,
     ) -> Self {
-        Self { typ: DEPOSIT_EFFECT_TYPE, recipient, amount, shared_secret_salt, inbox_index, message_hash }
+        Self {
+            identifier: ACCOUNTING_EFFECT_IDENTIFIER,
+            typ: DEPOSIT_EFFECT_TYPE,
+            recipient,
+            amount,
+            shared_secret_salt,
+            inbox_index,
+            message_hash,
+        }
     }
 }
 

@@ -91,7 +91,7 @@ describe('Multiple operations in a single tx', () => {
         await portal.storeDeposit(alice, ALICE_DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
         // The first transfer spends the deposit and creates Alice's change note; the second
-        // transfer spends that change note in the same tx and phase. `collectTokenEffects`
+        // transfer spends that change note in the same tx and phase. `collectAccountingEffects`
         // squashes the create+nullify pair, so the TEE signs only the surviving notes. A
         // zero-filled signature capsule is supplied for the squashed-out (transient) insertion
         // so strict-mode `load_signature` still finds something — the note never lands in
