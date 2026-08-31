@@ -302,10 +302,9 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
    */
   function finalize(IOxidePortal.FinalizeArgs calldata _args) external override(IOxidePortal) nonReentrant {
     require($initialized, Errors.OxidePortal__Uninitialized());
-    require(
-      _args.content.executor != address(0) && _args.content.executor.code.length > 0,
-      Errors.OxidePortal__InvalidWithdrawalExecutor()
-    );
+    // `code.length` on the zero address is a legal EXTCODESIZE call that returns 0, so this check alone also rejects
+    // a zero executor.
+    require(_args.content.executor.code.length > 0, Errors.OxidePortal__InvalidWithdrawalExecutor());
     require(
       Hash.sha256ToField(_args.userPayload) == _args.content.userPayloadHash,
       Errors.OxidePortal__InvalidWithdrawalPayload()
