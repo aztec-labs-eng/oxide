@@ -76,6 +76,9 @@ export interface ProverClaimArgs {
     proverTip: bigint;
     randomness: bigint;
   };
+  /** Checkpoint whose archive root anchors the TEE finalization signature — any proven checkpoint
+   *  covering the burn; independent of the proof's own (burn) checkpointNumber. */
+  checkpointNumber: CheckpointNumber;
   withdrawalId: Buffer32;
   teeSignature: Signature;
 }
@@ -730,6 +733,7 @@ function toProverClaimArgs(c: ProverClaimArgs) {
       proverTip: c.content.proverTip,
       randomness: c.content.randomness,
     },
+    checkpointNumber: BigInt(c.checkpointNumber),
     withdrawalId: c.withdrawalId.toString(),
     teeSignature: c.teeSignature.toString(),
   };

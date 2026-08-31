@@ -595,7 +595,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
     // Claims don't consume, so the freeze depth cap is on the claimed proof length.
     // under the outbox root at `_proof.proofLength`.
-    _enforceFreezeGate(_proof.checkpointNumber, _proof.epochNumber, _proof.proofLength);
+    _enforceFreezeGate(_args.checkpointNumber, _proof.epochNumber, _proof.proofLength);
 
     require(
       !$isWithdrawalProverClaimSpent[_args.withdrawalId],
@@ -603,10 +603,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     );
     $isWithdrawalProverClaimSpent[_args.withdrawalId] = true;
 
-    bytes32 archiveRoot = ROLLUP.archiveAt(_proof.checkpointNumber);
+    bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
     // The signature anchors a proven archive; a proposed checkpoint could still be pruned.
-    require(_proof.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
+    require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
     messageContent = _withdrawalContentHash(_args.content);
