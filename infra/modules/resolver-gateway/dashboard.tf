@@ -22,9 +22,7 @@ locals {
     sdn_list_age          = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
   }
 
-  # The alarm queries do not use the GROUP BY "service.version" that the widget queries use. Each alarm
-  # query returns one series for the deployment env, so one alarm covers every version of the watcher.
-  # The widgets keep the per-version breakdown an operator reads during a version migration.
+  # No GROUP BY: one series per deployment env, so one alarm covers every watcher version.
   resolver_alarm_mi = {
     sdn_list_age = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
     sipa_blocked = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
