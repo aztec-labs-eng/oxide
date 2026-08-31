@@ -1,3 +1,5 @@
+import { MAX_SIPA_INTENT_PAYLOAD_BYTES, packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+
 import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
 
@@ -41,6 +43,12 @@ const PROOFS: RegistrationProofs = {
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
 };
 
+/** The worst-case registration proofs: the operator signed the terms, so every signature is present. */
+const SIGNED_TERMS_PROOFS: RegistrationProofs = {
+  ...PROOFS,
+  signedTerms: { fee: 1n, minDeposit: 2n, nonce: 3n, deadline: 444n, signature: `0x${'ba'.repeat(65)}` },
+};
+
 describe('intent codec', () => {
   test('deposit intent payload round-trips through the generic frame', () => {
     const intentData = encodeDepositIntentData(RECIPIENT_COMMITMENT);
@@ -77,5 +85,21 @@ describe('intent codec', () => {
     const decoded = decodeIntentPayload(payload);
     expect(decodeRegistrationIntentData(decoded.intentData)).toEqual(INTENT);
     expect(decodeRegistrationProofs(decoded.proofs)).toEqual(PROOFS);
+  });
+
+  // Registration is the largest intent, and its worst case is operator-signed terms — the terms
+  // signature is present only then, and it is what pushes the payload closest to the cap. The
+  // broadcaster's payload array is fixed-size, so a payload that outgrows it makes registration
+  // unbroadcastable rather than merely expensive, and only this shape reveals it: the terms-less
+  // payload has ~96 bytes more slack and stays under a cap the signed one has already passed.
+  test('the largest registration payload fits the broadcaster capacity', () => {
+    const payload = encodeIntentPayload(
+      encodeRegistrationIntentData(INTENT),
+      encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
+    );
+    // `encodeIntentPayload` returns hex; the cap is in bytes, which is what `packIntentPayload` checks.
+    const payloadBytes = Buffer.from(payload.slice(2), 'hex');
+    expect(payloadBytes.length).toBeLessThanOrEqual(MAX_SIPA_INTENT_PAYLOAD_BYTES);
+    expect(() => packIntentPayload(payloadBytes)).not.toThrow();
   });
 });
