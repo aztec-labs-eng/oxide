@@ -15,6 +15,24 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
 }
 
+/** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment, uint32 day, uint32 nonce)`. The
+ *  index rides in the revealed data so a relayer or the recipient can re-derive the SIPA. Proofs are empty. */
+export function encodeDepositIntentV2Data(recipientCommitment: Hex, day: number, nonce: number): Hex {
+  return encodeAbiParameters(
+    [{ type: 'bytes32' }, { type: 'uint32' }, { type: 'uint32' }],
+    [recipientCommitment, day, nonce],
+  );
+}
+
+/** Inverse of {@link encodeDepositIntentV2Data}. */
+export function decodeDepositIntentV2Data(intentData: Hex): { recipientCommitment: Hex; day: number; nonce: number } {
+  const [recipientCommitment, day, nonce] = decodeAbiParameters(
+    [{ type: 'bytes32' }, { type: 'uint32' }, { type: 'uint32' }],
+    intentData,
+  );
+  return { recipientCommitment, day, nonce };
+}
+
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
  *  slice the controller decodes to claim the name and write the record, and the record half of the owner's consent
  *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the

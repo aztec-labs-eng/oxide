@@ -180,6 +180,7 @@ export {
   SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
+  predictSIPALocally,
   readBlessedIntent,
   readSIPAImplementation,
 } from './sipa_factory.js';
@@ -255,6 +256,8 @@ export {
   encodeDepositIntentData,
   encodeRegistrationRecord,
   decodeRegistrationRecord,
+  encodeDepositIntentV2Data,
+  decodeDepositIntentV2Data,
   encodeRegistrationIntentData,
   decodeRegistrationIntentData,
   encodeRegistrationProofs,

@@ -39,6 +39,11 @@ library Errors {
   error Resolver__ResolverOperatorRecordMismatch();
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
+  error ResolverV2__MalformedResponse(uint256 length);
+  error ResolverV2__NonceOutOfRange(uint32 nonce);
+  error ResolverV2__IndexPointAtInfinity();
+  error ResolverV2__RecoveryAddressAtInfinity();
+  error ResolverV2__NoDepositV2Implementation(address pool);
 
   error NameRegistry__EmptyNameHash();
   error NameRegistry__ZeroOwner();

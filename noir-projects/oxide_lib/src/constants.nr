@@ -83,11 +83,20 @@ pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
 
-/// RFC 9380 domain separation tag for the SIPA v2 resolution index hashed to BN254 G1.
+/// RFC 9380 domain separation tag for the SIPA resolution index hashed to BN254 G1.
 pub global DST_INDEX: [u8; 36] = "SIPA-V2-BN254G1_XMD:SHA-256_SVDW_RO_".as_bytes();
 
-/// RFC 9380 domain separation tag for the SIPA v2 DLEQ Fiat-Shamir challenge.
+/// RFC 9380 domain separation tag for the SIPA DLEQ Fiat-Shamir challenge.
 pub global DST_DLEQ: [u8; 38] = "SIPA-V2-DLEQ-CHALLENGE_XMD:SHA-256_RO_".as_bytes();
+
+/// RFC 9380 domain separation tag for the SIPA commitment scalar, hashed from `ser_gt(S)` modulo the BN254 `r`.
+pub global DST_BN254: [u8; 36] = "SIPA-V2-BN254-SCALAR_XMD:SHA-256_RO_".as_bytes();
+
+/// RFC 9380 domain separation tag for the SIPA recovery tweak, hashed from `ser_gt(S)` modulo the secp256k1 `n`.
+pub global DST_SECP: [u8; 40] = "SIPA-V2-SECP256K1-SCALAR_XMD:SHA-256_RO_".as_bytes();
+
+/// Mirror of the Aztec protocol's `DOM_SEP__SECRET_HASH`, so the generated Solidity constants carry it.
+pub global DOM_SEP__SECRET_HASH: u32 = 0xFA519E4A;
 
 /// Label prefixed to the DLEQ proof context in the RFC 6979 nonce digest.
 pub global DLEQ_NONCE_LABEL: [u8; 21] = "SIPA-V2-DLEQ-NONCE-v1".as_bytes();
@@ -107,3 +116,8 @@ pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
+
+#[test]
+fn dom_sep_secret_hash_matches_the_aztec_global() {
+    assert_eq(DOM_SEP__SECRET_HASH, aztec::protocol::constants::DOM_SEP__SECRET_HASH);
+}

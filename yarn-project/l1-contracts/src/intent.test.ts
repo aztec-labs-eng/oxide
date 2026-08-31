@@ -11,10 +11,12 @@ import type { UserRecordArg } from './account_metadata_registry.js';
 import {
   type RegistrationIntent,
   type RegistrationProofs,
+  decodeDepositIntentV2Data,
   decodeRegistrationIntentData,
   decodeRegistrationProofs,
   decodeRegistrationRecord,
   encodeDepositIntentData,
+  encodeDepositIntentV2Data,
   encodeLegacyRegistrationProofs,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
@@ -93,6 +95,16 @@ describe('intent codec', () => {
   test('deposit intentData is the abi-encoded 32-byte commitment', () => {
     // abi.encode(bytes32) is the word itself, so DepositSIPA's `abi.decode(intentData, (bytes32))` recovers it.
     expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
+  });
+
+  test('v2 deposit intentData round-trips and is three clean ABI words', () => {
+    const intentData = encodeDepositIntentV2Data(RECIPIENT_COMMITMENT, 20_000, 424_242);
+    expect(intentData.length).toBe(2 + 3 * 64);
+    expect(decodeDepositIntentV2Data(intentData)).toEqual({
+      recipientCommitment: RECIPIENT_COMMITMENT,
+      day: 20_000,
+      nonce: 424_242,
+    });
   });
 
   test('registration record round-trips', () => {
