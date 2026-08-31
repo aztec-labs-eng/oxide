@@ -1,7 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
-import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
@@ -16,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Abi, type Address, type Hex, encodeFunctionData, encodePacked, getContract, keccak256 } from 'viem';
+import { type Address, type Hex, encodeFunctionData, encodePacked, getContract, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -24,6 +22,7 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -227,22 +226,6 @@ async function writeRelayerDeploymentEnvManifest(
   );
 }
 
-function getL1RpcUrl(rollupSetup: RollupSetup): string {
-  const url = rollupSetup.context.config.l1RpcUrls?.[0];
-  if (!url) {
-    throw new Error('Rollup setup did not expose an L1 RPC URL');
-  }
-  return url;
-}
-
-function getL1PrivateKey(index: number): Hex {
-  const privateKey = getPrivateKeyFromIndex(index);
-  if (!privateKey) {
-    throw new Error(`Could not derive Anvil private key at index ${index}`);
-  }
-  return `0x${privateKey.toString('hex')}` as Hex;
-}
-
 function assertRelayerHealthy(error: unknown): void {
   if (error instanceof Error) {
     throw error;
@@ -250,19 +233,4 @@ function assertRelayerHealthy(error: unknown): void {
   if (error) {
     throw new Error('Relayer failed with a non-Error rejection');
   }
-}
-
-async function deploy(
-  l1Client: ExtendedViemWalletClient,
-  abi: Abi,
-  bytecode: Hex,
-  args: unknown[] = [],
-): Promise<Address> {
-  const { address } = await deployL1Contract(l1Client, abi, bytecode, args);
-  return address.toString() as Address;
-}
-
-async function waitForL1(l1Client: ExtendedViemWalletClient, txHash: Hex): Promise<void> {
-  const receipt = await l1Client.waitForTransactionReceipt({ hash: txHash });
-  expect(receipt.status).toBe('success');
 }

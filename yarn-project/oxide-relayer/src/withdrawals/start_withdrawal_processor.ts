@@ -5,6 +5,7 @@ import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
+import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -23,6 +24,7 @@ export async function startWithdrawalProcessor(
   node: AztecNode,
   priceOracle: ChainlinkPriceOracle,
   telemetry?: RelayerTelemetry,
+  teeSigner?: TeeSigner,
 ): Promise<OxideTippedWithdrawalProcessor> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
@@ -36,7 +38,7 @@ export async function startWithdrawalProcessor(
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
-  const teeSigner = await FleetSigner.connect(enclaveUrl, portalContract);
+  const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
   // it exists, so this only applies on a brand-new state database.
@@ -48,7 +50,7 @@ export async function startWithdrawalProcessor(
     portalAddress: publicConfig.portal,
     subsidyManagerAddress: subsidyManager,
     operationExecutor: publicConfig.operationExecutor,
-    teeSigner,
+    teeSigner: signer,
     l1TxUtils,
     l1SubmissionBatcher,
     priceOracle,
