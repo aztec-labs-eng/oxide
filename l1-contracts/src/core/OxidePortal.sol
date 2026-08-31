@@ -12,15 +12,16 @@ import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
+import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {Decoder} from "./lib/Decoder.sol";
+import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
+import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -29,7 +30,7 @@ import {Errors} from "@core/lib/Errors.sol";
  * @notice Portal that escrows the token and handles deposits and withdrawals to and from L2. On top of standard Noir
  * proofs requires also TEE signatures. See engineering-design-docs/oxide.md for more details.
  */
-contract OxidePortal is Caps, Ownable, IOxidePortal {
+contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   using SafeERC20 for IERC20;
 
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -49,9 +50,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   ICertManager public immutable TEE_CERT_MANAGER;
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
-
-  /// @notice Reward Pool authorised to submit tipped withdrawals and to drain accrued processor / prover tips.
-  address public immutable POOL;
 
   /// @notice Receives the FPC funding cut skimmed from deposits and non-frozen withdrawals.
   address public immutable FPC_FUNDER;
@@ -74,6 +72,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalProverClaimSpent;
+
+  mapping(uint256 epoch => mapping(uint256 leafId => bool claimed)) public $claimed;
+  mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
@@ -99,6 +100,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
   event TipReleased(address indexed to, uint256 amount);
+  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   struct RefundVerifiers {
     IVerifier frozenNotes;
@@ -114,7 +116,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   constructor(
     address _owner,
-    address _pool,
     FpcFunding memory _fpcFunding,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
@@ -125,7 +126,6 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
-    POOL = _pool;
     FPC_FUNDER = _fpcFunding.funder;
     FPC_FUNDING_CUT = _fpcFunding.cut;
     TEE_CERT_MANAGER = _certManager;
@@ -257,7 +257,7 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     emit Initialized(_l2Portal);
   }
 
-  function L2_PORTAL() external view override(ITippedPortal) returns (bytes32) {
+  function L2_PORTAL() external view returns (bytes32) {
     return $l2Portal;
   }
 
@@ -563,21 +563,30 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _assertTeeActive(signer);
   }
 
-  /// @notice Validate Portal-specific prover-claim data and return the message content plus the
-  ///         Portal-authoritative reward fields.
-  function consumeProverClaimContext(bytes calldata _claimData, uint256 _epochNumber, uint256 _proofLength)
-    external
-    override(ITippedPortal)
-    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
-  {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    operationSelector = Decoder.selectorOf(_claimData);
-
-    if (operationSelector == IOxidePortal.withdraw.selector) {
-      IOxidePortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      (messageContent, tip, policyData) = _consumeWithdrawProverClaim(args, _epochNumber, _proofLength);
-    } else {
-      revert Errors.OxidePortal__UnsupportedOperation(operationSelector);
+  function claimProverTips(
+    IProverSubsidyManager _subsidyManager,
+    IOxidePortal.ProverClaimArgs[] calldata _claimArgs,
+    ProverClaimLib.ProverClaim[] calldata _claims
+  ) external nonReentrant returns (uint256 totalSubsidy) {
+    require(address(_subsidyManager) != address(0), Errors.OxidePortal__InvalidProver());
+    require(_claimArgs.length == _claims.length, Errors.OxidePortal__InvalidProver());
+    uint256 totalTip;
+    ProverClaimLib.ChainEnv memory chainEnv = ProverClaimLib.ChainEnv({
+      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
+    });
+    for (uint256 i = 0; i < _claims.length; i++) {
+      IOxidePortal.ProverClaimArgs calldata claimArgs = _claimArgs[i];
+      bytes32 messageContent = _consumeWithdrawProverClaim(claimArgs, _claims[i].epochNumber, _claims[i].proofLength);
+      ProverClaimLib.verify(msg.sender, _claims[i], messageContent, chainEnv, $claimed, $firstProver);
+      totalTip += claimArgs.content.proverTip;
+    }
+    totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
+    if (totalTip > 0) {
+      UNDERLYING.safeTransfer(msg.sender, totalTip);
+      emit TipReleased(msg.sender, totalTip);
+    }
+    if (totalSubsidy > 0) {
+      _subsidyManager.release(UNDERLYING, totalSubsidy, msg.sender);
     }
   }
 
@@ -585,9 +594,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     IOxidePortal.ProverClaimArgs calldata _args,
     uint256 _epochNumber,
     uint256 _proofLength
-  ) internal returns (bytes32 messageContent, uint256 tip, bytes memory policyData) {
+  ) internal returns (bytes32 messageContent) {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
-    // Claims don't consume, so the freeze depth cap is on the claimed proof length: the Pool verifies membership
+    // Claims don't consume, so the freeze depth cap is on the claimed proof length.
     // under the outbox root at `_proofLength`.
     _enforceFreezeGate(_args.checkpointNumber, _epochNumber, _proofLength);
 
@@ -604,24 +613,46 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
     messageContent = _withdrawalContentHash(_args.content);
-    tip = _args.content.proverTip;
-    policyData = abi.encode(
-      IOxidePortal.OxidePortalProverClaimPolicyData({
-        recipient: _args.content.recipient,
-        recipientAmount: _args.content.amount - _args.content.processorTip - _args.content.proverTip
-      })
-    );
   }
 
-  /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
-  ///         address allowed to drain accrued processor/prover tips. The Portal does no further
-  ///         accounting here; the Pool is responsible for tracking what each processor/prover is
-  ///         owed and calling `release` for the right amount.
-  function release(uint256 _amount, address _to) external override(ITippedPortal) {
-    require(msg.sender == POOL, Errors.OxidePortal__NotPool());
-    require(_to != address(0), Errors.OxidePortal__ZeroReleaseTarget());
-    UNDERLYING.safeTransfer(_to, _amount);
-    emit TipReleased(_to, _amount);
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
+    require(_prover != address(0), Errors.OxidePortal__InvalidProver());
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven < _checkpointNumber, Errors.OxidePortal__CheckpointAlreadyProven(_checkpointNumber, proven));
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    assembly {
+      tstore(slot, 1)
+    }
+  }
+
+  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
+    uint256 prepared;
+    assembly {
+      prepared := tload(slot)
+    }
+    require(prepared == 1, Errors.OxidePortal__FirstProverNotPrepared(_checkpointNumber, _prover));
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven == _checkpointNumber, Errors.OxidePortal__CheckpointNotJustProven(_checkpointNumber, proven));
+    address existing = $firstProver[_checkpointNumber];
+    require(existing == address(0), Errors.OxidePortal__FirstProverAlreadyRecorded(_checkpointNumber, existing));
+    require(
+      _proofLength > 0 && _proofLength <= _checkpointNumber,
+      Errors.OxidePortal__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
+    );
+    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
+    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
+    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
+    require(
+      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
+      Errors.OxidePortal__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
+    );
+    $firstProver[_checkpointNumber] = _prover;
+    emit FirstProverRecorded(_checkpointNumber, _prover);
+  }
+
+  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
+    return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
   }
 
   function _enforceTxCap(uint256 _amount) internal pure {

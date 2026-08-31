@@ -62,7 +62,6 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
 
     daiPortal = new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
@@ -85,7 +84,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
     feeStore = new DepositFeeStore();
     uint128 fee = uint128(feeStore.depositFee(DAI));
 
-    sm = new DepositSubsidyManager(OWNER, address(daiPortal), ETH_USD_FEED);
+    sm = new DepositSubsidyManager(OWNER, address(daiPortal), address(pool), ETH_USD_FEED);
     vm.prank(OWNER);
     sm.setDepositConfig(fee, type(uint128).max, fee);
     deal(address(DAI), address(sm), 10_000e18);

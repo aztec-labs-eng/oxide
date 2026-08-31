@@ -47,7 +47,7 @@ abstract contract OxidePortalBase is Test {
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
   IDepositSubsidyManager internal depositSubsidyManager;
-  /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
+  /// @dev Unconfigured, so every quote is zero; Portal tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
@@ -183,7 +183,6 @@ abstract contract OxidePortalBase is Test {
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
@@ -200,7 +199,7 @@ abstract contract OxidePortalBase is Test {
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), address(pool), feed);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 
     vm.prank(OWNER);

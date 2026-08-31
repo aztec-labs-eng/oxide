@@ -361,7 +361,7 @@ describe('WithdrawalPublisher', () => {
 
   it('still burns retry budget on a simulation revert that is not a payout miss', async () => {
     const job = await seedCandidate(1n);
-    simulateContract.mockRejectedValueOnce(new Error('Pool__PortalContextMismatch()'));
+    simulateContract.mockRejectedValueOnce(new Error('OxidePortal__WithdrawalAlreadyClaimed()'));
 
     await publish(job);
 

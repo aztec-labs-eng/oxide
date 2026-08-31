@@ -273,7 +273,6 @@ export class PortalFactory {
     const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
       owner,
-      pool: pool.address,
       fpcFunder: fpcFunderAddress,
       fpcFundingCut,
       certManager: certManagerAddress,
@@ -311,6 +310,8 @@ export class PortalFactory {
 
     await pool.registerPortal(portal.address, { waitForReceipt: true });
     logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
+
+    await this.rollupSetup.startProverForPortal(portal);
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
     const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({
