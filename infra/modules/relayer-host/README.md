@@ -6,6 +6,12 @@ Reusable substrate for the per-version relayer hosts: the EC2 host role and inst
 
 The alarm queries hold every version in one series, so `oxide-relayer-sdn-screener-down-<env>` reports that no relayer host in the deployment env reaches CloudWatch. A single dead relayer is visible on the `SDN list age (s)` widget, which keeps the per-version breakdown, and not in the alarm.
 
+## Interim state: the alarms notify nobody
+
+The alarms publish to `oxide-resolver-budget-<env>`, and that topic has no subscriber: `budget_alert_email` is empty in every deployment env. CloudWatch runs the alarm action and the topic accepts the message, but the message reaches no operator.
+
+Until a subscriber exists, the three alarms in this module are detection and alarm history, not a notification control. They evaluate, they change state, and `aws cloudwatch describe-alarms` and `aws cloudwatch describe-alarm-history` report what happened. Nobody is told. Do not record them as a notification control in a compliance document.
+
 ## Alarm drill
 
 The module carries three alarms: `oxide-relayer-sdn-screener-down-<env>`, `oxide-relayer-sipa-blocked-<env>` and `oxide-relayer-sipa-unscreenable-<env>`. Run this drill after an apply that adds or changes them.

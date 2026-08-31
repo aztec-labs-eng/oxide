@@ -12,6 +12,12 @@ CloudFront sits in front because HTTP APIs cannot associate a WAF Web ACL direct
 
 The rate-limiter-outage alarm exists because failing closed makes a routine cache blip and a persistent misconfiguration (stale AUTH token, wrong endpoint) look identical from outside: in both, every resolve 503s.
 
+## Interim state: the alarms notify nobody
+
+The alarms publish to `oxide-resolver-budget-<env>`, and that topic has no subscriber: `budget_alert_email` is empty in every deployment env. CloudWatch runs the alarm action and the topic accepts the message, but the message reaches no operator.
+
+Until a subscriber exists, the three alarms in this module are detection and alarm history, not a notification control. They evaluate, they change state, and `aws cloudwatch describe-alarms` and `aws cloudwatch describe-alarm-history` report what happened. Nobody is told. Do not record them as a notification control in a compliance document.
+
 ## Alarm drill
 
 The module carries three alarms: `oxide-<name>-rate-limiter-unavailable`, and the two resolver watcher sanctions-screening alarms `oxide-resolver-watcher-sdn-screener-down-<env>` and `oxide-resolver-watcher-sipa-blocked-<env>`. This drill covers the two sanctions-screening alarms. Run it after an apply that adds or changes them.
