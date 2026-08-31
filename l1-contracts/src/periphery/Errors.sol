@@ -21,15 +21,13 @@ library Errors {
   // ── OxideAccountFactory ──
   error OxideAccountFactory__InvalidBootstrapOwner();
 
-  // ── Pool ──
-  error Pool__InvalidToken();
-  error Pool__PortalAlreadyRegisteredForToken();
-  error Pool__NoPortalForToken(address token);
-  error Pool__DepositBelowFee(uint256 amount, uint256 fee);
-  error Pool__CallerNotSIPA(address caller);
-  error Pool__MissingAccountRegistry();
-  error Pool__MissingSubsidyManager();
-  error Pool__MissingDepositFeeStore();
+  // ── DepositGateway ──
+  error DepositGateway__NoPortalForToken(address token);
+  error DepositGateway__DepositBelowFee(uint256 amount, uint256 fee);
+  error DepositGateway__CallerNotSIPA(address caller);
+  error DepositGateway__MissingAccountRegistry();
+  error DepositGateway__MissingSubsidyManager();
+  error DepositGateway__MissingDepositFeeStore();
 
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
@@ -91,7 +89,7 @@ library Errors {
   error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
-  error DepositSubsidyManager__UnauthorizedPool();
+  error DepositSubsidyManager__UnauthorizedGateway();
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();

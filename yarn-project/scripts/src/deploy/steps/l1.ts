@@ -61,7 +61,7 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
-  pool: string;
+  depositGateway: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -69,7 +69,7 @@ interface DeployManifest {
   unprocessedDeposit: string;
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
-  /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
+  /** The submitter prover nodes target so a proof captures first-prover status in the Portal. */
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
   fpcFunder: string;
@@ -265,7 +265,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
 
     await state.setPortal(manifest.portal);
-    await state.setPool(manifest.pool);
+    await state.setDepositGateway(manifest.depositGateway);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
@@ -335,7 +335,7 @@ function readManifest(): DeployManifest {
   }
   for (const field of [
     'portal',
-    'pool',
+    'depositGateway',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
@@ -375,7 +375,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
-    pool,
+    depositGateway,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -387,7 +387,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
-    state.getPool(),
+    state.getDepositGateway(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
@@ -408,7 +408,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   verifyContracts(forgeEnv, chainId, {
     portal,
-    pool,
+    depositGateway,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -423,7 +423,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
   const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['pool', 'src/periphery/Pool.sol:Pool'],
+    ['depositGateway', 'src/periphery/DepositGateway.sol:DepositGateway'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],

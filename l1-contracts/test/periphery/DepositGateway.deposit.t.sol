@@ -36,7 +36,7 @@ contract FundedSubsidyManager is IDepositSubsidyManager {
   }
 }
 
-/// @dev The canonical store's fee is a nonzero constant; the Pool's zero-fee branch stays reachable through
+/// @dev The canonical store's fee is a nonzero constant; the DepositGateway zero-fee branch stays reachable through
 ///      third-party stores like this one.
 contract ZeroFeeStore is IDepositFeeStore {
   function depositFee(IERC20) external pure returns (uint256) {
@@ -61,11 +61,11 @@ contract FactoryDeployedNonSIPA {
   }
 }
 
-/// @notice Pool's deposit entrypoint: admits only SIPAs the SIPAFactory deployed, deducts the flat fee,
-///         forwards the remainder into the registered Portal, and pays the relayer the sender-funded fee plus a
-///         subsidy-manager-decided top-up — the Pool keeps nothing. Exercises the real `OxidePortal.deposit`
+/// @notice DepositGateway admits only SIPAs the SIPAFactory deployed, deducts the flat fee,
+///         forwards the remainder into the Portal, and pays the relayer the sender-funded fee plus a
+///         subsidy-manager-decided top-up — the gateway keeps nothing. Exercises the real `OxidePortal.deposit`
 ///         rail end to end.
-contract PoolDepositTest is OxidePortalBase {
+contract DepositGatewayDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
@@ -93,13 +93,13 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
-    // No fee and the unconfigured manager grants no subsidy: relayer unpaid, Pool keeps nothing.
-    assertEq(underlying.balanceOf(address(pool)), 0);
+    // No fee and the unconfigured manager grants no subsidy: relayer unpaid, DepositGateway keeps nothing.
+    assertEq(underlying.balanceOf(address(gateway)), 0);
     assertEq(underlying.balanceOf(relayer), 0);
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
-  function test_feePaidEntirelyToRelayerPoolKeepsNothing() external {
+  function test_feePaidEntirelyToRelayerGatewayKeepsNothing() external {
     DepositSIPA sipa = _sipa(address(feeStore));
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -107,9 +107,22 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    // The whole fee ships to the relayer; the Pool skims nothing.
+    // The whole fee ships to the relayer; the DepositGateway skims nothing.
     assertEq(underlying.balanceOf(relayer), fee);
-    assertEq(underlying.balanceOf(address(pool)), 0);
+    assertEq(underlying.balanceOf(address(gateway)), 0);
+  }
+
+  function test_donationDoesNotIncreaseDepositCredit() external {
+    DepositSIPA sipa = _sipa(address(feeStore));
+    uint256 donation = 7 ether;
+    underlying.mint(address(gateway), donation);
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
+    assertEq(underlying.balanceOf(address(gateway)), donation);
   }
 
   function test_subsidyManagerTopsUpRelayer() external {
@@ -123,7 +136,7 @@ contract PoolDepositTest is OxidePortalBase {
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee + 3 ether);
-    assertEq(underlying.balanceOf(address(pool)), 0);
+    assertEq(underlying.balanceOf(address(gateway)), 0);
     assertEq(underlying.balanceOf(address(funded)), 0);
   }
 
@@ -134,7 +147,7 @@ contract PoolDepositTest is OxidePortalBase {
     // CHEAPEST_SIPA_SWEEP_GAS * 1e12; +approximateMinProfit − fee cancels at equal values.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), address(pool), aggregator);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(gateway), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
     uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
@@ -146,14 +159,14 @@ contract PoolDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee + subsidy);
     assertEq(underlying.balanceOf(address(sm)), 0);
-    assertEq(underlying.balanceOf(address(pool)), 0);
+    assertEq(underlying.balanceOf(address(gateway)), 0);
   }
 
   function test_revertsWithoutSubsidyManager() external {
     DepositSIPA sipa = _sipa(address(feeStore));
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(Errors.Pool__MissingSubsidyManager.selector);
+    vm.expectRevert(Errors.DepositGateway__MissingSubsidyManager.selector);
     sipa.sweep(address(underlying), relayer, address(0), _depositIntent(), "");
   }
 
@@ -161,7 +174,7 @@ contract PoolDepositTest is OxidePortalBase {
     DepositSIPA sipa = _sipa(address(feeStore));
     underlying.mint(address(sipa), fee - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee - 1, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__DepositBelowFee.selector, fee - 1, fee));
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
   }
 
@@ -169,7 +182,7 @@ contract PoolDepositTest is OxidePortalBase {
     DepositSIPA sipa = _sipa(address(feeStore));
     underlying.mint(address(sipa), fee);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, fee, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__DepositBelowFee.selector, fee, fee));
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
   }
 
@@ -177,7 +190,7 @@ contract PoolDepositTest is OxidePortalBase {
     DepositSIPA sipa = _sipa(address(0));
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(Errors.Pool__MissingDepositFeeStore.selector);
+    vm.expectRevert(Errors.DepositGateway__MissingDepositFeeStore.selector);
     sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
   }
 
@@ -186,7 +199,7 @@ contract PoolDepositTest is OxidePortalBase {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(address(sipa), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__NoPortalForToken.selector, address(other)));
     sipa.sweep(address(other), relayer, address(depositSubsidyManager), _depositIntent(), "");
   }
 
@@ -194,10 +207,10 @@ contract PoolDepositTest is OxidePortalBase {
 
   function test_revertsForCallerThatIsNotASIPA() external {
     underlying.mint(address(this), DEPOSIT_AMOUNT);
-    underlying.approve(address(pool), type(uint256).max);
+    underlying.approve(address(gateway), type(uint256).max);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
-    pool.relayedDeposit(
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__CallerNotSIPA.selector, address(this)));
+    gateway.relayedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
     );
   }
@@ -210,7 +223,7 @@ contract PoolDepositTest is OxidePortalBase {
         intentHash: keccak256(_depositIntent()),
         recoveryAddress: makeAddr("recovery"),
         rollupVersion: ROLLUP_VERSION,
-        depositPool: IDepositPool(address(pool)),
+        depositPool: IDepositPool(address(gateway)),
         depositFeeStore: address(feeStore),
         resweepable: true
       })
@@ -221,7 +234,7 @@ contract PoolDepositTest is OxidePortalBase {
     underlying.mint(address(impostor), DEPOSIT_AMOUNT);
 
     assertEq(address(impostor).code, address(_sipa(address(feeStore))).code, "clone code must be identical");
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(impostor)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__CallerNotSIPA.selector, address(impostor)));
     impostor.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
   }
 
@@ -229,10 +242,10 @@ contract PoolDepositTest is OxidePortalBase {
     address eoa = makeAddr("eoa");
     underlying.mint(eoa, DEPOSIT_AMOUNT);
     vm.startPrank(eoa);
-    underlying.approve(address(pool), type(uint256).max);
+    underlying.approve(address(gateway), type(uint256).max);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
-    pool.relayedDeposit(
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__CallerNotSIPA.selector, eoa));
+    gateway.relayedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
     );
     vm.stopPrank();
@@ -247,10 +260,10 @@ contract PoolDepositTest is OxidePortalBase {
     vm.etch(caller, code);
     underlying.mint(caller, DEPOSIT_AMOUNT);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, caller));
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__CallerNotSIPA.selector, caller));
     FactoryDeployedNonSIPA(caller)
       .deposit(
-        IDepositPool(address(pool)),
+        IDepositPool(address(gateway)),
         IERC20(address(underlying)),
         relayer,
         DEPOSIT_AMOUNT,
@@ -261,7 +274,7 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {
-    assertEq(pool.rollupVersion(), ROLLUP_VERSION);
+    assertEq(gateway.rollupVersion(), ROLLUP_VERSION);
   }
 
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
@@ -278,7 +291,7 @@ contract PoolDepositTest is OxidePortalBase {
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(gateway),
         _feeStore,
         true
       )
