@@ -700,8 +700,9 @@ module "relayer_host" {
 
   vpc_id = data.aws_vpc.default.id
 
-  # This topic takes every environment alarm, not just resolver ones, and keeps the name it was created
-  # with. It is the only topic here whose policy grants cloudwatch.amazonaws.com publish rights.
+  # This topic takes every resolver and relayer alarm, not just resolver ones, and keeps the name it was
+  # created with. It is the only topic in this file whose policy grants cloudwatch.amazonaws.com publish
+  # rights; the fleet alarms use their own topic.
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
 
   root_volume_kms_key_id = module.app_kms.arn

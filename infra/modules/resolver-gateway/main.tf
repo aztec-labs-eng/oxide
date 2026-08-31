@@ -177,7 +177,7 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
 # because they bind to the dimension sets and the WHERE filter that the resolver dashboard already defines.
 resource "aws_cloudwatch_metric_alarm" "resolver_watcher_sdn_screener_down" {
   alarm_name        = "oxide-resolver-watcher-sdn-screener-down-${var.deployment_env_name}"
-  alarm_description = "No SDN list age arrives for the resolver watcher. Either every watcher is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops the watcher by design, and so does any other fatal fault. If every watcher is down, no SIPA is screened. First, look at the collector heartbeat on the resolver dashboard: a flat line means the metrics pipeline is down, not the watcher. Then read the ${local.watcher_log_group} log group and restart the unit."
+  alarm_description = "No SDN list age arrives for the resolver watcher. Either every watcher is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops the watcher by design, and so does any other fatal fault. If every watcher is down, no SIPA is screened. First, look at the collector heartbeat on the resolver dashboard: a flat line means the metrics pipeline is down, not the watcher. Then read the ${local.watcher_log_group} log group and restart the unit. If the heartbeat is healthy and the watcher is running, check the host clock: the age is a clock subtraction, so a backward adjustment drives it below zero and also fires this alarm."
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0
