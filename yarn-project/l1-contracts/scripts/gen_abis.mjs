@@ -79,6 +79,8 @@ const TARGETS = {
   RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
   // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
   NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },
+  // The permissionless one-transaction registration helper: pull the tokens, deploy the registration SIPA, sweep.
+  RegistrationRouter: { root: FOUNDRY_OUT, rel: 'RegistrationRouter.sol/RegistrationRouter.json' },
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },

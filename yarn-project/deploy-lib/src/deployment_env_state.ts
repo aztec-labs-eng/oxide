@@ -40,6 +40,9 @@ export interface DeploymentEnvContracts {
   /** The name portal the RegistrationController notifies through. Optional: deployment envs deployed before it
    *  existed won't have it until re-deployed. */
   namePortal?: string;
+  /** The permissionless one-transaction registration helper (pull tokens, deploy the registration SIPA, sweep).
+   *  Optional: `ops:register-name` deploys and records one on an env that predates it. */
+  registrationRouter?: string;
   paymaster: string;
   accountFactory: string;
   entryPoint: string;
@@ -369,6 +372,7 @@ export class DeploymentEnvState {
       sipaResolver,
       registrationController,
       namePortal,
+      registrationRouter,
       pairingLib,
       hashToG1Lib,
       poseidon2Lib,
@@ -382,6 +386,7 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('sipa-resolver')),
       this.getOptional(this.sharedParam('registration-terms')),
       this.getOptional(this.sharedParam('name-portal')),
+      this.getOptional(this.sharedParam('registration-router')),
       this.getOptional(this.sharedParam('pairing-lib')),
       this.getOptional(this.sharedParam('hash-to-g1-lib')),
       this.getOptional(this.sharedParam('poseidon2-lib')),
@@ -409,6 +414,7 @@ export class DeploymentEnvState {
       sipaResolver,
       registrationController,
       namePortal,
+      registrationRouter,
       pairingLib,
       hashToG1Lib,
       poseidon2Lib,
@@ -434,6 +440,14 @@ export class DeploymentEnvState {
     if (c.namePortal) {
       await this.put(this.sharedParam('name-portal'), c.namePortal);
     }
+    if (c.registrationRouter) {
+      await this.put(this.sharedParam('registration-router'), c.registrationRouter);
+    }
+  }
+
+  /** Record the registration router alone — the ops backfill on an env whose 01-contracts predates it. */
+  async writeRegistrationRouter(registrationRouter: string): Promise<void> {
+    await this.put(this.sharedParam('registration-router'), registrationRouter);
   }
 
   async hasContracts(): Promise<boolean> {
