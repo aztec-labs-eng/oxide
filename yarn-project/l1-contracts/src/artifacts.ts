@@ -75,3 +75,10 @@ export {
 } from './abis/ResolverVerifier.js';
 export { ZKTranscriptLibAbi, ZKTranscriptLibBytecode } from './abis/ZKTranscriptLib.js';
 export { ResolverRelationsLibAbi, ResolverRelationsLibBytecode } from './abis/ResolverRelationsLib.js';
+
+// The SIPA v2 resolution module, its deposit-intent implementation, and the three linked libraries.
+export { ResolverV2Abi, ResolverV2Bytecode, ResolverV2LinkReferences } from './abis/ResolverV2.js';
+export { DepositSIPAV2Abi, DepositSIPAV2Bytecode } from './abis/DepositSIPAV2.js';
+export { PairingAbi, PairingBytecode } from './abis/Pairing.js';
+export { HashToG1Abi, HashToG1Bytecode } from './abis/HashToG1.js';
+export { Poseidon2Abi, Poseidon2Bytecode } from './abis/Poseidon2.js';

@@ -41,7 +41,6 @@ import {
   type Hex,
   type PublicClient,
   type WalletClient,
-  bytesToHex,
   createPublicClient,
   createTestClient,
   createWalletClient,
@@ -58,13 +57,15 @@ import { foundry } from 'viem/chains';
 
 import {
   ADDR_RESOLVER_ABI,
-  CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
   DOMAIN_OWNER_PRIVATE_KEY,
   NAME,
   NAME_HASH,
+  RESOLVER_BN254_KEY,
+  RESOLVER_NONCE_MASTER_KEY,
   ROLLUP_VERSION,
   USER_PRIVATE_KEY,
+  deployAndInstallResolverV2,
   deployResolverStack,
   registerResolverOperatorAndUser,
 } from './test_utils/name_resolution.js';
@@ -94,6 +95,7 @@ describe('resolver service e2e', () => {
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let portalAddress: Address;
+  let resolverV2Address: Address;
   let depositToken: Address;
   let operationExecutor: Address;
   let service: ResolverService;
@@ -153,6 +155,15 @@ describe('resolver service e2e', () => {
         domainOwner,
       }));
 
+    // The service resolves with the v2 module (sipa_v2.md section 6.12), so it must be installed before the service
+    // boots: the broadcaster pins the module's deposit-intent implementation at create.
+    resolverV2Address = await deployAndInstallResolverV2({
+      deployerWallet,
+      publicClient,
+      nameRegistryAddress,
+      sipaFactoryAddress,
+    });
+
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
       'Oxide Test',
@@ -181,7 +192,8 @@ describe('resolver service e2e', () => {
 
     // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
-    process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
+    process.env.OXIDE_RESOLVER_BN254_KEY = RESOLVER_BN254_KEY;
+    process.env.OXIDE_RESOLVER_NONCE_MASTER_KEY = RESOLVER_NONCE_MASTER_KEY;
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
     process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
     process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
@@ -229,7 +241,7 @@ describe('resolver service e2e', () => {
   const resolveSipa = async (): Promise<Address> => {
     const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
     const result = await publicClient.readContract({
-      address: sipaResolverAddress,
+      address: resolverV2Address,
       abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
       functionName: 'resolve',
       args: [NAME, resolveData],

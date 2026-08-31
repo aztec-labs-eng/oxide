@@ -30,11 +30,14 @@ function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
   };
 }
 
+/** One durable `(node, day)` counter row (section 6.5): the next counter to hand out, under a pinned day key. */
+type NonceCounterRow = { nextCounter: number; dayKeyId: string };
+
 /** LMDB-backed {@link ResolverStore}: single-process state for dev/e2e and the `all` mode. */
 export class LmdbResolverStore implements ResolverStore {
   private constructor(
     private readonly store: AztecLMDBStoreV2,
-    private readonly nonces: AztecAsyncMap<string, number>,
+    private readonly nonceCounters: AztecAsyncMap<string, NonceCounterRow>,
     private readonly resolutions: AztecAsyncMap<string, StoredResolutionRecord>,
     private readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
     private readonly watcherHeartbeat: AztecAsyncSingleton<number>,
@@ -44,7 +47,7 @@ export class LmdbResolverStore implements ResolverStore {
   static #wrap(store: AztecLMDBStoreV2): LmdbResolverStore {
     return new LmdbResolverStore(
       store,
-      store.openMap('nonces'),
+      store.openMap('nonce_counters'),
       store.openMap('resolutions'),
       store.openSingleton('last_scanned_block'),
       store.openSingleton('watcher_heartbeat'),
@@ -61,18 +64,25 @@ export class LmdbResolverStore implements ResolverStore {
     return LmdbResolverStore.#wrap(await openTmpStore('resolver-service', true));
   }
 
-  nextNonce(userIdentifier: Hex, day: number): Promise<number> {
-    const key = `${userIdentifier}:${day}`;
+  allocateNonceCounter(node: Hex, day: number, dayKeyId: Hex): Promise<number> {
+    const key = `${node}:${day}`;
     // The read-modify-write runs in one store transaction so concurrent gateway requests for the same key can't be
-    // handed the same nonce — duplicates would derive the same SIPA, colliding two resolutions on one SIPA
+    // handed the same counter — duplicates would derive the same SIPA, colliding two resolutions on one SIPA
     // and breaking unlinkability.
     return this.store.transactionAsync(async () => {
-      const current = (await this.nonces.getAsync(key)) ?? 0;
-      if (current >= MAX_NONCE) {
+      const row = (await this.nonceCounters.getAsync(key)) ?? { nextCounter: 0, dayKeyId };
+      if (row.dayKeyId !== dayKeyId) {
+        // Fail closed: handing out a counter under a different day key would repeat already-issued nonces.
+        throw new Error(`nonce day key mismatch for ${key}`);
+      }
+      if (row.nextCounter === MAX_NONCE) {
         throw new Error(`nonce space exhausted for ${key}`);
       }
-      await this.nonces.set(key, current + 1);
-      return current;
+      if (row.nextCounter > MAX_NONCE || row.nextCounter < 0 || !Number.isInteger(row.nextCounter)) {
+        throw new Error(`nonce counter state corrupt for ${key}: ${row.nextCounter}`);
+      }
+      await this.nonceCounters.set(key, { nextCounter: row.nextCounter + 1, dayKeyId });
+      return row.nextCounter;
     });
   }
 
@@ -203,9 +213,9 @@ export class LmdbResolverStore implements ResolverStore {
   async pruneNonces(currentDay: number): Promise<number> {
     const threshold = currentDay - EXPIRATION_TIME_DAYS;
     let dropped = 0;
-    for await (const key of this.nonces.keysAsync()) {
+    for await (const key of this.nonceCounters.keysAsync()) {
       if (Number(key.slice(key.lastIndexOf(':') + 1)) < threshold) {
-        await this.nonces.delete(key);
+        await this.nonceCounters.delete(key);
         dropped++;
       }
     }

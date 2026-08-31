@@ -145,7 +145,7 @@ export class ResolverService {
   }
 }
 
-/** The deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
+/** The v2 deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
  *  so the cache can never go stale against it. A portal with none blessed yet has no address a sweep can reach, so
  *  this refuses rather than broadcasting against the zero address. */
 const depositImplementations = new Map<string, EthAddress>();
@@ -161,10 +161,10 @@ async function depositImplementation(
     return cached;
   }
   const implementation = EthAddress.fromString(
-    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.Deposit),
+    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.DepositV2),
   );
   if (implementation.isZero()) {
-    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for portal ${portalKey}`);
+    throw new Error(`SIPAFactory ${sipaFactory} has no v2 deposit implementation blessed for portal ${portalKey}`);
   }
   depositImplementations.set(key, implementation);
   return implementation;

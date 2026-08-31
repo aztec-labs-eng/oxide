@@ -15,6 +15,7 @@ import {
   setResolverOperator,
   setUserRecord,
   updateRegistrationController,
+  updateResolver,
 } from '@oxide/l1-contracts';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -63,6 +64,11 @@ export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ff
 /** The user's BN254 G2 key B2 = [b]g2 and the operator's pair (A1, A2) = ([a]g1, [a]g2), from fixed test scalars. */
 const USER_BN254_SCALAR = 7n;
 const RESOLVER_BN254_SCALAR = 42n;
+
+/** The operator scalar `a` as the 32-byte env value the v2 resolver service loads. */
+export const RESOLVER_BN254_KEY = `0x${RESOLVER_BN254_SCALAR.toString(16).padStart(64, '0')}` as Hex;
+/** A fixed `K_nonce_master` for the v2 resolver service under test. */
+export const RESOLVER_NONCE_MASTER_KEY = `0x${'33'.repeat(32)}` as Hex;
 
 function toG2Arg(point: typeof bn254.G2.ProjectivePoint.BASE): G2PointArg {
   const affine = point.toAffine();
@@ -130,6 +136,23 @@ export async function deployResolverStack(params: {
     sipaResolverAddress: sipaResolver,
     depositSIPAImplementation,
   };
+}
+
+/** Deploys the SIPA v2 resolution stack and makes it the name registry's resolver module. */
+export async function deployAndInstallResolverV2(params: {
+  deployerWallet: WalletClient;
+  publicClient: PublicClient;
+  nameRegistryAddress: Address;
+  sipaFactoryAddress: Address;
+}): Promise<Address> {
+  const { resolverV2 } = await deployResolverV2Stack(
+    params.deployerWallet,
+    params.publicClient,
+    params.nameRegistryAddress,
+    params.sipaFactoryAddress,
+  );
+  await updateResolver(params.deployerWallet, params.publicClient, params.nameRegistryAddress, resolverV2);
+  return resolverV2;
 }
 
 /**

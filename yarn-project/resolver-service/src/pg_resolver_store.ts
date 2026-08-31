@@ -21,7 +21,7 @@ export type PgResolverStoreOptions = {
 type ResolutionRow = {
   sipa: string;
   recipient_commitment: string;
-  shared_secret_salt: string;
+  commitment_scalar: string;
   recovery_commitment: string;
   recipient_l2_address: string;
   rollup_version: string;
@@ -35,7 +35,7 @@ type ResolutionRow = {
 function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
   return {
     recipientCommitment: row.recipient_commitment as Hex,
-    sharedSecretSalt: row.shared_secret_salt as Hex,
+    commitmentScalar: row.commitment_scalar as Hex,
     recoveryCommitment: row.recovery_commitment as Hex,
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
@@ -116,16 +116,17 @@ export class PgResolverStore implements ResolverStore {
 
   async #migrate(connection: pg.PoolClient): Promise<void> {
     await connection.query(`
-      CREATE TABLE IF NOT EXISTS ${this.#table('nonces')} (
-        user_address TEXT NOT NULL,
+      CREATE TABLE IF NOT EXISTS ${this.#table('nonce_counters')} (
+        node TEXT NOT NULL,
         day INTEGER NOT NULL,
-        n INTEGER NOT NULL,
-        PRIMARY KEY (user_address, day)
+        next_counter INTEGER NOT NULL,
+        day_key_id TEXT NOT NULL,
+        PRIMARY KEY (node, day)
       );
       CREATE TABLE IF NOT EXISTS ${this.#table('resolutions')} (
         sipa TEXT PRIMARY KEY,
         recipient_commitment TEXT NOT NULL,
-        shared_secret_salt TEXT NOT NULL,
+        commitment_scalar TEXT NOT NULL,
         recovery_commitment TEXT NOT NULL,
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
@@ -165,33 +166,55 @@ export class PgResolverStore implements ResolverStore {
     `);
   }
 
-  async nextNonce(userIdentifier: Hex, day: number): Promise<number> {
-    // Single-statement upsert-increment so concurrent gateway instances can't be handed the same nonce — duplicates
+  async allocateNonceCounter(node: Hex, day: number, dayKeyId: Hex): Promise<number> {
+    // Single-statement upsert-increment so concurrent gateway instances can't be handed the same counter — duplicates
     // would derive the same SIPA, colliding two resolutions on one SIPA and breaking unlinkability. The WHERE filters
-    // out an exhausted counter, surfacing as zero rows.
-    const res = await this.pool.query<{ nonce: number }>({
+    // out an exhausted counter and a day-key mismatch, both surfacing as zero rows and classified fail-closed below.
+    const res = await this.pool.query<{ counter: number }>({
       text: `
-        INSERT INTO ${this.#table('nonces')} (user_address, day, n) VALUES ($1, $2, 1)
-        ON CONFLICT (user_address, day) DO UPDATE SET n = nonces.n + 1 WHERE nonces.n < $3
-        RETURNING n - 1 AS nonce
+        INSERT INTO ${this.#table('nonce_counters')} (node, day, next_counter, day_key_id) VALUES ($1, $2, 1, $3)
+        ON CONFLICT (node, day) DO UPDATE SET next_counter = nonce_counters.next_counter + 1
+          WHERE nonce_counters.day_key_id = $3 AND nonce_counters.next_counter < $4
+        RETURNING next_counter - 1 AS counter
       `,
-      values: [userIdentifier, day, MAX_NONCE],
+      values: [node, day, dayKeyId, MAX_NONCE],
     });
     if (res.rowCount === 0) {
-      throw new Error(`nonce space exhausted for ${userIdentifier}:${day}`);
+      throw await this.#classifyFailedAllocation(node, day, dayKeyId);
     }
-    return res.rows[0].nonce;
+    return res.rows[0].counter;
+  }
+
+  /** The row exists, its day key never changes and its counter only grows, so a later read classifies safely. */
+  async #classifyFailedAllocation(node: Hex, day: number, dayKeyId: Hex): Promise<Error> {
+    const key = `${node}:${day}`;
+    const res = await this.pool.query<{ next_counter: number; day_key_id: string }>({
+      text: `SELECT next_counter, day_key_id FROM ${this.#table('nonce_counters')} WHERE node = $1 AND day = $2`,
+      values: [node, day],
+    });
+    const row = res.rows[0];
+    if (!row) {
+      return new Error(`nonce counter row missing after failed allocation for ${key}`);
+    }
+    if (row.day_key_id !== dayKeyId) {
+      // Fail closed: handing out a counter under a different day key would repeat already-issued nonces.
+      return new Error(`nonce day key mismatch for ${key}`);
+    }
+    if (row.next_counter === MAX_NONCE) {
+      return new Error(`nonce space exhausted for ${key}`);
+    }
+    return new Error(`nonce counter state corrupt for ${key}: ${row.next_counter}`);
   }
 
   async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
     await this.pool.query({
       text: `
-        INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
+        INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, commitment_scalar, recovery_commitment, recipient_l2_address,
           rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
-          shared_secret_salt = EXCLUDED.shared_secret_salt,
+          commitment_scalar = EXCLUDED.commitment_scalar,
           recovery_commitment = EXCLUDED.recovery_commitment,
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
@@ -204,7 +227,7 @@ export class PgResolverStore implements ResolverStore {
       values: [
         record.sipa.toString(),
         record.recipientCommitment,
-        record.sharedSecretSalt,
+        record.commitmentScalar,
         record.recoveryCommitment,
         record.recipientL2Address,
         record.rollupVersion.toString(),
@@ -364,7 +387,7 @@ export class PgResolverStore implements ResolverStore {
 
   async pruneNonces(currentDay: number): Promise<number> {
     const res = await this.pool.query({
-      text: `DELETE FROM ${this.#table('nonces')} WHERE day < $1`,
+      text: `DELETE FROM ${this.#table('nonce_counters')} WHERE day < $1`,
       values: [currentDay - EXPIRATION_TIME_DAYS],
     });
     return res.rowCount ?? 0;

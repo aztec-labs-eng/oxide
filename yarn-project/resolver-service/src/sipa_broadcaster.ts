@@ -14,7 +14,7 @@ import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   depositPayoutTokenFor,
-  encodeDepositIntentData,
+  encodeDepositIntentV2Data,
   isContractDeployed,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -113,14 +113,14 @@ export class SipaBroadcaster {
 
   /**
    * The calls that make up the broadcast: one sweep operation per funded token, the first of them carried by
-   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A deposit's intent is
-   * the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
+   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A v2 deposit's intent is
+   * `(recipientCommitment, day, nonce)`, with no proofs; the SIPA address commits to its keccak.
    */
   async #buildInteractions(record: ResolutionRecord, tokens: EthAddress[]): Promise<ContractFunctionInteraction[]> {
     if (tokens.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
     }
-    const intentData = encodeDepositIntentData(record.recipientCommitment);
+    const intentData = encodeDepositIntentV2Data(record.recipientCommitment, record.day, record.nonce);
     const [implementation, deployed, chainId, depositSubsidy] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.portal),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
@@ -160,7 +160,7 @@ export class SipaBroadcaster {
     const broadcaster = BroadcasterContract.at(this.config.broadcasterAddress, this.wallet!);
     const note = {
       recipient: AztecAddress.fromStringUnsafe(record.recipientL2Address),
-      sharedSecretSalt: Fr.fromString(record.sharedSecretSalt),
+      sharedSecretSalt: Fr.fromString(record.commitmentScalar),
       // CCIP resolutions always produce resweepable SIPAs.
       resweepable: true,
       intentHash: keccak256(intentData),

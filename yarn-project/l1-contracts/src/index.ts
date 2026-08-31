@@ -127,12 +127,13 @@ export {
   deployNamePortal,
   deploySIPAFactory,
   deploySIPAResolver,
+  deployResolverV2Stack,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
+export type { LinkLibraries, LinkReferences, ResolverV2Deployment, SIPAImplementations } from './deploy/index.js';
 export {
   addBeneficiary,
   readIsBeneficiary,
@@ -185,6 +186,7 @@ export {
   readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
+export { readDepositSIPAV2Implementation } from './resolver_v2.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,

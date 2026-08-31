@@ -19,7 +19,8 @@ export enum SIPAState {
 /** Everything the watcher and broadcaster need to act on a single resolution, keyed by its SIPA. */
 export type ResolutionRecord = {
   recipientCommitment: Hex;
-  sharedSecretSalt: Hex;
+  /** The BN254 scalar behind `recipientCommitment` (section 6.6); the broadcast reveals it to the recipient. */
+  commitmentScalar: Hex;
   recoveryCommitment: Hex;
   recipientL2Address: Hex;
   rollupVersion: bigint;
@@ -49,8 +50,12 @@ export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: numb
  * the gateway fleet and the watcher) — see {@link LmdbResolverStore} / {@link PgResolverStore}.
  */
 export interface ResolverStore {
-  /** Allocates the next nonce for `(userIdentifier, day)`, starting at 0. */
-  nextNonce(userIdentifier: Hex, day: number): Promise<number>;
+  /**
+   * Allocates the next counter for `(node, day)`, starting at 0 (sipa_v2.md section 6.5). The row pins `dayKeyId` on
+   * creation and rejects an allocation under a different id, so a rotated `K_nonce_master` cannot reuse a day's
+   * already-issued counters. A committed counter stays consumed if the resolution later fails.
+   */
+  allocateNonceCounter(node: Hex, day: number, dayKeyId: Hex): Promise<number>;
 
   /** Inserts a record as UNFUNDED — the lifecycle entry point; state then advances only via the flips/revert. */
   putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void>;

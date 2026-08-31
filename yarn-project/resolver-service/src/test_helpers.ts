@@ -7,7 +7,7 @@ import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver
 export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {}): ResolutionRecord {
   return {
     recipientCommitment: '0x',
-    sharedSecretSalt: '0x',
+    commitmentScalar: '0x',
     recoveryCommitment: '0x',
     recipientL2Address: '0x',
     rollupVersion: 1n,
