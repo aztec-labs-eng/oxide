@@ -58,6 +58,9 @@ library Errors {
   error AccountMetadataRegistry__UserRecordNotFound(address user);
   error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator);
   error AccountMetadataRegistry__InvalidPublicKey();
+  error AccountMetadataRegistry__InvalidBn254Key();
+  error AccountMetadataRegistry__Bn254KeyMismatch();
+  error AccountMetadataRegistry__InvalidL2Address();
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
   error AccountMetadataRegistry__EmptyOxidePortal();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();

@@ -6,6 +6,7 @@ import { AccountMetadataRegistryAbi, NameRegistryAbi, deploySIPAImplementations 
 import type { Address, PublicClient } from 'viem';
 
 import { waitForL1 } from './l1.js';
+import { RESOLVER_OPERATOR_BN254_G1, RESOLVER_OPERATOR_BN254_G2 } from './name_resolution.js';
 
 // The registry only accepts on-curve public keys. Callers of this module never resolve a name, so the operator
 // entry just needs some valid point: the secp256k1 generator.
@@ -58,6 +59,9 @@ export async function deployDepositPeriphery(
       args: [
         {
           publicKey: SECP256K1_G,
+          // Callers of this module never resolve a name; the registry only needs a valid BN254 pair.
+          bn254KeyG1: RESOLVER_OPERATOR_BN254_G1,
+          bn254KeyG2: RESOLVER_OPERATOR_BN254_G2,
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
           oxidePortal: args.portal.toString() as Address,

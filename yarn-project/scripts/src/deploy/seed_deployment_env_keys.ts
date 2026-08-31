@@ -9,6 +9,9 @@ import {
   PutSecretValueCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
+import { bytesToNumberBE, numberToBytesBE, randomBytes } from '@noble/curves/abstract/utils';
+import { bn254_Fr as bn254Fr } from '@noble/curves/bn254';
+import { toHex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
@@ -43,6 +46,19 @@ const ECDSA_KEY_SLOTS = [
   'tee-registrar-key',
 ] as const;
 
+/** BN254 scalar keys (not EOAs): the operator's key `a` behind the registry pair (A1, A2). */
+const BN254_KEY_SLOTS = ['resolver-bn254-key'] as const;
+
+/** A uniform BN254 scalar in `[1, r - 1]` by rejection sampling; a 32-byte hex string. */
+function generateBn254Scalar(): string {
+  for (;;) {
+    const candidate = bytesToNumberBE(randomBytes(32));
+    if (candidate > 0n && candidate < bn254Fr.ORDER) {
+      return toHex(numberToBytesBE(candidate, 32));
+    }
+  }
+}
+
 export async function run(): Promise<void> {
   const deploymentEnv = parseDeploymentEnvFlag(process.argv);
   const secrets = new SecretsManagerClient({ region: REGION, credentials: cliCredentialProvider() });
@@ -52,6 +68,11 @@ export async function run(): Promise<void> {
     const wrote = await seedIfEmpty(secrets, `oxide/${deploymentEnv}/${slot}`, key);
     const addr = privateKeyToAccount(key).address;
     console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${deploymentEnv}/${slot}  (address ${addr})`);
+  }
+
+  for (const slot of BN254_KEY_SLOTS) {
+    const wrote = await seedIfEmpty(secrets, `oxide/${deploymentEnv}/${slot}`, generateBn254Scalar());
+    console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${deploymentEnv}/${slot}  (BN254 scalar)`);
   }
 
   console.log(

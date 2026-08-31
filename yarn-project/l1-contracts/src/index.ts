@@ -160,6 +160,7 @@ export {
   encodeSetUserRecord,
   encodeUpdateL2Address,
   encodeUpdatePublicKey,
+  encodeUpdateBn254Key,
   encodeUpdateUserResolverOperator,
   getUserRecord,
   hasUserRecord,
@@ -167,7 +168,13 @@ export {
   setUserRecord,
   setResolverOperator,
 } from './account_metadata_registry.js';
-export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
+export type {
+  G1PointArg,
+  G2PointArg,
+  K1PointArg,
+  UserRecordArg,
+  ResolverOperatorArg,
+} from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
   SipaIntent,

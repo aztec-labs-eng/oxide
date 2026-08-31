@@ -22,6 +22,11 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
   uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
 
+  uint256 internal constant BN254_G2_X_IM = 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2;
+  uint256 internal constant BN254_G2_X_RE = 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed;
+  uint256 internal constant BN254_G2_Y_IM = 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b;
+  uint256 internal constant BN254_G2_Y_RE = 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa;
+
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
@@ -120,6 +125,10 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return accountFactory.predictAccountAddress(vm.addr(_bootstrapKey));
   }
 
+  function _bn254KeyFixture() internal pure returns (AccountMetadataRegistry.G2Point memory) {
+    return AccountMetadataRegistry.G2Point(BN254_G2_X_IM, BN254_G2_X_RE, BN254_G2_Y_IM, BN254_G2_Y_RE);
+  }
+
   function _record(
     AccountMetadataRegistry.K1Point memory publicKey,
     bytes32 l2Address,
@@ -127,7 +136,11 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     uint256 rollupVersion
   ) internal pure returns (AccountMetadataRegistry.UserRecord memory) {
     return AccountMetadataRegistry.UserRecord({
-      l2Address: l2Address, rollupVersion: rollupVersion, publicKey: publicKey, resolverOperator: resolverOperator
+      l2Address: l2Address,
+      rollupVersion: rollupVersion,
+      publicKey: publicKey,
+      bn254Key: _bn254KeyFixture(),
+      resolverOperator: resolverOperator
     });
   }
 
