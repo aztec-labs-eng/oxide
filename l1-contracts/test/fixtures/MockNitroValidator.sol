@@ -2,10 +2,18 @@
 pragma solidity >=0.8.27;
 
 import {CborElement} from "@nitro-validator/CborDecode.sol";
+import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
 contract MockNitroValidator is INitroValidator {
+  /// @notice The cert manager a host pairs this validator with
+  ICertManager public certManager;
+
   Ptrs internal $ptrs;
+
+  function setCertManager(ICertManager _certManager) external {
+    certManager = _certManager;
+  }
 
   function setPtrs(Ptrs memory _ptrs) external {
     $ptrs = _ptrs;

@@ -233,13 +233,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     );
   }
 
-  /// @dev Builds the per-call `PortalContext` from the portal's storage + immutables. Split out
+  /// @dev Builds the per-call `RegistrationContext` from the portal's storage + immutables. Split out
   ///      so `registerTee`'s stack frame stays slim enough for solc.
-  function _portalContext() internal view returns (TEERegistrationLib.PortalContext memory) {
-    return TEERegistrationLib.PortalContext({
+  function _portalContext() internal view returns (TEERegistrationLib.RegistrationContext memory) {
+    return TEERegistrationLib.RegistrationContext({
       validator: TEE_NITRO_VALIDATOR,
       inbox: INBOX,
-      l2Portal: $l2Portal,
+      l2Recipient: $l2Portal,
       rollupVersion: ROLLUP_VERSION,
       constantSecretHash: OxideConstants.PORTAL_CONSTANT_SECRET_HASH,
       maxAttestationAge: TEE_ATTESTATION_MAX_AGE
