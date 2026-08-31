@@ -22,7 +22,7 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import { type GetContractReturnType } from 'viem';
+import type { GetContractReturnType } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';

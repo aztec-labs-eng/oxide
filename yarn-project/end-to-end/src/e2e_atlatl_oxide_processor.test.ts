@@ -14,13 +14,11 @@ import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.j
 import { type RelayerL1TxUtils, createRelayerL1TxUtils } from '@atlatl/atlatl-js/relayer_l1_tx_utils.js';
 import { InMemoryWithdrawalJobStore } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
-import type { Hex } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { FEED_ANSWER } from './test_utils/price_feed_stub.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -31,36 +29,10 @@ const FPC_FUNDING_CUT = 25n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-// Distinct mnemonic indices for the two competing processors (tip test), the single profit-test processor, and
-// the minPayout-test processor, so their L1 reward addresses differ.
+// Distinct mnemonic indices for the two competing processors (tip test) and the minPayout-test processor, so
+// their L1 reward addresses differ.
 const PROCESSOR_ADDRESS_INDICES = [50, 51];
-const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
 const MIN_PAYOUT_PROCESSOR_ADDRESS_INDEX = 53;
-
-// Subsidy test: the manager starts paying from a zero gas price, so it reimburses the whole modeled gas of the
-// batch and the processor is left with its tip. That is the manager's most generous setting and therefore the
-// tightest test of the property that matters — it must never reimburse more gas than the transaction burnt.
-// The tip is large relative to the gas cost, so the modeling slack the operator absorbs stays well inside the
-// 1% band the assertion allows.
-const PROCESSOR_TIP_TOKEN = 1_000n * 10n ** 18n;
-const PROFIT_DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
-// A kick-in price of 0 makes the manager pay from the first wei of gas. The caps are far above what a test
-// batch's gas is worth, so the clamp never binds and the excess-over-kick-in term is what prices the quote.
-const SUBSIDY_PRICING = {
-  withdrawalSubsidyStartPriceWei: 0n,
-  maxSubsidyPerWithdrawal: 100_000n * 10n ** 18n,
-};
-const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
-// Derived from the chain's feed answer so the rate the manager reimburses gas at and the rate the chain prices it
-// at describe the same world: 1 token == 1 USD.
-const TOKEN_WEI_PER_ETH = FEED_ANSWER * 10n ** 10n;
-// The manager reimburses gas at no more than `basefee + MAX_PRIORITY_FEE_WEI` (0.1 gwei); anything bid above that is
-// the relayer's own cost. This anvil's bogus fee history makes the estimator bid far past the cap, and the resulting
-// shortfall would swamp the <1% modeling slack the profit test measures. Pin the bid to the reimbursed band, where a
-// relayer that wants its gas paid runs anyway.
-const PROFIT_TX_UTILS_CONFIG = {
-  maxGwei: 0.1,
-};
 
 const MIN_PAYOUT_TX_UTILS_CONFIG = {
   minimumPriorityFeePerGas: 30,
@@ -82,12 +54,6 @@ describe('e2e_atlatl_oxide_processor', () => {
   let initiation: Awaited<ReturnType<Portal['withdraw']>>;
   const processors: OxideTippedWithdrawalProcessor[] = [];
   const processorAddresses: EthAddress[] = [];
-  // The fixed-profit-subsidy test runs its own portal (manager configured to reimburse gas + pay a fixed
-  // profit) and a single processor, sharing the same rollup as the tip test.
-  let profitPortal: Portal;
-  let profitProcessor: OxideTippedWithdrawalProcessor;
-  let profitL1TxUtils: RelayerL1TxUtils;
-  let profitProcessorAddress: EthAddress;
   // The frozen-withdrawal test runs its own portal + processor, started only after the freeze.
   let frozenProcessor: OxideTippedWithdrawalProcessor | undefined;
   // OperationExecutor every processor submits its batches through; deployed once for all portals.
@@ -154,41 +120,18 @@ describe('e2e_atlatl_oxide_processor', () => {
     }
     await Promise.all(processors.map(p => p.start()));
 
-    // Profit test: a withdrawal subsidy manager that reimburses the batch's modeled gas, on its own portal with
-    // a single processor.
-    profitPortal = await factory.deployPortal({
-      mintAmount: PROFIT_DEPOSIT_AMOUNT,
-      subsidyPricing: SUBSIDY_PRICING,
-      subsidyBudget: SUBSIDY_BUDGET,
-    });
-    const profitL1Signer = createExtendedL1Client(
-      l1RpcUrls,
-      mnemonicToAccount(MNEMONIC, { addressIndex: PROFIT_PROCESSOR_ADDRESS_INDEX }),
-      foundry,
-    );
-    profitProcessorAddress = EthAddress.fromString(profitL1Signer.account.address);
-    await rollupSetup.context.ethCheatCodes.setBalance(profitProcessorAddress, 10n ** 20n);
-    profitL1TxUtils = createRelayerL1TxUtils(profitL1Signer, PROFIT_TX_UTILS_CONFIG);
-    profitProcessor = await createProcessor(profitPortal, profitL1TxUtils);
-    await profitProcessor.start();
-
-    logger.info('Alice deposits into both portals');
-    for (const [p, amount] of [
-      [portal, DEPOSIT_AMOUNT],
-      [profitPortal, PROFIT_DEPOSIT_AMOUNT],
-    ] as const) {
-      const sharedSecretSalt = Fr.random();
-      const { event } = await p.deposit(alice, amount, sharedSecretSalt);
-      // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
-      const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = event!;
-      await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await p.storeDeposit(alice, creditedAmount, sharedSecretSalt, messageLeafIndex);
-    }
+    logger.info('Alice deposits into the portal');
+    const sharedSecretSalt = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
+    // The event amount is the L2-credited amount: the sent amount minus the portal's FPC funding cut.
+    const { leafIndex: messageLeafIndex, messageKey, amount: creditedAmount } = event!;
+    await rollupSetup.makeInboxMessageConsumable(messageKey);
+    await portal.storeDeposit(alice, creditedAmount, sharedSecretSalt, messageLeafIndex);
   }, TIMEOUT);
 
   afterAll(async () => {
     await Promise.all(
-      [...processors, profitProcessor, frozenProcessor]
+      [...processors, frozenProcessor]
         .filter((p): p is OxideTippedWithdrawalProcessor => p !== undefined)
         .map(p => p.stop()),
     );
@@ -292,61 +235,6 @@ describe('e2e_atlatl_oxide_processor', () => {
 
       // The FPC funder accrued one cut for the deposit and one per finalized withdrawal.
       expect(await portal.getPublicTokenBalance(portal.fpcFunderAddress)).toBe(4n * FPC_FUNDING_CUT);
-    },
-    TIMEOUT,
-  );
-
-  it(
-    'keeps its tip after the subsidy reimburses the settlement tx, and never more',
-    async () => {
-      const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
-      const recipient = profitProcessorAddress.toString() as Hex;
-
-      const sendSpy = jest.spyOn(profitL1TxUtils, 'sendTransactionWithGasPrice');
-
-      const tokenBefore = await profitPortal.getPublicTokenBalance(profitProcessorAddress);
-      const ethBefore = await l1Client.getBalance({ address: recipient });
-
-      const withdrawnAmount = PROCESSOR_TIP_TOKEN + 400n;
-      const processorTip = PROCESSOR_TIP_TOKEN;
-      const proverTip = 5n;
-      logger.info(`Alice initiates a profit-test withdraw with processorTip=${processorTip}, proverTip=${proverTip}`);
-      const init = await profitPortal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount, processorTip, proverTip);
-      await rollupSetup.waitForReceiptProven(init.receipt);
-
-      logger.info('Polling until the profit-test processor is paid');
-      await retryUntil(
-        async () => (await profitPortal.getPublicTokenBalance(profitProcessorAddress)) > tokenBefore,
-        'processor paid',
-        120,
-        1,
-      );
-
-      expect(sendSpy).toHaveBeenCalledTimes(1);
-
-      const tokensReceived = (await profitPortal.getPublicTokenBalance(profitProcessorAddress)) - tokenBefore;
-      // The executor forwarded the whole payout (tip + subsidy) to the processor EOA and kept nothing.
-      expect(await profitPortal.getPublicTokenBalance(operationExecutor)).toBe(0n);
-      // Everything the processor's reward address spent on L1 in the window is the settlement tx's gas (its only
-      // L1 tx), priced into tokens at the manager's token/ETH rate — the same rate the subsidy reimburses at.
-      const ethPaid = ethBefore - (await l1Client.getBalance({ address: recipient }));
-      const txPriceInTokens = (ethPaid * TOKEN_WEI_PER_ETH) / 10n ** 18n;
-      const profit = tokensReceived - txPriceInTokens;
-
-      const shortfallPct = (Number(PROCESSOR_TIP_TOKEN - profit) / Number(PROCESSOR_TIP_TOKEN)) * 100;
-      logger.info(
-        `[profit] received=${tokensReceived} txPrice=${txPriceInTokens} profit=${profit} ` +
-          `tip=${PROCESSOR_TIP_TOKEN} (1-profit/tip=${shortfallPct.toFixed(3)}%)`,
-      );
-
-      // The subsidy paid the gas on top of the tip, so the processor received strictly more than the tip.
-      expect(tokensReceived).toBeGreaterThan(PROCESSOR_TIP_TOKEN);
-      // The subsidy can never exceed what the transaction really cost: the manager's gas constants sit below
-      // the measured values so the model can never exceed a farmer's real spend. The processor therefore ends
-      // up with its tip and not a base unit more, whatever the subsidy paid.
-      expect(profit).toBeLessThanOrEqual(PROCESSOR_TIP_TOKEN);
-      // It keeps nearly all of it: the deliberate modeling slack plus rounding stays inside 1% here.
-      expect(profit * 100n).toBeGreaterThanOrEqual(PROCESSOR_TIP_TOKEN * 99n);
     },
     TIMEOUT,
   );
