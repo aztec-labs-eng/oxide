@@ -1,5 +1,32 @@
 # Oxide v2: Stateless TEE Training Wheels Token Portal for Aztec
 
+## Contents
+
+- [Problem](#problem)
+- [Assumptions](#assumptions)
+- [Known limitations](#known-limitations)
+- [Actors](#actors)
+- [Core idea](#core-idea)
+  - [The big caveat](#the-big-caveat)
+- [Setup](#setup)
+  - [L1](#l1)
+  - [L2](#l2)
+  - [Enclave](#enclave)
+  - [Sealed RPC channel](#sealed-rpc-channel)
+  - [TEE registration](#tee-registration)
+  - [TEE signature verification on L1](#tee-signature-verification-on-l1)
+- [Deposit](#deposit)
+- [Transfer](#transfer)
+  - [Signature domain separation](#signature-domain-separation)
+- [Withdrawal](#withdrawal)
+  - [Step 1: L2 withdrawal](#step-1-l2-withdrawal)
+  - [Step 2: L1 co-signature](#step-2-l1-co-signature)
+  - [L1 portal verification](#l1-portal-verification)
+- [FPC funding cut](#fpc-funding-cut)
+- [Forced Rollup Migration](#forced-rollup-migration)
+  - [Recovering stuck funds](#recovering-stuck-funds)
+  - [Reading the frozen chain](#reading-the-frozen-chain)
+
 ## Problem
 
 Aztec's ZK circuits may contain soundness bugs during alpha. A single exploit could let someone fabricate invalid state transitions: inflating balances, creating value from nothing, or double-spending. Since the L1 portal pools all depositor funds, one exploit drains everyone.

@@ -1,6 +1,12 @@
 # Oxide
 
-Design documentation lives in [engineering-design-docs/](./engineering-design-docs)
+## Design documentation
+
+The index for design documentation is [engineering-design-docs/README.md](./engineering-design-docs/README.md).
+For design tasks, use the index to select the applicable document, then read only the applicable sections.
+For implementation tasks, read the code, not the design documents, unless the plan or task cites a document.
+The code is authoritative. When a design document conflicts with the code, follow the code and report the mismatch.
+After a context compaction, do not re-read design documents. Use your compaction summary.
 
 ## Agent guidance
 
