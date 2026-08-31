@@ -93,7 +93,9 @@ pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 // [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
 // payload byte length: [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,
 // intent_payload_bytes_len]. The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with,
-// packed into 31-byte field chunks. The largest current intent is registration (~1.1KB: a 288-byte record plus
-// three signed proofs), so 40 fields (1240 bytes) leaves headroom.
+// packed into 31-byte field chunks. The largest current intent is registration: a 384-byte intentData
+// (`abi.encode(bytes recordData, uint256 beneficiaryId, bytes32 recipientCommitment)`, where recordData is
+// the 256-byte `abi.encode(address owner, AccountRegistry.User)`) plus 736 bytes of proofs when the operator
+// signs terms, giving a 1248-byte payload. 44 fields (1364 bytes) covers that with headroom.
 pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 6;
-pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 40;
+pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 44;
