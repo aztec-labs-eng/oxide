@@ -86,7 +86,7 @@ describe('Refund withdrawal', () => {
   );
 
   it(
-    'releases the escrowed prover tip through Pool',
+    'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
@@ -102,10 +102,10 @@ describe('Refund withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
-      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(
-        portal.portal.address,
+      const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
+      await proverPortal.claimProverTips(
         portal.withdrawalSubsidyManagerAddress,
+        [proverClaim.claimArgs],
         [proverClaim],
         { waitForReceipt: true },
       );

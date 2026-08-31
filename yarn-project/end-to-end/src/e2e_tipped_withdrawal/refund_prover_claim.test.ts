@@ -87,10 +87,10 @@ describe('Refund prover claim', () => {
       // The claim must carry the burn's own checkpoint, not the freeze snapshot's.
       expect(Number(proverClaim.checkpointNumber)).toBe(Number(burnCheckpoint));
 
-      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(
-        portal.portal.address,
+      const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
+      await proverPortal.claimProverTips(
         portal.withdrawalSubsidyManagerAddress,
+        [proverClaim.claimArgs],
         [proverClaim],
         { waitForReceipt: true },
       );

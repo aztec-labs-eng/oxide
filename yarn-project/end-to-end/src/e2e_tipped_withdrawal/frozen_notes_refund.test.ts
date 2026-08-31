@@ -58,7 +58,7 @@ describe('tipped frozen-notes refund', () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       const processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
-      logger.info(`Bob refunds his frozen note via the Pool with processorTip=${PROCESSOR_TIP}`);
+      logger.info(`Bob refunds his frozen note via the Portal with processorTip=${PROCESSOR_TIP}`);
       const notesToRefund = await getRefundableFrozenNotes(
         portal.portal,
         portal.contract,

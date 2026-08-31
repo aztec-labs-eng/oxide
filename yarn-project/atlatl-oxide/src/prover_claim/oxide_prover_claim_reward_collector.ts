@@ -4,7 +4,6 @@ import { Logger } from '@aztec/foundation/log';
 import { createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
@@ -22,10 +21,8 @@ import { createClaimPortalConfig } from './portal_config.js';
 export interface OxideProverClaimRewardCollectorConfig {
   /** Address whose recorded first-prover captures are claimed, and the rewards recipient. */
   proverId: EthAddress;
-  poolAddress: EthAddress;
-  portalAddresses: EthAddress[];
-  /** WithdrawalSubsidyManager the Pool calls at settlement, one per portal, aligned with `portalAddresses`. */
-  subsidyManagerAddresses: EthAddress[];
+  portalAddress: EthAddress;
+  subsidyManagerAddress: EthAddress;
   /**
    * Tx utils to submit through. The host shares one signer across subsystems, so every send goes on the one
    * queue and nonces cannot race. Its sender must be `proverId`.
@@ -50,29 +47,22 @@ export class OxideProverClaimRewardCollector {
   ) {}
 
   static async create(config: OxideProverClaimRewardCollectorConfig): Promise<OxideProverClaimRewardCollector> {
-    if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
-      throw new Error('subsidyManagerAddresses must align with portalAddresses');
-    }
     const l1Client = config.l1TxUtils.client;
     const node = createAztecNodeClient(config.nodeUrl);
-    const pool = new PoolContract(l1Client, config.poolAddress);
-    const rollup = new RollupContract(l1Client, await pool.rollup());
-
-    const portals = await Promise.all(
-      config.portalAddresses.map((address, i) => {
-        const portal = new OxidePortalContract(l1Client, address);
-        return createClaimPortalConfig({
-          portal,
-          subsidyManager: config.subsidyManagerAddresses[i],
-          adaptorDeps: { node, portal, rollup, signer: config.signer },
-        });
+    const portal = new OxidePortalContract(l1Client, config.portalAddress);
+    const rollup = new RollupContract(l1Client, await portal.getRollup());
+    const portals = [
+      await createClaimPortalConfig({
+        portal,
+        subsidyManager: config.subsidyManagerAddress,
+        adaptorDeps: { node, portal, rollup, signer: config.signer },
       }),
-    );
+    ];
     const adaptors = portals.map(b => b.adaptor);
 
     const collector = await ProverClaimRewardCollector.create({
       proverId: config.proverId,
-      pool,
+      portal,
       rollup,
       l1TxUtils: config.l1TxUtils,
       l1SubmissionBatcher: config.l1SubmissionBatcher,
