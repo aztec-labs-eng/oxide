@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -88,7 +89,7 @@ contract OperationExecutorTest is Test {
   function test_executeRevertsOnNestedExecutionAndRollsBackOuterOperation() public {
     ReentrantOperation reentrantOperation = new ReentrantOperation(executor, IERC20(address(token)));
 
-    vm.expectRevert(Errors.OperationExecutor__ReentrantCall.selector);
+    vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
     vm.prank(RELAYER);
     executor.execute(address(reentrantOperation), abi.encodeCall(ReentrantOperation.run, ()), IERC20(address(token)), 0);
 
