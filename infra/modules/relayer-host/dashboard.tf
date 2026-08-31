@@ -24,6 +24,16 @@ locals {
     tips_received          = "SELECT SUM(\"oxide.relayer.tips.received\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     eth_balance            = "SELECT MIN(\"oxide.relayer.eth_balance\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
   }
+
+  # The alarm queries do not use the GROUP BY "service.version" that the widget queries use. Each alarm
+  # query returns one series for the deployment env, so one alarm covers every version of the relayer.
+  # The widgets keep the per-version breakdown an operator reads during a version migration, and that
+  # breakdown is the only view of a single dead relayer while another version still reports.
+  relayer_alarm_mi = {
+    sdn_list_age      = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where}"
+    sipa_blocked      = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'blocked'"
+    sipa_unscreenable = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'unscreenable'"
+  }
 }
 
 resource "aws_cloudwatch_dashboard" "relayer" {

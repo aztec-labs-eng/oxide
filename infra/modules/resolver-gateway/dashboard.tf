@@ -21,6 +21,14 @@ locals {
     fee_juice             = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
   }
 
+  # The alarm queries do not use the GROUP BY "service.version" that the widget queries use. Each alarm
+  # query returns one series for the deployment env, so one alarm covers every version of the watcher.
+  # The widgets keep the per-version breakdown an operator reads during a version migration.
+  resolver_alarm_mi = {
+    sdn_list_age = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
+    sipa_blocked = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
+  }
+
   # CloudWatch allows one Metrics Insights query per widget; the combined durations widget needs two, so it uses SEARCH.
   gateway_search_filter = "\"service.name\"=\"oxide-resolver-gateway\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 

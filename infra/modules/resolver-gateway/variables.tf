@@ -39,7 +39,7 @@ variable "log_retention_days" {
 }
 
 variable "alarm_sns_topic_arn" {
-  description = "SNS topic the rate-limiter-outage alarm notifies. Empty disables notification (the alarm still evaluates)."
+  description = "SNS topic the module's alarms notify: the rate-limiter outage, and the two resolver watcher sanctions-screening alarms. Empty disables notification (the alarms still evaluate)."
   type        = string
   default     = ""
 }

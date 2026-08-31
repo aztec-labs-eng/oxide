@@ -171,6 +171,72 @@ resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   tags = var.tags
 }
 
+# ---------- Resolver watcher sanctions-screening alarms ----------
+
+# The watcher is a systemd unit on the shared service host, not part of this gateway, but its alarms bind
+# to the same dimension sets and the same WHERE filters as the resolver dashboard. Keeping them together
+# gives one definition per module, so a collector change breaks both and is repaired in one place.
+#
+# Both alarms select their metric with a Metrics Insights query, and the SQL aggregate replaces the
+# alarm-level statistic. A query with a wrong metric name or a wrong dimension set returns an empty
+# result rather than an error, and terraform validate cannot detect it. Confirm the binding with
+# `aws cloudwatch list-metrics` after an apply — see the alarm drill in README.md.
+
+# The threshold is not the signal. The age is the interval since the last completed download, so it goes
+# below 0 only after a backward clock adjustment on the host. treat_missing_data = breaching is the whole
+# alarm. A failed refresh stops the process, so the metric dies with the screener, and dead screening
+# must never read as healthy silence.
+resource "aws_cloudwatch_metric_alarm" "resolver_watcher_sdn_screener_down" {
+  alarm_name        = "oxide-resolver-watcher-sdn-screener-down-${var.deployment_env_name}"
+  alarm_description = "No SDN list age arrives for the resolver watcher. Either every watcher is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops the watcher by design, and so does any other fatal fault. If every watcher is down, no SIPA is screened. First, look at the collector heartbeat on the resolver dashboard: a flat line means the metrics pipeline is down, not the watcher. Then read the ${local.watcher_log_group} log group and restart the unit."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "breaching"
+
+  metric_query {
+    id          = "age"
+    expression  = local.resolver_alarm_mi.sdn_list_age
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
+# Threshold 1, because a blocked SIPA that reaches CloudWatch is a sanctions match and is worth a look.
+# notBreaching rather than ignore: blocked events are sparse, and ignore would hold the alarm in ALARM
+# permanently after the first one.
+#
+# This alarm does not see every block. The awsemf exporter spends the first observation of a new counter
+# series on the delta baseline, and one export carries one cumulative value, so every block before the
+# first export of that series goes with the baseline. The resolution store holds the complete record.
+resource "aws_cloudwatch_metric_alarm" "resolver_watcher_sipa_blocked" {
+  alarm_name        = "oxide-resolver-watcher-sipa-blocked-${var.deployment_env_name}"
+  alarm_description = "The resolver watcher blocked a SIPA resolution: a sanctioned address funded the SIPA or is its recovery address. This is a compliance event, not a fault. Record it. The SIPA stays blocked in the resolution store. This alarm can miss a block, so read the resolution store for the complete record."
+
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "blocked"
+    expression  = local.resolver_alarm_mi.sipa_blocked
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
 # ---------- HTTP API ----------
 #
 # HTTP API rather than a REST API: cheaper, and its 30s integration timeout is enough for a warm resolve. The CORS

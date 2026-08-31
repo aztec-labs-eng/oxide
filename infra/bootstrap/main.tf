@@ -700,6 +700,10 @@ module "relayer_host" {
 
   vpc_id = data.aws_vpc.default.id
 
+  # The resolver budget topic carries the topic policy that grants cloudwatch.amazonaws.com publish
+  # rights, scoped by aws:SourceAccount. It is the only topic in this bootstrap that does.
+  alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
+
   root_volume_kms_key_id = module.app_kms.arn
 }
 
