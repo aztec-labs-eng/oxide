@@ -68,6 +68,8 @@ library Errors {
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
   error Resolver__ResolverOperatorNotFound(address resolverOperator);
+  /// @notice `ecrecover` rejected the ecmul inputs, so no recovery address exists for this key/salt pair.
+  error Resolver__UnderivableRecoveryAddress();
 
   // ── AccountRegistry ──
   error AccountRegistry__InvalidPublicKey();

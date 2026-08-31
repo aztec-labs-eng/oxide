@@ -44,6 +44,11 @@ abstract contract AccountRegistryTestBase is Test {
   // Secondary user fixture, for collision tests.
   bytes32 internal constant NAME_HASH_2 = keccak256("namehash(bob.oxide.eth)");
 
+  // The on-curve point whose x is exactly the group order N. Valid as a curve point (N < P), but unusable as
+  // ecrecover's `r`, which must be a scalar in [1, N). Pins the gap between the two domains.
+  uint256 internal constant GROUP_ORDER_X = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141;
+  uint256 internal constant GROUP_ORDER_Y = 0x98f66641cb0ae1776b463ebdee3d77fe2658f021db48e2c8ac7ab4c92f83621e;
+
   // secp256k1 generator
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
   uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;

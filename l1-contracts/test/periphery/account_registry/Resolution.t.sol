@@ -231,6 +231,25 @@ contract ResolutionTest is AccountRegistryTestBase {
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 
+  // The registry accepts any curve point, but `_deriveRecoveryAddress` reuses `pk.x` as ecrecover's `r`, which must
+  // be a scalar in [1, N). A key with `x == N` is a valid point that ecrecover rejects, and ecrecover signals that by
+  // returning the zero address. Baking that zero in as the SIPA's `recoveryAddress` would leave the escape hatch
+  // permanently unopenable, so the resolution must revert instead of returning an address.
+  function test_resolveWithProof_revertsWhenRecoveryAddressIsUnderivable() public {
+    AccountRegistry.K1Point memory key = AccountRegistry.K1Point(GROUP_ORDER_X, GROUP_ORDER_Y);
+    vm.prank(userAddr);
+    registry.updateUserPublicKey(key);
+
+    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
+    resolution.userPublicKey = key;
+
+    // Built before `expectRevert` so the cheatcode arms on `resolveWithProof`, not on the helper's factory call.
+    bytes memory response = _response(resolution);
+
+    vm.expectRevert(Errors.Resolver__UnderivableRecoveryAddress.selector);
+    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+  }
+
   function test_resolveWithProof_revertsOnInvalidProof() public {
     bytes memory response = _response(_validResolution());
     verifier.setResult(false);

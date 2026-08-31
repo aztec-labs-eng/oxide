@@ -116,7 +116,7 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
     // name must be free here and the owner must not already hold a record.
     require(userByNameHash[user.nameHash] == address(0), Errors.AccountRegistry__NameHashAlreadyRegistered());
     require(users[owner].nameHash == bytes32(0), Errors.AccountRegistry__UserAlreadyExists());
-    _isValidPublicKey(user.publicKey);
+    require(Secp256k1.isOnCurve(user.publicKey.x, user.publicKey.y), Errors.AccountRegistry__InvalidPublicKey());
 
     // Consume the claim: deadline, nonce burn, domain-owner signature, and the NameClaimed event, on-chain forever.
     _consumeDomainAuth(user.nameHash, owner, domainAuth);
@@ -170,7 +170,7 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
   function updateUserPublicKey(K1Point calldata publicKey) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
-    _isValidPublicKey(publicKey);
+    require(Secp256k1.isOnCurve(publicKey.x, publicKey.y), Errors.AccountRegistry__InvalidPublicKey());
     user.publicKey = publicKey;
     emit UserUpdated(msg.sender, user);
   }
@@ -212,18 +212,13 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
       revert Errors.AccountRegistry__EmptyResolverOperatorL2Address();
     }
 
-    _isValidPublicKey(resolverOperator.publicKey);
+    require(
+      Secp256k1.isOnCurve(resolverOperator.publicKey.x, resolverOperator.publicKey.y),
+      Errors.AccountRegistry__InvalidPublicKey()
+    );
 
     resolverOperators[msg.sender] = resolverOperator;
 
     emit ResolverOperatorUpdated(msg.sender, resolverOperator);
-  }
-
-  function _isValidPublicKey(K1Point memory pk) internal pure {
-    // `x < N` is the ecrecover-as-ecmul precondition `Resolver._deriveRecoveryAddress` needs: it reuses `pk.x`
-    // as ecrecover's `r`, a scalar, so the key must meet a bound the curve itself does not impose (`x < P`).
-    if (pk.x >= Secp256k1.N || !Secp256k1.isOnCurve(pk.x, pk.y)) {
-      revert Errors.AccountRegistry__InvalidPublicKey();
-    }
   }
 }

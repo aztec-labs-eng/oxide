@@ -151,7 +151,9 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   // ---------------------------------------------------------------------------
-  // Public-key validation (rationale on `_isValidPublicKey`)
+  // Public-key validation: the registry only asks whether the key is a curve point (`Secp256k1.isOnCurve`).
+  // The scalar bound `x < N` that the ecrecover-as-ecmul derivation needs is enforced where it is used, in
+  // `Resolver._deriveRecoveryAddress`, not here.
   // ---------------------------------------------------------------------------
 
   function _expectInvalidKey(uint256 x, uint256 y) internal {
@@ -164,8 +166,17 @@ contract UserUpdatesTest is AccountRegistryTestBase {
     _expectInvalidKey(0, G_Y);
   }
 
-  function test_updatePublicKey_revertsOnXAtGroupOrder() public {
+  // `N` paired with the wrong `y` is rejected like any other off-curve point, not because of the group order.
+  function test_updatePublicKey_revertsOnOffCurveXAtGroupOrder() public {
     _expectInvalidKey(Secp256k1.N, G_Y);
+  }
+
+  // `x == N` is a real curve point (`N < P`, and `N^3 + 7` is a quadratic residue). The registry accepts it: the
+  // scalar bound belongs to `Resolver._deriveRecoveryAddress`, which rejects the key when it is actually used.
+  function test_updatePublicKey_acceptsOnCurvePointAtGroupOrder() public {
+    vm.prank(userAddr);
+    registry.updateUserPublicKey(AccountRegistry.K1Point(GROUP_ORDER_X, GROUP_ORDER_Y));
+    assertEq(registry.getUser(userAddr).publicKey.x, GROUP_ORDER_X);
   }
 
   // x = 5 is in range but no curve point has it: 5^3 + 7 is not a quadratic residue mod p.

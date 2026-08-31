@@ -234,12 +234,21 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @dev `ecrecover(z, v, r, s)` returns `address(r^-1 * (s*R - z*G))` where `R` is the curve point with
   ///      x-coordinate `r` and y-parity given by `v`. Passing `r = s = pk.x` and `v = 27 + (pk.y & 1)` makes
   ///      `R = pk`, and `z = -salt*pk.x mod N` collapses the expression to
-  ///      `pk.x^-1 * (pk.x*pk + salt*pk.x*G) = pk + salt*G`. The trick's preconditions (`0 < pk.x < N`, `pk` on
-  ///      curve) are enforced by the registry's `_isValidPublicKey` at record-write time.
+  ///      `pk.x^-1 * (pk.x*pk + salt*pk.x*G) = pk + salt*G`.
+  ///
+  ///      Reusing `pk.x` as `r` subjects it to a bound the curve does not impose: `ecrecover` requires `r` to be a
+  ///      scalar in `[1, N)`, while a coordinate only has to be `< P`, and `N < P`. The registry's on-curve gate
+  ///      therefore does NOT establish this precondition. Rather than restate the bound, this checks the result:
+  ///      the precompile signals every rejection (`r` or `s` outside `[1, N)`, bad `v`) by returning the zero
+  ///      address. Letting a zero through would bake an unusable `recoveryAddress` into the derived SIPA, whose
+  ///      `recoverERC20` / `recoverETH` compare against it via `ECDSA.recover` — which never returns zero — so no
+  ///      signature could ever open the escape hatch. Reverting here fails the resolution loudly instead.
   function _deriveRecoveryAddress(AccountRegistry.K1Point memory pk, uint256 salt) internal pure returns (address) {
     uint8 v = uint8(27 + (pk.y & 1));
     bytes32 r = bytes32(pk.x);
-    return ecrecover(bytes32(Secp256k1.N - mulmod(salt, pk.x, Secp256k1.N)), v, r, r);
+    address recovered = ecrecover(bytes32(Secp256k1.N - mulmod(salt, pk.x, Secp256k1.N)), v, r, r);
+    require(recovered != address(0), Errors.Resolver__UnderivableRecoveryAddress());
+    return recovered;
   }
 
   /// @dev Reassembles a K1Point from four consecutive 128-bit limbs in `publicInputs`, laid out as
