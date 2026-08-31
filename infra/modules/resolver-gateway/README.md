@@ -14,15 +14,19 @@ The rate-limiter-outage alarm exists because failing closed makes a routine cach
 
 ## Interim state: the alarms notify nobody
 
-The alarms publish to `oxide-resolver-budget-<env>`, and that topic has no subscriber: `budget_alert_email` is empty in every deployment env. CloudWatch runs the alarm action and the topic accepts the message, but the message reaches no operator.
+The alarms publish to `oxide-resolver-budget-<env>`. The checked-in configuration manages no subscriber for that topic: `budget_alert_email` is unset in every deployment env, so Terraform creates no subscription. A hand-made subscription in the console would not appear here, so verify the live topic with `aws sns list-subscriptions-by-topic` before you rely on this. That check ran against staging on 2026-08-31, and `oxide-resolver-budget-staging` and `oxide-tee-fleet-alarms-staging` both returned zero subscriptions. Where no subscriber exists, CloudWatch runs the alarm action and the topic accepts the message, but the message reaches no operator.
 
 Until a subscriber exists, the three alarms in this module are detection and alarm history, not a notification control. They evaluate, they change state, and `aws cloudwatch describe-alarms` and `aws cloudwatch describe-alarm-history` report what happened. Nobody is told. Do not record them as a notification control in a compliance document.
+
+The cost is already visible. On 2026-08-31 the alarm `oxide-tee-staging-v5-tee-routable` was in ALARM, and it entered that state on 2026-08-26. Nobody was told for five days, because its topic has no subscriber.
 
 ## Alarm drill
 
 The module carries three alarms: `oxide-<name>-rate-limiter-unavailable`, and the two resolver watcher sanctions-screening alarms `oxide-resolver-watcher-sdn-screener-down-<env>` and `oxide-resolver-watcher-sipa-blocked-<env>`. This drill covers the two sanctions-screening alarms. Run it after an apply that adds or changes them.
 
 Step 1 is the important one. Each alarm selects its metric with a Metrics Insights query, and a query with a wrong metric name or a wrong dimension set returns an empty result rather than an error. `terraform validate` and `terraform plan` both pass on such a query. The alarm is then created and watches nothing. What an operator then sees depends on the missing-data policy. `-sipa-blocked-` uses `notBreaching`, so it reads OK and a broken compliance control looks healthy. `-sdn-screener-down-` uses `breaching`, so it reads ALARM for ever; that is loud, but it is not evidence that the binding is right.
+
+Expect 10 to 15 minutes for a state change, not 5. CloudWatch waits for late data before it treats a period as missing, so a state change takes longer than one period. A probe alarm in staging measured this on 2026-08-31: with a 60-second period and one evaluation period, the last datapoint arrived at 17:41:56Z and the state changed to ALARM at 17:48:28Z, about 6.5 minutes. The alarms in this drill use a 300-second period. The same probe confirmed that CloudWatch treats an empty Metrics Insights result as missing data, so `treat_missing_data` governs what an unbound alarm reads.
 
 An SSO Admin runs step 4. The deploy role holds no `cloudwatch:SetAlarmState`, and its alarm permissions are scoped to `oxide-tee-*`.
 
@@ -51,7 +55,7 @@ An SSO Admin runs step 4. The deploy role holds no `cloudwatch:SetAlarmState`, a
    sudo systemctl stop oxide-resolver-watcher
    ```
 
-   Wait about 10 minutes: the alarm reads one 5-minute period and treats the empty result as breaching. Confirm `oxide-resolver-watcher-sdn-screener-down-<env>` reads ALARM. Then `sudo systemctl start oxide-resolver-watcher` and confirm the return to OK.
+   Wait 10 to 15 minutes: the alarm reads one 5-minute period and treats the empty result as breaching, and CloudWatch waits for late data before it calls that period missing. Confirm `oxide-resolver-watcher-sdn-screener-down-<env>` reads ALARM. Then `sudo systemctl start oxide-resolver-watcher` and confirm the return to OK.
 
 3. **Drill the blocked-SIPA alarm with injected datapoints.** A real sanctions block needs a sanctioned funder, so this step proves the alarm and not the emit path. The emit path carries its own unit tests, and the `Broadcasts by outcome` widget already displays the counter.
 
@@ -63,7 +67,7 @@ An SSO Admin runs step 4. The deploy role holds no `cloudwatch:SetAlarmState`, a
    done
    ```
 
-   Use the `service.version` step 1 reported. Confirm `oxide-resolver-watcher-sipa-blocked-<env>` reads ALARM within about 10 minutes, and returns to OK one period after the last datapoint.
+   Use the `service.version` step 1 reported. Confirm `oxide-resolver-watcher-sipa-blocked-<env>` reads ALARM within about 10 minutes, and returns to OK 10 to 15 minutes after the last datapoint.
 
    `put-metric-data` writes to CloudWatch directly and bypasses the `awsemf` exporter, so both datapoints count.
 
