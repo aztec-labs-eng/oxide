@@ -27,6 +27,7 @@ export interface SIPASyncerDeps {
   /** SIPAFactory the SIPA create2 addresses are derived against. */
   sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
+  blessedSIPAImplementations: EthAddress[];
   /** Configured rollup version of the SIPABroadcaster deployment; the broadcast itself does not carry it. */
   rollupVersion: bigint;
   /** L2 network name keying the SIPABroadcaster cursor. */
@@ -140,6 +141,17 @@ export class SIPASyncer {
   ): Promise<boolean> {
     const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } =
       broadcast;
+
+    // The sweep runs the implementation's code, so an unblessed one can take the funds without paying the relayer.
+    if (!this.deps.blessedSIPAImplementations.some(blessed => blessed.equals(implementation))) {
+      this.log.warn('SIPA broadcast names an unblessed implementation; skipping', {
+        event: 'sipa_broadcast_unblessed_implementation',
+        implementation: implementation.toString().toLowerCase(),
+        l2Block: Number(l2BlockNumber),
+        l2TxHash,
+      });
+      return false;
+    }
 
     const match = pools.match(depositPool, depositFeeStore);
     if (!match.inScope) {

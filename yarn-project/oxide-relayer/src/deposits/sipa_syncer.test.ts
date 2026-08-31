@@ -90,6 +90,7 @@ function buildSyncer(
   node: AztecNode,
   inScope = true,
   publicClient = fakePublicClient(),
+  blessedSIPAImplementations: EthAddress[] = [IMPLEMENTATION],
 ): SIPASyncer {
   return new SIPASyncer({
     node,
@@ -99,6 +100,7 @@ function buildSyncer(
     registry: REGISTRY,
     sipaFactory: SIPA_FACTORY,
     sipaBroadcaster: BROADCASTER,
+    blessedSIPAImplementations,
     rollupVersion: 4n,
     networkName: 'rollup-4',
   });
@@ -165,6 +167,7 @@ describe('SIPASyncer', () => {
         registry: REGISTRY,
         sipaFactory: SIPA_FACTORY,
         sipaBroadcaster: BROADCASTER,
+        blessedSIPAImplementations: [IMPLEMENTATION],
         rollupVersion: 4n,
         networkName: 'rollup-4',
       });
@@ -182,6 +185,16 @@ describe('SIPASyncer', () => {
       await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toBe(1);
       await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toBe(1);
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('skips a broadcast whose implementation is not blessed', async () => {
+    await withStore(async store => {
+      const discovered = await buildSyncer(store, fakeNode(10, 4), true, fakePublicClient(), [
+        EthAddress.random(),
+      ]).runOnce();
+      expect(discovered).toBe(0);
+      await expect(store.listKnownSIPAs()).resolves.toHaveLength(0);
     });
   });
 
