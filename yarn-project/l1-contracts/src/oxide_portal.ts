@@ -76,7 +76,6 @@ export interface ProverClaimArgs {
     proverTip: bigint;
     randomness: bigint;
   };
-  checkpointNumber: CheckpointNumber;
   withdrawalId: Buffer32;
   teeSignature: Signature;
 }
@@ -614,13 +613,11 @@ export class OxidePortalContract {
 
   async claimProverTips(
     subsidyManager: EthAddress,
-    claimArgs: ProverClaimArgs[],
     claims: ProverClaim[],
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
-      cw =>
-        cw.claimProverTips([subsidyManager.toString(), claimArgs.map(toProverClaimArgs), claims.map(toProverClaim)]),
+      cw => cw.claimProverTips([subsidyManager.toString(), claims.map(toProverTipClaim)]),
       options,
     );
   }
@@ -724,7 +721,7 @@ export class OxidePortalContract {
   }
 }
 
-export function toProverClaimArgs(c: ProverClaimArgs) {
+function toProverClaimArgs(c: ProverClaimArgs) {
   return {
     content: {
       recipient: c.content.recipient.toString(),
@@ -733,18 +730,21 @@ export function toProverClaimArgs(c: ProverClaimArgs) {
       proverTip: c.content.proverTip,
       randomness: c.content.randomness,
     },
-    checkpointNumber: BigInt(c.checkpointNumber),
     withdrawalId: c.withdrawalId.toString(),
     teeSignature: c.teeSignature.toString(),
   };
 }
 
-export function toProverClaim(c: ProverClaim) {
+/** Convert a `ProverClaim` into the `{args, proof}` tuple `claimProverTips` expects on chain. */
+export function toProverTipClaim(c: ProverClaim) {
   return {
-    epochNumber: BigInt(c.epochNumber),
-    messageLeafIndex: c.messageLeafIndex,
-    path: c.path,
-    proofLength: c.proofLength,
-    checkpointNumber: BigInt(c.checkpointNumber),
+    args: toProverClaimArgs(c.claimArgs),
+    proof: {
+      epochNumber: BigInt(c.epochNumber),
+      messageLeafIndex: c.messageLeafIndex,
+      path: c.path,
+      proofLength: c.proofLength,
+      checkpointNumber: BigInt(c.checkpointNumber),
+    },
   };
 }

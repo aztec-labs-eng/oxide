@@ -60,9 +60,13 @@ interface IOxidePortal is IOxidePortalDeposit {
 
   struct ProverClaimArgs {
     WithdrawContent content;
-    uint256 checkpointNumber;
     bytes32 withdrawalId;
     bytes teeSignature;
+  }
+
+  struct ProverTipClaim {
+    ProverClaimArgs args;
+    ProverClaimLib.ProverClaim proof;
   }
 
   function approveTeePcr0(bytes32 _pcr0Hash) external;
@@ -140,11 +144,9 @@ interface IOxidePortal is IOxidePortalDeposit {
    */
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
 
-  function claimProverTips(
-    IProverSubsidyManager _subsidyManager,
-    ProverClaimArgs[] calldata _claimArgs,
-    ProverClaimLib.ProverClaim[] calldata _claims
-  ) external returns (uint256 totalSubsidy);
+  function claimProverTips(IProverSubsidyManager _subsidyManager, ProverTipClaim[] calldata _claims)
+    external
+    returns (uint256 totalSubsidy);
 
   function prepareFirstProver(uint256 _checkpointNumber, address _prover) external;
 

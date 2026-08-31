@@ -3,12 +3,7 @@ import { SerialQueue } from '@aztec/foundation/queue';
 import { sleep } from '@aztec/foundation/sleep';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts';
-import {
-  OxidePortalContract,
-  ProverClaim,
-  toProverClaim,
-  toProverClaimArgs,
-} from '@oxide/l1-contracts/oxide_portal.js';
+import { OxidePortalContract, ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -91,11 +86,7 @@ export class BatchPublisher {
   }
 
   private async prepareAndSubmit(portal: ProverPortalConfig, claims: ProverClaim[], sender: L1SubmissionBatchSender) {
-    const args = [
-      portal.context.subsidyManager.toString(),
-      claims.map(claim => toProverClaimArgs(claim.claimArgs)),
-      claims.map(toProverClaim),
-    ] as const;
+    const args = [portal.context.subsidyManager.toString(), claims.map(toProverTipClaim)] as const;
 
     const contract = this.options.portal.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();
