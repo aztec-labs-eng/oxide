@@ -366,7 +366,7 @@ describe('DeploymentEnvState relayer secrets', () => {
 describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
-    ssm.seed(st.versionParam('pool'), '0xpool');
+    ssm.seed(st.versionParam('deposit-gateway'), '0xdepositGateway');
     ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
     ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
@@ -394,7 +394,7 @@ describe('VersionState.readDeployment', () => {
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
-      pool: '0xpool',
+      depositGateway: '0xdepositGateway',
       depositSubsidyManager: '0xsubsidy',
       withdrawalSubsidyManager: '0xexitsubsidy',
       l2Token: '0xl2',

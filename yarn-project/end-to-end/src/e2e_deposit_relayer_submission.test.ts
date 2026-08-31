@@ -14,13 +14,12 @@ import {
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
-  PoolContract,
   SIPAFactoryAbi,
   deployAccountRegistryStack,
   deployDepositFeeStore,
+  deployDepositGateway,
   deployDepositSubsidyManager,
   deployOxidePortal,
-  deployPool,
   encodeDepositIntentData,
   encodeIntentPayload,
   predictSIPA,
@@ -159,7 +158,6 @@ describe('e2e_deposit_relayer_submission', () => {
       sipaBroadcaster: broadcaster.address.toField(),
       priceFeed: rollupSetup.priceFeed,
       aztec: {
-        rollup: l1ContractAddresses.rollupAddress.toString() as Address,
         registry: l1ContractAddresses.registryAddress.toString() as Address,
         rollupVersion,
       },
@@ -533,8 +531,6 @@ async function deployDepositL1(
     /** The suite's ETH/USD feed, so the manager's subsidy math and the relayer's profit check agree. */
     priceFeed: EthAddress;
     aztec: {
-      /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
-      rollup: Address;
       registry: Address;
       rollupVersion: bigint;
     };
@@ -566,13 +562,6 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  const depositPool = await deployPool(
-    l1Client,
-    EthAddress.fromString(args.aztec.rollup),
-    owner,
-    EthAddress.fromString(registry),
-  );
-  const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
@@ -595,16 +584,11 @@ async function deployDepositL1(
 
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
-  const pool = new PoolContract(l1Client, depositPool);
-  await pool.registerPortal(portal.address, { waitForReceipt: true });
+  const depositPoolAddress = (
+    await deployDepositGateway(l1Client, portal.address, EthAddress.fromString(registry))
+  ).toString() as Address;
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(
-      l1Client,
-      owner,
-      EthAddress.fromString(portalAddress),
-      depositPool,
-      args.priceFeed,
-    )
+    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(depositPoolAddress), args.priceFeed)
   ).toString() as Address;
   await waitForL1(
     l1Client,
@@ -627,8 +611,6 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
-          // relayer's scope check must agree on it.
           oxidePortal: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,
         },

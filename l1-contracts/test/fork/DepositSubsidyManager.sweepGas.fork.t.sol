@@ -8,11 +8,11 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
@@ -41,12 +41,19 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
   uint256 internal constant SWEEP_GAS_USDC = 224_000;
   uint256 internal constant SWEEP_GAS_USDT = 223_000;
 
+  /// @dev Mirrors of `DepositGateway`'s mainnet swap-route tokens (its own are `public constant`, which Solidity
+  ///      cannot read off the contract type).
+  IERC20 internal constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
+  IERC20 internal constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
+  IERC20 internal constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
+
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
 
   address internal relayer = makeAddr("relayer");
 
   OxidePortal internal daiPortal;
+  DepositGateway internal daiGateway;
   DepositSubsidyManager internal sm;
   DepositFeeStore internal feeStore;
   DepositSIPA internal sipa;
@@ -76,15 +83,15 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
       RATE,
       GLOBAL_LIMIT
     );
-    vm.startPrank(OWNER);
-    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    vm.prank(OWNER);
     daiPortal.initialize(L2_PORTAL);
-    vm.stopPrank();
+    // The gateway binds its single portal in the constructor, so there is no registration step to measure.
+    daiGateway = new DepositGateway(IOxidePortal(address(daiPortal)), address(accountRegistry));
 
     feeStore = new DepositFeeStore();
     uint128 fee = uint128(feeStore.depositFee(DAI));
 
-    sm = new DepositSubsidyManager(OWNER, address(daiPortal), address(pool), ETH_USD_FEED);
+    sm = new DepositSubsidyManager(OWNER, address(daiGateway), ETH_USD_FEED);
     vm.prank(OWNER);
     sm.setDepositConfig(fee, type(uint128).max, fee);
     deal(address(DAI), address(sm), 10_000e18);
@@ -98,7 +105,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
         keccak256(_depositIntent()),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
+        address(daiGateway),
         address(feeStore),
         true
       )

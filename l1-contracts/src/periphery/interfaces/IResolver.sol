@@ -7,6 +7,6 @@ pragma solidity >=0.8.27;
 ///         addresses.
 interface IResolver {
   /// @notice True when `caller` is a SIPA clone the factory deployed of an implementation this module blesses. The
-  ///         Pool gates `relayedDeposit` on this so only a genuine SIPA can trigger a deposit subsidy.
+  ///         DepositGateway gates `relayedDeposit` on this so only a genuine SIPA can trigger a deposit subsidy.
   function isSIPA(address caller) external view returns (bool);
 }
