@@ -137,7 +137,7 @@
         "gitSha",
         "timestamp",
         "portal",
-        "pool",
+        "depositGateway",
         "depositSubsidyManager",
         "withdrawalSubsidyManager",
         "l2Token",
@@ -169,8 +169,8 @@
           "format": "date-time"
         },
         "portal": { "description": "L1 OxidePortal address.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "pool": {
-          "description": "L1 Atlatl Pool the resolver record is re-pointed at for this version.",
+        "depositGateway": {
+          "description": "L1 DepositGateway the resolver record points at for this version.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -180,7 +180,7 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "withdrawalSubsidyManager": {
-          "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's Pool — the fixed-profit budget consulted while processing tipped-withdrawal batches and early prover tips.",
+          "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's Portal for prover-tip subsidies.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -235,7 +235,7 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "firstProverProofSubmitter": {
-          "description": "L1 FirstProverProofSubmitter prover nodes target (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS) so a proof captures first-prover status in the Pool. Not required, so entries that predate it stay valid; every new publish carries it.",
+          "description": "L1 FirstProverProofSubmitter prover nodes target (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS) so a proof captures first-prover status in the Portal. Not required, so entries that predate it stay valid; every new publish carries it.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },

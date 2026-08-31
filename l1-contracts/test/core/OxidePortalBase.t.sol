@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {Pool} from "@periphery/Pool.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
@@ -15,7 +15,6 @@ import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol"
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -40,7 +39,7 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
-  Pool internal pool;
+  DepositGateway internal gateway;
   AccountRegistry internal accountRegistry;
   RegistrationController internal registrationController;
   IOxideAccountFactory internal accountFactory;
@@ -75,8 +74,8 @@ abstract contract OxidePortalBase is Test {
   address internal constant FPC_FUNDER = address(0xF9C);
 
   // Registration parameters wired into `accountRegistry`. The fee token is the portal underlying so registration
-  // deposits flow through the real pool; the floor and fee sit above the pool's deposit fee. `FEE_BENEFICIARY` is the
-  // registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its fee to.
+  // deposits flow through the real gateway; the floor and fee sit above the gateway deposit fee. `FEE_BENEFICIARY` is
+  // the registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its fee to.
   address internal constant FEE_BENEFICIARY = address(0xD819);
   uint256 internal constant REGISTRATION_MIN = 10 ether;
   uint256 internal constant REGISTRATION_FEE = 1 ether;
@@ -157,7 +156,7 @@ abstract contract OxidePortalBase is Test {
 
     accountFactory = _deployAccountFactory();
     sipaFactory = new SIPAFactory();
-    // A default resolution module exists from construction — new records are stamped with it, and the Pool asks it
+    // A default resolution module exists from construction — new records are stamped with it, and the gateway asks it
     // to authenticate SIPA callers. These suites never resolve, so the verifier is a mock. The registry ctor takes
     // the resolver and the resolver ctor takes the registry, so the resolver is built against the registry's
     // precomputed CREATE address.
@@ -180,7 +179,6 @@ abstract contract OxidePortalBase is Test {
     );
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
@@ -197,13 +195,11 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
+    gateway = new DepositGateway(IOxidePortal(address(portal)), address(accountRegistry));
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), address(pool), feed);
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(gateway), feed);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
-
-    vm.prank(OWNER);
-    pool.registerPortal(ITippedPortal(address(portal)));
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
