@@ -602,7 +602,7 @@ async function deployDepositL1(
       l1Client,
       owner,
       EthAddress.fromString(portalAddress),
-      EthAddress.fromString(depositPool),
+      depositPool,
       args.priceFeed,
     )
   ).toString() as Address;
