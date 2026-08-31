@@ -5,7 +5,18 @@
 # (portal, enclave, relayer) is deploy/deploy's job. Execs yarn-project/scripts/dest/deploy/deployment_env_cli.js, which
 # documents the steps and flags. Needs admin creds (not the deploy role).
 #
-# Usage: deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
+# Usage: deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>]
+#                                     [--force] [--force-contracts [--yes]]
+#                                     [--registration-min <amt>] [--registration-fee <amt>]
+#                                     [--registration-beneficiary <address>]
+#
+# --force restages the services step under a fresh image tag. Redeploying the contracts step over an environment
+# that already has contracts recorded replaces its whole stack at new addresses, so it takes --force-contracts and
+# prompts for the environment name (--yes to confirm off a TTY).
+#
+# --registration-beneficiary is the FPC funder registration fees route to, seeded as the controller's beneficiary
+# id 0 (the id the wallet commits). Required once either registration amount is set. Pass the same registration
+# flags to a later --verify run, since they are part of the controller's constructor args.
 
 set -euo pipefail
 

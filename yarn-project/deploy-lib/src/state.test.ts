@@ -363,6 +363,78 @@ describe('DeploymentEnvState relayer secrets', () => {
   });
 });
 
+describe('DeploymentEnvState.getContracts', () => {
+  /** A fully recorded deployment env, keyed by the `shared/*` param each address lives under. */
+  const RECORDED: Record<string, string> = {
+    'account-registry': '0xreg',
+    paymaster: '0xpm',
+    'account-factory': '0xaf',
+    'resolver-proof-verifier': '0xverifier',
+    'deposit-fee-store': '0xdfs',
+    'entry-point': '0xep',
+    'sipa-factory': '0xsf',
+    'sipa-resolver': '0xsr',
+  };
+
+  function seedContracts(ssm: FakeSsm, keys: readonly string[]): void {
+    for (const key of keys) {
+      ssm.seed(`/oxide/dev/shared/${key}`, RECORDED[key]);
+    }
+  }
+
+  it('reports a never-deployed env as absent rather than throwing', async () => {
+    const { st } = newDeploymentEnvState();
+    expect(await st.getContracts()).toBeUndefined();
+    expect(await st.hasContracts()).toBe(false);
+  });
+
+  it('aggregates a complete set', async () => {
+    const { st, ssm } = newDeploymentEnvState();
+    seedContracts(ssm, Object.keys(RECORDED));
+    expect(await st.getContracts()).toMatchObject({ accountRegistry: '0xreg', sipaResolver: '0xsr' });
+    expect(await st.hasContracts()).toBe(true);
+  });
+
+  it('treats the backfillable params as optional', async () => {
+    const { st, ssm } = newDeploymentEnvState();
+    seedContracts(ssm, Object.keys(RECORDED));
+    const contracts = await st.getContracts();
+    expect(contracts?.zkTranscriptLib).toBeUndefined();
+    expect(contracts?.registrationController).toBeUndefined();
+  });
+
+  // The failure the guard exists for: a deployment env recorded before the SIPA resolution split has no
+  // `shared/sipa-resolver`, and reporting it as never-deployed lets the contracts step redeploy over live
+  // contracts with no --force and no prompt.
+  it('fails loudly on an env recorded before the resolution split', async () => {
+    const { st, ssm } = newDeploymentEnvState();
+    seedContracts(
+      ssm,
+      Object.keys(RECORDED).filter(k => k !== 'sipa-resolver'),
+    );
+    await expect(st.getContracts()).rejects.toThrow(/oxide\/dev\/shared\/sipa-resolver/);
+    await expect(st.hasContracts()).rejects.toThrow(/--force-contracts/);
+  });
+
+  it('names every missing param', async () => {
+    const { st, ssm } = newDeploymentEnvState();
+    seedContracts(ssm, ['account-registry']);
+    await expect(st.getContracts()).rejects.toMatchObject({
+      name: 'DeploymentEnvContractsOutdatedError',
+      deploymentEnv: 'dev',
+      missing: [
+        '/oxide/dev/shared/paymaster',
+        '/oxide/dev/shared/account-factory',
+        '/oxide/dev/shared/resolver-proof-verifier',
+        '/oxide/dev/shared/deposit-fee-store',
+        '/oxide/dev/shared/entry-point',
+        '/oxide/dev/shared/sipa-factory',
+        '/oxide/dev/shared/sipa-resolver',
+      ],
+    });
+  });
+});
+
 describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
