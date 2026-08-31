@@ -25,6 +25,7 @@ const SENDER = EthAddress.random();
 const proverClaim = () => ({
   claimArgs: {
     content: { recipient: EthAddress.random(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    checkpointNumber: CheckpointNumber(10),
     withdrawalId: '0x'.padEnd(66, '0'),
     teeSignature: '0x',
   },
