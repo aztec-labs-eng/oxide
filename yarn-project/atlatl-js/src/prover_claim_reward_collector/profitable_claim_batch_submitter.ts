@@ -3,12 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import {
-  OxidePortalContract,
-  ProverClaim,
-  toProverClaim,
-  toProverClaimArgs,
-} from '@oxide/l1-contracts/oxide_portal.js';
+import { OxidePortalContract, ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { maxUint256 } from 'viem';
 
@@ -236,8 +231,7 @@ export class ProfitableClaimBatchSubmitter {
       }
       const args = [
         portal.context.subsidyManager.toString(),
-        subset.map(claim => toProverClaimArgs(claim.assembled!.claimArgs)),
-        subset.map(claim => toProverClaim(claim.assembled!)),
+        subset.map(claim => toProverTipClaim(claim.assembled!)),
       ] as const;
       const totalGas = await portalContract.estimateGas.claimProverTips(args, { account });
       // A non-zero gas price makes the node check the sender's balance, so override it.

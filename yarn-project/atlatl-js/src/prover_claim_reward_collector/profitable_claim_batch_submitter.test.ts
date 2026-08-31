@@ -21,11 +21,10 @@ const L1_PORTAL = EthAddress.random();
 const PORTAL_ID = portalId(L1_PORTAL);
 const SENDER = EthAddress.random();
 
-// Structurally valid claim: it goes through toProverClaimArgs on the way to the quote.
+// Structurally valid claim: it goes through toProverTipClaim on the way to the quote.
 const proverClaim = () => ({
   claimArgs: {
     content: { recipient: EthAddress.random(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
-    checkpointNumber: CheckpointNumber(10),
     withdrawalId: '0x'.padEnd(66, '0'),
     teeSignature: '0x',
   },
@@ -111,7 +110,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     claimedLeaves = new Set();
     buildProverClaimData = jest.fn(() => Promise.resolve({ status: 'success', proverClaim: proverClaim() }));
     publish = jest.fn(() => Promise.resolve({ confirmed: Promise.resolve() }));
-    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[2].length)));
+    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)));
   });
 
   it('drops a claim past its deadline and never submits it', async () => {
