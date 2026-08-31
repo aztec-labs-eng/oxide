@@ -6,7 +6,7 @@ The index for design documentation is [engineering-design-docs/README.md](./engi
 For design tasks, use the index to select the applicable document, then read only the applicable sections.
 For implementation tasks, read the code, not the design documents, unless the plan or task cites a document.
 The code is authoritative. When a design document conflicts with the code, follow the code and report the mismatch.
-After a context compaction, do not re-read design documents. Use your compaction summary.
+After a context compaction, use your compaction summary first. If you need a detail again, re-read only the applicable section, not the whole document.
 When you add, remove, or rename a design document, update the index in the same change.
 When you change the headings of a document that has a table of contents, update its table of contents in the same change.
 
