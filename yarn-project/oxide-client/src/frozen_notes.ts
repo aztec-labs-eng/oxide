@@ -28,7 +28,7 @@ import {
   type NullificationEffectData,
   type SpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
 } from './token_operations_collector.js';
 
 const logger = createLogger('oxide-client:frozen_notes');
@@ -70,7 +70,7 @@ export async function getRefundableFrozenNotes(
     }
 
     // Drop 0-amount notes: the refund circuit reserves amount==0 as its padding sentinel.
-    const candidates = (await collectTokenEffects(contract.address, offchainEffects)).nullifiedNotes.filter(
+    const candidates = collectAccountingEffects(contract.address, offchainEffects).nullifiedNotes.filter(
       note => note.amount.toBigInt() !== 0n,
     );
 
