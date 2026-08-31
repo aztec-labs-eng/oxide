@@ -10,22 +10,27 @@ import {Errors} from "@periphery/Errors.sol";
 contract PlainWithdrawalExecutor is IWithdrawalExecutor {
   using SafeERC20 for IERC20;
 
+  /// @dev Canonical user payload: two ABI words, (recipient, relayerTip).
+  uint256 internal constant USER_PAYLOAD_BYTES = 2 * 32;
+  /// @dev Canonical relayer payload: two ABI words, (tipRecipient, subsidyManager).
+  uint256 internal constant RELAYER_PAYLOAD_BYTES = 2 * 32;
+
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
 
   constructor(address _portal, IERC20 _asset) {
-    require(_portal != address(0) && _portal.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidPortal());
-    require(
-      address(_asset) != address(0) && address(_asset).code.length > 0, Errors.PlainWithdrawalExecutor__InvalidAsset()
-    );
+    // `code.length` on the zero address is a legal EXTCODESIZE call that returns 0, so each check alone also rejects
+    // a zero target.
+    require(_portal.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidPortal());
+    require(address(_asset).code.length > 0, Errors.PlainWithdrawalExecutor__InvalidAsset());
     PORTAL = _portal;
     ASSET = _asset;
   }
 
   function execute(uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload) external {
     require(msg.sender == PORTAL, Errors.PlainWithdrawalExecutor__UnauthorizedCaller());
-    require(_userPayload.length == 64, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
-    require(_relayerPayload.length == 64, Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
+    require(_userPayload.length == USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
+    require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
 
     (address recipient, uint256 relayerTip) = _decodeUserPayload(_userPayload);
     (address tipRecipient, address subsidyManager) = _decodeRelayerPayload(_relayerPayload);
