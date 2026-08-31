@@ -1,4 +1,4 @@
-import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
+import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256 } from 'viem';
 
 import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
@@ -51,6 +51,19 @@ export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nam
   return { owner, nameHash, record: record as UserRecordArg };
 }
 
+/** The digest the owner's bootstrap key signs to consent to a registration: `keccak256(abi.encode(recordData,
+ *  chainId, accountMetadataRegistry, sipa))`, mirroring `RegistrationController._consentDigest`. `sipa` is the
+ *  registration SIPA that settles it, predictable because it commits to the intent, not to this signature. Sign the
+ *  raw digest (no EIP-191 prefix). */
+export function consentDigest(recordData: Hex, chainId: bigint, registry: Address, sipa: Address): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
+      [recordData, chainId, registry, sipa],
+    ),
+  );
+}
+
 /** The full registration intent a registration SIPA commits to: the registration record plus the payment the SIPA
  *  base performs. `fee` and `beneficiary` are the exact fee and funder the payer was quoted; `recipientCommitment` is
  *  the L2 recipient the deposit remainder bridges to; `namePortalRecipient` is the L2 address the name portal
@@ -98,14 +111,14 @@ export function decodeRegistrationIntentData(intentData: Hex): RegistrationInten
 }
 
 /** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration
- *  fee and minimum deposit for one name. */
-export interface SignedTermsArg {
+ *  fee and minimum deposit for one name. A type alias (not an interface) so viem accepts it as a struct arg. */
+export type SignedTermsArg = {
   fee: bigint;
   minDeposit: bigint;
   nonce: bigint;
   deadline: bigint;
   signature: Hex;
-}
+};
 
 /** Mirrors `IRegistrationController.R1Install`: the P-256 key the sweep installs on the owner's account, and the
  *  bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */

@@ -49,6 +49,7 @@ export { NameRegistryAbi, NameRegistryBytecode } from './abis/NameRegistry.js';
 export { AccountMetadataRegistryAbi, AccountMetadataRegistryBytecode } from './abis/AccountMetadataRegistry.js';
 export { RegistrationControllerAbi, RegistrationControllerBytecode } from './abis/RegistrationController.js';
 export { NamePortalAbi, NamePortalBytecode } from './abis/NamePortal.js';
+export { RegistrationRouterAbi, RegistrationRouterBytecode } from './abis/RegistrationRouter.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
 export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';

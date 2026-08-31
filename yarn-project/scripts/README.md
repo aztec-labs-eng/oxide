@@ -55,12 +55,15 @@ yarn workspace @oxide/scripts deploy:create-l2-account bob
 
 ## 3. Mint + deposit (L1 → L2)
 
-The stealth-deposit path: register the alias's name, then deposit to it. The deposit resolves
-the name to a fresh SIPA via CCIP-read, mints TST on Sepolia and transfers it there, and waits
-for a relayer to sweep it into the portal (the `Sweep` event carries the L1→L2 inbox leaf).
+The stealth-deposit path: register the alias's name, then deposit to it. The registration itself is a
+deposit — the script funds a registration SIPA through the one-transaction `RegistrationRouter`, which
+sweeps it and writes the record; the deposit remainder bridges to the alias on L2 (claimable with the
+printed `DEPOSIT_SALT`). The deposit then resolves the name to a fresh SIPA via CCIP-read, mints TST on
+Sepolia and transfers it there, and waits for a relayer to sweep it into the portal (the `Sweep` event
+carries the L1→L2 inbox leaf).
 
 ```bash
-yarn workspace @oxide/scripts ops:register-name --deployment-env dev --alias alice
+yarn workspace @oxide/scripts ops:register-name --deployment-env dev --version v5 --alias alice
 # → prints the registered name, e.g. alice.oxidedev.eth
 yarn workspace @oxide/scripts ops:mint-and-deposit alice.oxidedev.eth 1000
 yarn workspace @oxide/scripts ops:balance-of alice

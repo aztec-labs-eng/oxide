@@ -5,12 +5,13 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, test } from '@jest/globals';
-import { type Hex, decodeAbiParameters, parseAbiParameters } from 'viem';
+import { type Hex, concat, decodeAbiParameters, keccak256, pad, parseAbiParameters, toHex } from 'viem';
 
 import type { UserRecordArg } from './account_metadata_registry.js';
 import {
   type RegistrationIntent,
   type RegistrationProofs,
+  consentDigest,
   decodeRegistrationIntentData,
   decodeRegistrationProofs,
   decodeRegistrationRecord,
@@ -116,6 +117,23 @@ describe('intent codec', () => {
       ...INTENT,
       beneficiary: other,
     });
+  });
+
+  test('consent digest matches the solidity abi.encode(bytes, uint256, address, address) layout', () => {
+    const registry = '0x3333333333333333333333333333333333333333' as const;
+    const SIPA = '0x5555555555555555555555555555555555555555' as const;
+    const recordData = encodeRegistrationRecord(OWNER, NAME_HASH, RECORD);
+    // Hand-built layout: head (bytes offset 0x80, chainId word, two address words) + tail (length word + data,
+    // already word-aligned because the record is a static tuple).
+    const manual = concat([
+      pad('0x80', { size: 32 }),
+      pad(toHex(31337n), { size: 32 }),
+      pad(registry, { size: 32 }),
+      pad(SIPA, { size: 32 }),
+      pad(toHex(BigInt((recordData.length - 2) / 2)), { size: 32 }),
+      recordData,
+    ]);
+    expect(consentDigest(recordData, 31337n, registry, SIPA)).toBe(keccak256(manual));
   });
 
   test('registration proofs round-trip', () => {

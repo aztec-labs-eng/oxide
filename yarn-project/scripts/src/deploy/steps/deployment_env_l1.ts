@@ -6,7 +6,10 @@ import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
+  RegistrationRouterAbi,
+  RegistrationRouterBytecode,
   deployAccountMetadataRegistry,
+  deployContract,
   deployNamePortal,
   deployNameRegistry,
   deployOxideAccountFactory,
@@ -213,6 +216,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
   }
 
+  // Permissionless one-transaction registration helper (pull tokens, deploy the registration SIPA, sweep). It pins
+  // the registry and holds no authority: the controller and the registry re-verify everything it forwards.
+  const registrationRouter = await deployContract(
+    wallet,
+    publicClient,
+    RegistrationRouterAbi,
+    RegistrationRouterBytecode,
+    [nameRegistry],
+  );
+
   // ── Paymaster (profile-gated) ─────────────────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
   if (profile.deploysAccountAbstraction) {
@@ -233,6 +246,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     accountMetadataRegistry,
     registrationController,
     namePortal,
+    registrationRouter,
     paymaster,
     accountFactory,
     resolverProofVerifier,
@@ -245,6 +259,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(
     `\nEnv contracts deployed: nameRegistry=${nameRegistry} accountMetadataRegistry=${accountMetadataRegistry} ` +
       `registrationController=${registrationController} namePortal=${namePortal} ` +
+      `registrationRouter=${registrationRouter} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} ` +
       `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
@@ -571,6 +586,15 @@ async function verifyDeploymentEnvContracts(
           domainOwner,
         ),
       },
+    );
+  }
+
+  if (contracts.registrationRouter) {
+    forgeVerify(
+      forgeEnv,
+      chainId,
+      contracts.registrationRouter,
+      'src/periphery/RegistrationRouter.sol:RegistrationRouter',
     );
   }
 

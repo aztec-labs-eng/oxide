@@ -40,6 +40,9 @@ export interface DeploymentEnvContracts {
   /** The name portal the RegistrationController notifies through. Optional: deployment envs deployed before it
    *  existed won't have it until re-deployed. */
   namePortal?: string;
+  /** The permissionless one-transaction registration helper (pull tokens, deploy the registration SIPA, sweep).
+   *  Optional: `ops:register-name` deploys and records one on an env that predates it. */
+  registrationRouter?: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -370,6 +373,7 @@ export class DeploymentEnvState {
       zkTranscriptLib,
       registrationController,
       namePortal,
+      registrationRouter,
     ] = await Promise.all([
       this.getOptional(this.sharedParam('name-registry')),
       this.getOptional(this.sharedParam('account-metadata-registry')),
@@ -382,6 +386,7 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('zk-transcript-lib')),
       this.getOptional(this.sharedParam('registration-terms')),
       this.getOptional(this.sharedParam('name-portal')),
+      this.getOptional(this.sharedParam('registration-router')),
     ]);
     // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
     // contract topology and must re-run this step.
@@ -409,6 +414,7 @@ export class DeploymentEnvState {
       zkTranscriptLib,
       registrationController,
       namePortal,
+      registrationRouter,
     };
   }
 
@@ -430,6 +436,14 @@ export class DeploymentEnvState {
     if (c.namePortal) {
       await this.put(this.sharedParam('name-portal'), c.namePortal);
     }
+    if (c.registrationRouter) {
+      await this.put(this.sharedParam('registration-router'), c.registrationRouter);
+    }
+  }
+
+  /** Record the registration router alone — the ops backfill on an env whose 01-contracts predates it. */
+  async writeRegistrationRouter(registrationRouter: string): Promise<void> {
+    await this.put(this.sharedParam('registration-router'), registrationRouter);
   }
 
   async hasContracts(): Promise<boolean> {
