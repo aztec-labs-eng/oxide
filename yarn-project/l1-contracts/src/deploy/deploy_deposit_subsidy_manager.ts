@@ -8,14 +8,11 @@ export async function deployDepositSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
   portal: EthAddress,
-  // Transitional: the Portal no longer pins its Pool, so the manager takes the Pool directly. Gone with the Pool.
-  pool: EthAddress,
   priceFeed: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode, [
     owner.toString(),
     portal.toString(),
-    pool.toString(),
     priceFeed.toString(),
   ]);
   return address;
