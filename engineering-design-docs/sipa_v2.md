@@ -4,7 +4,8 @@
 - Approvers: to be assigned
 - Normative content: [section 6](#6-protocol-specification-normative). This document is self-contained.
 - Related documents: [sipa.md](./sipa.md) describes SIPA v1, the system this design changes. [oxide.md](./oxide.md) describes the portal.
-- Status: draft for review, 2026-08-28. The pairing, Poseidon2, hash-to-curve and index-allocation primitives are implemented and await their PRs (see [section 10.3](#103-sequence-and-status)).
+- Status: draft for review, 2026-08-28. The pairing, Poseidon2, hash-to-curve, index-allocation and DLEQ primitives are implemented and in review (see [section 10.3](#103-sequence-and-status)).
+- Base note: sections 4, 5 and 10 describe the tree at the primitive train's base. `main` has since generalized the SIPA into an intent primitive (#511) and split resolution out of the AccountRegistry (#526). The wiring PRs must re-map those surfaces; the cryptography of section 6 is unaffected.
 
 ## Executive summary
 
@@ -94,6 +95,7 @@ This work has no PRD, so this section states the requirements the design is meas
 | 2026-08-23 | Whole callback re-projected at 12–13 M gas, a 3× increase over v1, not a decrease. Recovery scan measured at 4.2× slower per candidate. | Measurement |
 | 2026-08-25 | Poseidon2 in Solidity: one permutation, 78,729 gas. Spec revised with FF1 index allocation. | Measurement, spec revision |
 | 2026-08-28 | This design document. | — |
+| 2026-08-28 | DLEQ primitive implemented and measured: 46,503 gas per verification, and the Appendix A vector reproduces in TypeScript and Solidity. | Measurement, #615 |
 
 ## 2 Actors and trust model
 
@@ -692,7 +694,7 @@ The "< 30 ms" headline requires a wasm or native pairing on the gateway. `@noble
 | --- | --- | --- |
 | Decode, range checks, record loads, `rollupVersion()` call | ~40 k | estimate; user record grows from 6 to 10 slots |
 | `HashToG1.hashToG1` | 28–47 k, median 37 k | measured over the gnark vectors |
-| DLEQ verification | ~30 k | estimate: 4 × 6,000 (`0x07`) + 2 × 150 (`0x06`, [EIP-1108](https://eips.ethereum.org/EIPS/eip-1108)) + `hash_to_scalar` over 560 bytes |
+| DLEQ verification | 46.5 k | measured (`Dleq.t.sol`): 4 × 6,000 (`0x07`) + 2 × 150 (`0x06`, [EIP-1108](https://eips.ethereum.org/EIPS/eip-1108)) + `hash_to_scalar` over 560 bytes + memory |
 | `Pairing.pairingSerialized` | 11,752,293 with the in-library G₂ subgroup check; ~10.11 M without | measured |
 | Two `hash_to_scalar` over 384 bytes | ~3 k | estimate |
 | `Poseidon2.hashWithSeparator` | 78,729 | measured |
@@ -721,7 +723,7 @@ The index in the note removes the scan from the happy path. The scan remains the
 | A | Keep the SNARK and optimize it | Rejected. GLV on the variable-base multiplication saves 19 % of gates (prototype); a 10 GB / 6-thread Lambda takes proving from 2.88 s to 1.79 s; precomputing the next-nonce proof per active user serves cache hits at zero latency. Together they leave ≥ 1 s per uncached proof, so the request/compute asymmetry stays at three orders of magnitude. |
 | B | A sigma protocol on secp256k1, no pairing | Impossible. The verifier must see the shared point, and a public scalar tweak can be inverted (unwinding). Hashing the index to a point isolates indices but removes the recipient's derivation, because secp256k1 has no bilinear map. |
 | C | User-certified resolution book | Rejected by the team, 2026-08-19. The wallet pre-signs a Merkle root over `(day, nonce, commitment, recoveryAddress)` grids and the registry checks one leaf and one `ecrecover`. No new on-chain cryptography and the salt leaves the response, but the wallet must stay live to replenish grids, correctness trust moves to the wallet, and a per-day burst ceiling appears. |
-| D | Replace the DLEQ with a pairing check `e(V, g₂) · e(−P, A₂) = 1` through the `0x08` precompile | Open, for the approvers. `V = [a]P` is then a BLS signature on `msg` under `A₂`, and the check is standard BLS verification. It removes `A₁`, the signup consistency check, RFC 6979, the challenge transcript and the DLEQ vectors; the response shrinks to 160 bytes; the resolver does one G₁ multiplication instead of three. It costs ~113 k gas per call instead of ~30 k, under 1 % of the callback. The specification chose the DLEQ; the DLEQ additionally binds `expectedSIPA`, `day` and `nonce` in its transcript, but the registry recomputes all of them from authoritative values, so that binding is redundant. |
+| D | Replace the DLEQ with a pairing check `e(V, g₂) · e(−P, A₂) = 1` through the `0x08` precompile | Open, for the approvers. `V = [a]P` is then a BLS signature on `msg` under `A₂`, and the check is standard BLS verification. It removes `A₁`, the signup consistency check, RFC 6979, the challenge transcript and the DLEQ vectors; the response shrinks to 160 bytes; the resolver does one G₁ multiplication instead of three. It costs ~113 k gas per call instead of the measured 46.5 k, under 1 % of the callback. The specification chose the DLEQ; the DLEQ additionally binds `expectedSIPA`, `day` and `nonce` in its transcript, but the registry recomputes all of them from authoritative values, so that binding is redundant. |
 | E | Scalar-derived base point `P = [h]g₁` | Rejected; insecure. Anyone computes `V = [h]A₁`. |
 | F | `encode_to_curve`, try-and-increment or Poseidon-to-scalar hashing | Rejected. Non-uniform outputs or input-dependent running time, and no gnark compatibility. |
 | G | Sequential nonces, or random nonces with collision retries | Rejected. Sequential nonces leak issuance counters once `(day, nonce)` is public. Random nonces need a used-nonce table and retries. FF1 is a permutation and needs neither. |
@@ -752,12 +754,12 @@ Rollback before step 6 is the reverse `setResolver` write. The v1 gateway must s
 
 | PR | Content | Status |
 | --- | --- | --- |
-| 1 | BN254 tower and pairing with output: `Fp`, `Fp2`, `Fp6`, `Fp12`, `Pairing`; TypeScript reference `bn254.ts`; fixtures | done; awaiting PR |
-| 2 | Poseidon2 over BN254 in Solidity, pinned to bb's 25 vectors and the `main.nr` fixture | done; awaiting PR |
-| 3 | `ExpandMsgXmd`, `HashToG1`; TypeScript reference; gnark vectors | done; awaiting PR |
-| 3b | Resolution index allocation: FF1, HKDF day keys, canonical encoders; NIST and RFC vectors | done; awaiting PR |
-| 4 | DLEQ prover (TypeScript) and verifier (Solidity), RFC 6979 nonce, conformance vector and mutation tests | next |
-| 5 | Registry keys, signup checks, `SIPA.Args` with `day` and `nonce`, events, TypeScript wrappers | pending; depends on the alternative D decision |
+| 1 | BN254 tower and pairing with output: `Fp`, `Fp2`, `Fp6`, `Fp12`, `Pairing`; TypeScript reference `bn254.ts`; fixtures | in review, #492 |
+| 2 | Poseidon2 over BN254 in Solidity, pinned to bb's 25 vectors and the `main.nr` fixture | in review, #524 |
+| 3 | `ExpandMsgXmd`, `HashToG1`; TypeScript reference; gnark vectors | in review, #533 |
+| 3b | Resolution index allocation: FF1, HKDF day keys, canonical encoders; NIST and RFC vectors | in review, #552 |
+| 4 | DLEQ prover (TypeScript) and verifier (Solidity), `HashToScalar`, RFC 6979 nonce, conformance vector and mutation tests | in review, #615 |
+| 5 | Registry keys, signup checks, SIPA args with `day` and `nonce`, events, TypeScript wrappers; re-mapped onto #511/#526 | pending; depends on the alternative D decision |
 | 6 | Wire `resolveWithProof`; gateway, store schema, broadcaster and log layout; relayer decoding; deploy plumbing for the libraries and the new Pool | pending |
 | 7 | Delete `resolver_circuit`, `@oxide/resolver-proof`, the verifier and its deploy steps | pending |
 | 8 | Rewrite [sipa.md](./sipa.md) from this document and the as-built code | pending |
