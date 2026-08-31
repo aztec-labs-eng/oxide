@@ -1,11 +1,16 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
+import {
+  OxidePortalContract,
+  depositTokensFor,
+  readDepositSIPAImplementation,
+  readRegistrationSIPAImplementation,
+} from '@oxide/l1-contracts';
 
 import type { ChainlinkPriceOracle, QueuedL1TxUtils } from '@atlatl/atlatl-js';
 
@@ -92,6 +97,15 @@ export class DepositRelayer {
       });
     }
 
+    // The factory's intent implementations are deployment constants, so one read at startup pins the blessed set.
+    const factory = config.sipaFactory.toString();
+    const blessedSIPAImplementations = (
+      await Promise.all([
+        readDepositSIPAImplementation(config.publicClient, factory),
+        readRegistrationSIPAImplementation(config.publicClient, factory),
+      ])
+    ).map(EthAddress.fromString);
+
     const sipaSyncer = new SIPASyncer({
       node: config.node,
       publicClient: config.publicClient,
@@ -100,6 +114,7 @@ export class DepositRelayer {
       registry: config.registry,
       sipaFactory: config.sipaFactory,
       sipaBroadcaster: config.sipaBroadcaster,
+      blessedSIPAImplementations,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
       logger: log.createChild('sipa-syncer'),

@@ -15,6 +15,8 @@ import {Errors} from "@periphery/Errors.sol";
 ///         deploys the registration SIPA clone, and sweeps it with the caller as relayer. It holds no authority — the
 ///         controller re-verifies the SIPA and the consent, and the registry the claim — so it is a convenience only.
 ///         EIP-7702 batching can replace it.
+///         Fallback only: registration SIPAs are normally swept by a relayer that watches the L2 broadcast (like
+///         deposits), so the relayer serves the registration intent too. This is the self-sweep for when none does.
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
