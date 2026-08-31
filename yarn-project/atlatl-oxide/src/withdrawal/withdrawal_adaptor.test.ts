@@ -9,12 +9,7 @@ import { FrozenEvent } from '@oxide/l1-contracts/oxide_portal.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { computeSiloedWithdrawalTag } from '@oxide/oxide-client/published_withdrawal.js';
 
-import {
-  DiscoveredMessage,
-  ObservedTx,
-  TxRef,
-  WithdrawalPortalContext,
-} from '@atlatl/atlatl-js/withdrawal_processor/index.js';
+import { DiscoveredMessage, ObservedTx, PortalContext, TxRef } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
@@ -84,7 +79,7 @@ const txRef = (epoch: number, checkpoint: number): TxRef => ({
   txHash: TxHash.random(),
 });
 
-const makePortalContext = async (): Promise<WithdrawalPortalContext> => ({
+const makePortalContext = async (): Promise<PortalContext> => ({
   l1Portal: EthAddress.random(),
   l2Portal: await AztecAddress.random(),
   token: EthAddress.random(),

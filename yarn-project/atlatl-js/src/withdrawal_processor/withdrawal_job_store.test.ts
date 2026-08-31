@@ -6,15 +6,15 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { beforeEach, describe, expect, it } from '@jest/globals';
 
-import { DiscoveredMessage, DiscoveryCursor, WithdrawalPortalContext } from './types.js';
+import { DiscoveredMessage, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore, MAX_CURSOR_HISTORY, NewWithdrawalJob } from './withdrawal_job_store.js';
 
 describe('InMemoryWithdrawalJobStore', () => {
   let store: InMemoryWithdrawalJobStore;
-  let portal: WithdrawalPortalContext;
-  let otherPortal: WithdrawalPortalContext;
+  let portal: PortalContext;
+  let otherPortal: PortalContext;
 
-  const makePortal = async (): Promise<WithdrawalPortalContext> => ({
+  const makePortal = async (): Promise<PortalContext> => ({
     l1Portal: EthAddress.random(),
     l2Portal: await AztecAddress.random(),
     token: EthAddress.random(),
@@ -33,7 +33,7 @@ describe('InMemoryWithdrawalJobStore', () => {
   // A job is keyed by (l1Portal, txHash, withdrawalIndex); vary those to produce distinct or colliding ids.
   const job = (
     opts: {
-      portal?: WithdrawalPortalContext;
+      portal?: PortalContext;
       blockNumber?: number;
       checkpointNumber?: number;
       txHash?: TxHash;

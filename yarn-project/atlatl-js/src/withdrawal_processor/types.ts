@@ -20,8 +20,6 @@ export interface DecodedMessage {
   withdrawalIndex: number;
 }
 
-export type WithdrawalPortalContext = Omit<PortalContext, 'subsidyManager'>;
-
 export type BuildPortalCalldataResult =
   | {
       status: 'success';
@@ -37,11 +35,11 @@ export type BuildPortalCalldataResult =
     };
 
 export interface PortalAdaptor {
-  decodeMessages(tx: ObservedTx, portal: WithdrawalPortalContext): DecodedMessage[];
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
   buildPortalCalldata(
     tx: TxRef,
     message: DiscoveredMessage,
-    portal: WithdrawalPortalContext,
+    portal: PortalContext,
   ): BuildPortalCalldataResult | Promise<BuildPortalCalldataResult>;
 }
 
@@ -52,7 +50,7 @@ export interface WithdrawalPolicy {
 }
 
 export interface PortalConfig {
-  context: WithdrawalPortalContext;
+  context: PortalContext;
   adaptor: PortalAdaptor;
   policy?: Partial<WithdrawalPolicy>;
 }
@@ -82,7 +80,7 @@ export type BuiltMessage = DiscoveredMessage & {
 
 interface WithdrawalJobBase {
   id: string;
-  portal: WithdrawalPortalContext;
+  portal: PortalContext;
   tx: TxRef;
   updatedAt: number;
   retries: number;

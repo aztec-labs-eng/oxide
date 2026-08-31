@@ -12,10 +12,10 @@ import {
   JobSubmitterOptions,
   PortalAdaptor,
   PortalConfig,
+  PortalContext,
   TxSourceOptions,
   WithdrawalJobStore,
   WithdrawalPolicy,
-  WithdrawalPortalContext,
   WithdrawalProcessor,
   type WithdrawalProcessorCreateOptions,
   omitUndefined,
@@ -43,7 +43,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   // How long a Portal whose proven set did not change is left alone after a declined evaluation.
   deferralBackoffMs?: number;
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
-  createStore?: (portal: WithdrawalPortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
+  createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
   onError?: (error: unknown) => void | Promise<void>;
   onJobReconciled?: WithdrawalProcessorCreateOptions['onJobReconciled'];
 }
@@ -59,7 +59,7 @@ export class OxideTippedWithdrawalProcessor {
     const portalContract = new OxidePortalContract(client, config.portalAddress);
     const rollup = new RollupContract(client, await portalContract.getRollup());
     const [l2Portal, token] = await Promise.all([portalContract.getL2Portal(), portalContract.getUnderlying()]);
-    const context: WithdrawalPortalContext = {
+    const context: PortalContext = {
       l1Portal: config.portalAddress,
       l2Portal,
       token,

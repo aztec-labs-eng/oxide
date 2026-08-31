@@ -7,7 +7,7 @@ import { TxHash } from '@aztec/stdlib/tx';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { resolveResumeCursor } from './restart_recovery.js';
-import { DiscoveryCursor, WithdrawalPortalContext } from './types.js';
+import { DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore, NewWithdrawalJob } from './withdrawal_job_store.js';
 
 // A node stub whose getBlock returns a block with a matching hash only for the heights registered as canonical.
@@ -22,7 +22,7 @@ function makeNode(canonical: Map<number, string>) {
 
 describe('resolveResumeCursor', () => {
   let store: InMemoryWithdrawalJobStore;
-  let portal: WithdrawalPortalContext;
+  let portal: PortalContext;
 
   const hashOf = (blockNumber: number) => `0x${blockNumber.toString(16).padStart(64, '0')}`;
 

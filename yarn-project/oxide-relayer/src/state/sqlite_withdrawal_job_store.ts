@@ -5,12 +5,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import {
-  type DiscoveryCursor,
-  type WithdrawalJob,
-  type WithdrawalPortalContext,
-  portalId,
-} from '@oxide/atlatl-oxide/types.js';
+import { type DiscoveryCursor, type PortalContext, type WithdrawalJob, portalId } from '@oxide/atlatl-oxide/types.js';
 import {
   type JobQuery,
   MAX_CURSOR_HISTORY,
@@ -43,17 +38,13 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
 
   private constructor(
     private readonly db: SqliteDatabase,
-    private readonly portals: Map<string, WithdrawalPortalContext>,
+    private readonly portals: Map<string, PortalContext>,
     log?: Logger,
   ) {
     this.log = log ?? createLogger('oxide-relayer:withdrawal-job-store');
   }
 
-  static async create(
-    db: SqliteDatabase,
-    portals: WithdrawalPortalContext[],
-    log?: Logger,
-  ): Promise<SqliteWithdrawalJobStore> {
+  static async create(db: SqliteDatabase, portals: PortalContext[], log?: Logger): Promise<SqliteWithdrawalJobStore> {
     await ensureSchema(db);
     const byId = new Map(portals.map(p => [portalId(p.l1Portal), p]));
     const store = new SqliteWithdrawalJobStore(db, byId, log);
@@ -310,7 +301,7 @@ function jobId(job: NewWithdrawalJob): string {
 
 // Rehydrate a durable row into a live job. Built statuses become 'discovered' so the pipeline rebuilds the
 // membership witness / processData that were never persisted; 'failed' tombstones survive.
-function jobFromRow(row: Row, portal: WithdrawalPortalContext): WithdrawalJob {
+function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
   const status = stringField(row, 'status') === 'failed' ? 'failed' : 'discovered';
   const message = {
     content: Fr.fromString(stringField(row, 'content')),

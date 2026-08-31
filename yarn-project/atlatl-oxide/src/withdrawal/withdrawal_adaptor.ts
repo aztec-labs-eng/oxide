@@ -15,8 +15,8 @@ import {
   DiscoveredMessage,
   ObservedTx,
   PortalAdaptor,
+  PortalContext,
   TxRef,
-  WithdrawalPortalContext,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import type { WatchContractEventReturnType } from 'viem';
 
@@ -98,7 +98,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
   async buildPortalCalldata(
     tx: TxRef,
     message: DiscoveredMessage,
-    portalContext: WithdrawalPortalContext,
+    portalContext: PortalContext,
   ): Promise<BuildPortalCalldataResult> {
     try {
       // Re-check the freeze boundary against the current snapshot rather than the one seen at discovery:

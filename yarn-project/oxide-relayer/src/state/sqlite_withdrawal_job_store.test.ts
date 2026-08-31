@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import type { DiscoveryCursor, WithdrawalJob, WithdrawalPortalContext } from '@oxide/atlatl-oxide/types.js';
+import type { DiscoveryCursor, PortalContext, WithdrawalJob } from '@oxide/atlatl-oxide/types.js';
 import type { NewWithdrawalJob } from '@oxide/atlatl-oxide/withdrawal_store.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -19,7 +19,7 @@ import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
 describe('SqliteWithdrawalJobStore', () => {
   let dir: string;
   let dbPath: string;
-  let portal: WithdrawalPortalContext;
+  let portal: PortalContext;
 
   const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryCursor => ({
     checkpointNumber: CheckpointNumber(checkpointNumber),
@@ -28,7 +28,7 @@ describe('SqliteWithdrawalJobStore', () => {
   });
 
   const newJob = (
-    opts: { portal?: WithdrawalPortalContext; txHash?: TxHash; checkpointNumber?: number; blockNumber?: number } = {},
+    opts: { portal?: PortalContext; txHash?: TxHash; checkpointNumber?: number; blockNumber?: number } = {},
   ): NewWithdrawalJob => ({
     portal: opts.portal ?? portal,
     tx: {
@@ -114,7 +114,7 @@ describe('SqliteWithdrawalJobStore', () => {
   });
 
   it('skips rows for a portal that is no longer configured', async () => {
-    const other: WithdrawalPortalContext = {
+    const other: PortalContext = {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),

@@ -17,8 +17,8 @@ import {
   DiscoveryCursor,
   ObservedTx,
   PortalConfig,
+  PortalContext,
   ProvenWithdrawalJob,
-  WithdrawalPortalContext,
 } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
@@ -53,11 +53,11 @@ const MAX_RETRIES = 3;
 describe('PortalJobBuilder', () => {
   let store: InMemoryWithdrawalJobStore;
   let node: ReturnType<typeof makeNode>;
-  let context: WithdrawalPortalContext;
+  let context: PortalContext;
   let binding: Binding;
   let decoded: DecodedMessage[];
   let buildResult: BuildPortalCalldataResult;
-  let decodeMessages: jest.Mock<(tx: ObservedTx, portal: WithdrawalPortalContext) => DecodedMessage[]>;
+  let decodeMessages: jest.Mock<(tx: ObservedTx, portal: PortalContext) => DecodedMessage[]>;
   let buildPortalCalldata: jest.Mock<(...args: any[]) => BuildPortalCalldataResult>;
   let onError: jest.Mock<(error: unknown) => void>;
   let builder: PortalJobBuilder;

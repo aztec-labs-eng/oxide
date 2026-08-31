@@ -12,7 +12,7 @@ import { type Hex, decodeFunctionData, maxUint256 } from 'viem';
 
 import { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from '../types.js';
-import { CandidateWithdrawalJob, DiscoveryCursor, WithdrawalPortalContext } from './types.js';
+import { CandidateWithdrawalJob, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 import { WithdrawalPublisher, WithdrawalPublisherOptions } from './withdrawal_publisher.js';
 
@@ -31,7 +31,7 @@ const cursor = (blockNumber: number, checkpointNumber = blockNumber): DiscoveryC
 
 describe('WithdrawalPublisher', () => {
   let store: InMemoryWithdrawalJobStore;
-  let context: WithdrawalPortalContext;
+  let context: PortalContext;
   let operationExecutor: EthAddress;
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
   let estimateGas: jest.Mock<(...args: any[]) => Promise<bigint>>;

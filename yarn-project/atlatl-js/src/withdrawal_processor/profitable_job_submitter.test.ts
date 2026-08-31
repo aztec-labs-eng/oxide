@@ -8,18 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { maxUint256 } from 'viem';
 
 import { ProfitableJobSubmitter } from './profitable_job_submitter.js';
-import {
-  CandidateWithdrawalJob,
-  PortalConfig,
-  ProvenWithdrawalJob,
-  WithdrawalPolicy,
-  WithdrawalPortalContext,
-} from './types.js';
+import { CandidateWithdrawalJob, PortalConfig, PortalContext, ProvenWithdrawalJob, WithdrawalPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 describe('ProfitableJobSubmitter', () => {
   let store: InMemoryWithdrawalJobStore;
-  let context: WithdrawalPortalContext;
+  let context: PortalContext;
   let simulateContract: jest.Mock<(...args: any[]) => Promise<{ result: bigint }>>;
   let estimateContractGas: jest.Mock<(...args: any[]) => Promise<bigint>>;
   let weiToUSD: jest.Mock<(wei: bigint) => Promise<bigint>>;

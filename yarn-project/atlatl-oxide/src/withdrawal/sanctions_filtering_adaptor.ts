@@ -6,8 +6,8 @@ import {
   DiscoveredMessage,
   ObservedTx,
   PortalAdaptor,
+  PortalContext,
   TxRef,
-  WithdrawalPortalContext,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 export class SanctionsFilteringAdaptor implements PortalAdaptor {
@@ -16,14 +16,14 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     private readonly isCompliant: (address: EthAddress) => Promise<boolean>,
   ) {}
 
-  decodeMessages(tx: ObservedTx, portal: WithdrawalPortalContext): DecodedMessage[] {
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] {
     return this.adaptor.decodeMessages(tx, portal);
   }
 
   async buildPortalCalldata(
     tx: TxRef,
     message: DiscoveredMessage,
-    portalContext: WithdrawalPortalContext,
+    portalContext: PortalContext,
   ): Promise<BuildPortalCalldataResult> {
     let compliant: boolean;
     try {

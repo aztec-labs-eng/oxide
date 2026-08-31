@@ -2,7 +2,7 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { WithdrawalPortalContext } from '@oxide/atlatl-oxide/types.js';
+import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 
 import type { Hex } from 'viem';
@@ -251,5 +251,5 @@ export interface StateStore {
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
-  createWithdrawalJobStore(portals: WithdrawalPortalContext[]): Promise<WithdrawalJobStore>;
+  createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }
