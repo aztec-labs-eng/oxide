@@ -6,9 +6,9 @@ name: ci-deployment-env-guard
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
-  # Present-and-green on main pushes so ci-required (which also runs on push) finds the check.
+  # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
   push:
-    branches: [main]
+    branches: [main, next]
 
 permissions:
   contents: read
