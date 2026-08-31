@@ -2,6 +2,7 @@ import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { createHash } from 'node:crypto';
+
 import {
   NONCE_DIGITS,
   NONCE_RADIX,

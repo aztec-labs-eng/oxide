@@ -1,6 +1,6 @@
 // SIPA v2 resolution-index allocation
 // Provides a mapping [0; MAX_NONCE) <-> [0; MAX_NONCE)
-// Used to transform local Resolver's counter to public Nonce, 
+// Used to transform local Resolver's counter to public Nonce,
 // which will be used in proof
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
