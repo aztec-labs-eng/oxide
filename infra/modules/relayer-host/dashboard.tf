@@ -23,6 +23,7 @@ locals {
     gas_spent              = "SELECT SUM(\"oxide.relayer.gas.spent\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     tips_received          = "SELECT SUM(\"oxide.relayer.tips.received\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     eth_balance            = "SELECT MIN(\"oxide.relayer.eth_balance\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
+    sdn_list_age           = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
   }
 
   # The alarm queries do not use the GROUP BY "service.version" that the widget queries use. Each alarm
@@ -249,6 +250,21 @@ resource "aws_cloudwatch_dashboard" "relayer" {
           period  = 60
           view    = "timeSeries"
           metrics = [[{ expression = local.relayer_mi.sweep_defer_reasons, id = "sdefer" }]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 8
+        y      = 26
+        width  = 8
+        height = 6
+        properties = {
+          title   = "SDN list age (s)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.relayer_mi.sdn_list_age, id = "sdnage" }]]
+          yAxis   = { left = { min = 0 } }
         }
       },
       {
