@@ -1,8 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
+import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
-import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
@@ -47,7 +46,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   type Address,
-  type Hex,
   type PublicClient,
   bytesToHex,
   createPublicClient,
@@ -66,6 +64,14 @@ import {
   startAztecNodeRpcServer,
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
+import {
+  deploy,
+  expectContractCode,
+  expectNoContractCode,
+  getL1PrivateKey,
+  getL1RpcUrl,
+  waitForL1,
+} from './test_utils/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -506,22 +512,6 @@ async function writeRelayerDeploymentEnvManifest(
   );
 }
 
-function getL1RpcUrl(rollupSetup: RollupSetup): string {
-  const url = rollupSetup.context.config.l1RpcUrls?.[0];
-  if (!url) {
-    throw new Error('Rollup setup did not expose an L1 RPC URL');
-  }
-  return url;
-}
-
-function getL1PrivateKey(index: number): Hex {
-  const privateKey = getPrivateKeyFromIndex(index);
-  if (!privateKey) {
-    throw new Error(`Could not derive Anvil private key at index ${index}`);
-  }
-  return `0x${privateKey.toString('hex')}` as Hex;
-}
-
 function bigIntMin(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
 }
@@ -652,30 +642,4 @@ async function deployDepositL1(
     resolverOperator: l1Client.account.address,
     depositSubsidyManager,
   };
-}
-
-async function deploy(
-  l1Client: ExtendedViemWalletClient,
-  abi: readonly unknown[],
-  bytecode: Hex,
-  args: readonly unknown[] = [],
-): Promise<Address> {
-  const { address } = await deployL1Contract(l1Client, abi, bytecode, args);
-  return address.toString() as Address;
-}
-
-async function waitForL1(l1Client: ExtendedViemWalletClient, hash: Hex): Promise<void> {
-  const receipt = await l1Client.waitForTransactionReceipt({ hash });
-  expect(receipt.status).toBe('success');
-}
-
-async function expectContractCode(l1Client: ExtendedViemWalletClient, address: Address): Promise<void> {
-  const code = await l1Client.getCode({ address });
-  expect(code).toBeDefined();
-  expect(code).not.toBe('0x');
-}
-
-async function expectNoContractCode(l1Client: ExtendedViemWalletClient, address: Address): Promise<void> {
-  const code = await l1Client.getCode({ address });
-  expect(code === undefined || code === '0x').toBe(true);
 }

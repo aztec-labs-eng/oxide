@@ -1,5 +1,17 @@
 # Oxide SIPA design
 
+## Contents
+
+- [Summary](#summary)
+- [Deposit stealth address cryptography](#deposit-stealth-address-cryptography)
+- [Entities](#entities)
+  - [AccountRegistry](#accountregistry)
+  - [Resolver](#resolver)
+  - [Pool](#pool)
+  - [SIPA contract](#sipa-contract)
+  - [Relayer](#relayer)
+  - [Recipient](#recipient)
+
 ## Summary
 
 Quick excalidraw: https://excalidraw.com/#json=wx71hN1SeG52_48eBbzzW,GHhQXJefreCBdpR6WmEptg
