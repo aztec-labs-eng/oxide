@@ -2,8 +2,13 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import {
+  OxidePortalContract,
+  ProverClaim,
+  toProverClaim,
+  toProverClaimArgs,
+} from '@oxide/l1-contracts/oxide_portal.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -19,8 +24,8 @@ import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 const DEFAULT_CONFIRMATION_POLL_INTERVAL_MS = 2_000;
 
 export interface BatchPublisherOptions {
-  pool: PoolContract;
-  // Must sign with the prover's key: `processProverClaims` credits `msg.sender`, and `ProverClaimLib` requires it
+  portal: OxidePortalContract;
+  // Must sign with the prover's key: `claimProverTips` credits `msg.sender`, and `ProverClaimLib` requires it
   // to be the address captured in `$firstProver`.
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
@@ -87,27 +92,27 @@ export class BatchPublisher {
 
   private async prepareAndSubmit(portal: ProverPortalConfig, claims: ProverClaim[], sender: L1SubmissionBatchSender) {
     const args = [
-      portal.context.l1Portal.toString(),
       portal.context.subsidyManager.toString(),
-      claims.map(toProverClaimArgs),
+      claims.map(claim => toProverClaimArgs(claim.claimArgs)),
+      claims.map(toProverClaim),
     ] as const;
 
-    const contract = this.options.pool.getContract();
+    const contract = this.options.portal.getContract();
     const account = this.options.l1TxUtils.getSenderAddress().toString();
 
     // Simulate first so a batch that would revert fails before we spend gas.
-    await contract.simulate.processProverClaims(args, { account });
-    const data: Hex = encodeFunctionData({ abi: PoolAbi, functionName: 'processProverClaims', args });
+    await contract.simulate.claimProverTips(args, { account });
+    const data: Hex = encodeFunctionData({ abi: OxidePortalAbi, functionName: 'claimProverTips', args });
 
     this.log.info(`Submitting ${claims.length} prover claim(s) for portal ${portal.context.l1Portal}`);
     return await sender.sendTransaction({
-      to: this.options.pool.address.toString(),
+      to: this.options.portal.address.toString(),
       data,
     });
   }
 
   // Wait until the mined tx is `confirmations` blocks deep, re-checking the receipt each time depth is reached so a
-  // reorg that drops or reverts it throws (so the pool re-claims its batch) and a re-mine into a different block
+  // reorg that drops or reverts it throws (so the collector retries its batch) and a re-mine into a different block
   // restarts the depth count from there.
   private async awaitConfirmations(receipt: MinedReceipt): Promise<void> {
     if (this.options.confirmations === 0n) {

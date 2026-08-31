@@ -31,6 +31,7 @@ import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
+  OxidePortalContract,
   PoolContract,
   deployAccountRegistryStack,
   deployContract,
@@ -57,8 +58,8 @@ export type SequencerMode =
    */
   | 'pipelined'
   /**
-   * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
-   * Pool so every proof records first-prover status.
+   * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the
+   * Portal so every proof records first-prover status.
    */
   | 'prover';
 
@@ -92,6 +93,7 @@ export class RollupSetup {
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
+    private readonly proverMode: boolean,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -176,10 +178,15 @@ export class RollupSetup {
     const { accountRegistry, sipaFactory } = await RollupSetup.deployAccountRegistryStackFor(ctx);
     const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, accountRegistry, sipaFactory, priceFeed);
-    if (mode === 'prover') {
-      await rollupSetup.startProverWithSubmitter();
-    }
+    const rollupSetup = new RollupSetup(
+      ctx,
+      fundedAccounts,
+      pool,
+      accountRegistry,
+      sipaFactory,
+      priceFeed,
+      mode === 'prover',
+    );
     return rollupSetup;
   }
 
@@ -402,10 +409,10 @@ export class RollupSetup {
   }
 
   /**
-   * Pool wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Pool
+   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Portal
    * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
    */
-  async poolAsProver(pool: PoolContract, prover: EthAddress): Promise<PoolContract> {
+  async portalAsProver(portal: OxidePortalContract, prover: EthAddress): Promise<OxidePortalContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
     await cheatCodes.eth.startImpersonating(prover);
     await cheatCodes.eth.setBalance(prover, 10n ** 20n);
@@ -415,21 +422,21 @@ export class RollupSetup {
       chain: l1Client.chain,
       transport: custom(l1Client.transport),
     }).extend(publicActions);
-    return new PoolContract(proverClient as unknown as ViemClient, pool.address);
+    return new OxidePortalContract(proverClient as unknown as ViemClient, portal.address);
   }
 
   /**
-   * Deploy a `FirstProverProofSubmitter` bound to this rollup and the pool, then start the prover node
+   * Deploy a `FirstProverProofSubmitter` bound to this rollup and Portal, then start the prover node
    * with `proofSubmissionTargetAddress` pointed at it.
    */
-  private async startProverWithSubmitter(): Promise<void> {
+  async startProverWithSubmitter(portal: OxidePortalContract): Promise<void> {
     if (this.context.proverNode) {
       throw new Error('Prover node already running');
     }
     const submitter = await deployFirstProverProofSubmitter(
       this.context.deployL1ContractsValues.l1Client,
       EthAddress.fromString(this.rollup.address),
-      this.pool.address,
+      portal.address,
     );
     const { config, dateProvider, telemetryClient, genesis, aztecNodeService, directoryToCleanup } = this.context;
     // Anvil account #2 is the prover publisher upstream `setup()` would have used; it's free since
@@ -447,6 +454,12 @@ export class RollupSetup {
       { genesis },
     ));
     this.context.proverNode = this.proverNode;
+  }
+
+  async startProverForPortal(portal: OxidePortalContract): Promise<void> {
+    if (this.proverMode) {
+      await this.startProverWithSubmitter(portal);
+    }
   }
 
   /** Tears down the prover node started under `mode: 'prover'` (if any) and the upstream Aztec environment. */

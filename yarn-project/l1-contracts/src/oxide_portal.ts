@@ -59,6 +59,34 @@ export interface DepositEvent {
   leafIndex: bigint;
 }
 
+export interface ProverClaim {
+  claimArgs: ProverClaimArgs;
+  epochNumber: EpochNumber;
+  messageLeafIndex: bigint;
+  path: Hex[];
+  proofLength: bigint;
+  checkpointNumber: CheckpointNumber;
+}
+
+export interface ProverClaimArgs {
+  content: {
+    recipient: EthAddress;
+    amount: bigint;
+    processorTip: bigint;
+    proverTip: bigint;
+    randomness: bigint;
+  };
+  checkpointNumber: CheckpointNumber;
+  withdrawalId: Buffer32;
+  teeSignature: Signature;
+}
+
+export interface FirstProverRecordedEvent {
+  checkpointNumber: CheckpointNumber;
+  prover: EthAddress;
+  l1BlockNumber: bigint;
+}
+
 /** TS Wrapper around OxidePortal.sol */
 export class OxidePortalContract {
   public readonly address: EthAddress;
@@ -90,10 +118,6 @@ export class OxidePortalContract {
   @memoize
   async getOwner(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.owner());
-  }
-  @memoize
-  async getPool(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.POOL());
   }
   @memoize
   async getUnderlying(): Promise<EthAddress> {
@@ -175,6 +199,42 @@ export class OxidePortalContract {
   }
   getFreezeCheckpointCount(): Promise<bigint> {
     return this.portal.read.$freezeCheckpointCount();
+  }
+
+  async firstProver(
+    checkpointNumber: CheckpointNumber,
+    options: { blockNumber?: bigint; strict?: boolean } = {},
+  ): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.$firstProver([BigInt(checkpointNumber)], options));
+  }
+
+  async claimed(epoch: EpochNumber, leafId: bigint): Promise<boolean> {
+    return await this.portal.read.$claimed([BigInt(epoch), leafId]);
+  }
+
+  async getFirstProverRecordedEvents({
+    prover,
+    checkpointNumber,
+    fromBlock,
+    toBlock,
+  }: {
+    prover?: EthAddress;
+    checkpointNumber?: CheckpointNumber;
+    fromBlock?: bigint;
+    toBlock?: bigint;
+  } = {}): Promise<FirstProverRecordedEvent[]> {
+    const logs = await this.portal.getEvents.FirstProverRecorded(
+      {
+        ...(prover ? { prover: prover.toString() } : {}),
+        ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
+      },
+      { fromBlock: fromBlock ?? 'earliest', toBlock: toBlock ?? 'latest', strict: true },
+    );
+    return logs.map(log => ({
+      checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
+      prover: EthAddress.fromString(log.args.prover!),
+      l1BlockNumber: log.blockNumber,
+    }));
   }
 
   listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
@@ -552,6 +612,19 @@ export class OxidePortalContract {
     );
   }
 
+  async claimProverTips(
+    subsidyManager: EthAddress,
+    claimArgs: ProverClaimArgs[],
+    claims: ProverClaim[],
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw =>
+        cw.claimProverTips([subsidyManager.toString(), claimArgs.map(toProverClaimArgs), claims.map(toProverClaim)]),
+      options,
+    );
+  }
+
   // ─── event decoding ────────────────────────────────────────────────────────────────────────
 
   static parseTeeAddedEvent(
@@ -649,4 +722,29 @@ export class OxidePortalContract {
     const txHash = await func(this.getWriteContract().write);
     return maybeWaitForReceipt(this.writeClient(), txHash, options);
   }
+}
+
+export function toProverClaimArgs(c: ProverClaimArgs) {
+  return {
+    content: {
+      recipient: c.content.recipient.toString(),
+      amount: c.content.amount,
+      processorTip: c.content.processorTip,
+      proverTip: c.content.proverTip,
+      randomness: c.content.randomness,
+    },
+    checkpointNumber: BigInt(c.checkpointNumber),
+    withdrawalId: c.withdrawalId.toString(),
+    teeSignature: c.teeSignature.toString(),
+  };
+}
+
+export function toProverClaim(c: ProverClaim) {
+  return {
+    epochNumber: BigInt(c.epochNumber),
+    messageLeafIndex: c.messageLeafIndex,
+    path: c.path,
+    proofLength: c.proofLength,
+    checkpointNumber: BigInt(c.checkpointNumber),
+  };
 }

@@ -2,10 +2,8 @@ import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { encodeProverClaimPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
 import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
-import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -80,12 +78,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
         withdrawal.proverTip,
         withdrawal.randomness,
       ),
-      operationSelector: WITHDRAW_SELECTOR,
       proverTip: withdrawal.proverTip,
-      policyData: encodeProverClaimPolicyData(
-        withdrawal.l1Recipient,
-        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
-      ),
       withdrawalIndex,
     }));
   }

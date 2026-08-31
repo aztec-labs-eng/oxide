@@ -112,7 +112,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     // Same pricing setup as the direct-path gas test; USDC draws the manager's hardcoded swap-route gas.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), address(pool), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
     uint256 subsidy = 224_000 * 1e12;
@@ -213,7 +213,6 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
