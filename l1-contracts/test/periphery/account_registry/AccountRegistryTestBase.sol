@@ -7,7 +7,6 @@ import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
@@ -31,10 +30,6 @@ abstract contract AccountRegistryTestBase is Test {
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
 
   bytes4 internal constant ADDR_SELECTOR = 0x3b3b57de;
-
-  // Mirrors of the AccountRegistry's private secp256k1 group and base-field orders.
-  uint256 internal constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
-  uint256 internal constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
 
   uint256 internal constant ROLLUP_VERSION = 7;
 

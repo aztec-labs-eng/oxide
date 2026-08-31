@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/IAccountRegistry.sol";
 import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
+import {Secp256k1} from "@core/lib/Secp256k1.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract UserUpdatesTest is AccountRegistryTestBase {
@@ -164,7 +165,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   function test_updatePublicKey_revertsOnXAtGroupOrder() public {
-    _expectInvalidKey(SECP256K1_N, G_Y);
+    _expectInvalidKey(Secp256k1.N, G_Y);
   }
 
   // x = 5 is in range but no curve point has it: 5^3 + 7 is not a quadratic residue mod p.
@@ -173,7 +174,7 @@ contract UserUpdatesTest is AccountRegistryTestBase {
   }
 
   function test_updatePublicKey_revertsOnYAtFieldOrder() public {
-    _expectInvalidKey(G_X, SECP256K1_P);
+    _expectInvalidKey(G_X, Secp256k1.P);
   }
 
   // The right x with the wrong y

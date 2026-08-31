@@ -7,6 +7,7 @@ import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {Secp256k1} from "@core/lib/Secp256k1.sol";
 
 using LibCborElement for CborElement;
 
@@ -198,7 +199,13 @@ library TEERegistrationLib {
     PortalContext memory _ctx,
     TEEKeys memory _keys
   ) internal returns (address tee, bytes32 key, uint256 index) {
-    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
+    // The on-curve invariant is what `k1_verify` relies on inside the L2 circuit, so registration is the right
+    // place to enforce it.
+    require(
+      Secp256k1.isOnCurve(uint256(_keys.pubKeyX), uint256(_keys.pubKeyY)), Errors.TEERegistration__OffCurveTEEPubKey()
+    );
+    // Standard ethereum address derivation (last 20 bytes of keccak256(X || Y)), so the storage key
+    // matches what `ECDSA.recover` returns at the TEE-signature gates.
     tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
     bytes32 pcr0Hash = _validateAttestation(_attestationTbs, _signature, _approvedPcr0, _ctx, _keys);
     (key, index) = _recordBinding(_bindings, _ctx, tee, _keys, pcr0Hash);
@@ -249,29 +256,6 @@ library TEERegistrationLib {
       );
 
     emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
-  }
-
-  uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
-
-  /**
-   * @notice Check that `(x, y)` lies on the secp256k1 curve `y^2 = x^3 + 7 (mod p)`, with both
-   *         coordinates < p. The on-curve invariant is what `k1_verify` relies on inside the L2
-   *         circuit, so registration is the right place to enforce it.
-   */
-  function isOnCurveSecp256k1(bytes32 _x, bytes32 _y) internal pure returns (bool) {
-    uint256 x = uint256(_x);
-    uint256 y = uint256(_y);
-    if (x >= SECP256K1_P || y >= SECP256K1_P) {
-      return false;
-    }
-    // Excluding the point at infinity (0, 0) keeps the on-curve set free of an element that
-    // wouldn't be a meaningful pubkey anyway.
-    if (x == 0 && y == 0) {
-      return false;
-    }
-    uint256 lhs = mulmod(y, y, SECP256K1_P);
-    uint256 rhs = addmod(mulmod(x, mulmod(x, x, SECP256K1_P), SECP256K1_P), 7, SECP256K1_P);
-    return lhs == rhs;
   }
 
   function validatePcr0(

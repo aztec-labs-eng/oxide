@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {Secp256k1} from "@core/lib/Secp256k1.sol";
 import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
@@ -18,9 +18,6 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
   event ResolverUpdated(address oldResolver, address newResolver);
   event DomainOwnerUpdated(address oldDomainOwner, address newDomainOwner);
   event RegistrationControllerUpdated(address indexed oldController, address indexed newController);
-
-  uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
-  uint256 private constant SECP256K1_P = (uint256(OxideConstants.K1_P_HI) << 128) | uint256(OxideConstants.K1_P_LO);
 
   /// @notice EIP-712 type hash for a domain-owner authorization.
   bytes32 private constant NAME_CLAIM_TYPEHASH =
@@ -223,15 +220,10 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
   }
 
   function _isValidPublicKey(K1Point memory pk) internal pure {
-    if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
+    // `x < N` is the ecrecover-as-ecmul precondition `Resolver._deriveRecoveryAddress` needs: it reuses `pk.x`
+    // as ecrecover's `r`, a scalar, so the key must meet a bound the curve itself does not impose (`x < P`).
+    if (pk.x >= Secp256k1.N || !Secp256k1.isOnCurve(pk.x, pk.y)) {
       revert Errors.AccountRegistry__InvalidPublicKey();
     }
-
-    // On-curve check `y^2 == x^3 + 7`, matching OpenZeppelin's internal `P256.isValidPublicKey`.
-    uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
-    uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
-    uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);
-    uint256 ySquared = mulmod(pk.y, pk.y, SECP256K1_P);
-    if (ySquared != xCubedPlus7) revert Errors.AccountRegistry__InvalidPublicKey();
   }
 }

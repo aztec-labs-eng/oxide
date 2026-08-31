@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IResolver} from "./interfaces/IResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {Secp256k1} from "@core/lib/Secp256k1.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountRegistry} from "./AccountRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
@@ -41,8 +41,6 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   /// @dev Number of public inputs the resolver circuit exposes.
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
-
-  uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
   struct ResolutionPublicInputs {
@@ -241,7 +239,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   function _deriveRecoveryAddress(AccountRegistry.K1Point memory pk, uint256 salt) internal pure returns (address) {
     uint8 v = uint8(27 + (pk.y & 1));
     bytes32 r = bytes32(pk.x);
-    return ecrecover(bytes32(SECP256K1_N - mulmod(salt, pk.x, SECP256K1_N)), v, r, r);
+    return ecrecover(bytes32(Secp256k1.N - mulmod(salt, pk.x, Secp256k1.N)), v, r, r);
   }
 
   /// @dev Reassembles a K1Point from four consecutive 128-bit limbs in `publicInputs`, laid out as
