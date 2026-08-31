@@ -570,9 +570,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   {
     require(address(_subsidyManager) != address(0), Errors.OxidePortal__InvalidProver());
     uint256 totalTip;
-    ProverClaimLib.ChainEnv memory chainEnv = ProverClaimLib.ChainEnv({
-      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
-    });
+    ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
     for (uint256 i = 0; i < _claims.length; i++) {
       IOxidePortal.ProverClaimArgs calldata claimArgs = _claims[i].args;
       ProverClaimLib.ProverClaim calldata proof = _claims[i].proof;
@@ -648,6 +646,12 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     );
     $firstProver[_checkpointNumber] = _prover;
     emit FirstProverRecorded(_checkpointNumber, _prover);
+  }
+
+  function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
+    return ProverClaimLib.ChainEnv({
+      rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
+    });
   }
 
   function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
