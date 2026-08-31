@@ -14,6 +14,7 @@ library OxideConstants {
   uint8 internal constant TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
   uint8 internal constant TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
   uint8 internal constant TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
+  bytes32 internal constant ACCOUNTING_EFFECT_IDENTIFIER = bytes32(0x001f99bc99e63725adad4bed66c33abfa8d9c6dfe967a5f9cfce5c2ede38bba9);
   uint8 internal constant NULLIFICATION_EFFECT_TYPE = 1;
   uint8 internal constant INSERTION_EFFECT_TYPE = 2;
   uint8 internal constant WITHDRAWAL_EFFECT_TYPE = 3;

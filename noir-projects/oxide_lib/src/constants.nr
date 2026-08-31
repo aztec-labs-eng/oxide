@@ -22,7 +22,9 @@ pub global TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND: u8 = 3;
 pub global TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND: u8 = 4;
 pub global TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND: u8 = 5;
 
-// Offchain effect tags, one per balance-invariant term.
+// Identifier used to name space accounting effects between all the effects emitted via `emit_offchain_effect`
+pub global ACCOUNTING_EFFECT_IDENTIFIER: Field = sha256_to_field("OXIDE_TOKEN::ACCOUNTING_EFFECT".as_bytes());
+// Accounting effect tags, one per balance-invariant term. Second field of each effect, after the identifier.
 pub global NULLIFICATION_EFFECT_TYPE: u8 = 1;
 pub global INSERTION_EFFECT_TYPE: u8 = 2;
 pub global WITHDRAWAL_EFFECT_TYPE: u8 = 3;

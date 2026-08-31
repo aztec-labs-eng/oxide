@@ -31,7 +31,7 @@ import {
   type DepositSpendMetadataResolver,
   type SpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
 } from './token_operations_collector.js';
 
 /**
@@ -193,7 +193,7 @@ export async function submit(
 
   // 2. Effects collection (filters offchain effects by contract address).
   onPhase?.('hydrate');
-  const collected = await collectTokenEffects(contract.address, simResult.offchainEffects);
+  const collected = collectAccountingEffects(contract.address, simResult.offchainEffects);
 
   const deposits: SpentDeposit[] = [];
   if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
