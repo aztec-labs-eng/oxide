@@ -58,7 +58,6 @@ export async function buildProverClaim(
         proverTip: inputs.proverTip,
         randomness: inputs.randomness.toBigInt(),
       },
-      checkpointNumber: archive.checkpointNumber,
       withdrawalId: finalization.withdrawalId,
       teeSignature: finalization.signature,
     },

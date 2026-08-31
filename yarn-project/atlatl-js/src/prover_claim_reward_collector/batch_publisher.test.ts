@@ -14,7 +14,6 @@ const POLL_MS = 5;
 const claim: ProverClaim = {
   claimArgs: {
     content: { recipient: EthAddress.random(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
-    checkpointNumber: CheckpointNumber(1),
     withdrawalId: '0x'.padEnd(66, '0') as any,
     teeSignature: '0x' as any,
   },

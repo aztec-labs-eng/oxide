@@ -563,21 +563,21 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     _assertTeeActive(signer);
   }
 
-  function claimProverTips(
-    IProverSubsidyManager _subsidyManager,
-    IOxidePortal.ProverClaimArgs[] calldata _claimArgs,
-    ProverClaimLib.ProverClaim[] calldata _claims
-  ) external nonReentrant returns (uint256 totalSubsidy) {
+  function claimProverTips(IProverSubsidyManager _subsidyManager, IOxidePortal.ProverTipClaim[] calldata _claims)
+    external
+    nonReentrant
+    returns (uint256 totalSubsidy)
+  {
     require(address(_subsidyManager) != address(0), Errors.OxidePortal__InvalidProver());
-    require(_claimArgs.length == _claims.length, Errors.OxidePortal__InvalidProver());
     uint256 totalTip;
     ProverClaimLib.ChainEnv memory chainEnv = ProverClaimLib.ChainEnv({
       rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
     });
     for (uint256 i = 0; i < _claims.length; i++) {
-      IOxidePortal.ProverClaimArgs calldata claimArgs = _claimArgs[i];
-      bytes32 messageContent = _consumeWithdrawProverClaim(claimArgs, _claims[i].epochNumber, _claims[i].proofLength);
-      ProverClaimLib.verify(msg.sender, _claims[i], messageContent, chainEnv, $claimed, $firstProver);
+      IOxidePortal.ProverClaimArgs calldata claimArgs = _claims[i].args;
+      ProverClaimLib.ProverClaim calldata proof = _claims[i].proof;
+      bytes32 messageContent = _consumeWithdrawProverClaim(claimArgs, proof);
+      ProverClaimLib.verify(msg.sender, proof, messageContent, chainEnv, $claimed, $firstProver);
       totalTip += claimArgs.content.proverTip;
     }
     totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
@@ -592,13 +592,12 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   function _consumeWithdrawProverClaim(
     IOxidePortal.ProverClaimArgs calldata _args,
-    uint256 _epochNumber,
-    uint256 _proofLength
+    ProverClaimLib.ProverClaim calldata _proof
   ) internal returns (bytes32 messageContent) {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
     // Claims don't consume, so the freeze depth cap is on the claimed proof length.
-    // under the outbox root at `_proofLength`.
-    _enforceFreezeGate(_args.checkpointNumber, _epochNumber, _proofLength);
+    // under the outbox root at `_proof.proofLength`.
+    _enforceFreezeGate(_proof.checkpointNumber, _proof.epochNumber, _proof.proofLength);
 
     require(
       !$isWithdrawalProverClaimSpent[_args.withdrawalId],
@@ -606,10 +605,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     );
     $isWithdrawalProverClaimSpent[_args.withdrawalId] = true;
 
-    bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
+    bytes32 archiveRoot = ROLLUP.archiveAt(_proof.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
     // The signature anchors a proven archive; a proposed checkpoint could still be pruned.
-    require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
+    require(_proof.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
     messageContent = _withdrawalContentHash(_args.content);
