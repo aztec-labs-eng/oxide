@@ -7,7 +7,7 @@ on:
       - "noir-projects/**"
       - ".github/workflows/ci-noir.yml"
   push:
-    branches: [main]
+    branches: [main, next]
     paths:
       - "noir-projects/**"
       - ".github/workflows/ci-noir.yml"

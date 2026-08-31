@@ -16,7 +16,7 @@ on:
       - '.github/workflows/**'
       - '.github/actionlint.yaml'
   push:
-    branches: [main]
+    branches: [main, next]
     paths:
       - '.github/workflows/**'
       - '.github/actionlint.yaml'
