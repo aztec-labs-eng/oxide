@@ -1,8 +1,6 @@
 // The SIPABroadcaster interactions that need no generated bindings. They are typed against structural
 // slices of the contract interface, so clients that do not load `@oxide/noir-contracts.js` can call
-// them with their own bindings. Registering the broadcaster, whose whole job is the artifact, stays in
-// `broadcaster.ts` — which also asserts at compile time that the generated contract satisfies these
-// structural types.
+// them with their own bindings.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
@@ -13,12 +11,6 @@ import { type L1OperationBroadcaster, encodeL1OperationCalldata } from '@oxide/o
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
 
-/**
- * Publish an L1 operation for relayers to execute through the OperationExecutor: `target` is called with
- * `calldata` and the execution must pay out in `payoutToken`. Dispatches to the smallest broadcast size
- * tier the calldata fits (up to 128 KiB). The payload rides as public call arguments, so it is only
- * recoverable while the node holds the tx (until finalization).
- */
 export function broadcastL1Operation(
   broadcaster: L1OperationBroadcaster,
   target: EthAddress,

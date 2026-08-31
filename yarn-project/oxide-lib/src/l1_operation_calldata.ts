@@ -25,12 +25,7 @@ export const L1_OPERATION_BROADCAST_TIERS = [
 ] as const;
 export type L1OperationBroadcastTier = (typeof L1_OPERATION_BROADCAST_TIERS)[number];
 
-/**
- * The slice of the SIPABroadcaster bindings that broadcasting an L1 operation uses: one method per size
- * tier above. Structural, so clients that do not load the generated `@oxide/noir-contracts.js` bindings
- * can supply their own. The generated contract satisfies this type — asserted at compile time in
- * oxide-client's `broadcaster.ts`.
- */
+/** The slice of the SIPABroadcaster bindings that broadcasting an L1 operation uses. */
 export interface L1OperationBroadcaster {
   methods: {
     [M in L1OperationBroadcastTier['method']]: (
