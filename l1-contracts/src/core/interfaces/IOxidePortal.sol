@@ -60,6 +60,11 @@ interface IOxidePortal is IOxidePortalDeposit {
 
   struct ProverClaimArgs {
     WithdrawContent content;
+    /// @dev Checkpoint whose archive root anchors the TEE finalization signature. The TEE may sign
+    ///      any proven checkpoint whose archive covers the burn, so this is independent of
+    ///      `ProverTipClaim.proof.checkpointNumber` (the burn's own checkpoint). The two differ
+    ///      when the signature anchors a later snapshot, such as the freeze checkpoint.
+    uint256 checkpointNumber;
     bytes32 withdrawalId;
     bytes teeSignature;
   }

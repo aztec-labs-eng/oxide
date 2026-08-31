@@ -87,6 +87,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
         proverTip: p.proverTip,
         randomness: p.randomness
       }),
+      checkpointNumber: CHECKPOINT,
       withdrawalId: WITHDRAWAL_ID,
       teeSignature: _signTee(TEST_TEE_PK, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash))
     });
@@ -133,6 +134,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
         proverTip: p.proverTip,
         randomness: p.randomness
       }),
+      checkpointNumber: CHECKPOINT,
       withdrawalId: WITHDRAWAL_ID,
       teeSignature: _signTee(TEST_TEE_PK, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash))
     });
@@ -372,6 +374,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     claim.checkpointNumber = CHECKPOINT + 1;
     claim.messageLeafIndex = 0;
     claim.proofLength = 1;
+    args.checkpointNumber = CHECKPOINT + 1;
     args.teeSignature =
       _signTee(TEST_TEE_PK, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, _messageHash(args.content)));
     rollup.setCheckpoint(CHECKPOINT + 1, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH + 1);
