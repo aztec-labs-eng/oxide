@@ -132,6 +132,12 @@ export async function submit(
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
     resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
+    /**
+     * Extra calls appended after the `Operation` calls in both the simulation and the real batch. Not covered by
+     * the TEE signature (effects collection filters by the token contract address). Main use case: broadcasting
+     * an L1 operation to relayers alongside a withdrawal (see `buildSwapOnWithdraw`).
+     */
+    teeUnsignedInteractions?: ContractFunctionInteraction[];
     /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
     onPhase?: (phase: SubmitPhase) => void;
     /** Ask the wallet for simulation metadata; exposed as {@link SubmitResult.simulationStats}. */
@@ -146,6 +152,7 @@ export async function submit(
     operations,
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
+    teeUnsignedInteractions = [],
     onPhase,
     collectStats,
     wait,
@@ -182,6 +189,7 @@ export async function submit(
   operations.forEach((op, i) => {
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
   });
+  simBatchCalls.push(...teeUnsignedInteractions);
 
   const simPayload = await new BatchCall(wallet, simBatchCalls).request();
   const simResult = await wallet.simulateTx(
@@ -288,6 +296,7 @@ export async function submit(
   operations.forEach((op, i) => {
     realBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], realCallCapsules, authWitnesses[i]));
   });
+  realBatchCalls.push(...teeUnsignedInteractions);
   realBatchCalls.push(
     contract.methods.publish_da().with({
       capsules: [

@@ -1,0 +1,92 @@
+// TS surface of the disposable swap-on-withdraw feature: everything the clients and tests need lives in this one
+// purgeable file (plus the gen_abis / artifacts entries and the one-line index export).
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  type WalletClient,
+  concatHex,
+  encodeAbiParameters,
+  encodeFunctionData,
+  getContractAddress,
+  getCreate2Address,
+  pad,
+  size,
+  toHex,
+} from 'viem';
+
+import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
+import { deployContract } from './deploy/deploy_contract.js';
+
+// Re-exported here (not from index.ts) so purging the feature stays a single-line index revert.
+export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
+export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
+
+/** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
+export enum SwapRoute {
+  USDC = 0,
+  USDT = 1,
+  ETH = 2,
+}
+
+/** Mirror of `SwapEscrow.Args` — the values a swap escrow's CREATE2 address commits to. */
+export interface SwapEscrowArgs {
+  route: SwapRoute;
+  recipient: Address;
+  relayerTip: bigint;
+  /** Wallet randomness for per-withdrawal uniqueness/privacy. */
+  nonce: Hex;
+}
+
+export function encodeSwapEscrowArgs(args: SwapEscrowArgs): Hex {
+  return encodeAbiParameters(
+    [{ type: 'uint8' }, { type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }],
+    [args.route, args.recipient, args.relayerTip, args.nonce],
+  );
+}
+
+export async function predictSwapEscrowAddress(
+  publicClient: PublicClient,
+  factory: Address,
+  args: SwapEscrowArgs,
+): Promise<Address> {
+  return (await publicClient.readContract({
+    address: factory,
+    abi: SwapEscrowFactoryAbi,
+    functionName: 'predictEscrowAddress',
+    args: [args],
+  } as any)) as Address;
+}
+
+export function predictSwapEscrowAddressLocally(factory: Address, args: SwapEscrowArgs): Address {
+  // the implementation is the factory's first self-deploy (nonce 1)
+  const implementation = getContractAddress({ from: factory, nonce: 1n });
+  const blob = encodeSwapEscrowArgs(args);
+  const initCode = concatHex([
+    '0x61',
+    pad(toHex(size(blob) + 0x2d), { size: 2 }),
+    '0x3d81600a3d39f3363d3d373d3d3d363d73',
+    implementation,
+    '0x5af43d82803e903d91602b57fd5bf3',
+    blob,
+  ]);
+  return getCreate2Address({ from: factory, salt: pad('0x', { size: 32 }), bytecode: initCode });
+}
+
+export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
+  return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deploy', args: [args] });
+}
+
+export async function deploySwapEscrowFactory(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  tokens: { dai: Address; usdc: Address; usdt: Address; weth: Address; router: Address },
+): Promise<Address> {
+  return await deployContract(walletClient, publicClient, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, [
+    tokens.dai,
+    tokens.usdc,
+    tokens.usdt,
+    tokens.weth,
+    tokens.router,
+  ]);
+}
