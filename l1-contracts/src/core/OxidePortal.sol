@@ -593,8 +593,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     ProverClaimLib.ProverClaim calldata _proof
   ) internal returns (bytes32 messageContent) {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
-    // Claims don't consume, so the freeze depth cap is on the claimed proof length.
-    // under the outbox root at `_proof.proofLength`.
+    // Claims don't consume, so the freeze depth cap is on the claimed proof length: the claim
+    // verifies outbox membership under the root at `_proof.proofLength`.
     _enforceFreezeGate(_args.checkpointNumber, _proof.epochNumber, _proof.proofLength);
 
     require(
