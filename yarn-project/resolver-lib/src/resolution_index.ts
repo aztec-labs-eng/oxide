@@ -36,12 +36,7 @@ export type ResolutionIndexInput = {
 };
 
 export function deploymentSalt(chainId: bigint, registry: Uint8Array): Buffer {
-  return Buffer.from(
-    sha256(
-      Buffer.concat(
-        [ascii(HKDF_SALT_LABEL), u256(chainId), address20(registry, 'registry')])
-    )
-  );
+  return Buffer.from(sha256(Buffer.concat([ascii(HKDF_SALT_LABEL), u256(chainId), address20(registry, 'registry')])));
 }
 
 /**
@@ -50,21 +45,13 @@ export function deploymentSalt(chainId: bigint, registry: Uint8Array): Buffer {
 export function deriveDayKey(master: Uint8Array, salt: Uint8Array, day: number): Buffer {
   const info = Buffer.concat([ascii(DAY_KEY_LABEL), u32(day, 'day')]);
   const IKM = fixed(master, 32, 'master key');
-  const saltBuf = fixed(salt, 32, 'deployment salt')
-  return Buffer.from(
-    hkdf(sha256, IKM, saltBuf, info, DAY_KEY_BYTES_LENGTH),
-  );
+  const saltBuf = fixed(salt, 32, 'deployment salt');
+  return Buffer.from(hkdf(sha256, IKM, saltBuf, info, DAY_KEY_BYTES_LENGTH));
 }
 
 /** `dayKeyId` from `K_day` */
 export function dayKeyId(dayKey: Uint8Array): Buffer {
-  return Buffer.from(
-    sha256(
-      Buffer.concat([
-        ascii(DAY_KEY_ID_LABEL), 
-        fixed(dayKey, DAY_KEY_BYTES_LENGTH, 'day key')])
-    )
-  );
+  return Buffer.from(sha256(Buffer.concat([ascii(DAY_KEY_ID_LABEL), fixed(dayKey, DAY_KEY_BYTES_LENGTH, 'day key')])));
 }
 
 /** Computes `T` */

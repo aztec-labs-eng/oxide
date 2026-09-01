@@ -1,5 +1,5 @@
 // FF1 format-preserving encryption, as specified by NIST SP 800-38G
-// (https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-38Gr1.2pd.pdf). 
+// (https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-38Gr1.2pd.pdf).
 // This is the permutation the SIPA resolution index is sampled from.
 import { createCipheriv } from 'node:crypto';
 
