@@ -23,6 +23,9 @@ interface INitroValidator {
     CborElement nonce;
   }
 
+  /// @notice The cert manager this validator walks. Hosts check it against the manager they stage into.
+  function certManager() external view returns (ICertManager);
+
   function validateAttestation(bytes memory attestationTbs, bytes memory signature) external returns (Ptrs memory);
 
   /// @notice Pre-stage SHA-384(attestationTbs). Returns `keccak256(attestationTbs)`, the key used
@@ -37,14 +40,14 @@ interface INitroValidator {
 
 /**
  * @title TEERegistrationLib
- * @notice Encapsulates the entire TEE registration pipeline used by the Oxide OxidePortal — Nitro
- *         attestation parsing/verification, PCR0 allow-list maintenance, CA cert staging, and the
- *         storage write + L2 mirror message that records a binding.
+ * @notice Encapsulates the entire TEE registration pipeline used by its host contracts (`OxidePortal`,
+ *         `TeeRegistry`) — Nitro attestation parsing/verification, PCR0 allow-list maintenance, CA cert
+ *         staging, and the storage write + L2 mirror message that records a binding.
  *
- * @dev The portal owns the storage (`$teeBindings`, `$approvedTeePcr0`) and the immutables
+ * @dev The host owns the storage (`$teeBindings`, `$approvedTeePcr0`) and the immutables
  *      (`INBOX`, `TEE_CERT_MANAGER`, `TEE_NITRO_VALIDATOR`); this lib walks them via storage refs
  *      and arg-passing. Events emitted from internal lib functions are emitted from the *calling*
- *      contract's address (the portal), so the portal's address is what indexers see.
+ *      contract's address, so the host's address is what indexers see.
  */
 library TEERegistrationLib {
   /// @notice Domain prefix bound into the Nitro `user_data` SHA-256 preimage. Must match the
@@ -80,12 +83,12 @@ library TEERegistrationLib {
     TEEKeys keys;
   }
 
-  /// @notice Per-portal context the lib needs to validate an attestation + send the L2 mirror
+  /// @notice Per-host context the lib needs to validate an attestation + send the L2 mirror
   ///         message. Bundled into a struct to keep arg counts sane for `registerTee`.
-  struct PortalContext {
+  struct RegistrationContext {
     INitroValidator validator;
     IInbox inbox;
-    bytes32 l2Portal;
+    bytes32 l2Recipient;
     uint256 rollupVersion;
     bytes32 constantSecretHash;
     uint256 maxAttestationAge;
@@ -195,7 +198,7 @@ library TEERegistrationLib {
     bytes calldata _signature,
     mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
     mapping(address tee => TEEBinding binding) storage _bindings,
-    PortalContext memory _ctx,
+    RegistrationContext memory _ctx,
     TEEKeys memory _keys
   ) internal returns (address tee, bytes32 key, uint256 index) {
     require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
@@ -210,7 +213,7 @@ library TEERegistrationLib {
     bytes calldata _attestationTbs,
     bytes calldata _signature,
     mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
-    PortalContext memory _ctx,
+    RegistrationContext memory _ctx,
     TEEKeys memory _keys
   ) private returns (bytes32 pcr0Hash) {
     INitroValidator.Ptrs memory ptrs = _ctx.validator.validateAttestation(_attestationTbs, _signature);
@@ -227,7 +230,7 @@ library TEERegistrationLib {
   /// @dev Records the binding in storage, sends the L2 mirror message, emits `TEEAdded`.
   function _recordBinding(
     mapping(address tee => TEEBinding binding) storage _bindings,
-    PortalContext memory _ctx,
+    RegistrationContext memory _ctx,
     address _tee,
     TEEKeys memory _keys,
     bytes32 _pcr0Hash
@@ -243,7 +246,7 @@ library TEERegistrationLib {
 
     (key, index) = _ctx.inbox
       .sendL2Message(
-        DataStructures.L2Actor({actor: _ctx.l2Portal, version: _ctx.rollupVersion}),
+        DataStructures.L2Actor({actor: _ctx.l2Recipient, version: _ctx.rollupVersion}),
         contentHash,
         _ctx.constantSecretHash
       );

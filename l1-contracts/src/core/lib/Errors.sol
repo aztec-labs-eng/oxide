@@ -53,6 +53,13 @@ library Errors {
   error TEERegistration__StaleTEEAttestation();
   error TEERegistration__InvalidTEERegistrationUserData();
 
+  // ── TeeRegistry ──
+  error TeeRegistry__ZeroL2Mirror();
+  error TeeRegistry__ZeroCertManager();
+  error TeeRegistry__ZeroNitroValidator();
+  error TeeRegistry__ZeroInbox();
+  error TeeRegistry__CertManagerMismatch();
+
   // ── Decoder ──
   error Decoder__ProcessDataTooShort();
 }
