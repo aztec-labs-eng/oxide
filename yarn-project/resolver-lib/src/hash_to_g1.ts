@@ -8,7 +8,8 @@ import { hash_to_field as nobleHashToField } from '@noble/curves/abstract/hash-t
 import { bn254 } from '@noble/curves/bn254.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
-import { type G1Affine, P } from './bn254.js';
+import { type G1Affine, type G2Affine, P } from './bn254.js';
+import { address20, g1, g2, node32, u32, u256 } from './encodings.js';
 
 const Fp = bn254.fields.Fp;
 
@@ -94,7 +95,7 @@ export type IndexMessage = {
   /** The raw 32 bytes of the ENS namehash node. */
   node: Uint8Array;
   a1: G1Affine;
-  b2: { x: { c0: bigint; c1: bigint }; y: { c0: bigint; c1: bigint } };
+  b2: G2Affine;
   day: number;
   nonce: number;
 };
@@ -103,15 +104,11 @@ export const INDEX_MESSAGE_BYTES = 284;
 
 export function serializeIndexMessage(m: IndexMessage): Buffer {
   const out = Buffer.concat([
-    u256(m.chainId),
-    fixed(m.registry, 20, 'registry'),
-    fixed(m.node, 32, 'node'),
-    u256(m.a1.x),
-    u256(m.a1.y),
-    u256(m.b2.x.c1),
-    u256(m.b2.x.c0),
-    u256(m.b2.y.c1),
-    u256(m.b2.y.c0),
+    u256(m.chainId, 'chainId'),
+    address20(m.registry, 'registry'),
+    node32(m.node),
+    g1(m.a1, 'a1'),
+    g2(m.b2, 'b2'),
     u32(m.day, 'day'),
     u32(m.nonce, 'nonce'),
   ]);
@@ -128,25 +125,4 @@ function inv0(a: bigint): bigint {
 
 function isSquare(a: bigint): boolean {
   return a === 0n || Fp.pow(a, (P - 1n) / 2n) === 1n;
-}
-
-function u256(x: bigint): Buffer {
-  if (x < 0n || x >= 1n << 256n) {
-    throw new Error(`value out of range for u256: ${x}`);
-  }
-  return Buffer.from(x.toString(16).padStart(64, '0'), 'hex');
-}
-
-function u32(x: number, what: string): Buffer {
-  if (!Number.isInteger(x) || x < 0 || x > 0xffffffff) {
-    throw new Error(`${what} out of range for u32: ${x}`);
-  }
-  return Buffer.from(x.toString(16).padStart(8, '0'), 'hex');
-}
-
-function fixed(value: Uint8Array, length: number, what: string): Buffer {
-  if (value.length !== length) {
-    throw new Error(`${what} is ${value.length} bytes, expected ${length}`);
-  }
-  return Buffer.from(value);
 }

@@ -329,6 +329,13 @@ describe('hash to BN254 G1', () => {
     it('rejects a mis-sized field', () => {
       expect(() => serializeIndexMessage({ ...APPENDIX_A, node: Buffer.alloc(31) })).toThrow('node is 31 bytes');
     });
+
+    it('rejects a key that is not a canonical curve point', () => {
+      const a1 = { ...APPENDIX_A.a1, y: P };
+      const b2 = { ...APPENDIX_A.b2, y: { c0: 0n, c1: 0n } };
+      expect(() => serializeIndexMessage({ ...APPENDIX_A, a1 })).toThrow('a1.y is not a canonical');
+      expect(() => serializeIndexMessage({ ...APPENDIX_A, b2 })).toThrow('b2 is not a valid curve point');
+    });
   });
 
   it('uses the shared domain separation tag', () => {
