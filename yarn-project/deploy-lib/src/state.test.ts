@@ -413,6 +413,15 @@ describe('VersionState.readDeployment', () => {
     });
   });
 
+  it('falls back to the legacy pool parameter for pre-rename versions', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    ssm.seed(st.versionParam('pool'), '0xlegacyPool');
+    ssm.store.delete(st.versionParam('deposit-gateway'));
+    const tuple = await st.readDeployment({ requireRelayer: false });
+    expect(tuple.depositGateway).toBe('0xlegacyPool');
+  });
+
   it('surfaces a pointed error when the relayer key was never seeded', async () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
