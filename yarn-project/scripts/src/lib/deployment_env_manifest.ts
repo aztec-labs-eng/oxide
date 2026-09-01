@@ -132,6 +132,20 @@ export function validateDeploymentEntry(validate: ValidateFunction, entry: Deplo
   }
 }
 
+/** Back-fill `depositGateway` from the legacy `pool` key on entries published before the rename,
+ *  so full-document validation accepts a manifest that still carries pre-rename entries. The old
+ *  Pool address is the address deposits route through for those versions, so the alias is exact. */
+function migrateLegacyPoolEntries(manifest: DeploymentEnvManifest): void {
+  for (const record of Object.values(manifest.versions)) {
+    for (const entry of [record.current, ...record.history]) {
+      const legacy = entry as DeploymentEntry & { pool?: string };
+      if (!legacy.depositGateway && legacy.pool) {
+        legacy.depositGateway = legacy.pool;
+      }
+    }
+  }
+}
+
 async function fetchManifest(s3: S3Client, bucket: string, key: string): Promise<DeploymentEnvManifest> {
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
@@ -174,6 +188,7 @@ export async function publishDeploymentEnvManifest(opts: {
   if (!manifest.shared) {
     manifest.shared = zeroShared();
   }
+  migrateLegacyPoolEntries(manifest);
   opts.mutate(manifest);
 
   console.log('Validating full manifest payload against schema...');

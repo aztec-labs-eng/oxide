@@ -807,6 +807,20 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
+  /** The version's DepositGateway. Falls back to the legacy `pool` parameter for versions
+   *  deployed before the rename, so old deployments still publish and resolve. */
+  async getDepositGatewayOrLegacyPool(): Promise<string> {
+    const gateway = await this.getOptional(this.versionParam('deposit-gateway'));
+    if (gateway) {
+      return gateway;
+    }
+    const legacyPool = await this.getOptional(this.versionParam('pool'));
+    if (legacyPool) {
+      return legacyPool;
+    }
+    throw new Error(`missing required parameter ${this.versionParam('deposit-gateway')} (no legacy 'pool' either)`);
+  }
+
   getDepositGateway(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-gateway'));
   }
@@ -950,7 +964,7 @@ export class VersionState {
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
-      this.getRequired(this.versionParam('deposit-gateway')),
+      this.getDepositGatewayOrLegacyPool(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getRequired(this.versionParam('l2-token')),
