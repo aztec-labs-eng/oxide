@@ -1,36 +1,24 @@
-// FF1 format-preserving encryption, as specified by NIST SP 800-38G and its Revision 1 second public draft. This is
-// the permutation the SIPA v2 resolution index is sampled from. It stays general over radix, numeral count and AES key
-// size so the nine published NIST samples exercise the same code the resolver calls; the SIPA profile in
-// resolution_index.ts pins radix 10, six numerals and AES-128.
+// FF1 format-preserving encryption, as specified by NIST SP 800-38G
+// (https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-38Gr1.2pd.pdf). 
+// This is the permutation the SIPA resolution index is sampled from.
 import { createCipheriv } from 'node:crypto';
 
-/** The Feistel round count FF1 fixes. */
 const ROUNDS = 10;
 const AES_BLOCK_BYTES = 16;
-
-/** `radix^n` must reach this. Revision 1 raised the bound from 100 after the small-domain attacks of 2016-2018. */
+// spec L355 const
 export const FF1_MIN_DOMAIN = 1_000_000n;
-
-/**
- * The largest numeral count this implementation accepts. SP 800-38G leaves `maxlen` to the implementation, subject to
- * `2 <= minlen <= maxlen < 2^32`; this bound keeps the `radix^v` used by `b` from becoming a pathological BigInt.
- */
-export const FF1_MAX_NUMERALS = 4096;
+export const MAX_LEN = 4096;
 
 /** The `b`, `d` and `S`-block count of a profile. Exported so tests can pin the derivation and the branch it picks. */
 export function ff1Parameters(radix: number, n: number): { b: number; d: number; blocks: number } {
+  // L375, L377, L378
   const v = n - (n >> 1);
-  // `b = ceil(ceil(v * log2(radix)) / 8)`. The inner ceiling is the bit length of `radix^v - 1`, evaluated in BigInt:
-  // Revision 1 forbids floating point here because a floating-point log2 produced a real defect in Bouncy Castle.
   const b = ceilDiv(bitLength(BigInt(radix) ** BigInt(v) - 1n), 8);
   const d = 4 * ceilDiv(b, 4) + 4;
   return { b, d, blocks: ceilDiv(d, AES_BLOCK_BYTES) };
 }
 
-/**
- * Encrypts the numeral string `x` under `key` and `tweak`, returning a numeral string of the same length over the same
- * radix. Decryption is deliberately absent: the protocol never inverts the permutation and must not retain the mapping.
- */
+/** spec Algorithm 5: FF1.Encrypt (L358-L391)*/
 export function ff1Encrypt(key: Uint8Array, tweak: Uint8Array, radix: number, x: readonly number[]): number[] {
   validate(key, tweak, radix, x);
 
@@ -41,10 +29,6 @@ export function ff1Encrypt(key: Uint8Array, tweak: Uint8Array, radix: number, x:
   const base = BigInt(radix);
   const moduli = [base ** BigInt(u), base ** BigInt(v)];
   const { b, d, blocks } = ff1Parameters(radix, n);
-
-  // The PRF input is `P || Q`, of which only the round byte and `NUM_radix(B)` change from one round to the next:
-  //   P = [1]^1 || [2]^1 || [1]^1 || [radix]^3 || [10]^1 || [u mod 256]^1 || [n]^4 || [t]^4
-  //   Q = T || [0]^((-t-b-1) mod 16) || [i]^1 || [NUM_radix(B)]^b
   const pad = (((-t - b - 1) % AES_BLOCK_BYTES) + AES_BLOCK_BYTES) % AES_BLOCK_BYTES;
   const roundOffset = AES_BLOCK_BYTES + t + pad;
   const pq = Buffer.alloc(roundOffset + 1 + b);
@@ -68,11 +52,10 @@ export function ff1Encrypt(key: Uint8Array, tweak: Uint8Array, radix: number, x:
     left = right;
     right = next;
   }
-  // `ROUNDS` is even, so the halves are back to their original widths.
   return [...intToNumerals(left, base, u), ...intToNumerals(right, base, v)];
 }
 
-/** `S`, the first `d` bytes of `PRF(P || Q) || CIPH(R xor [1]^16) || CIPH(R xor [2]^16) || ...`. */
+/** spec Algorithm 5: FF1.Encrypt, steps 6.ii, 6.iii (L382-L384) */
 function expand(key: Uint8Array, input: Buffer, d: number, blocks: number): Buffer {
   const r = prf(key, input);
   if (blocks === 1) {
@@ -88,7 +71,7 @@ function expand(key: Uint8Array, input: Buffer, d: number, blocks: number): Buff
   return s.subarray(0, d);
 }
 
-/** The FF1 `PRF`: CBC-MAC under a zero IV, keeping only the final block. */
+/** spec Algorithm 4: PRF (L320-L336) */
 function prf(key: Uint8Array, input: Buffer): Buffer {
   const cbc = createCipheriv(`aes-${key.length * 8}-cbc`, key, Buffer.alloc(AES_BLOCK_BYTES));
   cbc.setAutoPadding(false);
@@ -96,13 +79,13 @@ function prf(key: Uint8Array, input: Buffer): Buffer {
   return out.subarray(out.length - AES_BLOCK_BYTES);
 }
 
-/** `CIPH_K`, one forward AES block. Revision 1 withdrew the inverse cipher, so only this direction is used. */
 function cipher(key: Uint8Array, block: Buffer): Buffer {
   const ecb = createCipheriv(`aes-${key.length * 8}-ecb`, key, null);
   ecb.setAutoPadding(false);
   return Buffer.concat([ecb.update(block), ecb.final()]);
 }
 
+/** spec Algorithm 5: FF1.Encrypt Prerequisites */
 function validate(key: Uint8Array, tweak: Uint8Array, radix: number, x: readonly number[]): void {
   if (![16, 24, 32].includes(key.length)) {
     throw new Error(`AES key is ${key.length} bytes, expected 16, 24 or 32`);
@@ -111,7 +94,7 @@ function validate(key: Uint8Array, tweak: Uint8Array, radix: number, x: readonly
     throw new Error(`radix out of range: ${radix}`);
   }
   const n = x.length;
-  if (n < 2 || n > FF1_MAX_NUMERALS) {
+  if (n < 2 || n > MAX_LEN) {
     throw new Error(`numeral count out of range: ${n}`);
   }
   // Beyond 19 numerals even radix 2 clears the bound, so the power is only worth evaluating below that.

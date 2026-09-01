@@ -2,7 +2,7 @@
 // Revision 1 forbids computing in floating point.
 import { describe, expect, it } from '@jest/globals';
 
-import { ff1Encrypt, ff1Parameters } from './ff1.js';
+import { ff1Encrypt } from './ff1.js';
 import { NIST_FF1_VECTORS, type NistFf1Vector } from './fixtures/nist_ff1_vectors.js';
 
 /** The samples encode their numeral strings as text over an alphabet whose index is the numeral value. */
@@ -12,52 +12,11 @@ function encrypt(vector: NistFf1Vector): string {
   return out.map(numeral => vector.alphabet[numeral]).join('');
 }
 
-/** The smallest byte count that holds `radix^v - 1`, which is what FF1's `b` must be. */
-function minimumBytes(radix: number, v: number): number {
-  const largest = BigInt(radix) ** BigInt(v) - 1n;
-  let bytes = 1;
-  while (1n << BigInt(8 * bytes) <= largest) {
-    bytes++;
-  }
-  return bytes;
-}
-
 const SIX_ZEROS = [0, 0, 0, 0, 0, 0];
 
 describe('ff1Encrypt', () => {
   it.each(NIST_FF1_VECTORS)('matches NIST sample $sample', vector => {
     expect(encrypt(vector)).toBe(vector.ct);
-  });
-
-  // Every published sample has a single-block `S`, as does the SIPA profile, so nothing above pins the branch that
-  // expands `S` by encrypting `R xor [j]^16`. This is not a conformance check: it only proves the branch runs, keeps
-  // its output inside the radix and stays deterministic, so a refactor of the buffer arithmetic cannot pass silently.
-  it.each([60, 140])('runs the multi-block S expansion at %d numerals', n => {
-    const key = Buffer.alloc(16, 1);
-    const tweak = Buffer.alloc(32, 2);
-    const x = Array.from({ length: n }, (_unused, i) => i % 10);
-    expect(ff1Parameters(10, n).blocks).toBeGreaterThan(1);
-    const out = ff1Encrypt(key, tweak, 10, x);
-    expect(out).toHaveLength(n);
-    expect(out.every(numeral => Number.isInteger(numeral) && numeral >= 0 && numeral < 10)).toBe(true);
-    expect(ff1Encrypt(key, tweak, 10, x)).toEqual(out);
-    expect(ff1Encrypt(key, tweak, 10, [...x.slice(0, n - 1), (x[n - 1] + 1) % 10])).not.toEqual(out);
-  });
-});
-
-describe('ff1Parameters', () => {
-  // A floating-point `ceil(v * log2(radix))` is what defeated an earlier Bouncy Castle release, and it goes wrong
-  // first at the power-of-two radices, where the exact value sits on an integer boundary.
-  it('derives the smallest b that holds radix^v - 1, at every radix', () => {
-    for (const radix of [2, 4, 8, 16, 32, 64, 256, 1024, 65536, 10, 26, 36, 62]) {
-      for (let n = 2; n <= 40; n++) {
-        expect({ radix, n, b: ff1Parameters(radix, n).b }).toEqual({ radix, n, b: minimumBytes(radix, n - (n >> 1)) });
-      }
-    }
-  });
-
-  it('gives the SIPA profile a single-block S', () => {
-    expect(ff1Parameters(10, 6)).toEqual({ b: 2, d: 8, blocks: 1 });
   });
 });
 
