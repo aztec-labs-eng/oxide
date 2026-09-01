@@ -2,6 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { readLatestResolver } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
@@ -67,7 +68,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`--ens-version must be 'v1' or 'v2', got '${version}'.`);
   }
 
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(deployerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });

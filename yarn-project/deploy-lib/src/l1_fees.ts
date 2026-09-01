@@ -1,0 +1,21 @@
+import { type Chain, parseGwei } from 'viem';
+
+/**
+ * Priority-fee floor for every L1 transaction the deploy sends through viem or forge. Mainnet RPCs answer
+ * `eth_maxPriorityFeePerGas` with 0 when the network is quiet, and a zero-tip transaction is never picked up,
+ * so the deploy stalls at its first receipt wait. `OXIDE_L1_PRIORITY_FEE_GWEI` overrides the default.
+ */
+const DEFAULT_PRIORITY_FEE_GWEI = '1';
+
+export function l1PriorityFeeWei(): bigint {
+  const raw = process.env.OXIDE_L1_PRIORITY_FEE_GWEI?.trim();
+  if (raw !== undefined && raw !== '' && !/^\d+(\.\d+)?$/.test(raw)) {
+    throw new Error(`OXIDE_L1_PRIORITY_FEE_GWEI must be a decimal gwei amount, got ${JSON.stringify(raw)}`);
+  }
+  return parseGwei(raw || DEFAULT_PRIORITY_FEE_GWEI);
+}
+
+/** The chain with `fees.defaultPriorityFee` pinned to the floor, so viem stops asking the RPC for a tip. */
+export function withL1PriorityFee<C extends Chain>(chain: C): C {
+  return { ...chain, fees: { ...chain.fees, defaultPriorityFee: l1PriorityFeeWei() } };
+}

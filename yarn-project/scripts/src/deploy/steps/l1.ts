@@ -2,6 +2,7 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { l1PriorityFeeWei } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
@@ -246,6 +247,8 @@ export async function run(opts?: StepOpts): Promise<void> {
           ks.keystoreFile,
           '--password-file',
           ks.passwordFile,
+          '--priority-gas-price',
+          l1PriorityFeeWei().toString(),
           '--broadcast',
         ],
         { cwd: L1_DIR, env, stdio: 'inherit' },

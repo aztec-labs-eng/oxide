@@ -3,6 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
@@ -65,7 +66,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.domainOwnerKey(),
   ]);
 
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const deployer = privateKeyToAccount(deployerKey as Hex);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
