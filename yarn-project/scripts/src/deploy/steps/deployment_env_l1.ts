@@ -13,6 +13,7 @@ import {
   deployOxidePaymaster,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
+  updateRegistrationController,
 } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
@@ -74,13 +75,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`deployment-env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
-  // domainOwner signs AccountRegistry NameClaims and blesses the RegistrationController contract. The stack deploy
-  // writes it straight into the registry constructor (the initial resolver is a constructor arg too, so no
-  // domain-owner tx is needed at deploy time and the hot key can hold no ETH). Its hot key sends the
-  // `updateRegistrationController` tx below (the same key the resolver-signup step later uses to hand ownership to the
-  // multisig).
-  const domainOwnerAccount = privateKeyToAccount(domainOwnerKey as Hex);
-  const domainOwner = domainOwnerAccount.address;
+  // domainOwner signs AccountRegistry NameClaims. The stack deploy writes it straight into the registry constructor
+  // (the initial resolver is a constructor arg too), so no domain-owner tx is needed at deploy time and the hot key
+  // can hold no ETH. Owner-gated registry calls (`updateRegistrationController`) are sent by the deployer, the
+  // registry's `Ownable` owner.
+  const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
 
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
@@ -121,15 +120,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     registrationFee,
     domainOwner,
   );
-  // Bless the terms contract as the registry's sole registration writer (domain-owner gated).
-  const domainOwnerWallet = createWalletClient({ account: domainOwnerAccount, chain, transport: http(l1RpcUrl) });
-  const setTermsHash = await domainOwnerWallet.writeContract({
-    address: accountRegistry,
-    abi: AccountRegistryAbi,
-    functionName: 'updateRegistrationController',
-    args: [registrationController],
-  });
-  await publicClient.waitForTransactionReceipt({ hash: setTermsHash });
+  // Bless the terms contract as the registry's sole registration writer (owner gated).
+  await updateRegistrationController(wallet, publicClient, accountRegistry, registrationController);
 
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
