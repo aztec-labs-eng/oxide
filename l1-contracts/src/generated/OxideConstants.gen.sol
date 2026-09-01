@@ -15,6 +15,8 @@ library OxideConstants {
   uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
   uint32 internal constant UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 10;
   bytes internal constant DST_INDEX = "SIPA-V2-BN254G1_XMD:SHA-256_SVDW_RO_";
+  bytes internal constant DST_DLEQ = "SIPA-V2-DLEQ-CHALLENGE_XMD:SHA-256_RO_";
+  bytes internal constant DLEQ_NONCE_LABEL = "SIPA-V2-DLEQ-NONCE-v1";
   uint128 internal constant K1_N_HI = 0xfffffffffffffffffffffffffffffffe;
   uint128 internal constant K1_N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;
   uint128 internal constant K1_P_HI = 0xffffffffffffffffffffffffffffffff;
