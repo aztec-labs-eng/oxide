@@ -10,13 +10,13 @@ Method: manual trace of every host-controlled input from the socket to the signi
 
 **Headline answer to section 9:** an attacker who controls only the parent cannot read enclave memory, cannot extract the signing key, and cannot make the enclave sign anything the protocol does not already allow any anonymous client to ask for. There is no Signal-equivalent primitive here, mostly for structural reasons — the enclave holds no per-client session state, no handle table, and no cross-request mutable state except one atomic counter, so the "stale reference across a lifecycle operation" class has nothing to bite on. The attacker does get availability control, transaction-shape metadata, and fleet-wide disruption.
 
-But one finding (H-1) is exactly the shape that would have changed that answer. The enclave's blob authentication can be bypassed completely for attacker-chosen inputs — confirmed by running the real code, which hands back a fabricated transaction byte for byte. It is un-exploitable today only because of an invariant in a third-party encoding library that the enclave never checks. Two more (H-2, H-3) mean the trust model does not hold up as written: the documented response to a compromised image does not exist in the deployed configuration, and PCR0 is not reproducible from source.
+One finding (H-1) is exactly the shape that would have changed that answer: the enclave's blob authentication can be bypassed completely for attacker-chosen inputs, confirmed by running the real code, which hands back a fabricated transaction byte for byte. It is not exploitable today — the precondition cannot be met on any path, and every L1 payout is gated twice by mechanisms independent of blob decoding — so it is a latent defect rather than a live vulnerability. Two more (H-2, H-3) mean the trust model does not hold up as written: the documented response to a compromised image does not exist in the deployed configuration, and PCR0 is not reproducible from source.
 
 ### Finding summary
 
 | ID | Severity | Class | Title |
 |---|---|---|---|
-| H-1 | High | **Confirmed** — reproduced end to end; exploit blocked by an external invariant | Blob-sponge authentication bypass via unvalidated `cacheSize` |
+| H-1 | Medium (was High) | **Confirmed defect, not exploitable today** — see the impact analysis | Blob-sponge authentication bypass via unvalidated `cacheSize` |
 | H-2 | High | Confirmed design gap | No revocation, and ownership is renounced, so the documented mitigation cannot be used |
 | H-3 | High | Confirmed supply-chain gap | PCR0 is not reproducible from source over time |
 | M-1 | Medium | Likely vulnerability, needs validation | Fixed-zero AEAD nonce plus unlimited request replay |
@@ -120,9 +120,11 @@ There is no client authentication at all, by design and as the README states. An
 
 ## 4. Findings — High
 
-### H-1 (High). Blob-sponge authentication bypass via unvalidated `Poseidon2Sponge.cacheSize`
+### H-1 (Medium, re-rated from High). Blob-sponge authentication bypass via unvalidated `Poseidon2Sponge.cacheSize`
 
-**Status: CONFIRMED.** Reproduced end to end against the real enclave build. Runnable proof: `security-audit/repro/h1_sponge_bypass.mjs` (exit 0 = vulnerability present). Regression test: `security-audit/repro/h1_regression.test.ts`. Validated fix: `security-audit/repro/h1_fix.patch`.
+**Status: CONFIRMED DEFECT, NOT EXPLOITABLE TODAY.** Re-rated after tracing the full consequence chain — see "Impact" below. The first pass rated this High on the strength of the broken authentication routine. That overstates it: there is no path to fund loss, and there would not be one even if the blocking invariant moved, because every L1 payout is gated twice.
+
+**Reproduction.** Reproduced end to end against the real enclave build. Runnable proof: `security-audit/repro/h1_sponge_bypass.mjs` (exit 0 = vulnerability present). Regression test: `security-audit/repro/h1_regression.test.ts`. Validated fix: `security-audit/repro/h1_fix.patch`.
 
 **Files.** `yarn-project/oxide-lib/src/types.ts:144-161` (schema), `yarn-project/tee-enclave/src/verify_and_decode_tx_effects.ts:95-121` and `124-177` (the two checks), `@aztec/blob-lib` `sponge_blob.js` (`Poseidon2Sponge.absorb` / `performDuplex`).
 
@@ -197,7 +199,31 @@ Measured at every boundary of a four-block checkpoint, for genuine `cacheSize` o
 
 The PoC pins this precisely: with two genuine consecutive headers the forged sponge is still rejected (case §3.3), and only when the two committed hashes are made equal does the enclave hand back the fabricated transaction (case §3.4). The other branch of `verifyPreviousBlockEndSponge` — first block in a checkpoint — compares the sponge byte for byte against `SpongeBlob.init()`, so it is immune.
 
-**Why it is still High.** The authentication routine is broken, not merely fragile: `markConstrained(..., 'squeezes to previous block spongeBlobHash / equals init')` at `verify_and_decode_tx_effects.ts:173-176` brands a value that was not constrained. What stops exploitation is a numeric invariant of a third-party encoding that the enclave neither checks nor mentions, in a package upgraded on the normal dependency cadence. A zero-field block, a change to the block-end encoding, or any new enclave path that lets the caller choose both block headers under a real archive root turns this into forged tx effects on a pinned archive root, and from there into theft of L1 funds.
+**Impact — what an attacker can actually do with this.**
+
+Today: nothing. There is no fund loss, no privacy loss, and no denial of service worth the name. Two independent reasons, both verified:
+
+*First, the precondition cannot be met on any path.* The bug collapses both sponge checks onto one value, so it needs two consecutive same-slot blocks with an identical `spongeBlobHash`, and every block emits at least 6 block-end fields. The attacker cannot dodge that by supplying a fabricated archive, because the archive root is reached through the operation's root of trust and both options fail:
+
+- **Real anchor or archive root** — `signWithdrawalFinalization` (`ROLLUP.archiveAt`), the three refund paths (`$freezeArchive`), and `signTokenOperation` with a genuine anchor all resolve to a real archive. Both headers must then be real blocks, so the hashes differ and the forgery is rejected. The PoC demonstrates this case directly.
+- **Fabricated anchor** — the precondition is trivially satisfiable, but the signature commits to `anchorBlockHash`, and L2 drops any note whose anchor is not in the chain (`oxide_token_contract/src/delivery.nr:231-241`). The signature is worthless.
+
+There is no third option: a real root blocks the forgery, a fake root produces an unusable signature.
+
+*Second, even a fully exploitable version would not move funds by itself.* Every L1 payout path requires the TEE signature **and** a second gate that does not depend on blob decoding at all:
+
+| Path | Gate 1 | Gate 2 |
+|---|---|---|
+| `_runWithdraw` | `_validateWithdrawalTeeSignature` | `OUTBOX.consume` against a proven epoch |
+| `_runRefundFrozenNotes` | `_assertTeeActive(signer)` | `FROZEN_NOTES_REFUND_VERIFIER.verify` |
+| `_runRefundFrozenDeposit` | `_assertTeeActive(signer)` | `FROZEN_DEPOSIT_REFUND_VERIFIER.verify` |
+| `_runRefundUnprocessedDeposit` | `_validateUnprocessedDepositRefundTeeSignature` | `UNPROCESSED_DEPOSIT_REFUND_VERIFIER.verify` |
+
+The refund circuits contain no reference to a sponge, to blob data, or to tx effects — `grep` across `frozen_notes_refund`, `frozen_deposit_refund`, `unprocessed_deposit_refund` and `refund_lib` returns nothing. `frozen_notes_refund/src/main.nr:93-105` proves a note exists by `check_membership` in the note hash tree at the frozen tip, proves the nullifier absent, and checks the owner's `fbsk_m` signature. A forged blob stream cannot produce a note-hash-tree membership proof, so the second gate holds independently.
+
+**Why it is still worth fixing.** The authentication routine is broken, and `markConstrained(...)` at `verify_and_decode_tx_effects.ts:120` and `:173` brands values that were not constrained. What holds the line is a numeric invariant of a third-party encoding that the enclave neither checks nor mentions, in a package upgraded on the normal dependency cadence. Three ordinary changes would move it: a block that contributes zero blob fields, a change to the block-end encoding, or a refactor that decouples the two sponge checks or introduces a path where the caller supplies both headers under a real archive root. The fix is small, validated, and causes no regressions, so there is no reason to carry the risk.
+
+**Priority.** Normal development cycle. This does not warrant an incident, a hotfix, or a redeploy of the enclave on its own account — fold it into the next EIF build.
 
 **Fix — two parts. The schema bound alone is not sufficient.**
 
@@ -635,7 +661,7 @@ So the equivalent capability set does not compose into the Signal outcome. That 
 
 | Priority | Fix | Where |
 |---|---|---|
-| 1 | Bound `cacheSize` to `[0, 3]`, force `squeezeMode: false`, bound `numAbsorbedFields` **and** assert the same invariants at use time — the schema bound alone is not sufficient. Ready to apply: `security-audit/repro/h1_fix.patch` | `oxide-lib/src/types.ts:144-161`, `tee-enclave/src/verify_and_decode_tx_effects.ts:95-121` |
+| 1 | Bound `cacheSize` to `[0, 3]`, force `squeezeMode: false`, bound `numAbsorbedFields` **and** assert the same invariants at use time — the schema bound alone is not sufficient. Not urgent (H-1 is not exploitable today) but cheap and validated. Ready to apply: `security-audit/repro/h1_fix.patch` | `oxide-lib/src/types.ts:144-161`, `tee-enclave/src/verify_and_decode_tx_effects.ts:95-121` |
 | 2 | Keep a freeze-only owner (timelock or multisig), or add revocation; fix the `approveTeePcr0` comment either way | `OxidePortal.sol:145-151,369-380`, `scripts/src/deploy/register_enclave.ts:85-90` |
 | 3 | Pin apt versions and verify the CRS downloads by SHA-256; add a CI job that rebuilds a published commit and asserts its recorded PCR0 | `enclave/Dockerfile`, `enclave/test/reproduce.sh` |
 | 4 | Random per-response nonce prepended to the response ciphertext | `oxide-lib/src/encryption.ts:139-153` |
@@ -658,7 +684,7 @@ So the equivalent capability set does not compose into the Signal outcome. That 
 Stated explicitly, with the experiment each one needs.
 
 1. **Whether M-1 is exploitable in practice.** Needs a test that drives an enclave to within one signature of its budget, then replays one captured request twice concurrently across two workers, and checks whether two ciphertexts under the same exported key and zero nonce are observed. If yes, M-1 is High.
-2. **Whether the Noir refund circuits share H-1's sponge weakness.** Now the highest-value open item, since H-1 is confirmed on the TypeScript side. `refund_lib` and the three refund circuits need the same review: if they reconstruct a sponge from witness data without constraining `cache_size`, the ZK proof that backstops the TEE signature on L1 (P-9) does not backstop it.
+2. ~~**Whether the Noir refund circuits share H-1's sponge weakness.**~~ **Answered: they do not.** No reference to a sponge, blob data or tx effects exists in `frozen_notes_refund`, `frozen_deposit_refund`, `unprocessed_deposit_refund` or `refund_lib`. `frozen_notes_refund/src/main.nr:93-105` proves note existence by note-hash-tree membership, nullifier non-membership, and the owner's `fbsk_m` signature. The second L1 gate is structurally independent of blob decoding and cannot fail the same way.
 3. **Whether any Aztec block can contribute zero fields to the checkpoint blob sponge.** This is the single invariant holding H-1 back, and it now has a measurement rather than a reading: an empty block still emits 6 block-end fields, and no two consecutive honest blocks share a `spongeBlobHash` (PoC §4). What stays unconfirmed is whether the protocol circuits guarantee that for every future block shape. A protocol-side assertion would turn the invariant into something the enclave can rely on rather than inherit.
 4. **Whether `nitro-cli run-enclave` can inject anything into the enclave environment on the pinned CLI version.** I reasoned from the documented interface and the systemd unit, which passes only `--eif-path`, `--cpu-count`, `--memory`, `--enclave-cid`. A direct test on Nitro hardware — set `SEED` in the parent environment and check whether it appears in the enclave — would close L-3 completely.
 5. **Whether the Solidity CBOR decoder resolves duplicate map keys the same way the TypeScript one does.** Needs the differential fuzzer in section 8. Not currently security-relevant because L1 is authoritative for both PCR0 and `user_data`, but it should not stay unverified.
