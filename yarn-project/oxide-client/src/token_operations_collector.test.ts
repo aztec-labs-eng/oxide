@@ -59,10 +59,11 @@ function insertionData(): Fr[] {
 }
 
 function withdrawalData(): Fr[] {
+  // WithdrawalEffect payload: executor, user_payload_hash, amount, prover_tip, randomness.
   return accounting(WITHDRAWAL_EFFECT_TYPE, [
     EthAddress.random().toField(),
+    Fr.random(),
     new Fr(300n),
-    new Fr(1n),
     new Fr(2n),
     Fr.random(),
   ]);
