@@ -4,6 +4,26 @@
  */
 export class PermanentError extends Error {}
 
+/**
+ * The proved tx does not match the operation the enclave signed. The wallet re-executes the private
+ * calls at send time against freshly synced state, so a note or deposit that arrives for the sender
+ * after the simulation can change which notes the tx spends. The published DA would then describe a
+ * different tx, and every consumer that re-checks it against the creating tx's effects rejects the
+ * created notes forever. Deliberately *not* a {@link PermanentError} — the operation is rebuilt from
+ * the new state on a retry.
+ */
+export class TokenOperationDrifted extends Error {
+  constructor(
+    readonly signedEffects: string,
+    readonly provedEffects: string,
+  ) {
+    super(
+      `Proved tx does not match the enclave-signed operation; refusing to broadcast.\n` +
+        `Signed effects:\n${signedEffects}\nProved effects:\n${provedEffects}`,
+    );
+  }
+}
+
 /** Verdicts the fleet router reports in its `x-oxide-router-error` header when it answers instead of
  *  an enclave. `tee-unknown`: nothing in the fleet holds the named identity. `no-tee-routable`: the
  *  fleet has no healthy enclave to hand out. `tee-unreachable`: the named host did not answer. */

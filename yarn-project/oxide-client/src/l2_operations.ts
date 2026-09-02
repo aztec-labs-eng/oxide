@@ -27,6 +27,8 @@ import {
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
+import { TokenOperationDrifted } from './errors.js';
+import { describeAccountingEffects, withProvenTxGuard } from './proven_tx_guard.js';
 import {
   type DepositSpendMetadataResolver,
   type SpendMetadataResolver,
@@ -73,7 +75,9 @@ export type Operation =
 
 /**
  * Pipeline phases of {@link submit}, in order. `prove-and-send` re-executes the private calls inside the wallet
- * before broadcasting; the PXE serves that re-execution from cache when no block has landed since `simulate`.
+ * before broadcasting, against state the wallet re-syncs first. That re-execution can pick a different set of notes
+ * to spend than `simulate` chose, so the proved tx is checked against the enclave-signed effects and the send fails
+ * with {@link TokenOperationDrifted} rather than broadcasting a tx the published DA does not describe.
  */
 export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
 
@@ -311,8 +315,21 @@ export async function submit(
     }),
   );
 
+  // The send below syncs and re-executes the private calls, so it can spend a different set of notes
+  // than the enclave signed. Check the proved tx against the signed effects and fail closed on drift:
+  // broadcasting a tx the published DA does not describe strands the created notes permanently.
+  const signedEffects = describeAccountingEffects(collected);
+  const guardedWallet = withProvenTxGuard(wallet, provenTx => {
+    const provedEffects = describeAccountingEffects(
+      collectAccountingEffects(contract.address, provenTx.getOffchainEffects()),
+    );
+    if (provedEffects !== signedEffects) {
+      throw new TokenOperationDrifted(signedEffects, provedEffects);
+    }
+  });
+
   onPhase?.('prove-and-send');
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({
+  const { receipt } = await new BatchCall(guardedWallet, realBatchCalls).send({
     from,
     additionalScopes,
     fee: ctx.paymentMethod && { paymentMethod: ctx.paymentMethod },
