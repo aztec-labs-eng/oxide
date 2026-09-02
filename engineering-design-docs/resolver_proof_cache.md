@@ -42,10 +42,10 @@ flowchart LR
 
 One proof per user per day plus one refill per served proof, on capped Lambda concurrency. The user set is bounded: registration needs a domain-owner signature, and the prover only serves users assigned to this operator. Misses fall back to inline proving, so attack exposure is the same as today.
 
-|                              | proofs per day | Lambda spend per day    |
-| ---------------------------- | -------------- | ----------------------- |
-| 20k users, no traffic        | 20k            | about 17 USD            |
-| concurrency 4 saturated 24 h | 69k            | about 580 USD (the cap) |
+|                              | proofs per day | Lambda spend per day |
+| ---------------------------- | -------------- | -------------------- |
+| 20k users, no traffic        | 20k            | about 6 USD          |
+| concurrency 8 saturated 24 h | 113k           | about 34 USD         |
 
 ## Implementation
 
@@ -55,7 +55,7 @@ Estimate: about 500 lines of TypeScript plus tests, one small Terraform change, 
 
 - **Queue**: Terraform in `infra/modules/resolver-gateway` adds SQS standard queue `oxide-resolver-proof-jobs` with a dead-letter queue after three receives and a visibility timeout of 360 s (six times the prover timeout, per AWS guidance). A message is `{ userAddress }`. Standard rather than FIFO: slot claims make duplicates harmless.
 - **IAM**: the existing gateway execution role gains `sqs:SendMessage`, `ReceiveMessage`, `DeleteMessage`, and `GetQueueAttributes` on the queue. The watcher host role gains `sqs:SendMessage`. Both Lambdas share the execution role, security group, and secrets.
-- **Prover Lambda**: functions are deploy-owned, not Terraform-owned, so `deploy/resolver-gateway-stage.sh` is invoked a second time with `FUNCTION_NAME=oxide-resolver-prover`, `OXIDE_RESOLVER_MODE=prover`, timeout 60 s, memory sized for about 6 vCPU, and reserved concurrency 4. The script also creates or updates the SQS event source mapping (batch size 1, `maximum_concurrency` 4) idempotently.
+- **Prover Lambda**: functions are deploy-owned, not Terraform-owned, so `deploy/resolver-gateway-stage.sh` is invoked a second time with `FUNCTION_NAME=oxide-resolver-prover`, `OXIDE_RESOLVER_MODE=prover`, timeout 60 s, 3,008 MB, two proving threads, and reserved concurrency 8. These defaults are separate from the gateway defaults. The script also creates or updates the SQS event source mapping with batch size 1 and maximum concurrency 8.
 - **Event delivery**: the image runs the Lambda Web Adapter, which POSTs non-HTTP events to its pass-through path `/events`. Prover mode serves `/events` and `/health` on the same listener the gateway uses; no new handler framework.
 - **Schema**: created by the existing `CREATE TABLE IF NOT EXISTS` block in `PgResolverStore`. `cached_proofs (user_address, day, context_hash, slot, state, nonce, record JSONB, response BYTEA, claimed_at, PRIMARY KEY (user_address, day, context_hash, slot))`. `known_users (user_address PRIMARY KEY, seen_block)`. `registry_cursor (id, block, hash)`. `sweep_cursor (id, day, after_user)`.
 - **Deployment env**: `OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL` (unset disables the feature everywhere), `OXIDE_RESOLVER_REGISTRY_START_BLOCK` (lower bound of the `NameClaimed` scan), `OXIDE_RESOLVER_SWEEP_PAGE_SIZE` (default 50 per poll, about 20k users in 80 min).

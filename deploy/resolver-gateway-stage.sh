@@ -29,8 +29,8 @@
 #                                execution ARN (invoke permission)
 #   OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL   proof-cache job queue. Unset disables the cache; required in prover mode
 #   EVENT_SOURCE_QUEUE_ARN       prover mode: queue the function reads. Creates or updates the mapping idempotently
-#   EVENT_SOURCE_MAX_CONCURRENCY prover mode: maximum concurrent invocations the mapping drives (default 4)
-#   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
+#   EVENT_SOURCE_MAX_CONCURRENCY prover mode: maximum concurrent invocations the mapping drives (default 8)
+#   RESERVED_CONCURRENCY         the spend cap. Gateway mode has no default; prover mode defaults to 8
 #   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
 #                                waits on the account-concurrency quota increase (new accounts start at 10, which
 #                                admits no reservation at all). Set the cap by hand when the increase lands:
@@ -43,11 +43,10 @@
 #   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
-#   MEMORY_SIZE_MB               default 3008 (~1.7 vCPU; the proving budget). New AWS accounts cap Lambda
-#                                memory at 3008 MB until a quota increase, so the default must stay at or
-#                                below that mark or create-function fails on a fresh account
+#   MEMORY_SIZE_MB               gateway default 3008; prover default 3008 (~1.7 vCPU). New AWS accounts cap
+#                                Lambda memory at 3008 MB until a quota increase
 #   TIMEOUT_S                    default 30 (the HTTP API ceiling)
-#   PROVER_THREADS               default 2 (one per vCPU at the memory above, rounded up)
+#   PROVER_THREADS               gateway default 2; prover default 2
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 
 set -euo pipefail
@@ -60,10 +59,7 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 MODE="${MODE:-gateway}"
-MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
-PROVER_THREADS="${PROVER_THREADS:-2}"
-EVENT_SOURCE_MAX_CONCURRENCY="${EVENT_SOURCE_MAX_CONCURRENCY:-4}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
@@ -72,13 +68,23 @@ case "$MODE" in
   *) oxide::die "resolver-gateway-stage: MODE must be gateway or prover (got '${MODE}')." ;;
 esac
 
+if [ "$MODE" = prover ]; then
+  MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
+  PROVER_THREADS="${PROVER_THREADS:-2}"
+  RESERVED_CONCURRENCY="${RESERVED_CONCURRENCY:-8}"
+  EVENT_SOURCE_MAX_CONCURRENCY="${EVENT_SOURCE_MAX_CONCURRENCY:-8}"
+else
+  MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
+  PROVER_THREADS="${PROVER_THREADS:-2}"
+fi
+
 required=(RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID
-  RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL
+  SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL
   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS)
 if [ "$MODE" = gateway ]; then
   # The gateway answers client traffic: it needs the API to invoke it and the shared limiter to bucket by.
-  required+=(API_ENDPOINT API_EXECUTION_ARN SECRET_ID_REDIS_URL)
+  required+=(API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_REDIS_URL)
 else
   # The prover is fed by the queue and answers nobody: no API, no limiter.
   required+=(EVENT_SOURCE_QUEUE_ARN OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL)
