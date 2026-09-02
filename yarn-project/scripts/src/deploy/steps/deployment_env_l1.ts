@@ -74,14 +74,16 @@ export async function run(opts?: StepOpts): Promise<void> {
       if (verify) {
         await verifyDeploymentEnvContracts(state, profile);
       }
-    } else {
-      console.log(
-        `Env contracts partially recorded; missing ${recorded.missing.join(', ')}. Present:`,
-        recorded.present,
-      );
-      console.log('Migrate the env by hand, or pass --force-contracts to redeploy the whole stack at fresh addresses.');
+      return;
     }
-    return;
+    console.error(
+      `Env contracts partially recorded; missing ${recorded.missing.join(', ')}. Present:`,
+      recorded.present,
+    );
+    throw new Error(
+      `deployment env '${deploymentEnv}' has a partial contract set: migrate it by hand, or pass --force-contracts ` +
+        'to redeploy the whole stack at fresh addresses.',
+    );
   }
   if (recorded.kind !== 'absent') {
     await confirmContractRedeploy(deploymentEnv, recorded.kind === 'complete' ? recorded.contracts : recorded.present);
