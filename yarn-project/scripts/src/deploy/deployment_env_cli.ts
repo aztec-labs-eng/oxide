@@ -19,7 +19,7 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * the off-chain service hosting, and the `shared` block publish. The per-release stack is `cli.ts`'s job.
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>]
- *                                [--force] [--force-contracts [--yes]]
+ *                                [--force] [--force-contracts [--confirm-contracts <name>]]
  *
  * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish, 06-l1-observer. The deployment
  * env profile (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly
@@ -27,7 +27,7 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  *
  * `--force` restages 04-services under a fresh image tag (ECR tags are immutable), which is routine.
  * `--force-contracts` redeploys 01-contracts, which replaces a live environment's whole contract stack; it is
- * deliberately a separate flag and prompts for the env name (`--yes` confirms off a TTY).
+ * deliberately a separate flag and prompts for the env name (`--confirm-contracts <name>` confirms off a TTY).
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
  * `seed-secrets.sh`. The resolver watcher is NOT started here — it is staged disabled and boots at the

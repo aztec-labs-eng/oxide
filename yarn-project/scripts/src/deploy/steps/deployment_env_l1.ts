@@ -57,7 +57,8 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
  *
  * Idempotent: a no-op once the full address set is recorded. Redeploying over a recorded set is destructive, so it
- * takes `--force-contracts` (not the plain `--force` the service steps use) plus a typed confirmation.
+ * takes `--force-contracts` (not the plain `--force` the service steps use) plus a confirmation bound to the env name:
+ * typed back on a TTY, or `--confirm-contracts <deployment-env>` anywhere.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -66,16 +67,24 @@ export async function run(opts?: StepOpts): Promise<void> {
   const profile = profileFor(deploymentEnv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
-  const recorded = await readRecordedContracts(state, force);
-  if (recorded.present && !force) {
-    console.log('Env contracts already deployed (use --force-contracts to redeploy):', recorded.contracts);
-    if (verify) {
-      await verifyDeploymentEnvContracts(state, profile);
+  const recorded = await readRecordedContracts(state);
+  if (recorded.kind !== 'absent' && !force) {
+    if (recorded.kind === 'complete') {
+      console.log('Env contracts already deployed (use --force-contracts to redeploy):', recorded.contracts);
+      if (verify) {
+        await verifyDeploymentEnvContracts(state, profile);
+      }
+    } else {
+      console.log(
+        `Env contracts partially recorded; missing ${recorded.missing.join(', ')}. Present:`,
+        recorded.present,
+      );
+      console.log('Migrate the env by hand, or pass --force-contracts to redeploy the whole stack at fresh addresses.');
     }
     return;
   }
-  if (recorded.present) {
-    await confirmContractRedeploy(deploymentEnv, recorded.contracts ?? recorded.partial ?? {});
+  if (recorded.kind !== 'absent') {
+    await confirmContractRedeploy(deploymentEnv, recorded.kind === 'complete' ? recorded.contracts : recorded.present);
   }
 
   const [chainId, l1RpcUrl, deployerKey, domainOwnerKey] = await Promise.all([
@@ -246,31 +255,40 @@ export function resolveRegistrationBeneficiary(
   return beneficiary;
 }
 
-/**
- * What this env already has recorded. An outdated set (recorded against an older contract topology) counts as
- * present only once the operator has asked for a redeploy; without `--force-contracts` the read's own error is the
- * right answer, since it names the missing params and the migration they imply.
- */
-async function readRecordedContracts(
-  state: DeploymentEnvState,
-  force: boolean,
-): Promise<{ present: boolean; contracts?: DeploymentEnvContracts; partial?: Readonly<Record<string, string>> }> {
+type RecordedContracts =
+  | { kind: 'absent' }
+  | { kind: 'complete'; contracts: DeploymentEnvContracts }
+  | { kind: 'partial'; present: Readonly<Record<string, string>>; missing: readonly string[] };
+
+async function readRecordedContracts(state: DeploymentEnvState): Promise<RecordedContracts> {
   try {
     const contracts = await state.getContracts();
-    return { present: Boolean(contracts), contracts };
+    return contracts ? { kind: 'complete', contracts } : { kind: 'absent' };
   } catch (err) {
-    if (force && err instanceof DeploymentEnvContractsOutdatedError) {
-      return { present: true, partial: err.present };
+    if (err instanceof DeploymentEnvContractsOutdatedError) {
+      return { kind: 'partial', present: err.present, missing: err.missing };
     }
     throw err;
   }
+}
+
+/** `--confirm-contracts <deployment-env>`: true when it names this env, false when absent, an error on a mismatch. */
+export function assertContractsRedeployConfirmation(args: readonly string[], deploymentEnv: string): boolean {
+  const confirmed = parseStringFlag(args, 'confirm-contracts');
+  if (confirmed === undefined) {
+    return false;
+  }
+  if (confirmed !== deploymentEnv) {
+    throw new Error(`--confirm-contracts '${confirmed}' does not name the target deployment env '${deploymentEnv}'.`);
+  }
+  return true;
 }
 
 /**
  * Redeploying over a recorded set is a replacement: the deploys are plain nonce-CREATE, so the stack lands at fresh
  * addresses and `writeContracts` overwrites what the env is published as. Every funded-but-unswept SIPA, name record
  * and ERC-4337 account address stays bound to the old contracts. The recorded set is printed first, so the operator
- * keeps it, and the operator types the env name back before the broadcast (`--yes` stands in off a TTY).
+ * keeps it, and the confirmation is bound to the env name: typed back on a TTY, or `--confirm-contracts <env>`.
  */
 async function confirmContractRedeploy(deploymentEnv: string, recorded: object): Promise<void> {
   console.error(
@@ -280,13 +298,14 @@ async function confirmContractRedeploy(deploymentEnv: string, recorded: object):
       'the recorded ones, abandoning every existing SIPA deposit address, name record and 4337 account address.',
   );
   console.error(`Recorded set (keep it for a rollback): ${JSON.stringify(recorded)}`);
-  if (!process.stdin.isTTY) {
-    if (!process.argv.includes('--yes')) {
-      throw new Error(
-        `refusing to redeploy '${deploymentEnv}' contracts non-interactively — re-run on a TTY, or add --yes.`,
-      );
-    }
+  if (assertContractsRedeployConfirmation(process.argv, deploymentEnv)) {
     return;
+  }
+  if (!process.stdin.isTTY) {
+    throw new Error(
+      `refusing to redeploy '${deploymentEnv}' contracts non-interactively — re-run on a TTY, or add ` +
+        `--confirm-contracts ${deploymentEnv}.`,
+    );
   }
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {

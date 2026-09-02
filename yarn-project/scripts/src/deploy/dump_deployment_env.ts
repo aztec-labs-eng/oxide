@@ -1,5 +1,5 @@
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { DeploymentEnvContractsOutdatedError, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { writeFileSync } from 'node:fs';
@@ -62,7 +62,7 @@ export async function run(): Promise<void> {
     st.getL2SipaBroadcaster(),
     st.getEnclaveUrl(),
     st.getVerifiers(),
-    deploymentEnvState.getContracts(),
+    readContractsForDump(deploymentEnvState),
   ]);
 
   const lines: [string, string | undefined][] = [
@@ -90,6 +90,18 @@ export async function run(): Promise<void> {
   const out = join(dirname(fileURLToPath(import.meta.url)), '../../.env');
   writeFileSync(out, set.map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
   console.log(`wrote ${out} (${set.length} keys, deploymentEnv=${deploymentEnv} version=${version})`);
+}
+
+async function readContractsForDump(state: DeploymentEnvState) {
+  try {
+    return await state.getContracts();
+  } catch (err) {
+    if (err instanceof DeploymentEnvContractsOutdatedError) {
+      console.error(`${err.message} The partial set is left out of .env.`);
+      return undefined;
+    }
+    throw err;
+  }
 }
 
 runAsScript(import.meta.url, run);

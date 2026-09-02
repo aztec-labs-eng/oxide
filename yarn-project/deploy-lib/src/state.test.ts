@@ -412,23 +412,25 @@ describe('DeploymentEnvState.getContracts', () => {
     expect(contracts?.registrationController).toBeUndefined();
   });
 
-  it('fails loudly on an env recorded before the resolution split', async () => {
+  it('fails loudly on a partial recorded contract set', async () => {
     const { st, ssm } = newDeploymentEnvState();
     seedContracts(
       ssm,
       Object.keys(RECORDED).filter(k => k !== 'sipa-resolver'),
     );
-    await expect(st.getContracts()).rejects.toThrow(/oxide\/dev\/shared\/sipa-resolver/);
-    await expect(st.hasContracts()).rejects.toThrow(/--force-contracts/);
+    await expect(st.getContracts()).rejects.toThrow(/Missing: \/oxide\/dev\/shared\/sipa-resolver/);
+    await expect(st.hasContracts()).rejects.toThrow(/partial contract set/);
+    await expect(st.hasContracts()).rejects.not.toThrow(/--force-contracts/);
   });
 
   it('names every missing param and carries the present ones', async () => {
     const { st, ssm } = newDeploymentEnvState();
-    seedContracts(ssm, ['account-registry']);
+    seedContracts(ssm, ['name-registry']);
     await expect(st.getContracts()).rejects.toMatchObject({
       name: 'DeploymentEnvContractsOutdatedError',
       deploymentEnv: 'dev',
       missing: [
+        '/oxide/dev/shared/account-metadata-registry',
         '/oxide/dev/shared/paymaster',
         '/oxide/dev/shared/account-factory',
         '/oxide/dev/shared/resolver-proof-verifier',
@@ -437,7 +439,7 @@ describe('DeploymentEnvState.getContracts', () => {
         '/oxide/dev/shared/sipa-factory',
         '/oxide/dev/shared/sipa-resolver',
       ],
-      present: { '/oxide/dev/shared/account-registry': '0xreg' },
+      present: { '/oxide/dev/shared/name-registry': '0xreg' },
     });
   });
 });

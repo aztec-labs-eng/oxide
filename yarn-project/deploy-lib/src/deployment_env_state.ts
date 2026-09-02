@@ -71,10 +71,8 @@ export class DeploymentEnvContractsOutdatedError extends Error {
     readonly present: Readonly<Record<string, string>>,
   ) {
     super(
-      `deployment env '${deploymentEnv}' has contracts recorded but is missing ${missing.join(', ')}. ` +
-        'It was deployed against an older contract topology, so redeploying it would abandon its live ' +
-        'contracts rather than complete them: migrate it deliberately, or pass --force-contracts to ' +
-        '01-contracts to accept a full redeploy at fresh addresses.',
+      `deployment env '${deploymentEnv}' has a partial contract set recorded. Missing: ${missing.join(', ')}. ` +
+        `Present: ${Object.keys(present).join(', ')}.`,
     );
     this.name = 'DeploymentEnvContractsOutdatedError';
   }
@@ -414,17 +412,7 @@ export class DeploymentEnvState {
     if (missing.length === required.length) {
       return undefined;
     }
-    if (
-      !nameRegistry ||
-      !accountMetadataRegistry ||
-      !paymaster ||
-      !accountFactory ||
-      !resolverProofVerifier ||
-      !depositFeeStore ||
-      !entryPoint ||
-      !sipaFactory ||
-      !sipaResolver
-    ) {
+    if (missing.length > 0) {
       const optional: Array<[string, string | undefined]> = [
         ['zk-transcript-lib', zkTranscriptLib],
         ['registration-terms', registrationController],
@@ -435,15 +423,15 @@ export class DeploymentEnvState {
       throw new DeploymentEnvContractsOutdatedError(this.deploymentEnv, missing, present);
     }
     return {
-      nameRegistry,
-      accountMetadataRegistry,
-      paymaster,
-      accountFactory,
-      resolverProofVerifier,
-      depositFeeStore,
-      entryPoint,
-      sipaFactory,
-      sipaResolver,
+      nameRegistry: nameRegistry!,
+      accountMetadataRegistry: accountMetadataRegistry!,
+      paymaster: paymaster!,
+      accountFactory: accountFactory!,
+      resolverProofVerifier: resolverProofVerifier!,
+      depositFeeStore: depositFeeStore!,
+      entryPoint: entryPoint!,
+      sipaFactory: sipaFactory!,
+      sipaResolver: sipaResolver!,
       zkTranscriptLib,
       registrationController,
       namePortal,
