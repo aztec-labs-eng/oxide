@@ -7,7 +7,19 @@ import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Hex } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import {
+  CACHED_PROOF_CLAIM_TIMEOUT_MS,
+  type CachedProof,
+  type CachedProofKey,
+  EXPIRATION_TIME_DAYS,
+  type KnownUser,
+  type ResolutionRecord,
+  type ResolutionRecordJson,
+  type ResolverStore,
+  SIPAState,
+  resolutionFromJson,
+  resolutionToJson,
+} from './resolver_store.js';
 
 type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'recoveryAddress' | 'depositPool' | 'depositFeeStore'> & {
   sipa: string;
@@ -36,6 +48,32 @@ function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
   };
 }
 
+/** A cache row as it sits in LMDB: the record is JSON so both backends store the same shape. */
+type StoredCachedProof = {
+  key: CachedProofKey;
+  state: 'pending' | 'ready';
+  nonce?: number;
+  record?: ResolutionRecordJson;
+  response?: Hex;
+  claimedAt: number;
+};
+
+/** Cache rows are keyed by their four-part address, ordered so a day prefix scan stays cheap. */
+function cacheKey(key: CachedProofKey): string {
+  return `${key.userAddress}:${key.day}:${key.contextHash}:${key.slot}`;
+}
+
+function cachedProofFromStored(stored: StoredCachedProof): CachedProof {
+  return {
+    key: stored.key,
+    state: stored.state,
+    claimedAt: new Date(stored.claimedAt),
+    ...(stored.nonce === undefined ? {} : { nonce: stored.nonce }),
+    ...(stored.record === undefined ? {} : { record: resolutionFromJson(stored.record) }),
+    ...(stored.response === undefined ? {} : { response: stored.response }),
+  };
+}
+
 /** LMDB-backed {@link ResolverStore}: single-process state for dev/e2e and the `all` mode. */
 export class LmdbResolverStore implements ResolverStore {
   private constructor(
@@ -45,6 +83,10 @@ export class LmdbResolverStore implements ResolverStore {
     private readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
     private readonly watcherHeartbeat: AztecAsyncSingleton<number>,
     private readonly depositTokens: AztecAsyncSingleton<string[]>,
+    private readonly cachedProofs: AztecAsyncMap<string, StoredCachedProof>,
+    private readonly knownUsers: AztecAsyncMap<string, string>,
+    private readonly registryCursor: AztecAsyncSingleton<{ block: string; hash: Hex }>,
+    private readonly sweepCursor: AztecAsyncSingleton<{ day: number; afterUser?: Hex }>,
   ) {}
 
   static #wrap(store: AztecLMDBStoreV2): LmdbResolverStore {
@@ -55,6 +97,10 @@ export class LmdbResolverStore implements ResolverStore {
       store.openSingleton('last_scanned_block'),
       store.openSingleton('watcher_heartbeat'),
       store.openSingleton('deposit_tokens'),
+      store.openMap('cached_proofs'),
+      store.openMap('known_users'),
+      store.openSingleton('registry_cursor'),
+      store.openSingleton('sweep_cursor'),
     );
   }
 
@@ -236,6 +282,128 @@ export class LmdbResolverStore implements ResolverStore {
         dropped++;
       }
     }
+    // Cache rows outside the window go too, uncounted: a dormant row was never a watched SIPA.
+    for await (const [key, stored] of this.cachedProofs.entriesAsync()) {
+      if (stored.key.day < threshold) {
+        await this.cachedProofs.delete(key);
+      }
+    }
     return dropped;
+  }
+
+  // PROOF CACHE
+
+  claimCachedProofSlot(key: CachedProofKey): Promise<boolean> {
+    // One transaction for the read and the write, so two concurrent claims for one slot cannot both win.
+    return this.store.transactionAsync(async () => {
+      const existing = await this.cachedProofs.getAsync(cacheKey(key));
+      if (existing && (existing.state === 'ready' || Date.now() - existing.claimedAt < CACHED_PROOF_CLAIM_TIMEOUT_MS)) {
+        return false;
+      }
+      await this.cachedProofs.set(cacheKey(key), { key, state: 'pending', claimedAt: Date.now() });
+      return true;
+    });
+  }
+
+  async fillCachedProof(
+    key: CachedProofKey,
+    nonce: number,
+    record: Omit<ResolutionRecord, 'sipaState'>,
+    response: Hex,
+  ): Promise<void> {
+    await this.store.transactionAsync(async () => {
+      const existing = await this.cachedProofs.getAsync(cacheKey(key));
+      if (existing?.state !== 'pending') {
+        return;
+      }
+      await this.cachedProofs.set(cacheKey(key), {
+        ...existing,
+        state: 'ready',
+        nonce,
+        record: resolutionToJson(record),
+        response,
+      });
+    });
+  }
+
+  popCachedProof(userAddress: Hex, day: number, contextHash: Hex): Promise<Hex | undefined> {
+    // Delete and insert in one transaction: a served row is a watched resolution or it is not served at all.
+    return this.store.transactionAsync(async () => {
+      for await (const [key, stored] of this.cachedProofs.entriesAsync()) {
+        if (
+          stored.state !== 'ready' ||
+          stored.key.userAddress !== userAddress ||
+          stored.key.day !== day ||
+          stored.key.contextHash !== contextHash
+        ) {
+          continue;
+        }
+        await this.cachedProofs.delete(key);
+        await this.#writeResolution({ ...resolutionFromJson(stored.record!), sipaState: SIPAState.UNFUNDED });
+        return stored.response;
+      }
+      return undefined;
+    });
+  }
+
+  async getCachedProof(key: CachedProofKey): Promise<CachedProof | undefined> {
+    const stored = await this.cachedProofs.getAsync(cacheKey(key));
+    return stored ? cachedProofFromStored(stored) : undefined;
+  }
+
+  async upsertKnownUsers(users: KnownUser[]): Promise<void> {
+    for (const user of users) {
+      // First-seen wins: the block is scan provenance, not a value later scans should move.
+      if ((await this.knownUsers.getAsync(user.userAddress)) === undefined) {
+        await this.knownUsers.set(user.userAddress, user.seenBlock.toString());
+      }
+    }
+  }
+
+  async pageKnownUsers(after: Hex | undefined, limit: number): Promise<Hex[]> {
+    const page: Hex[] = [];
+    for await (const key of this.knownUsers.keysAsync()) {
+      if (after !== undefined && key <= after) {
+        continue;
+      }
+      page.push(key as Hex);
+      if (page.length === limit) {
+        break;
+      }
+    }
+    return page;
+  }
+
+  async countUsersWithoutCachedProof(day: number): Promise<number> {
+    const ready = new Set<string>();
+    for await (const stored of this.cachedProofs.valuesAsync()) {
+      if (stored.state === 'ready' && stored.key.day === day) {
+        ready.add(stored.key.userAddress);
+      }
+    }
+    let missing = 0;
+    for await (const key of this.knownUsers.keysAsync()) {
+      if (!ready.has(key)) {
+        missing++;
+      }
+    }
+    return missing;
+  }
+
+  async setRegistryCursor(block: bigint, hash: Hex): Promise<void> {
+    await this.registryCursor.set({ block: block.toString(), hash });
+  }
+
+  async getRegistryCursor(): Promise<{ block: bigint; hash: Hex } | undefined> {
+    const cursor = await this.registryCursor.getAsync();
+    return cursor ? { block: BigInt(cursor.block), hash: cursor.hash } : undefined;
+  }
+
+  async setSweepCursor(day: number, afterUser: Hex | undefined): Promise<void> {
+    await this.sweepCursor.set({ day, ...(afterUser === undefined ? {} : { afterUser }) });
+  }
+
+  async getSweepCursor(): Promise<{ day: number; afterUser?: Hex } | undefined> {
+    return (await this.sweepCursor.getAsync()) ?? undefined;
   }
 }

@@ -10,7 +10,7 @@ import type { Hex } from 'viem';
 
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { PgResolverStore } from './pg_resolver_store.js';
-import { type ResolverStore, SIPAState } from './resolver_store.js';
+import { CACHED_PROOF_CLAIM_TIMEOUT_MS, type CachedProofKey, type ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
@@ -22,10 +22,12 @@ type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
   /** Backdoor into the nonce counter so exhaustion is seedable without MAX_NONCE allocations. */
   setNonceCount: (store: ResolverStore, user: Hex, day: number, n: number) => Promise<void>;
+  /** Ages a pending cache claim past the reclaim timeout, so reclaim is testable without waiting. */
+  expireClaim: (store: ResolverStore, key: CachedProofKey) => Promise<void>;
 };
 
 /** Behavior every ResolverStore backend must satisfy; each backend instantiates it below. */
-function describeResolverStoreContract(name: string, { openStore, setNonceCount }: ContractHooks): void {
+function describeResolverStoreContract(name: string, { openStore, setNonceCount, expireClaim }: ContractHooks): void {
   describe(`${name} nonces`, () => {
     let store: ResolverStore;
 
@@ -215,6 +217,128 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
     });
   });
 
+  describe(`${name} proof cache`, () => {
+    let store: ResolverStore;
+    const CONTEXT = '0x00000000000000000000000000000000000000000000000000000000000c0ffe' as Hex;
+    const OTHER_CONTEXT = '0x00000000000000000000000000000000000000000000000000000000000dec0d' as Hex;
+    const key: CachedProofKey = { userAddress: USER, day: 100, contextHash: CONTEXT, slot: 0 };
+    const RESPONSE = '0xdeadbeef' as Hex;
+
+    beforeEach(async () => {
+      store = await openStore();
+    });
+    afterEach(async () => {
+      await store.close();
+    });
+
+    it('claims a slot once, so a duplicate job never proves twice', async () => {
+      expect(await store.claimCachedProofSlot(key)).toBe(true);
+      expect(await store.claimCachedProofSlot(key)).toBe(false);
+      expect((await store.getCachedProof(key))!.state).toBe('pending');
+    });
+
+    it('reclaims a slot a prover claimed and never filled', async () => {
+      expect(await store.claimCachedProofSlot(key)).toBe(true);
+      await expireClaim(store, key);
+      expect(await store.claimCachedProofSlot(key)).toBe(true);
+    });
+
+    it('never reclaims a filled slot', async () => {
+      await store.claimCachedProofSlot(key);
+      await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
+      await expireClaim(store, key);
+      expect(await store.claimCachedProofSlot(key)).toBe(false);
+    });
+
+    it('fills a claimed slot and reads it back', async () => {
+      await store.claimCachedProofSlot(key);
+      await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
+      const cached = (await store.getCachedProof(key))!;
+      expect(cached.state).toBe('ready');
+      expect(cached.nonce).toBe(3);
+      expect(cached.response).toBe(RESPONSE);
+      expect(cached.record!.sipa.toString()).toBe(SIPA_A.toString());
+    });
+
+    it('pops a ready row once, activating it as a watched resolution', async () => {
+      await store.claimCachedProofSlot(key);
+      await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
+
+      // Before the pop the SIPA is dormant: it must not be in the deposit scan.
+      expect(await store.getUnfundedSIPAs()).toEqual([]);
+
+      expect(await store.popCachedProof(USER, key.day, CONTEXT)).toBe(RESPONSE);
+      expect((await store.getUnfundedSIPAs()).map(s => s.toString())).toEqual([SIPA_A.toString()]);
+      expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.UNFUNDED);
+      // The row is gone, so a second resolve cannot be served the same SIPA.
+      expect(await store.popCachedProof(USER, key.day, CONTEXT)).toBeUndefined();
+      expect(await store.getCachedProof(key)).toBeUndefined();
+    });
+
+    it('does not pop a pending row, another day, or another registry context', async () => {
+      await store.claimCachedProofSlot(key);
+      expect(await store.popCachedProof(USER, key.day, CONTEXT)).toBeUndefined();
+
+      await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
+      expect(await store.popCachedProof(USER, key.day + 1, CONTEXT)).toBeUndefined();
+      expect(await store.popCachedProof(USER, key.day, OTHER_CONTEXT)).toBeUndefined();
+      expect(await store.popCachedProof(USER, key.day, CONTEXT)).toBe(RESPONSE);
+    });
+
+    it('pages known users in address order and keeps the block they were first seen at', async () => {
+      await store.upsertKnownUsers([
+        { userAddress: '0xaa' as Hex, seenBlock: 10n },
+        { userAddress: '0xbb' as Hex, seenBlock: 11n },
+      ]);
+      await store.upsertKnownUsers([{ userAddress: '0xcc' as Hex, seenBlock: 12n }]);
+
+      expect(await store.pageKnownUsers(undefined, 2)).toEqual(['0xaa', '0xbb']);
+      expect(await store.pageKnownUsers('0xbb' as Hex, 2)).toEqual(['0xcc']);
+      expect(await store.pageKnownUsers('0xcc' as Hex, 2)).toEqual([]);
+    });
+
+    it('counts known users with no ready row for the day', async () => {
+      await store.upsertKnownUsers([
+        { userAddress: USER, seenBlock: 1n },
+        { userAddress: '0xbb' as Hex, seenBlock: 2n },
+      ]);
+      expect(await store.countUsersWithoutCachedProof(key.day)).toBe(2);
+
+      await store.claimCachedProofSlot(key);
+      expect(await store.countUsersWithoutCachedProof(key.day)).toBe(2); // pending is not servable
+      await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
+      expect(await store.countUsersWithoutCachedProof(key.day)).toBe(1);
+      expect(await store.countUsersWithoutCachedProof(key.day + 1)).toBe(2);
+    });
+
+    it('round-trips the registry cursor and the sweep cursor', async () => {
+      expect(await store.getRegistryCursor()).toBeUndefined();
+      await store.setRegistryCursor(500n, '0xabc' as Hex);
+      expect(await store.getRegistryCursor()).toEqual({ block: 500n, hash: '0xabc' });
+      await store.setRegistryCursor(400n, '0xdef' as Hex); // a reorg rewinds it
+      expect(await store.getRegistryCursor()).toEqual({ block: 400n, hash: '0xdef' });
+
+      expect(await store.getSweepCursor()).toBeUndefined();
+      await store.setSweepCursor(7, '0xaa' as Hex);
+      expect(await store.getSweepCursor()).toEqual({ day: 7, afterUser: '0xaa' });
+      await store.setSweepCursor(8, undefined); // the day rolled: the sweep restarts
+      expect(await store.getSweepCursor()).toEqual({ day: 8 });
+    });
+
+    it('prunes cache rows outside the retention window without counting them as expired resolutions', async () => {
+      const stale: CachedProofKey = { ...key, day: 90 };
+      await store.claimCachedProofSlot(stale);
+      await store.fillCachedProof(stale, 0, record(SIPA_B, { day: 90 }), RESPONSE);
+      await store.claimCachedProofSlot(key);
+      await store.fillCachedProof(key, 0, record(SIPA_A, { day: key.day }), RESPONSE);
+
+      // Zero: a dormant row was never a watched SIPA, so it must not inflate the never-funded count.
+      expect(await store.pruneExpired(key.day)).toBe(0);
+      expect(await store.getCachedProof(stale)).toBeUndefined();
+      expect(await store.getCachedProof(key)).toBeDefined();
+    });
+  });
+
   describe(`${name} deposit tokens`, () => {
     let store: ResolverStore;
     const TOKEN_A = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
@@ -255,6 +379,12 @@ describeResolverStoreContract('LmdbResolverStore', {
     const counters = (store as unknown as { nonces: AztecAsyncMap<string, number> }).nonces;
     await counters.set(`${user}:${day}`, n);
   },
+  expireClaim: async (store, key) => {
+    const rows = (store as unknown as { cachedProofs: AztecAsyncMap<string, { claimedAt: number }> }).cachedProofs;
+    const mapKey = `${key.userAddress}:${key.day}:${key.contextHash}:${key.slot}`;
+    const stored = (await rows.getAsync(mapKey))!;
+    await rows.set(mapKey, { ...stored, claimedAt: stored.claimedAt - CACHED_PROOF_CLAIM_TIMEOUT_MS - 1_000 });
+  },
 });
 
 // Needs a live Postgres (docker run -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine and
@@ -273,13 +403,22 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
   describeResolverStoreContract('PgResolverStore', {
     openStore: async () => {
       const store = await PgResolverStore.open(PG_URL!, { poolMax: 5 });
-      await pool.query('TRUNCATE nonces, resolutions, last_scanned_block, deposit_tokens, watcher_heartbeat');
+      await pool.query(
+        'TRUNCATE nonces, resolutions, last_scanned_block, deposit_tokens, watcher_heartbeat, cached_proofs, known_users, registry_cursor, sweep_cursor',
+      );
       return store;
     },
     setNonceCount: async (_store, user, day, n) => {
       await pool.query(
         'INSERT INTO nonces (user_address, day, n) VALUES ($1, $2, $3) ON CONFLICT (user_address, day) DO UPDATE SET n = $3',
         [user, day, n],
+      );
+    },
+    expireClaim: async (_store, key) => {
+      await pool.query(
+        `UPDATE cached_proofs SET claimed_at = now() - ($5::double precision * interval '1 second')
+         WHERE user_address = $1 AND day = $2 AND context_hash = $3 AND slot = $4`,
+        [key.userAddress, key.day, key.contextHash, key.slot, CACHED_PROOF_CLAIM_TIMEOUT_MS / 1000 + 60],
       );
     },
   });

@@ -8,7 +8,19 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import {
+  CACHED_PROOF_CLAIM_TIMEOUT_MS,
+  type CachedProof,
+  type CachedProofKey,
+  EXPIRATION_TIME_DAYS,
+  type KnownUser,
+  type ResolutionRecord,
+  type ResolutionRecordJson,
+  type ResolverStore,
+  SIPAState,
+  resolutionFromJson,
+  resolutionToJson,
+} from './resolver_store.js';
 
 export type PgResolverStoreOptions = {
   /** Pool size. The gateway runs 1 connection per instance; the watcher a small handful. */
@@ -46,6 +58,44 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     nonce: row.nonce,
     sipaState: row.sipa_state as SIPAState,
     ...(row.broadcast_tx_hash === null ? {} : { broadcastTxHash: row.broadcast_tx_hash }),
+  };
+}
+
+/**
+ * The resolution insert, shared by {@link PgResolverStore.putResolution} and the cache pop, which activates a
+ * dormant row inside its own transaction.
+ */
+function putResolutionQuery(record: Omit<ResolutionRecord, 'sipaState'>): pg.QueryConfig {
+  return {
+    text: `
+      INSERT INTO resolutions (sipa, recipient_commitment, shared_secret_salt, recovery_address, recipient_l2_address,
+        rollup_version, deposit_pool, deposit_fee_store, day, nonce, sipa_state, broadcast_tx_hash)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unfunded', NULL)
+      ON CONFLICT (sipa) DO UPDATE SET
+        recipient_commitment = EXCLUDED.recipient_commitment,
+        shared_secret_salt = EXCLUDED.shared_secret_salt,
+        recovery_address = EXCLUDED.recovery_address,
+        recipient_l2_address = EXCLUDED.recipient_l2_address,
+        rollup_version = EXCLUDED.rollup_version,
+        deposit_pool = EXCLUDED.deposit_pool,
+        deposit_fee_store = EXCLUDED.deposit_fee_store,
+        day = EXCLUDED.day,
+        nonce = EXCLUDED.nonce,
+        sipa_state = 'unfunded',
+        broadcast_tx_hash = NULL
+    `,
+    values: [
+      record.sipa.toString(),
+      record.recipientCommitment,
+      record.sharedSecretSalt,
+      record.recoveryAddress.toString(),
+      record.recipientL2Address,
+      record.rollupVersion.toString(),
+      record.depositPool.toString(),
+      record.depositFeeStore.toString(),
+      record.day,
+      record.nonce,
+    ],
   };
 }
 
@@ -125,6 +175,33 @@ export class PgResolverStore implements ResolverStore {
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
         last_successful_poll_at TIMESTAMPTZ NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS cached_proofs (
+        user_address TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        context_hash TEXT NOT NULL,
+        slot INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'ready')),
+        nonce INTEGER,
+        record JSONB,
+        response BYTEA,
+        claimed_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (user_address, day, context_hash, slot)
+      );
+      CREATE INDEX IF NOT EXISTS cached_proofs_day_idx ON cached_proofs (day);
+      CREATE TABLE IF NOT EXISTS known_users (
+        user_address TEXT PRIMARY KEY,
+        seen_block BIGINT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS registry_cursor (
+        id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+        block BIGINT NOT NULL,
+        hash TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sweep_cursor (
+        id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+        day INTEGER NOT NULL,
+        after_user TEXT
+      );
     `);
   }
 
@@ -147,37 +224,7 @@ export class PgResolverStore implements ResolverStore {
   }
 
   async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
-    await this.pool.query({
-      text: `
-        INSERT INTO resolutions (sipa, recipient_commitment, shared_secret_salt, recovery_address, recipient_l2_address,
-          rollup_version, deposit_pool, deposit_fee_store, day, nonce, sipa_state, broadcast_tx_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unfunded', NULL)
-        ON CONFLICT (sipa) DO UPDATE SET
-          recipient_commitment = EXCLUDED.recipient_commitment,
-          shared_secret_salt = EXCLUDED.shared_secret_salt,
-          recovery_address = EXCLUDED.recovery_address,
-          recipient_l2_address = EXCLUDED.recipient_l2_address,
-          rollup_version = EXCLUDED.rollup_version,
-          deposit_pool = EXCLUDED.deposit_pool,
-          deposit_fee_store = EXCLUDED.deposit_fee_store,
-          day = EXCLUDED.day,
-          nonce = EXCLUDED.nonce,
-          sipa_state = 'unfunded',
-          broadcast_tx_hash = NULL
-      `,
-      values: [
-        record.sipa.toString(),
-        record.recipientCommitment,
-        record.sharedSecretSalt,
-        record.recoveryAddress.toString(),
-        record.recipientL2Address,
-        record.rollupVersion.toString(),
-        record.depositPool.toString(),
-        record.depositFeeStore.toString(),
-        record.day,
-        record.nonce,
-      ],
-    });
+    await this.pool.query(putResolutionQuery(record));
   }
 
   async flipToFunded(sipas: EthAddress[]): Promise<void> {
@@ -346,10 +393,203 @@ export class PgResolverStore implements ResolverStore {
   }
 
   async pruneExpired(currentDay: number): Promise<number> {
+    const cutoff = currentDay - EXPIRATION_TIME_DAYS;
     const res = await this.pool.query({
       text: `DELETE FROM resolutions WHERE sipa_state = 'unfunded' AND day < $1`,
-      values: [currentDay - EXPIRATION_TIME_DAYS],
+      values: [cutoff],
     });
+    // Cache rows outside the window are dropped too. They are not counted: a dormant row was never a watched SIPA,
+    // so counting it would inflate the never-funded metric. Only the consumed nonce is left behind.
+    await this.pool.query({ text: `DELETE FROM cached_proofs WHERE day < $1`, values: [cutoff] });
     return res.rowCount ?? 0;
+  }
+
+  // PROOF CACHE
+
+  async claimCachedProofSlot(key: CachedProofKey): Promise<boolean> {
+    const values = [key.userAddress, key.day, key.contextHash, key.slot];
+    // One guarded insert: whichever prover wins holds the slot, so a duplicate delivery costs no proof.
+    const claimed = await this.pool.query({
+      text: `
+        INSERT INTO cached_proofs (user_address, day, context_hash, slot, state, claimed_at)
+        VALUES ($1, $2, $3, $4, 'pending', now())
+        ON CONFLICT DO NOTHING
+      `,
+      values,
+    });
+    if (claimed.rowCount === 1) {
+      return true;
+    }
+    // A prover that died mid-proof must not hold the slot forever; a ready row is never reclaimed.
+    const reclaimed = await this.pool.query({
+      text: `
+        UPDATE cached_proofs SET claimed_at = now()
+        WHERE user_address = $1 AND day = $2 AND context_hash = $3 AND slot = $4
+          AND state = 'pending' AND claimed_at < now() - ($5::double precision * interval '1 second')
+      `,
+      values: [...values, CACHED_PROOF_CLAIM_TIMEOUT_MS / 1000],
+    });
+    return reclaimed.rowCount === 1;
+  }
+
+  async fillCachedProof(
+    key: CachedProofKey,
+    nonce: number,
+    record: Omit<ResolutionRecord, 'sipaState'>,
+    response: Hex,
+  ): Promise<void> {
+    await this.pool.query({
+      text: `
+        UPDATE cached_proofs SET state = 'ready', nonce = $5, record = $6, response = $7
+        WHERE user_address = $1 AND day = $2 AND context_hash = $3 AND slot = $4 AND state = 'pending'
+      `,
+      values: [
+        key.userAddress,
+        key.day,
+        key.contextHash,
+        key.slot,
+        nonce,
+        JSON.stringify(resolutionToJson(record)),
+        Buffer.from(response.slice(2), 'hex'),
+      ],
+    });
+  }
+
+  async popCachedProof(userAddress: Hex, day: number, contextHash: Hex): Promise<Hex | undefined> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Delete and insert in one transaction: a served row is a watched resolution or it is not served at all.
+      // SKIP LOCKED keeps two concurrent resolves for one user off the same row instead of serializing them.
+      const popped = await client.query<{ record: ResolutionRecordJson; response: Buffer }>({
+        text: `
+          DELETE FROM cached_proofs WHERE (user_address, day, context_hash, slot) IN (
+            SELECT user_address, day, context_hash, slot FROM cached_proofs
+            WHERE user_address = $1 AND day = $2 AND context_hash = $3 AND state = 'ready'
+            ORDER BY slot FOR UPDATE SKIP LOCKED LIMIT 1
+          )
+          RETURNING record, response
+        `,
+        values: [userAddress, day, contextHash],
+      });
+      if (popped.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return undefined;
+      }
+      const row = popped.rows[0];
+      await client.query(putResolutionQuery(resolutionFromJson(row.record)));
+      await client.query('COMMIT');
+      return `0x${row.response.toString('hex')}`;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getCachedProof(key: CachedProofKey): Promise<CachedProof | undefined> {
+    const res = await this.pool.query<{
+      state: 'pending' | 'ready';
+      nonce: number | null;
+      record: ResolutionRecordJson | null;
+      response: Buffer | null;
+      claimed_at: Date;
+    }>({
+      text: `
+        SELECT state, nonce, record, response, claimed_at FROM cached_proofs
+        WHERE user_address = $1 AND day = $2 AND context_hash = $3 AND slot = $4
+      `,
+      values: [key.userAddress, key.day, key.contextHash, key.slot],
+    });
+    const row = res.rows[0];
+    if (!row) {
+      return undefined;
+    }
+    return {
+      key,
+      state: row.state,
+      claimedAt: row.claimed_at,
+      ...(row.nonce === null ? {} : { nonce: row.nonce }),
+      ...(row.record === null ? {} : { record: resolutionFromJson(row.record) }),
+      ...(row.response === null ? {} : { response: `0x${row.response.toString('hex')}` as Hex }),
+    };
+  }
+
+  async upsertKnownUsers(users: KnownUser[]): Promise<void> {
+    if (users.length === 0) {
+      return;
+    }
+    // First-seen wins: the block is scan provenance, not a value later scans should move.
+    await this.pool.query({
+      text: `
+        INSERT INTO known_users (user_address, seen_block)
+        SELECT * FROM UNNEST($1::text[], $2::bigint[]) ON CONFLICT (user_address) DO NOTHING
+      `,
+      values: [users.map(u => u.userAddress), users.map(u => u.seenBlock.toString())],
+    });
+  }
+
+  async pageKnownUsers(after: Hex | undefined, limit: number): Promise<Hex[]> {
+    const res = await this.pool.query<{ user_address: string }>({
+      text: `
+        SELECT user_address FROM known_users
+        WHERE $1::text IS NULL OR user_address > $1
+        ORDER BY user_address LIMIT $2
+      `,
+      values: [after ?? null, limit],
+    });
+    return res.rows.map(r => r.user_address as Hex);
+  }
+
+  async countUsersWithoutCachedProof(day: number): Promise<number> {
+    const res = await this.pool.query<{ n: string }>({
+      text: `
+        SELECT count(*) AS n FROM known_users k WHERE NOT EXISTS (
+          SELECT 1 FROM cached_proofs c
+          WHERE c.user_address = k.user_address AND c.day = $1 AND c.state = 'ready'
+        )
+      `,
+      values: [day],
+    });
+    return Number(res.rows[0].n);
+  }
+
+  async setRegistryCursor(block: bigint, hash: Hex): Promise<void> {
+    await this.pool.query({
+      text: `
+        INSERT INTO registry_cursor (id, block, hash) VALUES (TRUE, $1, $2)
+        ON CONFLICT (id) DO UPDATE SET block = EXCLUDED.block, hash = EXCLUDED.hash
+      `,
+      values: [block.toString(), hash],
+    });
+  }
+
+  async getRegistryCursor(): Promise<{ block: bigint; hash: Hex } | undefined> {
+    const res = await this.pool.query<{ block: string; hash: string }>({
+      text: `SELECT block, hash FROM registry_cursor`,
+    });
+    return res.rows[0] ? { block: BigInt(res.rows[0].block), hash: res.rows[0].hash as Hex } : undefined;
+  }
+
+  async setSweepCursor(day: number, afterUser: Hex | undefined): Promise<void> {
+    await this.pool.query({
+      text: `
+        INSERT INTO sweep_cursor (id, day, after_user) VALUES (TRUE, $1, $2)
+        ON CONFLICT (id) DO UPDATE SET day = EXCLUDED.day, after_user = EXCLUDED.after_user
+      `,
+      values: [day, afterUser ?? null],
+    });
+  }
+
+  async getSweepCursor(): Promise<{ day: number; afterUser?: Hex } | undefined> {
+    const res = await this.pool.query<{ day: number; after_user: string | null }>({
+      text: `SELECT day, after_user FROM sweep_cursor`,
+    });
+    const row = res.rows[0];
+    if (!row) {
+      return undefined;
+    }
+    return { day: row.day, ...(row.after_user === null ? {} : { afterUser: row.after_user as Hex }) };
   }
 }
