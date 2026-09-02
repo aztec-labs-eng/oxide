@@ -23,83 +23,89 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         x      = 0
         y      = 0
         width  = 24
-        height = 2
+        height = 5
         properties = {
-          markdown = "## L1 observer (${var.deployment_env_name})\nL1 protocol statistics collected every five minutes."
+          markdown = join("\n\n", [
+            "## Oxide L1 protocol (${var.deployment_env_name})",
+            "**Portal balances** are whole units of this environment's portal ERC-20 token. **All portals** is the sum of unique active and retired portal contracts. **Active portals** serve at least one current deployment version. **Retired portals** are historical contracts that no current version uses.",
+            "**Deployed SIPAs** are Segregated Incoming Payment Address contracts used for private deposits and registration. The value excludes resolved or funded SIPA addresses that do not have contract code. **Deployed accounts** are Oxide ERC-4337 smart-account contracts.",
+          ])
         }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 2
+        y      = 5
         width  = 16
         height = 6
         properties = {
-          title  = "Portal escrow balances"
-          region = var.region
-          period = 300
-          view   = "timeSeries"
+          title     = "Current portal balances (whole tokens)"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.portal_total, id = "total", label = "total $${PROP('Dim.service.version')}" }],
-            [{ expression = local.l1_observer_search.portal_active, id = "active", label = "active $${PROP('Dim.service.version')}" }],
-            [{ expression = local.l1_observer_search.portal_retired, id = "retired", label = "retired $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.portal_total, id = "total", label = "All portals — $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.portal_active, id = "active", label = "Active portals — $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.portal_retired, id = "retired", label = "Retired portals — $${PROP('Dim.service.version')}" }],
           ]
-          yAxis = { left = { min = 0 } }
+          yAxis = { left = { min = 0, showUnits = false } }
         }
       },
       {
         type   = "metric"
         x      = 16
-        y      = 2
+        y      = 5
         width  = 8
         height = 6
         properties = {
-          title  = "Factory deployments"
-          region = var.region
-          period = 300
-          view   = "timeSeries"
+          title     = "Current deployed contracts"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
           metrics = [
-            [{ expression = local.l1_observer_search.sipa_deployed, id = "sipas", label = "SIPAs $${PROP('Dim.service.version')}" }],
-            [{ expression = local.l1_observer_search.accounts, id = "accounts", label = "accounts $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.sipa_deployed, id = "sipas", label = "SIPA contracts — $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.accounts, id = "accounts", label = "ERC-4337 accounts — $${PROP('Dim.service.version')}" }],
           ]
-          yAxis = { left = { min = 0 } }
+          yAxis = { left = { min = 0, showUnits = false } }
         }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 8
-        width  = 12
+        y      = 11
+        width  = 16
         height = 6
         properties = {
-          title  = "Lambda invocations and errors"
+          title  = "Portal balance history"
           region = var.region
-          stat   = "Sum"
           period = 300
           view   = "timeSeries"
           metrics = [
-            ["AWS/Lambda", "Invocations", "FunctionName", local.name],
-            ["AWS/Lambda", "Errors", "FunctionName", local.name],
-            ["AWS/Lambda", "Throttles", "FunctionName", local.name],
+            [{ expression = local.l1_observer_search.portal_total, id = "total_history", label = "All portals — $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.portal_active, id = "active_history", label = "Active portals — $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.portal_retired, id = "retired_history", label = "Retired portals — $${PROP('Dim.service.version')}" }],
           ]
-          yAxis = { left = { min = 0 } }
+          yAxis = { left = { min = 0, label = "Whole portal tokens", showUnits = false } }
         }
       },
       {
         type   = "metric"
-        x      = 12
-        y      = 8
-        width  = 12
+        x      = 16
+        y      = 11
+        width  = 8
         height = 6
         properties = {
-          title  = "Collector heartbeat"
+          title  = "Deployed contract history"
           region = var.region
-          stat   = "Maximum"
-          period = 60
+          period = 300
           view   = "timeSeries"
           metrics = [
-            ["Oxide/Collector", "otelcol_process_uptime", "deployment.environment.name", var.deployment_env_name],
+            [{ expression = local.l1_observer_search.sipa_deployed, id = "sipas_history", label = "SIPA contracts — $${PROP('Dim.service.version')}" }],
+            [{ expression = local.l1_observer_search.accounts, id = "accounts_history", label = "ERC-4337 accounts — $${PROP('Dim.service.version')}" }],
           ]
+          yAxis = { left = { min = 0, label = "Deployed contracts", showUnits = false } }
         }
       },
     ]
