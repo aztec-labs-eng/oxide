@@ -96,3 +96,9 @@ variable "deployment_env_name" {
     error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
+
+variable "use_alias" {
+  description = "Rollout switch for provisioned concurrency (see resolver-gateway-provisioned-concurrency.md). false (default): the API integration targets the unqualified function, as today. true: the integration targets the `live` alias ARN, and the module looks up that alias so an apply before phase-1 staging has created it fails at plan/apply time instead of routing traffic at a nonexistent target. Terraform never creates or manages Lambda invoke permissions in either mode — the deploy stage owns both the unqualified and the alias-qualified statements."
+  type        = bool
+  default     = false
+}
