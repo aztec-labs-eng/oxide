@@ -2,15 +2,17 @@ import { createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
+import { AccountRegistryAbi } from '@oxide/l1-contracts';
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
-import type { PublicClient } from 'viem';
+import type { Address, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
+import type { ProofJobQueue } from './proof_job_queue.js';
 import type { ResolverStore } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
@@ -33,6 +35,8 @@ export type WatcherDeps = {
   /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
   getTxStatus: (txHash: TxHash) => Promise<TxStatus>;
   sipaScreener: SipaScreener;
+  /** Absent when no queue is configured: the proof cache is then off and the watcher posts no jobs. */
+  proofJobQueue?: ProofJobQueue;
   now?: () => Date;
   telemetry?: ResolverTelemetry;
   log: ReturnType<typeof createLogger>;
@@ -42,6 +46,8 @@ export type WatcherDeps = {
 export class SIPAWatcher {
   private runner?: RunningPromise;
   private pollCount = 0;
+  /** UTC day of the latest polled L1 block. Undefined before the first poll; the backlog gauge reads it. */
+  private day?: number;
 
   constructor(private readonly deps: WatcherDeps) {}
 
@@ -94,17 +100,116 @@ export class SIPAWatcher {
 
     await store.setWatcherHeartbeat(this.deps.now?.() ?? new Date());
 
+    const day = dayFromTimestamp(timestamp!);
+    this.day = day;
+    // Proof-cache upkeep. Both steps are best-effort: a failure here must never delay deposit watching, and the next
+    // poll retries from the cursor either step advanced.
+    try {
+      await this.#ingestRegistrations(chainTip);
+    } catch (err) {
+      log.error(`registration ingest failed, will retry: ${(err as Error).message}`);
+    }
+    try {
+      await this.#sweep(day);
+    } catch (err) {
+      log.error(`proof-cache sweep failed, will retry: ${(err as Error).message}`);
+    }
+
     // `#reconcileBroadcast` checks if broadcast txs dropped and reverts resolution state back to FUNDED if so. Hence
     // calling it before #broadcastFunded lets those reverts re-submit in the same poll instead of the next one.
     if (this.pollCount % RECONCILE_EVERY_N_POLLS === 0) {
       await this.#reconcileBroadcast();
     }
     if (this.pollCount % PRUNE_EVERY_N_POLLS === 0) {
-      await this.#prune(dayFromTimestamp(timestamp!));
+      await this.#prune(day);
     }
     this.pollCount++;
     await this.#broadcastFunded();
     telemetry?.watcherPolled();
+  }
+
+  /** UTC day of the latest polled L1 block, or undefined before the first poll. */
+  get currentDay(): number | undefined {
+    return this.day;
+  }
+
+  /**
+   * Scans `NameClaimed` from the registry cursor and posts a proof job per user it sees. The scan has its own cursor,
+   * outside the deposit scan's, so a registration gap never moves the deposit cursor. A cursor whose block hash no
+   * longer matches the chain means a reorg: the scan rewinds a maximum reorg depth and re-reads. Re-read users cost
+   * nothing extra — the prover's slot claim turns a duplicate job into one store round trip.
+   */
+  async #ingestRegistrations(chainTip: bigint): Promise<void> {
+    const { store, publicClient, config, proofJobQueue, log } = this.deps;
+    if (!proofJobQueue) {
+      return;
+    }
+    const cursor = await store.getRegistryCursor();
+    let from = config.registryStartBlock;
+    if (cursor) {
+      const { hash } = await publicClient.getBlock({ blockNumber: cursor.block });
+      from =
+        hash === cursor.hash
+          ? cursor.block + 1n
+          : cursor.block > DEFAULT_MAX_REORG_DEPTH
+            ? cursor.block - DEFAULT_MAX_REORG_DEPTH
+            : 0n;
+    }
+    if (from > chainTip) {
+      return;
+    }
+    const to = from + config.logScanWindow - 1n > chainTip ? chainTip : from + config.logScanWindow - 1n;
+    const logs = await publicClient.getContractEvents({
+      address: config.accountRegistryAddress.toString(),
+      abi: AccountRegistryAbi,
+      eventName: 'NameClaimed',
+      fromBlock: from,
+      toBlock: to,
+    });
+
+    const seen = new Map<Address, bigint>();
+    for (const entry of logs) {
+      const userAddress = (entry as unknown as { args: { userAddress: Address } }).args.userAddress;
+      const blockNumber = (entry as unknown as { blockNumber: bigint }).blockNumber;
+      if (!seen.has(userAddress)) {
+        seen.set(userAddress, blockNumber);
+      }
+    }
+    if (seen.size > 0) {
+      await store.upsertKnownUsers([...seen].map(([userAddress, seenBlock]) => ({ userAddress, seenBlock })));
+      for (const userAddress of seen.keys()) {
+        await proofJobQueue.post(userAddress);
+      }
+      log.info(`registry ingest: ${seen.size} users in blocks ${from}-${to}`);
+    }
+    const { hash } = await publicClient.getBlock({ blockNumber: to });
+    await store.setRegistryCursor(to, hash);
+  }
+
+  /**
+   * Posts a job for one page of known users per poll, so the whole user set is covered over the day with no burst at
+   * midnight. Pops keep active users warm; this catches idle users, failed jobs, and gaps. The cursor restarts when
+   * the day changes and stops at the end of the set until then.
+   */
+  async #sweep(day: number): Promise<void> {
+    const { store, config, proofJobQueue } = this.deps;
+    if (!proofJobQueue) {
+      return;
+    }
+    const cursor = await store.getSweepCursor();
+    const sameDay = cursor?.day === day;
+    const page = await store.pageKnownUsers(sameDay ? cursor?.afterUser : undefined, config.sweepPageSize);
+    if (page.length === 0) {
+      if (!sameDay) {
+        // The day rolled over an empty user set: record the day so the next poll does not re-detect the rollover.
+        await store.setSweepCursor(day, undefined);
+      }
+      return;
+    }
+    for (const userAddress of page) {
+      await proofJobQueue.post(userAddress);
+    }
+    await store.setSweepCursor(day, page[page.length - 1]);
   }
 
   /** Reconcile BROADCASTED resolutions against L2: drop finalized, revert dropped to FUNDED for re-broadcast. */

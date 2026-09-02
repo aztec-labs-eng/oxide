@@ -20,6 +20,7 @@ import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
 import { type RunningHealthServer, startHealthServer } from './health_server.js';
+import { SqsProofJobQueue } from './proof_job_queue.js';
 import { RedisRateLimiter } from './redis_rate_limiter.js';
 import { requireIndexedFunders } from './require_indexed_funders.js';
 import { type ResolverStore, isWatcherReady } from './resolver_store.js';
@@ -76,6 +77,11 @@ export class ResolverService {
       onReorg: block => transferStore.deleteFromBlock(block),
     });
 
+    // No queue URL means no proof cache: the watcher posts no jobs and the gateway proves every resolve inline.
+    const proofJobQueue = config.proofJobQueueUrl
+      ? await SqsProofJobQueue.open(config.proofJobQueueUrl, createLogger('oxide:resolver:proof-jobs'))
+      : undefined;
+
     const watcher = new SIPAWatcher({
       config,
       store,
@@ -84,6 +90,7 @@ export class ResolverService {
       transferStore,
       transferIngester,
       getTxStatus: txHash => node.getTxReceipt(txHash).then(r => r.status),
+      proofJobQueue,
       sipaScreener: new CompositeSipaScreener([
         new SipaAddressScreener(sdn),
         new SipaFunderScreener(sdn, requireIndexedFunders(transferStore, config.depositTokens)),
@@ -96,6 +103,12 @@ export class ResolverService {
     telemetry?.observeResolutions(() => store.countResolutionsByState());
     telemetry?.observeFeeJuice(() => broadcaster.feeJuiceBalance());
     telemetry?.observeSdnListAge(() => sdn.lastRefreshedAt);
+    // Next-day rows are what a resolve tomorrow serves, so the backlog is counted one day ahead of the watcher's day.
+    telemetry?.observeProofCacheBacklog(() =>
+      watcher.currentDay === undefined
+        ? Promise.resolve(undefined)
+        : store.countUsersWithoutCachedProof(watcher.currentDay + 1),
+    );
 
     try {
       await store.assertDepositTokensUnchanged(config.depositTokens);
@@ -111,7 +124,7 @@ export class ResolverService {
         throw new Error('the CCIP gateway requires a shared rate-limiter store');
       }
       const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
-      const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
+      const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry, proofJobQueue });
       return new ResolverService(store, transferStore, gateway, watcher, sdn, rateLimiter);
     } catch (err) {
       sdn.stop();

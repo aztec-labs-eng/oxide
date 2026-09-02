@@ -8,11 +8,12 @@ import { TransferIngester } from '@oxide/watcher-lib/ingester';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Hex, PublicClient } from 'viem';
+import type { Address, Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { SECONDS_PER_DAY } from './day.js';
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
+import { InMemoryProofJobQueue } from './proof_job_queue.js';
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
@@ -580,5 +581,141 @@ describe('SIPAWatcher', () => {
       await w.pollOnce();
     }
     expect(calls).toBe(2); // polls 0 and 10
+  });
+});
+
+// ── Proof-cache upkeep ────────────────────────────────────────────────────────
+
+const REGISTRY = EthAddress.fromString('0x00000000000000000000000000000000000000cc');
+const USER_A = '0x00000000000000000000000000000000000000a1' as Address;
+const USER_B = '0x00000000000000000000000000000000000000b2' as Address;
+
+/** A client whose `NameClaimed` scan returns the given claims, and whose blocks hash deterministically. */
+function registryClient(opts: { tip: bigint; day?: number; claims?: { user: Address; blockNumber: bigint }[] }) {
+  const scans: { fromBlock: bigint; toBlock: bigint }[] = [];
+  const client = {
+    getBlock: (args?: { blockNumber?: bigint }) => {
+      const n = args?.blockNumber ?? opts.tip;
+      return Promise.resolve({ number: n, hash: defaultHash(n), timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY });
+    },
+    getContractEvents: ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+      scans.push({ fromBlock, toBlock });
+      return Promise.resolve(
+        (opts.claims ?? [])
+          .filter(c => c.blockNumber >= fromBlock && c.blockNumber <= toBlock)
+          .map(c => ({ args: { userAddress: c.user }, blockNumber: c.blockNumber })),
+      );
+    },
+  } as unknown as PublicClient;
+  return { client, scans };
+}
+
+describe('SIPAWatcher proof-cache upkeep', () => {
+  let store: ResolverStore;
+  const config = {
+    depositTokens: [TOKEN],
+    pollIntervalMs: 1000,
+    logScanWindow: 1000n,
+    accountRegistryAddress: REGISTRY,
+    registryStartBlock: 10n,
+    sweepPageSize: 1,
+  } as ResolverConfig;
+
+  beforeEach(async () => {
+    store = await LmdbResolverStore.openEphemeral();
+  });
+  afterEach(async () => {
+    await store.close();
+  });
+
+  const poll = async (publicClient: PublicClient, proofJobQueue?: InMemoryProofJobQueue) => {
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const watcher = new SIPAWatcher({
+      config,
+      store,
+      publicClient,
+      broadcaster: new MockSipaBroadcaster() as unknown as SipaBroadcaster,
+      transferStore,
+      transferIngester: ingester,
+      getTxStatus: () => Promise.resolve(TxStatus.PENDING),
+      sipaScreener: { isSanctioned: () => Promise.resolve(false) },
+      proofJobQueue,
+      now: () => NOW,
+      log: createLogger('test'),
+    });
+    await watcher.pollOnce();
+    return watcher;
+  };
+
+  it('ingests NameClaimed users, posts a job each, and advances its own cursor', async () => {
+    const queue = new InMemoryProofJobQueue();
+    const { client, scans } = registryClient({
+      tip: 42n,
+      day: 5,
+      claims: [
+        { user: USER_A, blockNumber: 20n },
+        { user: USER_B, blockNumber: 21n },
+      ],
+    });
+
+    await poll(client, queue);
+
+    expect(scans).toEqual([{ fromBlock: 10n, toBlock: 42n }]);
+    expect(queue.posted).toEqual([USER_A, USER_B, USER_A]); // ingest posts both, then the sweep's first page
+    expect(await store.pageKnownUsers(undefined, 10)).toEqual([USER_A, USER_B]);
+    expect(await store.getRegistryCursor()).toEqual({ block: 42n, hash: defaultHash(42n) });
+    // The deposit scan cursor is untouched by the registry scan.
+    expect(await store.getLastScannedBlock()).toBeUndefined();
+  });
+
+  it('posts one page of known users per poll and restarts the sweep when the day changes', async () => {
+    const queue = new InMemoryProofJobQueue();
+    await store.upsertKnownUsers([
+      { userAddress: USER_A, seenBlock: 1n },
+      { userAddress: USER_B, seenBlock: 2n },
+    ]);
+
+    await poll(registryClient({ tip: 42n, day: 5 }).client, queue);
+    expect(queue.posted).toEqual([USER_A]);
+    expect(await store.getSweepCursor()).toEqual({ day: 5, afterUser: USER_A });
+
+    await poll(registryClient({ tip: 42n, day: 5 }).client, queue);
+    expect(queue.posted).toEqual([USER_A, USER_B]);
+
+    // The set is covered: the rest of the day posts nothing more.
+    await poll(registryClient({ tip: 42n, day: 5 }).client, queue);
+    expect(queue.posted).toEqual([USER_A, USER_B]);
+
+    // The next day starts over, so every user is refreshed once a day.
+    await poll(registryClient({ tip: 42n, day: 6 }).client, queue);
+    expect(queue.posted).toEqual([USER_A, USER_B, USER_A]);
+    expect(await store.getSweepCursor()).toEqual({ day: 6, afterUser: USER_A });
+  });
+
+  it('does nothing at all without a queue, so the cache stays off until it is configured', async () => {
+    const { client, scans } = registryClient({ tip: 42n, day: 5, claims: [{ user: USER_A, blockNumber: 20n }] });
+
+    await poll(client);
+
+    expect(scans).toEqual([]);
+    expect(await store.getRegistryCursor()).toBeUndefined();
+    expect(await store.pageKnownUsers(undefined, 10)).toEqual([]);
+  });
+
+  it('keeps watching deposits when the registry scan fails', async () => {
+    const queue = new InMemoryProofJobQueue();
+    const { client } = registryClient({ tip: 42n, day: 5 });
+    const failing = {
+      ...client,
+      getBlock: client.getBlock.bind(client),
+      getContractEvents: () => Promise.reject(new Error('rpc down')),
+    } as unknown as PublicClient;
+
+    await poll(failing, queue);
+
+    // The heartbeat still landed: an upkeep failure must never stall the deposit watcher.
+    expect(await store.getWatcherHeartbeat()).toEqual(NOW);
+    expect(await store.getRegistryCursor()).toBeUndefined();
   });
 });
