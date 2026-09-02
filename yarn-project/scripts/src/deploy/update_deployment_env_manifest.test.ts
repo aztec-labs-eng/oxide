@@ -3,8 +3,8 @@ import { describe, expect, it } from '@jest/globals';
 import type { DeploymentEntry, VersionRecord } from '../lib/deployment_env_manifest.js';
 import { assertRepublishGitSha } from './update_deployment_env_manifest.js';
 
-const LIVE_SHA = '3ff4479405521b6f96369910fa3f3c526eddca96';
-const HEAD_SHA = 'b8c3a73a213deb5266afc8866903a46cfeda835e';
+const LIVE_SHA = 'a'.repeat(40);
+const HEAD_SHA = 'b'.repeat(40);
 
 function entry(gitSha: string): DeploymentEntry {
   return { version: 'v1', gitSha, timestamp: '2026-09-02T00:00:00.000Z' } as DeploymentEntry;
