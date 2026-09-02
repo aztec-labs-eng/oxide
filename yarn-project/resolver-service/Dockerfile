@@ -142,6 +142,12 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 # resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/...
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
+# Pins bb.js to the amd64 native binary nested under resolver-proof's own @aztec/bb.js (5.0.0; the root workspace is
+# on 5.2.0, hence the separate nested copy). Asserted executable here so a focused-install layout change fails the
+# build, not the first boot's warm-up.
+ENV BB_BINARY_PATH=/repo/yarn-project/resolver-proof/node_modules/@aztec/bb.js/build/amd64-linux/bb
+RUN test -x "$BB_BINARY_PATH"
+
 COPY --from=acvm /noir/target/release/acvm /usr/local/bin/acvm
 ENV OXIDE_RESOLVER_ACVM_BINARY_PATH=/usr/local/bin/acvm
 # A solver built from the wrong revision fails on the first resolve, long after the deploy's health check passed.
