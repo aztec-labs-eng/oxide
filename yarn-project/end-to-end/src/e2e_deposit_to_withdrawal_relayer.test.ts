@@ -33,7 +33,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-const PROCESSOR_TIP = 10n ** 17n;
+const RELAYER_TIP = 10n ** 17n;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_FULL_FLOW_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const ENCLAVE_URL = 'http://enclave.local.invalid';
@@ -110,6 +110,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             enclaveUrl: ENCLAVE_URL,
             depositSubsidyManager: depositSubsidyManager.toString(),
             withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+            plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
             operationExecutor: operationExecutor.toString(),
             fpcFunder: portal.fpcFunderAddress.toString(),
           },
@@ -219,12 +220,10 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         expect(await portal.getPrivateBalance(recipient)).toBe(sweep.amount);
 
         const recipientBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-        const processorBalanceBefore = await portal.getPublicTokenBalance(
-          EthAddress.fromString(relayerAccount.address),
-        );
-        const netWithdrawalAmount = sweep.amount - PROCESSOR_TIP;
+        const relayerBalanceBefore = await portal.getPublicTokenBalance(EthAddress.fromString(relayerAccount.address));
+        const netWithdrawalAmount = sweep.amount - RELAYER_TIP;
 
-        const initiation = await portal.withdraw(recipient, BOB_L1_RECIPIENT, sweep.amount, PROCESSOR_TIP);
+        const initiation = await portal.withdraw(recipient, BOB_L1_RECIPIENT, sweep.amount, RELAYER_TIP);
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
         const recipientBalanceAfter = await retryUntil(
@@ -240,8 +239,8 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
 
         expect(recipientBalanceAfter - recipientBalanceBefore).toBe(netWithdrawalAmount);
         expect(
-          (await portal.getPublicTokenBalance(EthAddress.fromString(relayerAccount.address))) - processorBalanceBefore,
-        ).toBe(PROCESSOR_TIP);
+          (await portal.getPublicTokenBalance(EthAddress.fromString(relayerAccount.address))) - relayerBalanceBefore,
+        ).toBe(RELAYER_TIP);
         expect(await portal.getPublicTokenBalance(operationExecutor)).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(0n);
       } finally {
