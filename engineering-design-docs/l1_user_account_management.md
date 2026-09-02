@@ -40,7 +40,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 
 It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
 
-This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there.
+This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the NameRegistry immutably.
 
 Write methods for users:
 
@@ -56,14 +56,18 @@ Write methods for resolver operators:
 
 ## Resolver
 
-The resolver module is the contract that does the CCIP resolution described in [the SIPA design doc](./sipa.md#resolver), the one the zk.money ENS record points at. The resolver doesn't hold state: it pins the NameRegistry to go from `nameHash -> user`, and fetches the AccountMetadataRegistry to go from `user -> record` user -> resolver operator entry.
+The resolver module is the contract that does the CCIP resolution described in [the SIPA design doc](./sipa.md#resolver), the one the zk.money ENS record points at. 
+
+The resolver doesn't hold state: it holds the NameRegistry address as an immutable to go from `nameHash -> user`, and reads the current AccountMetadataRegistry pointer from the NameRegistry at call time to go from `user -> record` and `user -> resolver operator entry`.
 
 ## RegistrationController
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
 
-The registration controller is permissioned in both the NameRegistry and the AccountMetadataRegistry, so it needs to check that the changes he's making have user consent via signatures.
+The registration controller is permissioned in both the NameRegistry and the AccountMetadataRegistry, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
 
 ## Other contracts
 
 Other contracts in the system that need to read contract addresses that are subject to change, as for example, the Pool/DepositRouter needing to read what the current Resolver is, should do it through the NameRegistry.
+
+The one exception is ENS: the zk.money ENS record has to point directly at the current resolver contract, so it needs update whenever `latestResolver` changes.
