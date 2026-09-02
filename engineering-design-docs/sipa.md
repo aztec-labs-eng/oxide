@@ -29,6 +29,8 @@ Day and nonce are rate limiters, meant to create a bounded set of ephemeral reso
 
 The resulting `recipientCommitment` can only be associated with the `recipientL2Address` by the resolver, the recipient, the sender, the sender wallet and the L1 node the sender wallet contacts with during name resolution.
 
+A resolution can be pre-issued: the resolver may make a proof for a user and a day before any request asks for it, and serve that proof when the request comes (see [resolver_proof_cache.md](./resolver_proof_cache.md)). A pre-issued resolution consumes its nonce when it is made, and becomes a watched deposit address only when it is served. Nothing else changes: the contract sees an ordinary resolution.
+
 We will also have a more typical stealth address derivation on top of `recipientCommitment` for the funds recovery address:
 
 ```rust
