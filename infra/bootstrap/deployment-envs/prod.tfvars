@@ -17,7 +17,6 @@ deployment_env_name = "prod"
 region              = "us-east-1"
 ec2_key_name        = "oxide-tee-prod" # bootstrap.sh creates the key pair if missing
 l1_chain_id         = "1"              # Ethereum mainnet
-portal_token_symbol = "DAI"
 fleet_dns_enabled   = true
 
 svc_host_instance_type = "t3.2xlarge"

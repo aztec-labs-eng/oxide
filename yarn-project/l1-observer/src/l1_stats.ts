@@ -5,6 +5,8 @@ import { type Address, type PublicClient, erc20Abi, getAddress } from 'viem';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const SIPA_FACTORY_INITIAL_NONCE = 3;
 const ACCOUNT_FACTORY_INITIAL_NONCE = 2;
+const TOKEN_DUST_DECIMAL_PLACES = 6;
+const TOKEN_SYMBOL_PATTERN = /^[A-Za-z0-9._-]{1,16}$/;
 
 export interface DeploymentManifest {
   schemaVersion: string;
@@ -25,6 +27,7 @@ export interface L1Stats {
   deployedAccountCount: number;
   deployedSipaCount: number;
   portalCount: number;
+  tokenSymbol: string;
 }
 
 export async function readL1Stats(client: PublicClient, manifest: DeploymentManifest): Promise<L1Stats> {
@@ -33,23 +36,24 @@ export async function readL1Stats(client: PublicClient, manifest: DeploymentMani
   assertChainId(actualChainId, chainId);
   const portals = portalAddresses(manifest);
   const allPortals = [...portals.active, ...portals.retired];
-  const [balances, decimals, deployedSipaCount, deployedAccountCount] = await Promise.all([
+  const [balances, tokenMetadata, deployedSipaCount, deployedAccountCount] = await Promise.all([
     readPortalBalances({ client, portals: allPortals, token, blockNumber }),
-    readTokenDecimals({ client, token, blockNumber }),
+    readTokenMetadata({ client, token, blockNumber }),
     readCreatedCount({ client, factory: sipaFactory, blockNumber, initialNonce: SIPA_FACTORY_INITIAL_NONCE }),
     readCreatedCount({ client, factory: accountFactory, blockNumber, initialNonce: ACCOUNT_FACTORY_INITIAL_NONCE }),
   ]);
-  const activePortalBalance = sumBalances(portals.active, balances);
-  const retiredPortalBalance = sumBalances(portals.retired, balances);
+  const activePortalBalance = excludeTokenDust(sumBalances(portals.active, balances), tokenMetadata.decimals);
+  const retiredPortalBalance = excludeTokenDust(sumBalances(portals.retired, balances), tokenMetadata.decimals);
   return {
     activePortalBalance,
     retiredPortalBalance,
     totalPortalBalance: activePortalBalance + retiredPortalBalance,
     blockNumber,
-    decimals,
+    decimals: tokenMetadata.decimals,
     deployedAccountCount,
     deployedSipaCount,
     portalCount: allPortals.length,
+    tokenSymbol: tokenMetadata.symbol,
   };
 }
 
@@ -142,14 +146,42 @@ function sumBalances(portals: Address[], balances: Map<Address, bigint>): bigint
   return portals.reduce((total, portal) => total + balances.get(portal)!, 0n);
 }
 
-async function readTokenDecimals(args: { client: PublicClient; token: Address; blockNumber: bigint }): Promise<number> {
-  const decimals = await args.client.readContract({
-    address: args.token,
-    abi: erc20Abi,
-    functionName: 'decimals',
-    blockNumber: args.blockNumber,
-  });
-  return Number(decimals);
+async function readTokenMetadata(args: {
+  client: PublicClient;
+  token: Address;
+  blockNumber: bigint;
+}): Promise<{ decimals: number; symbol: string }> {
+  const [decimals, symbol] = await Promise.all([
+    args.client.readContract({
+      address: args.token,
+      abi: erc20Abi,
+      functionName: 'decimals',
+      blockNumber: args.blockNumber,
+    }),
+    readTokenSymbol(args),
+  ]);
+  return { decimals: Number(decimals), symbol };
+}
+
+async function readTokenSymbol(args: { client: PublicClient; token: Address; blockNumber: bigint }): Promise<string> {
+  try {
+    const symbol = await args.client.readContract({
+      address: args.token,
+      abi: erc20Abi,
+      functionName: 'symbol',
+      blockNumber: args.blockNumber,
+    });
+    const normalized = symbol.trim();
+    return TOKEN_SYMBOL_PATTERN.test(normalized) ? normalized : args.token;
+  } catch {
+    return args.token;
+  }
+}
+
+function excludeTokenDust(amount: bigint, decimals: number): bigint {
+  const thresholdExponent = Math.max(decimals - TOKEN_DUST_DECIMAL_PLACES, 0);
+  const threshold = 10n ** BigInt(thresholdExponent);
+  return amount < threshold ? 0n : amount;
 }
 
 async function readCreatedCount(args: {

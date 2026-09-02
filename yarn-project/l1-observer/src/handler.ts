@@ -1,4 +1,4 @@
-import { Metrics, initTelemetry } from '@oxide/telemetry';
+import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { type PublicClient, createPublicClient, formatUnits, http } from 'viem';
@@ -39,15 +39,16 @@ export async function publishL1Stats(args: {
   const stats = await readL1Stats(args.client, args.manifest);
   const telemetry = await initTelemetry({ serviceName: SERVICE_NAME, serviceVersion: args.serviceVersion });
   const meter = telemetry.getMeter(SERVICE_NAME);
+  const tokenAttributes = { [Attributes.L1_OBSERVER_TOKEN_SYMBOL.name]: stats.tokenSymbol };
   meter
     .createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE)
-    .record(formatTokenAmount(stats.totalPortalBalance, stats.decimals));
+    .record(formatTokenAmount(stats.totalPortalBalance, stats.decimals), tokenAttributes);
   meter
     .createGauge(Metrics.L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE)
-    .record(formatTokenAmount(stats.activePortalBalance, stats.decimals));
+    .record(formatTokenAmount(stats.activePortalBalance, stats.decimals), tokenAttributes);
   meter
     .createGauge(Metrics.L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE)
-    .record(formatTokenAmount(stats.retiredPortalBalance, stats.decimals));
+    .record(formatTokenAmount(stats.retiredPortalBalance, stats.decimals), tokenAttributes);
   meter.createGauge(Metrics.L1_OBSERVER_SIPA_DEPLOYED).record(stats.deployedSipaCount);
   meter.createGauge(Metrics.L1_OBSERVER_ACCOUNT_DEPLOYED).record(stats.deployedAccountCount);
   await telemetry.flush();

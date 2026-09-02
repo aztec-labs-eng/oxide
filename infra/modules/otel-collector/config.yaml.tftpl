@@ -97,8 +97,8 @@ exporters:
           - [service.name, deployment.environment.name]
         metric_name_selectors: ["^oxide\\.tee_registrar\\.eth_balance$"]
       - dimensions:
-          - [service.name, deployment.environment.name]
-        metric_name_selectors: ["^oxide\\.l1_observer\\."]
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|active_portal_escrow_balance|retired_portal_escrow_balance)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
         metric_name_selectors: ["^oxide\\.relayer\\.(sweep|l1_operation|withdrawal)\\.count$"]

@@ -2,6 +2,7 @@ import {
   ATTRIBUTE_DEFINITIONS,
   HTTP_RESPONSE_STATUS_CODE,
   HTTP_ROUTE,
+  L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
   RELAYER_JOB_STATUS,
   RELAYER_OUTCOME,
@@ -362,30 +363,30 @@ export const RESOLVER_SDN_LIST_AGE = defineMetric({
 export const L1_OBSERVER_PORTAL_ESCROW_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.portal_escrow_balance',
-  description: 'Total balance held by known Oxide portals, in whole underlying tokens.',
+  description: 'Total balance held by known Oxide portals, in underlying token units.',
   unit: '{token}',
   valueType: 'double',
-  requiredAttributes: [],
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
   optionalAttributes: [],
 });
 
 export const L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.active_portal_escrow_balance',
-  description: 'Total balance held by current Oxide portals, in whole underlying tokens.',
+  description: 'Total balance held by current Oxide portals, in underlying token units.',
   unit: '{token}',
   valueType: 'double',
-  requiredAttributes: [],
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
   optionalAttributes: [],
 });
 
 export const L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.retired_portal_escrow_balance',
-  description: 'Total balance held by historical Oxide portals that are not current, in whole underlying tokens.',
+  description: 'Total balance held by historical Oxide portals that are not current, in underlying token units.',
   unit: '{token}',
   valueType: 'double',
-  requiredAttributes: [],
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
   optionalAttributes: [],
 });
 

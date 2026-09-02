@@ -8,7 +8,7 @@ The observer publishes these portal balance metrics:
 - `oxide.l1_observer.active_portal_escrow_balance` is the balance in portals that are current in at least one manifest version.
 - `oxide.l1_observer.retired_portal_escrow_balance` is the balance in historical portals that are not current in any manifest version.
 
-The portal balance metrics exclude unswept SIPA balances, subsidy-manager reserves, and FPC-funder balances. They include unreleased processor and prover tips and direct transfers of the underlying token to a portal.
+The portal balance metrics exclude unswept SIPA balances, subsidy-manager reserves, and FPC-funder balances. They include unreleased processor and prover tips and direct transfers of the underlying token to a portal. The observer reads the token symbol and decimals from the ERC-20 contract. It uses the token address if the contract does not return a valid symbol. It reports balances smaller than 0.000001 token as zero.
 
 `oxide.l1_observer.sipa.deployed` is the number of clone deployments through the permanent SIPA factory. It includes deposit SIPAs, registration SIPAs, and clones of other implementations because factory deployment is permissionless. It excludes counterfactual SIPAs that were resolved or funded but not deployed. The observer derives the count from the factory account nonce after it subtracts the factory's initial nonce and its two implementation deployments.
 

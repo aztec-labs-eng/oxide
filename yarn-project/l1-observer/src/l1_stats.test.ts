@@ -22,8 +22,9 @@ describe('readL1Stats', () => {
       deployedAccountCount: 2,
       deployedSipaCount: 2,
       portalCount: 2,
+      tokenSymbol: 'TST',
     });
-    expect(client.blockNumbers).toEqual([123n, 123n, 123n, 123n, 123n, 123n, 123n]);
+    expect(client.blockNumbers).toEqual([123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n]);
   });
 
   it('rejects a client connected to another chain', async () => {
@@ -58,6 +59,23 @@ describe('readL1Stats', () => {
       deployedSipaCount: 0,
     });
   });
+
+  it('reports token dust as zero', async () => {
+    const client = new FakeL1Client({ balances: { [PORTAL_B]: 1n }, decimals: 18 });
+
+    await expect(readL1Stats(client as unknown as PublicClient, manifest())).resolves.toMatchObject({
+      retiredPortalBalance: 0n,
+      totalPortalBalance: 0n,
+    });
+  });
+
+  it('uses the token address when its symbol is unavailable', async () => {
+    const client = new FakeL1Client({ tokenSymbol: new Error('symbol unavailable') });
+
+    await expect(readL1Stats(client as unknown as PublicClient, manifest())).resolves.toMatchObject({
+      tokenSymbol: TOKEN,
+    });
+  });
 });
 
 class FakeL1Client {
@@ -65,7 +83,9 @@ class FakeL1Client {
   private readonly accountFactoryNonce: number;
   private readonly balances: Record<Address, bigint>;
   private readonly chainId: number;
+  private readonly decimals: number;
   private readonly sipaFactoryNonce: number;
+  private readonly tokenSymbol: string | Error;
   private readonly underlying: Address;
 
   constructor(
@@ -73,14 +93,18 @@ class FakeL1Client {
       accountFactoryNonce?: number;
       balances?: Record<Address, bigint>;
       chainId?: number;
+      decimals?: number;
       sipaFactoryNonce?: number;
+      tokenSymbol?: string | Error;
       underlying?: Address;
     } = {},
   ) {
     this.accountFactoryNonce = options.accountFactoryNonce ?? 4;
     this.balances = options.balances ?? {};
     this.chainId = options.chainId ?? 11155111;
+    this.decimals = options.decimals ?? 6;
     this.sipaFactoryNonce = options.sipaFactoryNonce ?? 5;
+    this.tokenSymbol = options.tokenSymbol ?? 'TST';
     this.underlying = options.underlying ?? TOKEN;
   }
 
@@ -99,16 +123,19 @@ class FakeL1Client {
 
   readContract(args: {
     address: Address;
-    functionName: 'UNDERLYING' | 'balanceOf' | 'decimals';
+    functionName: 'UNDERLYING' | 'balanceOf' | 'decimals' | 'symbol';
     args?: readonly [Address];
     blockNumber: bigint;
-  }): Promise<Address | bigint | number> {
+  }): Promise<bigint | number | string> {
     this.blockNumbers.push(args.blockNumber);
     if (args.functionName === 'UNDERLYING') {
       return Promise.resolve(this.underlying);
     }
     if (args.functionName === 'decimals') {
-      return Promise.resolve(6);
+      return Promise.resolve(this.decimals);
+    }
+    if (args.functionName === 'symbol') {
+      return this.tokenSymbol instanceof Error ? Promise.reject(this.tokenSymbol) : Promise.resolve(this.tokenSymbol);
     }
     return Promise.resolve(this.balances[args.args![0]] ?? 0n);
   }
