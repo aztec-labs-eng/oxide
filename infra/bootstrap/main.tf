@@ -974,12 +974,14 @@ module "resolver_cache" {
 
 # Admitted load must not exceed what the concurrency cap can actually serve (Little's law): if it does, the overflow
 # gets Lambda-throttle 5xx from inside the system instead of a clean 429 at the edge, and the operator loses the signal
-# that the knobs are mis-set.
+# that the knobs are mis-set. During a pool-first deploy the idle new version's pool holds `provisioned` slots too, so
+# admitted traffic must fit in `reserved - provisioned`.
 check "resolver_throttle_fits_concurrency" {
   assert {
-    condition = (var.resolver_api_throttle_rate * local.resolve_time_worst_s
-    + var.resolver_api_throttle_burst) <= var.resolver_gateway_reserved_concurrency
-    error_message = "resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s) + burst (${var.resolver_api_throttle_burst}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle."
+    condition = (ceil(var.resolver_api_throttle_rate * local.resolve_time_worst_s)
+      + var.resolver_api_throttle_burst
+    + var.resolver_gateway_provisioned_concurrency) <= var.resolver_gateway_reserved_concurrency
+    error_message = "ceil(resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s)) + burst (${var.resolver_api_throttle_burst}) + provisioned concurrency (${var.resolver_gateway_provisioned_concurrency}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle/provisioned values."
   }
 }
 
@@ -1323,6 +1325,10 @@ module "shared_config" {
     "shared/resolver-gateway/reserved-concurrency" = {
       description = "Reserved concurrency the deploy puts on the gateway function. The primary spend cap."
       value       = tostring(var.resolver_gateway_reserved_concurrency)
+    }
+    "shared/resolver-gateway/provisioned-concurrency" = {
+      description = "Provisioned concurrency (N) the deploy allocates on the served version during a pool-first cutover. See resolver-gateway-provisioned-concurrency.md."
+      value       = tostring(var.resolver_gateway_provisioned_concurrency)
     }
     "shared/resolver-gateway/integration-id" = {
       description = "The API Gateway AWS_PROXY integration id. The deploy stage reads the integration's current target (apigatewayv2 get-integration) to decide whether the legacy unqualified invoke permission is safe to remove."

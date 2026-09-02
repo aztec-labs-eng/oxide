@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it } from '@jest/globals';
 
 import type { ResolverConfig } from './config.js';
 import { runGateway } from './gateway_runner.js';
@@ -30,5 +30,73 @@ describe('runGateway prover warm-up', () => {
     await expect(runGateway(gatewayConfig(), undefined, { warmProver: () => Promise.resolve() })).rejects.toThrow(
       STORE_UNREACHABLE_MESSAGE,
     );
+  });
+});
+
+describe('runGateway throwaway proof on provisioned-concurrency init', () => {
+  const ORIGINAL_INIT_TYPE = process.env.AWS_LAMBDA_INITIALIZATION_TYPE;
+
+  afterEach(() => {
+    if (ORIGINAL_INIT_TYPE === undefined) {
+      delete process.env.AWS_LAMBDA_INITIALIZATION_TYPE;
+    } else {
+      process.env.AWS_LAMBDA_INITIALIZATION_TYPE = ORIGINAL_INIT_TYPE;
+    }
+  });
+
+  it('runs and discards a throwaway proof when the init type is provisioned-concurrency', async () => {
+    process.env.AWS_LAMBDA_INITIALIZATION_TYPE = 'provisioned-concurrency';
+    let called = false;
+    await expect(
+      runGateway(gatewayConfig(), undefined, {
+        warmProver: () => Promise.resolve(),
+        generateResolutionProof: () => {
+          called = true;
+          return Promise.resolve({ proof: Buffer.alloc(0), publicInputs: [] });
+        },
+      }),
+    ).rejects.toThrow(STORE_UNREACHABLE_MESSAGE);
+    expect(called).toBe(true);
+  });
+
+  it('skips the throwaway proof for on-demand (non provisioned-concurrency) init', async () => {
+    delete process.env.AWS_LAMBDA_INITIALIZATION_TYPE;
+    let called = false;
+    await expect(
+      runGateway(gatewayConfig(), undefined, {
+        warmProver: () => Promise.resolve(),
+        generateResolutionProof: () => {
+          called = true;
+          return Promise.resolve({ proof: Buffer.alloc(0), publicInputs: [] });
+        },
+      }),
+    ).rejects.toThrow(STORE_UNREACHABLE_MESSAGE);
+    expect(called).toBe(false);
+  });
+
+  it('skips the throwaway proof for any other init type value', async () => {
+    process.env.AWS_LAMBDA_INITIALIZATION_TYPE = 'on-demand';
+    let called = false;
+    await expect(
+      runGateway(gatewayConfig(), undefined, {
+        warmProver: () => Promise.resolve(),
+        generateResolutionProof: () => {
+          called = true;
+          return Promise.resolve({ proof: Buffer.alloc(0), publicInputs: [] });
+        },
+      }),
+    ).rejects.toThrow(STORE_UNREACHABLE_MESSAGE);
+    expect(called).toBe(false);
+  });
+
+  it('propagates a throwaway proof failure and never opens the listener', async () => {
+    process.env.AWS_LAMBDA_INITIALIZATION_TYPE = 'provisioned-concurrency';
+    const proofError = new Error('throwaway proof failed');
+    await expect(
+      runGateway(gatewayConfig(), undefined, {
+        warmProver: () => Promise.resolve(),
+        generateResolutionProof: () => Promise.reject(proofError),
+      }),
+    ).rejects.toBe(proofError);
   });
 });
