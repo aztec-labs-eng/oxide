@@ -40,12 +40,6 @@ library Errors {
   error OxidePortal__InvalidFrozenDepositRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__InvalidProver();
-  error OxidePortal__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
-  error OxidePortal__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
-  error OxidePortal__CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
-  error OxidePortal__FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
-  error OxidePortal__InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
-  error OxidePortal__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
 
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
   error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);

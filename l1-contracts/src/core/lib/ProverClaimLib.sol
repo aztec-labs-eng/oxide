@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
+import {IRollupFirstProver} from "@core/interfaces/IRollupFirstProver.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
@@ -55,8 +56,7 @@ library ProverClaimLib {
     ProverClaim calldata _claim,
     bytes32 _messageContent,
     ChainEnv memory _env,
-    mapping(uint256 => mapping(uint256 => bool)) storage _claimed,
-    mapping(uint256 => address) storage _firstProver
+    mapping(uint256 => mapping(uint256 => bool)) storage _claimed
   ) internal {
     // Validate the claim's shape (checkpoint binding, proof-length bounds, prover eligibility)
     // before the outbox lookup, so malformed claims revert with their specific error rather than
@@ -64,7 +64,7 @@ library ProverClaimLib {
     uint256 checkpointIndexInEpoch = _checkpointIndexInEpoch(_claim);
     _assertCheckpointBinding(_claim, _env.rollup, checkpointIndexInEpoch);
     uint256 messagePosition = checkpointIndexInEpoch + 1;
-    _assertProverEligibleInRange(_claim, messagePosition, _prover, _env.rollup, _firstProver);
+    _assertProverEligibleInRange(_claim, messagePosition, _prover, _env.rollup);
     _verifyOutboxInclusion(_claim, _messageContent, _env);
     // The unique id for the message. This won't change even when the epoch is extended.
     // Match the implementation in `Outbox.sol`.
@@ -148,8 +148,7 @@ library ProverClaimLib {
     ProverClaim calldata _claim,
     uint256 _messagePosition,
     address _prover,
-    IRollup _rollup,
-    mapping(uint256 => address) storage _firstProver
+    IRollup _rollup
   ) private view {
     // The proof length must cover the message.
     require(
@@ -165,13 +164,12 @@ library ProverClaimLib {
     );
 
     // The earliest capture in [messageCheckpoint, proofCheckpoint] controls the reward and must be `_prover`:
-    // a capture at checkpoint i implies a proof spanning from the epoch's first checkpoint (recordFirstProver
-    // enforces it), so the earliest capture in range holds the shortest proof covering the message.
+    // the Rollup only records a checkpoint's first prover when the proof spanning to it lands, so the
+    // earliest capture in range holds the shortest proof covering the message.
     for (uint256 i = _claim.checkpointNumber; i <= proofCheckpointNumber; i++) {
-      address registered = _firstProver[i];
+      address registered = IRollupFirstProver(address(_rollup)).firstProvenBy(i);
       if (registered != address(0)) {
         require(registered == _prover, Errors.ProverClaim__NotFirstProver(i, registered));
-        // `recordFirstProver` already verified the registered prover is in the submitter set.
         return;
       }
     }
