@@ -30,6 +30,7 @@ export const RELAYER_ENV_VARS = [
   'L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
+  'OXIDE_RELAYER_MINIMUM_PRIORITY_FEE_PER_GAS_GWEI',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'OXIDE_RELAYER_PROVER_NODE_URL',
@@ -108,6 +109,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
+  },
+  {
+    flags: '--minimum-priority-fee-per-gas <gwei>',
+    description: 'minimum L1 priority fee per gas in gwei; the network estimate can be higher',
+    env: 'OXIDE_RELAYER_MINIMUM_PRIORITY_FEE_PER_GAS_GWEI',
+    parseVal: value => parseNonNegativeNumber(value, 'minimum priority fee per gas'),
   },
   {
     flags: '--aztec-node <url>',
@@ -432,6 +439,17 @@ function parseNonNegativeInteger(value: string | boolean, label: string): number
     throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
   }
   return result.data;
+}
+
+function parseNonNegativeNumber(value: string | boolean, label: string): number {
+  if (typeof value === 'boolean') {
+    throw new InvalidArgumentError(`${label} must be a non-negative number.`);
+  }
+  const result = Number(value);
+  if (!Number.isFinite(result) || result < 0) {
+    throw new InvalidArgumentError(`${label} must be a non-negative number.`);
+  }
+  return result;
 }
 
 /** A profit margin of 100% or more can never be met (profit is always below the reward), so cap bps below 10000. */

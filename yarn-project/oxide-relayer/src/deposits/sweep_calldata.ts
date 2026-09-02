@@ -20,6 +20,8 @@ export interface BuildSweepCallParams {
   multicall3: EthAddress;
   deployArgs: SipaDeployArgs;
   sweepArgs: SweepArgs;
+  /** Diagnostic calls allow sub-calls to return their revert data instead of masking it in Multicall3. */
+  allowFailure?: boolean;
 }
 
 /**
@@ -36,10 +38,10 @@ export function buildSweepCall(params: BuildSweepCallParams): SweepCall {
   const calls: Aggregate3Call[] = [
     {
       target: params.sipaFactory.toString(),
-      allowFailure: false,
+      allowFailure: params.allowFailure ?? false,
       callData: encodeDeploySIPA(params.deployArgs),
     },
-    { target: params.sipa.toString(), allowFailure: false, callData: sweepData },
+    { target: params.sipa.toString(), allowFailure: params.allowFailure ?? false, callData: sweepData },
   ];
   return { to: params.multicall3.toString(), data: encodeAggregate3(calls) };
 }

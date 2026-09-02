@@ -56,6 +56,8 @@ export interface RelayerSubmissionOptions {
   chainId: number | bigint;
   /** The relay's drop window in blocks, which the local expiry derives from (`--flashbots-block-range`). */
   flashbotsBlockRange: number;
+  /** Minimum priority fee per gas in gwei. The L1 fee strategy can bid higher. */
+  minimumPriorityFeePerGas?: number;
   /** The read RPC (`--read-l1-rpc`), which also carries submissions on a chain with no Protect endpoint. */
   readL1RpcUrl: string;
   account: HDAccount | PrivateKeyAccount | LocalAccount;
@@ -83,7 +85,12 @@ export function createRelayerSubmission(opts: RelayerSubmissionOptions): Relayer
   const { txTimeoutMs, stallTimeMs } = protect ?? PUBLIC_MEMPOOL_TIMEOUTS;
   return {
     client: createRelayerL1Client(opts.readL1RpcUrl, protect?.submissionL1RpcUrl, opts.account, opts.chain),
-    txUtilsConfig: { ...RELAYER_V1_L1_TX_UTILS_CONFIG, txTimeoutMs, stallTimeMs },
+    txUtilsConfig: {
+      ...RELAYER_V1_L1_TX_UTILS_CONFIG,
+      txTimeoutMs,
+      stallTimeMs,
+      minimumPriorityFeePerGas: opts.minimumPriorityFeePerGas,
+    },
     submissionHost: protect && new URL(protect.submissionL1RpcUrl).hostname,
     protectTxStatusUrl: protect?.protectTxStatusUrl,
   };

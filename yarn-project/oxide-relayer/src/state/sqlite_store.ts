@@ -35,6 +35,7 @@ import type {
   RelayerDeployment,
   SIPASweepTrigger,
   StateStore,
+  TerminalSIPAReason,
   UpsertPendingSIPASweepOptions,
 } from './types.js';
 
@@ -230,6 +231,18 @@ export class SqliteStateStore implements StateStore {
           deposit_pool = excluded.deposit_pool,
           deposit_fee_store = excluded.deposit_fee_store,
           resweepable = excluded.resweepable,
+          terminal_reason = CASE
+            WHEN known_sipas.intent_payload != excluded.intent_payload THEN NULL
+            ELSE known_sipas.terminal_reason
+          END,
+          terminal_at = CASE
+            WHEN known_sipas.intent_payload != excluded.intent_payload THEN NULL
+            ELSE known_sipas.terminal_at
+          END,
+          last_balance_checked_at = CASE
+            WHEN known_sipas.intent_payload != excluded.intent_payload THEN NULL
+            ELSE known_sipas.last_balance_checked_at
+          END,
           updated_at = excluded.updated_at,
           discovery_l1_block = known_sipas.discovery_l1_block
       `,
@@ -276,6 +289,7 @@ export class SqliteStateStore implements StateStore {
           FROM known_sipas ks
           WHERE ks.sipa IN (${placeholders})
             AND ks.retired_at IS NULL
+            AND ks.terminal_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM blocked_sipas bs WHERE bs.sipa = ks.sipa)
         `,
         ...chunk.map(a => normalizeAddress(a)!),
@@ -294,6 +308,7 @@ export class SqliteStateStore implements StateStore {
         SELECT ks.sipa
         FROM known_sipas ks
         WHERE ks.retired_at IS NULL
+          AND ks.terminal_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM blocked_sipas bs WHERE bs.sipa = ks.sipa)
           AND (ks.last_balance_checked_at IS NULL OR ks.last_balance_checked_at < ?)
         ORDER BY (ks.last_balance_checked_at IS NULL) DESC, ks.last_balance_checked_at ASC
@@ -359,6 +374,24 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
+  async markKnownSIPATerminal(sipa: EthAddress, reason: TerminalSIPAReason): Promise<boolean> {
+    const address = normalizeAddress(sipa);
+    const now = iso(new Date());
+    const result = await this.db.run(
+      `
+        UPDATE known_sipas
+        SET terminal_reason = ?, terminal_at = ?, updated_at = ?
+        WHERE sipa = ? AND terminal_at IS NULL
+      `,
+      reason,
+      now,
+      now,
+      address,
+    );
+    await this.db.run('DELETE FROM pending_sipa_sweeps WHERE sipa = ?', address);
+    return (result.changes ?? 0) > 0;
+  }
+
   /**
    * Idempotent target insert for blocked-free, unretired SIPAs. Balance bootstraps preserve an existing retry
    * backoff, while transfer triggers can wake a backed-off target by clearing `next_check_at` and `last_reason`.
@@ -374,6 +407,7 @@ export class SqliteStateStore implements StateStore {
         SELECT ?, ?, ?, ?, ?, ?, ?
         WHERE NOT EXISTS (SELECT 1 FROM blocked_sipas WHERE sipa = ?)
           AND NOT EXISTS (SELECT 1 FROM known_sipas WHERE sipa = ? AND retired_at IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM known_sipas WHERE sipa = ? AND terminal_at IS NOT NULL)
         ON CONFLICT(sipa, token) DO UPDATE SET
           next_check_at = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.next_check_at END,
           last_reason = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.last_reason END,
@@ -386,6 +420,7 @@ export class SqliteStateStore implements StateStore {
       sweep.lastReason ?? null,
       createdAt,
       now,
+      normalizeAddress(sweep.sipa),
       normalizeAddress(sweep.sipa),
       normalizeAddress(sweep.sipa),
       wake,
@@ -695,6 +730,8 @@ export class SqliteStateStore implements StateStore {
         deposit_fee_store TEXT NOT NULL,
         resweepable INTEGER NOT NULL,
         retired_at TEXT,
+        terminal_reason TEXT CHECK (terminal_reason IS NULL OR terminal_reason IN ('domain_auth_expired', 'terms_expired')),
+        terminal_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         last_balance_checked_at TEXT,
@@ -768,6 +805,12 @@ export class SqliteStateStore implements StateStore {
     `);
     await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
     await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
+    await this.addColumnIfMissing(
+      'known_sipas',
+      'terminal_reason',
+      "TEXT CHECK (terminal_reason IS NULL OR terminal_reason IN ('domain_auth_expired', 'terms_expired'))",
+    );
+    await this.addColumnIfMissing('known_sipas', 'terminal_at', 'TEXT');
   }
 
   /** `CREATE TABLE IF NOT EXISTS` never reaches a database that already has the table, so columns are added here. */
@@ -823,6 +866,8 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     depositFeeStore: EthAddress.fromString(stringField(row, 'deposit_fee_store')),
     resweepable: numberField(row, 'resweepable') !== 0,
     retiredAt: dateField(row, 'retired_at', { optional: true }),
+    terminalReason: stringField(row, 'terminal_reason', { optional: true }) as KnownSIPA['terminalReason'],
+    terminalAt: dateField(row, 'terminal_at', { optional: true }),
     sipa: EthAddress.fromString(stringField(row, 'sipa')),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),

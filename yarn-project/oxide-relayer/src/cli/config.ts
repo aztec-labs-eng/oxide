@@ -67,6 +67,8 @@ export interface RunConfig {
   readL1RpcUrl: string;
   /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
   flashbotsBlockRange: number;
+  /** Minimum L1 priority fee per gas in gwei. The fee strategy can use a higher value. */
+  minimumPriorityFeePerGas?: number;
   aztecNodeUrl: string;
   proverNodeUrl?: string;
   /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
@@ -134,6 +136,7 @@ export interface CommanderRunOptions {
   version?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
+  minimumPriorityFeePerGas?: number;
   aztecNode?: string;
   proverNodeUrl?: string;
   earlyProofMinProfit?: string;

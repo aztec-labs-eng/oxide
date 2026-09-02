@@ -292,6 +292,39 @@ describe('SqliteStateStore', () => {
     });
   });
 
+  it('stops a terminal payload until a changed broadcast replaces it', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await store.markSIPABalanceChecked(SIPA, new Date('2026-06-15T00:00:00.000Z'));
+
+      await expect(store.markKnownSIPATerminal(SIPA, 'domain_auth_expired')).resolves.toBe(true);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({
+        terminalReason: 'domain_auth_expired',
+        terminalAt: expect.any(Date),
+      });
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.listSIPAsDueForBalanceCheck(new Date(), 10)).resolves.toEqual([]);
+
+      // An unchanged broadcast cannot revive an expired authorization.
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ terminalReason: 'domain_auth_expired' });
+
+      // Replacement proofs have a different payload, so they re-enable balance reconciliation and sweep queueing.
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, intentPayload: Buffer.from('deadbeef', 'hex') });
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({
+        terminalReason: undefined,
+        terminalAt: undefined,
+        lastBalanceCheckedAt: undefined,
+      });
+      await expect(store.listSIPAsDueForBalanceCheck(new Date(), 10)).resolves.toEqual([SIPA]);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
   it('keeps one pending row per target and preserves backoff on balance bootstrap', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);

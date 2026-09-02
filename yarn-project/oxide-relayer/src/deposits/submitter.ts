@@ -5,7 +5,14 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
+import {
+  OxidePortalAbi,
+  PoolAbi,
+  TestERC20Abi,
+  decodeIntentPayload,
+  decodeRegistrationProofs,
+  readSipaSwept,
+} from '@oxide/l1-contracts';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import {
@@ -17,11 +24,27 @@ import {
   type SentL1Tx,
   enqueueL1Submission,
 } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
+import {
+  type Abi,
+  type Hex,
+  type TransactionReceipt,
+  decodeErrorResult,
+  decodeFunctionResult,
+  erc20Abi,
+  getAbiItem,
+  multicall3Abi,
+  parseEventLogs,
+} from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
-import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
+import type {
+  KnownSIPA,
+  PendingSIPASweep,
+  PendingSIPASweepReason,
+  StateStore,
+  TerminalSIPAReason,
+} from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
 import {
   type ProfitEvaluation,
@@ -42,6 +65,20 @@ const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
   abi: OxidePortalAbi,
   name: 'OxidePortal__AmountNotAboveFpcFundingCut',
 });
+const SweepErrorsAbi = [
+  { type: 'error', name: 'AccountRegistry__DomainAuthExpired', inputs: [] },
+  { type: 'error', name: 'RegistrationController__TermsExpired', inputs: [] },
+  {
+    type: 'error',
+    name: 'Pool__DepositBelowFee',
+    inputs: [{ type: 'uint256' }, { type: 'uint256' }],
+  },
+  {
+    type: 'error',
+    name: 'OxidePortal__AmountNotAboveFpcFundingCut',
+    inputs: [{ type: 'uint256' }, { type: 'uint256' }],
+  },
+] as const satisfies Abi;
 
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
 const MULTICALL3_ADDRESS = EthAddress.fromString(MULTI_CALL_3_ADDRESS);
@@ -57,6 +94,8 @@ export interface DepositSweepSubmitterDeps {
   resolverReader: ResolverRegistryReader;
   /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
   sipaFactory: EthAddress;
+  /** Registration SIPA implementation. Its payload has expiring domain authorizations. */
+  registrationSIPAImplementation?: EthAddress;
   portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
@@ -192,6 +231,11 @@ export class DepositSweepSubmitter {
       summary.deleted++;
       return;
     }
+    if (known.terminalAt) {
+      await this.deleteTarget(target);
+      summary.deleted++;
+      return;
+    }
 
     const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
 
@@ -216,6 +260,18 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.deleteTarget(target);
+      summary.deleted++;
+      return;
+    }
+
+    const terminalReason = await this.expiredRegistrationReason(known);
+    if (terminalReason) {
+      this.log.info('Registration authorization expired; stopping sweep retries until its payload changes', {
+        event: 'deposit_sweep_dropped',
+        cause: terminalReason,
+        ...sweepLogFields(target),
+      });
+      await this.deps.store.markKnownSIPATerminal(target.sipa, terminalReason);
       summary.deleted++;
       return;
     }
@@ -277,10 +333,15 @@ export class DepositSweepSubmitter {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
+        const diagnostic = await this.diagnoseSweepRevert(known, target, deployed, sender);
         this.log.warn('Sweep gas estimation failed; deferring', {
           event: 'deposit_sweep_deferred',
           cause: 'gas_estimate_failed',
           error: errMessage(err),
+          rpcCode: rpcErrorCode(err),
+          httpStatus: httpStatus(err),
+          revertData: diagnostic?.revertData ?? revertData(err),
+          innerError: diagnostic?.innerError,
           balance: balance.toString(),
           sweepPath: deployed ? 'direct' : 'multicall',
           ...sweepLogFields(target),
@@ -514,7 +575,12 @@ export class DepositSweepSubmitter {
     return true;
   }
 
-  private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
+  private buildCall(
+    known: KnownSIPA,
+    target: PendingSIPASweep,
+    deployed: boolean,
+    allowFailure: boolean = false,
+  ): SweepCall {
     // The intent is opaque to the relayer: decode `(intentData, proofs)` out of the stored payload and feed them
     // straight to `sweep`. The SIPA base re-checks `keccak256(intentData) == intentHash` and the impl decodes the rest.
     const { intentData, proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
@@ -523,6 +589,7 @@ export class DepositSweepSubmitter {
       sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
       multicall3: MULTICALL3_ADDRESS,
+      allowFailure,
       deployArgs: {
         implementation: known.implementation.toString(),
         intentHash: known.intentHash.toString(),
@@ -569,6 +636,63 @@ export class DepositSweepSubmitter {
       functionName: 'balanceOf',
       args: [target.sipa.toString()],
     })) as bigint;
+  }
+
+  private async expiredRegistrationReason(known: KnownSIPA): Promise<TerminalSIPAReason | undefined> {
+    if (
+      !this.deps.registrationSIPAImplementation ||
+      !known.implementation.equals(this.deps.registrationSIPAImplementation)
+    ) {
+      return undefined;
+    }
+
+    try {
+      const { proofs } = decodeIntentPayload(`0x${known.intentPayload.toString('hex')}` as Hex);
+      const { domainAuth, signedTerms } = decodeRegistrationProofs(proofs);
+      const { timestamp } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
+      if (signedTerms.signature !== '0x' && timestamp > signedTerms.deadline) {
+        return 'terms_expired';
+      }
+      return timestamp > domainAuth.deadline ? 'domain_auth_expired' : undefined;
+    } catch (err) {
+      this.log.debug('Could not inspect registration authorization expiry', {
+        error: errMessage(err),
+        sipa: known.sipa.toString().toLowerCase(),
+      });
+      return undefined;
+    }
+  }
+
+  private async diagnoseSweepRevert(
+    known: KnownSIPA,
+    target: PendingSIPASweep,
+    deployed: boolean,
+    sender: EthAddress,
+  ): Promise<{ revertData?: Hex; innerError?: string } | undefined> {
+    try {
+      const diagnosticCall = this.buildCall(known, target, deployed, true);
+      const response = await this.deps.publicClient.call({
+        account: sender.toString(),
+        to: diagnosticCall.to,
+        data: diagnosticCall.data,
+      });
+      if (deployed) {
+        return undefined;
+      }
+      const results = decodeFunctionResult({
+        abi: multicall3Abi,
+        functionName: 'aggregate3',
+        data: response.data ?? '0x',
+      }) as readonly { success: boolean; returnData: Hex }[];
+      const failure = results.find(result => !result.success);
+      if (!failure) {
+        return undefined;
+      }
+      return { revertData: failure.returnData, innerError: decodeSweepError(failure.returnData) };
+    } catch (err) {
+      const data = revertData(err);
+      return data === undefined ? undefined : { revertData: data, innerError: decodeSweepError(data) };
+    }
   }
 
   private async deleteTarget(target: PendingSIPASweep): Promise<void> {
@@ -637,6 +761,46 @@ function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' 
     }
   }
   return undefined;
+}
+
+function decodeSweepError(data: Hex): string | undefined {
+  if (data === '0x') {
+    return undefined;
+  }
+  try {
+    return decodeErrorResult({ abi: SweepErrorsAbi, data }).errorName;
+  } catch {
+    return undefined;
+  }
+}
+
+function revertData(error: unknown): Hex | undefined {
+  const value = errorProperty(error, 'data');
+  return typeof value === 'string' && value.startsWith('0x') ? (value as Hex) : undefined;
+}
+
+function rpcErrorCode(error: unknown): number | undefined {
+  const value = errorProperty(error, 'code');
+  return typeof value === 'number' ? value : undefined;
+}
+
+function httpStatus(error: unknown): number | undefined {
+  const value = errorProperty(error, 'status');
+  return typeof value === 'number' ? value : undefined;
+}
+
+function errorProperty(error: unknown, property: 'code' | 'data' | 'status'): unknown {
+  for (let current: unknown = error; current && typeof current === 'object'; current = errorCause(current)) {
+    const value = (current as Record<string, unknown>)[property];
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function errorCause(error: object): unknown {
+  return (error as { cause?: unknown }).cause;
 }
 
 function errMessage(err: unknown): string {

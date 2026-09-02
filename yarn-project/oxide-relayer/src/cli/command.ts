@@ -93,6 +93,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
+    minimumPriorityFeePerGas: opts.minimumPriorityFeePerGas,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
     proverNodeUrl: opts.proverNodeUrl,
     earlyProofPolicy: toEarlyProofPolicy(opts),

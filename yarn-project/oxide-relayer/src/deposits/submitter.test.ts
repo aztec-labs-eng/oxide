@@ -2,9 +2,15 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { TimeoutError } from '@aztec/foundation/error';
+import type { Logger } from '@aztec/foundation/log';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
-import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
+import {
+  EMPTY_SIGNED_TERMS,
+  encodeDepositIntentData,
+  encodeIntentPayload,
+  encodeRegistrationProofs,
+} from '@oxide/l1-contracts';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -12,7 +18,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Hex, TransactionReceipt } from 'viem';
+import { type Hex, type TransactionReceipt, encodeFunctionResult, multicall3Abi } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -31,6 +37,7 @@ const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
+const REGISTRATION_IMPLEMENTATION = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 // A deposit intent: intentData is the abi-encoded recipient commitment, proofs are empty.
@@ -79,6 +86,8 @@ interface FakeClientOpts {
   depositFee?: bigint;
   depositSubsidy?: bigint;
   blockNumber?: bigint;
+  blockTimestamp?: bigint;
+  diagnosticRevertData?: Hex;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -93,6 +102,9 @@ function fakeClient(opts: FakeClientOpts = {}) {
       blockNumber = value;
     },
     getBlockNumber: jest.fn(() => Promise.resolve(blockNumber)),
+    getBlock: jest.fn(() =>
+      Promise.resolve({ timestamp: opts.blockTimestamp ?? BigInt(Math.floor(NOW.getTime() / 1000)) }),
+    ),
     readContract: jest.fn((args: { functionName: string; address: string }) => {
       if (args.functionName === 'balanceOf') {
         balanceTokens.push(args.address.toLowerCase());
@@ -115,6 +127,20 @@ function fakeClient(opts: FakeClientOpts = {}) {
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
     getCode: jest.fn(() => Promise.resolve(opts.deployed ? '0x6001' : '0x')),
+    call: jest.fn(() =>
+      Promise.resolve({
+        data: opts.diagnosticRevertData
+          ? encodeFunctionResult({
+              abi: multicall3Abi,
+              functionName: 'aggregate3',
+              result: [
+                { success: true, returnData: '0x' },
+                { success: false, returnData: opts.diagnosticRevertData },
+              ],
+            })
+          : undefined,
+      }),
+    ),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
   } as any;
@@ -257,6 +283,8 @@ function makeSubmitter(
     sipaScreener?: SipaScreener;
     maxSweepsPerPoll?: number;
     telemetry?: RelayerTelemetry;
+    registrationSIPAImplementation?: EthAddress;
+    logger?: Logger;
   } = {},
 ): DepositSweepSubmitter {
   const l1 = opts.l1 ?? fakeL1TxUtils();
@@ -266,6 +294,7 @@ function makeSubmitter(
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
     sipaFactory: SIPA_FACTORY,
+    registrationSIPAImplementation: opts.registrationSIPAImplementation,
     portal: PORTAL,
     portalToken: TOKEN,
     depositSubsidyManager: SUBSIDY_MANAGER,
@@ -277,6 +306,7 @@ function makeSubmitter(
     sipaScreener: opts.sipaScreener ?? CLEAN_SCREENER,
     maxSweepsPerPoll: opts.maxSweepsPerPoll,
     telemetry: opts.telemetry,
+    logger: opts.logger,
   });
 }
 
@@ -346,6 +376,61 @@ describe('DepositSweepSubmitter', () => {
       expect(summary.deleted).toBe(1);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('stops retries for a registration payload with an expired domain authorization', async () => {
+    await withStore(async store => {
+      const expiredProofs = encodeRegistrationProofs({
+        consentSig: '0x',
+        domainAuth: { nonce: 1n, deadline: 99n, signature: '0x' },
+        signedTerms: EMPTY_SIGNED_TERMS,
+      });
+      await store.upsertKnownSIPA({
+        ...KNOWN_SIPA,
+        implementation: REGISTRATION_IMPLEMENTATION,
+        intentPayload: Buffer.from(encodeIntentPayload(INTENT_DATA, expiredProofs).slice(2), 'hex'),
+      });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      const client = fakeClient({ blockTimestamp: 100n });
+      const l1 = fakeL1TxUtils();
+
+      const summary = await makeSubmitter(store, {
+        client,
+        l1,
+        registrationSIPAImplementation: REGISTRATION_IMPLEMENTATION,
+      }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(l1.estimateGas).not.toHaveBeenCalled();
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ terminalReason: 'domain_auth_expired' });
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('stops retries for a registration payload with expired signed terms', async () => {
+    await withStore(async store => {
+      const expiredProofs = encodeRegistrationProofs({
+        consentSig: '0x',
+        domainAuth: { nonce: 1n, deadline: 101n, signature: '0x' },
+        signedTerms: { fee: 0n, minDeposit: 0n, nonce: 2n, deadline: 99n, signature: '0x11' },
+      });
+      await store.upsertKnownSIPA({
+        ...KNOWN_SIPA,
+        implementation: REGISTRATION_IMPLEMENTATION,
+        intentPayload: Buffer.from(encodeIntentPayload(INTENT_DATA, expiredProofs).slice(2), 'hex'),
+      });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      const l1 = fakeL1TxUtils();
+
+      await makeSubmitter(store, {
+        client: fakeClient({ blockTimestamp: 100n }),
+        l1,
+        registrationSIPAImplementation: REGISTRATION_IMPLEMENTATION,
+      }).runOnce();
+
+      expect(l1.estimateGas).not.toHaveBeenCalled();
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ terminalReason: 'terms_expired' });
     });
   });
 
@@ -426,6 +511,27 @@ describe('DepositSweepSubmitter', () => {
       expect(summary.deleted).toBe(0);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('logs the inner multicall revert when an estimate fails', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ diagnosticRevertData: '0x6789dad5' });
+      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: Multicall3: call failed') });
+      const warn = jest.fn();
+      const logger = { debug: jest.fn(), info: jest.fn(), warn } as unknown as Logger;
+
+      await makeSubmitter(store, { client, l1, logger }).runOnce();
+
+      expect(client.call).toHaveBeenCalledWith(expect.objectContaining({ to: MULTICALL3.toLowerCase() }));
+      expect(warn).toHaveBeenCalledWith(
+        'Sweep gas estimation failed; deferring',
+        expect.objectContaining({
+          revertData: '0x6789dad5',
+          innerError: 'AccountRegistry__DomainAuthExpired',
+        }),
+      );
     });
   });
 

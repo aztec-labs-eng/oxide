@@ -90,6 +90,7 @@ describe('createRelayerSubmission', () => {
     const submission = createRelayerSubmission({
       chainId: 1,
       flashbotsBlockRange: 5,
+      minimumPriorityFeePerGas: 3.5,
       readL1RpcUrl: READ_RPC,
       account: ACCOUNT,
       chain: mainnet,
@@ -102,6 +103,7 @@ describe('createRelayerSubmission', () => {
       stallTimeMs: 108_000,
       maxSpeedUpAttempts: 0,
       cancelTxOnTimeout: false,
+      minimumPriorityFeePerGas: 3.5,
     });
   });
 

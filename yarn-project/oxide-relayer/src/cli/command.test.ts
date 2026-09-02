@@ -335,6 +335,19 @@ describe('createCliProgram', () => {
     expect(fromEnv.flashbotsBlockRange).toBe(25);
   });
 
+  it('accepts the minimum priority fee floor from the CLI or environment', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.minimumPriorityFeePerGas).toBeUndefined();
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--minimum-priority-fee-per-gas', '3.5'], {});
+    expect(fromFlag.minimumPriorityFeePerGas).toBe(3.5);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_MINIMUM_PRIORITY_FEE_PER_GAS_GWEI: '4',
+    });
+    expect(fromEnv.minimumPriorityFeePerGas).toBe(4);
+  });
+
   it('rejects a non-positive Flashbots block range', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--flashbots-block-range', '0'], {})).rejects.toThrow(
       /positive integer/,

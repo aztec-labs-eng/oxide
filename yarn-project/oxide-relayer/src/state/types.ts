@@ -11,6 +11,10 @@ import type { Hex } from 'viem';
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'screening_error'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
+/** A permanent failure for the current SIPA payload. A newer broadcast with changed proofs clears this state. */
+export const TERMINAL_SIPA_REASONS = ['domain_auth_expired', 'terms_expired'] as const;
+export type TerminalSIPAReason = (typeof TERMINAL_SIPA_REASONS)[number];
+
 /** Debug-only sources that can make a SIPA/token target worth rechecking. */
 export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
 export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
@@ -89,6 +93,9 @@ export interface KnownSIPA {
   depositFeeStore: EthAddress;
   resweepable: boolean;
   retiredAt?: Date;
+  /** A terminal failure for this payload. A newer broadcast clears this state. */
+  terminalReason?: TerminalSIPAReason;
+  terminalAt?: Date;
   sipa: EthAddress;
   /**
    * L1 block observed when this SIPA was first discovered. It is the fixed start, less the configured lookback, of
@@ -233,6 +240,8 @@ export interface StateStore {
   /** Every address known to have funded a SIPA. */
   listSIPAFunders(sipa: EthAddress): Promise<EthAddress[]>;
   retireKnownSIPA(sipa: EthAddress): Promise<boolean>;
+  /** Stops all sweep retries for the current payload without retiring the SIPA. */
+  markKnownSIPATerminal(sipa: EthAddress, reason: TerminalSIPAReason): Promise<boolean>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
