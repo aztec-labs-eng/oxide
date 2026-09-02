@@ -22,6 +22,7 @@ export interface RelayerHarnessDeployment {
   enclaveUrl: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
 }
@@ -168,6 +169,7 @@ async function writeRelayerDeploymentEnvManifest(
               l2SipaBroadcaster: deployment.sipaBroadcaster,
               depositSubsidyManager: deployment.depositSubsidyManager,
               withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
+              plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
               operationExecutor: deployment.operationExecutor,
               fpcFunder: deployment.fpcFunder,
             },
