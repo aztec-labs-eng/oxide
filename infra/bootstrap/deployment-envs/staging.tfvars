@@ -14,6 +14,7 @@ deployment_env_name = "staging"
 region              = "us-east-1"
 ec2_key_name        = "oxide-tee-staging"
 l1_chain_id         = "11155111" # Sepolia
+portal_token_symbol = "TST"
 fleet_dns_enabled   = true
 
 svc_host_instance_type = "t3.2xlarge"

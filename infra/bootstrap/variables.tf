@@ -37,6 +37,16 @@ variable "l1_chain_id" {
   }
 }
 
+variable "portal_token_symbol" {
+  description = "Symbol of the ERC-20 token escrowed by this environment's Oxide portals. Used in dashboard labels."
+  type        = string
+  default     = "TST"
+  validation {
+    condition     = trimspace(var.portal_token_symbol) != ""
+    error_message = "portal_token_symbol must not be empty."
+  }
+}
+
 variable "ec2_key_name" {
   description = "EC2 key pair name for the TEE host launch template. Created out-of-band (see README) and referenced by name; replacing it forces a new launch-template version."
   type        = string

@@ -995,6 +995,7 @@ module "l1_observer" {
   account_id          = var.account_id
   deployment_env_name = var.deployment_env_name
   kms_key_arn         = module.app_kms.arn
+  portal_token_symbol = var.portal_token_symbol
   region              = var.region
   vpc_id              = data.aws_vpc.default.id
   l1_rpc_secret_arn   = module.l1_rpc_url.arn

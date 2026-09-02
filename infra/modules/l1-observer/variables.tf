@@ -10,6 +10,11 @@ variable "kms_key_arn" {
   type = string
 }
 
+variable "portal_token_symbol" {
+  description = "Symbol of the ERC-20 token escrowed by the portals."
+  type        = string
+}
+
 variable "region" {
   type = string
 }
