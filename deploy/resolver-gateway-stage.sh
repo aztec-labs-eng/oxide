@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Stages the elastic resolver gateway: builds/pushes the resolver-service image, creates-or-updates the Lambda
-# function, then publishes a version and cuts the `live` alias over to it. The function lives here rather than in
-# Terraform because it needs an image that does not exist at bootstrap time; Terraform provisions substrate only
+# function, then publishes a version, warms its provisioned-concurrency pool, and cuts the `live` alias over to it,
+# so traffic never reaches a version whose pool is cold. The function lives here rather than in Terraform because it
+# needs an image that does not exist at bootstrap time; Terraform provisions substrate only
 # (see infra/modules/resolver-gateway). The image is the same one the EC2 watcher runs (OXIDE_RESOLVER_MODE=gateway
 # selects the half), so the gateway and watcher can never skew.
 #
@@ -16,7 +17,12 @@
 # crashed run must be removed by hand, only after confirming the run is actually dead. Break-glass:
 #   aws s3api delete-object --bucket <DEPLOY_LOCK_BUCKET> --key resolver-gateway/deploy-lock
 #
-# Manual rollback: move the alias back.
+# Manual rollback (after a later successful cleanup has already deleted the old version's pool — the automatic
+# smoke-failure rollback below needs none of this, it still has the old pool): pool-first in reverse — warm the old
+# version, then move the alias:
+#   aws lambda put-provisioned-concurrency-config --function-name <fn> --qualifier <old-version> \
+#     --provisioned-concurrent-executions <N>
+#   # poll `aws lambda get-provisioned-concurrency-config --function-name <fn> --qualifier <old-version>` for READY
 #   aws lambda update-alias --function-name <fn> --name live --function-version <old-version> \
 #     --revision-id "$(aws lambda get-alias --function-name <fn> --name live --query RevisionId --output text)"
 #
@@ -34,6 +40,8 @@
 #   API_INTEGRATION_ID           the AWS_PROXY integration id. Read with apigatewayv2 get-integration to tell
 #                                whether the integration already targets the alias (gates the legacy-permission add/remove)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
+#   PROVISIONED_CONCURRENCY      pool size (N) allocated on the served version during pool-first cutover; no
+#                                default — the tfvar (via SSM) is the single source of truth
 #   DEPLOY_LOCK_BUCKET           bucket holding the deploy lock object (the deployment-env manifest bucket)
 #   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
 #                                waits on the account-concurrency quota increase (new accounts start at 10, which
@@ -70,7 +78,7 @@ export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
-  API_ENDPOINT API_EXECUTION_ARN API_INTEGRATION_ID RESERVED_CONCURRENCY \
+  API_ENDPOINT API_EXECUTION_ARN API_INTEGRATION_ID RESERVED_CONCURRENCY PROVISIONED_CONCURRENCY \
   DEPLOY_LOCK_BUCKET SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
@@ -235,7 +243,7 @@ else
   aws lambda wait function-active-v2 --function-name "$FUNCTION_NAME"
 fi
 
-# The spend cap. Set after the function exists so a create failure never leaves an unbounded function.
+# The spend cap, function-wide: it caps provisioned and spillover invocations together. Set after the function exists so a create failure never leaves an unbounded function.
 if [ "${SKIP_RESERVED_CONCURRENCY:-false}" = true ]; then
   oxide::log "== SKIPPING reserved concurrency — the function has NO spend cap; set it by hand (see header) =="
 else
@@ -292,6 +300,50 @@ if [ -z "$VERSION" ]; then
   oxide::log "== Published new version ${VERSION} =="
 fi
 
+# ---------- Warm the new version's pool ----------
+
+new_pc_config="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+  --qualifier "$VERSION" 2>/dev/null || true)"
+if [ -z "$new_pc_config" ]; then
+  new_pc_status="NONE"
+  new_pc_requested=""
+else
+  new_pc_status="$(printf '%s' "$new_pc_config" | jq -r '.Status')"
+  new_pc_requested="$(printf '%s' "$new_pc_config" | jq -r '.RequestedProvisionedConcurrentExecutions')"
+fi
+# Put on first allocation, and also when a reused version already has a pool sized to a different N — the READY
+# poll below then waits out the resulting IN_PROGRESS just as it does for a fresh allocation.
+if [ "$new_pc_status" = "NONE" ] || [ "$new_pc_requested" != "$PROVISIONED_CONCURRENCY" ]; then
+  oxide::log "== Warming version ${VERSION}: provisioned concurrency ${PROVISIONED_CONCURRENCY} =="
+  aws lambda put-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+    --qualifier "$VERSION" --provisioned-concurrent-executions "$PROVISIONED_CONCURRENCY" >/dev/null
+fi
+
+# Bounded at 10 minutes (60 attempts × 10s). On FAILED or timeout: delete the new allocation and exit non-zero;
+# `live` is untouched, so serving is unaffected.
+pc_status="IN_PROGRESS"
+for _ in $(seq 1 60); do
+  pc_status="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+    --qualifier "$VERSION" --query Status --output text 2>/dev/null || echo IN_PROGRESS)"
+  [ "$pc_status" = "READY" ] && break
+  [ "$pc_status" = "FAILED" ] && break
+  sleep 10
+done
+if [ "$pc_status" != "READY" ]; then
+  oxide::log "  provisioned concurrency on version ${VERSION} did not reach READY (status=${pc_status})."
+  # On a rerun where the reused version is already the served one, keep its pool — deleting it would drop live
+  # traffic to cold.
+  live_now="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" --query FunctionVersion --output text 2>/dev/null || echo "")"
+  if [ "$live_now" = "$VERSION" ]; then
+    oxide::log "  version ${VERSION} is live; keeping its allocation."
+  else
+    oxide::log "  deleting the allocation."
+    aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" --qualifier "$VERSION" >/dev/null 2>&1 || true
+  fi
+  oxide::die "pool-first warm-up failed on version ${VERSION}; \$LATEST/live untouched, rerun to resume."
+fi
+oxide::log "  version ${VERSION} pool is READY."
+
 # ---------- Cutover ----------
 
 previous_version=""
@@ -310,9 +362,10 @@ else
   oxide::log "== Cutting ${ALIAS_NAME} over: ${previous_version} -> ${VERSION} =="
   if ! aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
     --function-version "$VERSION" --revision-id "$previous_revision_id" >/dev/null 2>/tmp/oxide-cutover.err; then
-    # Should be impossible under the lock. Exit without touching the alias further.
+    # Should be impossible under the lock. Exit WITHOUT deleting anything — the new allocation may now belong to
+    # the serving version, and cleanup is the next successful run's job.
     oxide::log "  cutover CAS conflict: $(cat /tmp/oxide-cutover.err)"
-    oxide::die "alias ${ALIAS_NAME} revision changed underneath this locked run (stolen lock?) — investigate before rerunning."
+    oxide::die "alias ${ALIAS_NAME} revision changed underneath this locked run (stolen lock?) — refusing to delete any allocation; investigate before rerunning."
   fi
 fi
 
@@ -365,16 +418,40 @@ oxide::log "== Smoke ${API_ENDPOINT%/}/health =="
 if ! oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null; then
   oxide::log "  smoke failed against version ${VERSION}."
   if [ -n "$previous_version" ] && [ "$previous_version" != "$VERSION" ]; then
-    oxide::log "  rolling ${ALIAS_NAME} back to ${previous_version}."
+    oxide::log "  rolling ${ALIAS_NAME} back to ${previous_version} (its pool is still allocated)."
     current_rev="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" --query RevisionId --output text)"
     aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
       --function-version "$previous_version" --revision-id "$current_rev" >/dev/null
+  fi
+  # Never delete the pool of the version now serving `live`: on a rerun where the reused version already equals
+  # `live`, the rollback above is a no-op and this delete would drop live traffic to cold.
+  live_now="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" --query FunctionVersion --output text 2>/dev/null || echo "")"
+  if [ "$live_now" = "$VERSION" ]; then
+    oxide::log "  version ${VERSION} is still live; keeping its allocation."
+  else
+    oxide::log "  deleting the failed version's provisioned-concurrency allocation."
+    aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" --qualifier "$VERSION" >/dev/null 2>&1 || true
   fi
   oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health on version ${VERSION}; rolled back."
 fi
 oxide::log "  smoke passed on version ${VERSION}."
 
 # ---------- Clean up ----------
+#
+# Re-read `live` under the lock — never delete the allocation of the version it points at. The old pool (if any) is
+# only deleted here, after smoke has passed on the new one.
+live_version="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" --query FunctionVersion --output text)"
+
+configs_json="$(aws lambda list-provisioned-concurrency-configs --function-name "$FUNCTION_NAME" --output json)"
+config_count="$(printf '%s' "$configs_json" | jq '.ProvisionedConcurrencyConfigs | length')"
+for i in $(seq 0 $((config_count - 1))); do
+  entry_arn="$(printf '%s' "$configs_json" | jq -r ".ProvisionedConcurrencyConfigs[$i].FunctionArn")"
+  entry_qualifier="${entry_arn##*:}"
+  if [ "$entry_qualifier" != "$live_version" ]; then
+    oxide::log "== Deleting provisioned concurrency on version ${entry_qualifier} (live is ${live_version}) =="
+    aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" --qualifier "$entry_qualifier" >/dev/null 2>&1 || true
+  fi
+done
 
 if [ "$integration_targets_alias" = true ]; then
   oxide::log "== Integration already targets ${ALIAS_NAME}; removing the legacy unqualified permission (if present) =="
@@ -383,4 +460,4 @@ fi
 
 oxide::release_lock
 
-oxide::log "Done. function=${FUNCTION_NAME} version=${VERSION} tag=${TAG} reserved=${RESERVED_CONCURRENCY}"
+oxide::log "Done. function=${FUNCTION_NAME} version=${VERSION} tag=${TAG} reserved=${RESERVED_CONCURRENCY} provisioned=${PROVISIONED_CONCURRENCY}"

@@ -82,9 +82,9 @@ variable "vpc_cidr" {
 }
 
 variable "resolver_gateway_reserved_concurrency" {
-  description = "Reserved concurrency on the resolver gateway function. The primary spend cap: at most this many resolves prove at once, whatever load arrives. The apply only publishes it to SSM — the gateway stage script sets it on the function, so re-run the stage after changing it (the throttle, by contrast, applies immediately)."
+  description = "Reserved concurrency on the resolver gateway function. The primary spend cap: at most this many resolves prove at once, whatever load arrives. The apply only publishes it to SSM — the gateway stage script sets it on the function, so re-run the stage after changing it (the throttle, by contrast, applies immediately). 80 = throttle worst-case admitted load (16) + burst (50) + provisioned concurrency (14): during a pool-first deploy the idle NEW version's pool holds provisioned slots too, so admitted traffic must still fit in reserved minus that pool."
   type        = number
-  default     = 70
+  default     = 80
   validation {
     condition     = var.resolver_gateway_reserved_concurrency >= 1 && var.resolver_gateway_reserved_concurrency <= 200
     error_message = "resolver_gateway_reserved_concurrency must be between 1 and 200."
@@ -95,6 +95,16 @@ variable "resolver_gateway_use_alias" {
   description = "Rollout switch (phase 2) for provisioned concurrency: routes the API Gateway integration at the `live` alias instead of the unqualified function. See engineering-design-docs/resolver-gateway-provisioned-concurrency.md 'Rollout'. Flip only after the deploy stage has run at least once with this false and published the alias."
   type        = bool
   default     = false
+}
+
+variable "resolver_gateway_provisioned_concurrency" {
+  description = "Provisioned concurrency (N) allocated on the resolver gateway's served Lambda version/alias, keeping N environments pre-initialized so almost all resolves skip the cold tail. Derived as ceil(rate × measured warm p50) + 2; default 14 at the pre-6-vCPU measurement, recompute after the 6 vCPU change lands. Published to SSM; the deploy stage applies it as part of the pool-first cutover (see engineering-design-docs/resolver-gateway-provisioned-concurrency.md)."
+  type        = number
+  default     = 14
+  validation {
+    condition     = var.resolver_gateway_provisioned_concurrency >= 1
+    error_message = "resolver_gateway_provisioned_concurrency must be at least 1."
+  }
 }
 
 variable "resolver_api_throttle_rate" {

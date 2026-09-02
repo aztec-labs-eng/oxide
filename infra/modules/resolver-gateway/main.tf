@@ -156,6 +156,28 @@ resource "aws_cloudwatch_log_metric_filter" "rate_limiter_unavailable" {
   }
 }
 
+# Fires when admitted traffic exceeds the pool: the extra invocations run cold-path. A sustained non-zero sum means the pool is undersized for the load actually arriving, not just an
+# expected burst blip — worth an operator look, not a page.
+resource "aws_cloudwatch_metric_alarm" "provisioned_concurrency_spillover" {
+  alarm_name        = "${local.function_name}-provisioned-concurrency-spillover"
+  alarm_description = "The resolver gateway's provisioned-concurrency pool is spilling over to cold-path invocations on the live alias."
+
+  namespace           = "AWS/Lambda"
+  metric_name         = "ProvisionedConcurrencySpilloverInvocations"
+  dimensions          = { FunctionName = local.function_name, Resource = "${local.function_name}:live" }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+  ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
+
+  tags = var.tags
+}
+
 resource "aws_cloudwatch_metric_alarm" "rate_limiter_unavailable" {
   alarm_name        = "${local.function_name}-rate-limiter-unavailable"
   alarm_description = "The resolver gateway is refusing resolves because the rate-limiter store is unreachable (cache maintenance, or a persistent misconfiguration such as a stale AUTH token)."

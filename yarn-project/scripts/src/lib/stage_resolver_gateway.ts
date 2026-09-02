@@ -52,6 +52,7 @@ export async function stageResolverGateway(
     API_EXECUTION_ARN: substrate.apiExecutionArn,
     API_INTEGRATION_ID: substrate.apiIntegrationId,
     RESERVED_CONCURRENCY: substrate.reservedConcurrency,
+    PROVISIONED_CONCURRENCY: substrate.provisionedConcurrency,
     DEPLOY_LOCK_BUCKET: deployLockBucket,
     SECRET_ID_PRIVATE_KEY: secretIds.privateKey,
     SECRET_ID_DB_URL: secretIds.dbUrl,
