@@ -155,9 +155,5 @@ interface IOxidePortal is IOxidePortalDeposit {
     external
     returns (uint256 totalSubsidy);
 
-  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external;
-
-  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external;
-
   function isTeeActive(address _tee) external view returns (bool);
 }
