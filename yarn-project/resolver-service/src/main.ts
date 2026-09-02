@@ -11,7 +11,12 @@ const log = createLogger('oxide:resolver');
 type Stoppable = { stop: () => Promise<void> };
 
 const TELEMETRY_STOP_MS = 5_000;
-const SERVICE_NAMES = { gateway: 'oxide-resolver-gateway', watcher: 'oxide-resolver-watcher', all: 'oxide-resolver' };
+const SERVICE_NAMES = {
+  gateway: 'oxide-resolver-gateway',
+  watcher: 'oxide-resolver-watcher',
+  prover: 'oxide-resolver-prover',
+  all: 'oxide-resolver',
+};
 
 let stopTelemetry: () => Promise<void> = () => Promise.resolve();
 
@@ -24,6 +29,10 @@ async function start(): Promise<Stoppable> {
   if (config.mode === 'gateway') {
     const { runGateway } = await import('./gateway_runner.js');
     return runGateway(config, telemetry);
+  }
+  if (config.mode === 'prover') {
+    const { runProver } = await import('./prover_runner.js');
+    return runProver(config, telemetry);
   }
   const { ResolverService } = await import('./resolver_service.js');
   const service = await ResolverService.create(config, telemetry);

@@ -3,6 +3,7 @@ import { Attributes, type Counter, type Histogram, type Meter, Metrics, type Tel
 export type ResolveOutcome = NonNullable<(typeof Attributes.RESOLVER_OUTCOME)['_value']>;
 export type BroadcastOutcome = NonNullable<(typeof Attributes.RESOLVER_BROADCAST_OUTCOME)['_value']>;
 export type SipaStateAttribute = NonNullable<(typeof Attributes.RESOLVER_SIPA_STATE)['_value']>;
+export type ProofJobOutcome = NonNullable<(typeof Attributes.RESOLVER_PROOF_JOB_OUTCOME)['_value']>;
 
 const FLUSH_TIMEOUT_MS = 500;
 
@@ -14,6 +15,7 @@ export class ResolverTelemetry {
   private readonly sipaFunded: Counter<typeof Metrics.RESOLVER_SIPA_FUNDED>;
   private readonly broadcastCount: Counter<typeof Metrics.RESOLVER_BROADCAST_COUNT>;
   private readonly sipaExpired: Counter<typeof Metrics.RESOLVER_SIPA_EXPIRED>;
+  private readonly proofJobCount: Counter<typeof Metrics.RESOLVER_PROOF_JOB_COUNT>;
   /** Epoch ms of the last successful watcher poll; the age gauge reads it at every export. */
   private lastPollAt?: number;
   /** Blocks between tip and cursor at the start of the latest poll. */
@@ -30,6 +32,13 @@ export class ResolverTelemetry {
     this.sipaFunded = this.meter.createCounter(Metrics.RESOLVER_SIPA_FUNDED);
     this.broadcastCount = this.meter.createCounter(Metrics.RESOLVER_BROADCAST_COUNT);
     this.sipaExpired = this.meter.createCounter(Metrics.RESOLVER_SIPA_EXPIRED);
+    this.proofJobCount = this.meter.createCounter(Metrics.RESOLVER_PROOF_JOB_COUNT);
+  }
+
+  // ── Prover ──────────────────────────────────────────────────────────────────
+
+  proofJobCompleted(outcome: ProofJobOutcome): void {
+    this.proofJobCount.add(1, { [Attributes.RESOLVER_PROOF_JOB_OUTCOME.name]: outcome });
   }
 
   // ── Gateway ─────────────────────────────────────────────────────────────────
@@ -95,6 +104,19 @@ export class ResolverTelemetry {
       const counts = await countByState();
       for (const state of ['unfunded', 'funded', 'broadcasted', 'blocked'] as const) {
         result.observe(counts[state] ?? 0, { [Attributes.RESOLVER_SIPA_STATE.name]: state });
+      }
+    });
+  }
+
+  /**
+   * Known users with no ready next-day cache row. The callback returns undefined before the watcher knows the day,
+   * and the gauge then reports nothing rather than a wrong zero.
+   */
+  observeProofCacheBacklog(readBacklog: () => Promise<number | undefined>): void {
+    this.meter.createObservableGauge(Metrics.RESOLVER_PROOF_CACHE_BACKLOG, async result => {
+      const backlog = await readBacklog();
+      if (backlog !== undefined) {
+        result.observe(backlog);
       }
     });
   }

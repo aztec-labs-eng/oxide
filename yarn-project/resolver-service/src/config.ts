@@ -18,9 +18,9 @@ export type SipaBroadcasterConfig = {
 /**
  * Which halves of the service this process runs: `all` = gateway + watcher in one process on local state (dev/e2e),
  * `gateway` = stateless CCIP gateway instances on the shared SQL store, `watcher` = the singleton deposit
- * watcher/broadcaster on the same shared store.
+ * watcher/broadcaster on the same shared store, `prover` = the SQS-fed filler of the interim proof cache.
  */
-export type ResolverMode = 'all' | 'gateway' | 'watcher';
+export type ResolverMode = 'all' | 'gateway' | 'watcher' | 'prover';
 
 /**
  * Which ingress fronts this listener, and therefore where the true client IP has to come from for rate-limiter
@@ -72,8 +72,17 @@ export type ResolverConfig = {
   proverThreads?: number;
   /** Native acvm binary solving the circuit witness; absent → the wasm solver bundled with noir_js. */
   acvmBinaryPath?: string;
-  /** Absent in gateway mode — only the watcher broadcasts. */
+  /** Absent in gateway and prover modes — only the watcher broadcasts. */
   sipaBroadcaster?: SipaBroadcasterConfig;
+  /**
+   * SQS queue carrying proof-cache jobs. Absent disables the cache everywhere: the gateway proves every resolve
+   * inline, the watcher posts no jobs, and prover mode refuses to start.
+   */
+  proofJobQueueUrl?: string;
+  /** Lower bound of the `NameClaimed` scan the watcher ingests known users from. */
+  registryStartBlock: bigint;
+  /** Known users the watcher sweeps per poll. 50 covers about 20k users in 80 minutes at the default cadence. */
+  sweepPageSize: number;
 };
 
 function requireEnv(name: string): string {
@@ -108,8 +117,8 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
 
 function loadMode(): ResolverMode {
   const mode = optionalEnv('OXIDE_RESOLVER_MODE') ?? 'all';
-  if (mode !== 'all' && mode !== 'gateway' && mode !== 'watcher') {
-    throw new Error(`OXIDE_RESOLVER_MODE must be all, gateway or watcher (got '${mode}')`);
+  if (mode !== 'all' && mode !== 'gateway' && mode !== 'watcher' && mode !== 'prover') {
+    throw new Error(`OXIDE_RESOLVER_MODE must be all, gateway, watcher or prover (got '${mode}')`);
   }
   return mode;
 }
@@ -153,8 +162,14 @@ export function loadConfig(): ResolverConfig {
     throw new Error(`OXIDE_RESOLVER_DB_URL is required in ${mode} mode — split modes share one SQL store`);
   }
 
+  const proofJobQueueUrl = optionalEnv('OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL');
+  if (mode === 'prover' && !proofJobQueueUrl) {
+    throw new Error('prover mode requires OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL — it has nothing to serve without it');
+  }
+
   const redisUrl = optionalEnv('OXIDE_RESOLVER_REDIS_URL');
-  if (mode !== 'watcher' && !redisUrl) {
+  // Only the halves that answer CCIP requests rate-limit; the watcher and the prover take no client traffic.
+  if ((mode === 'all' || mode === 'gateway') && !redisUrl) {
     // The gateway is deployed as a fleet, so a per-instance bucket would multiply the limit by the instance count and
     // reset on every cold start. There is no configuration in which it limits anything without a shared store.
     throw new Error(`${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`);
@@ -179,13 +194,16 @@ export function loadConfig(): ResolverConfig {
     proxyKind: loadProxyKind(mode),
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
-    dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
+    dataDir: mode === 'gateway' || mode === 'prover' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
     dbUrl,
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
     redisUrl,
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
     acvmBinaryPath: optionalEnv('OXIDE_RESOLVER_ACVM_BINARY_PATH'),
-    sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
+    sipaBroadcaster: mode === 'gateway' || mode === 'prover' ? undefined : loadSipaBroadcasterConfig(),
+    proofJobQueueUrl,
+    registryStartBlock: BigInt(optionalEnv('OXIDE_RESOLVER_REGISTRY_START_BLOCK') ?? '0'),
+    sweepPageSize: parseInt(optionalEnv('OXIDE_RESOLVER_SWEEP_PAGE_SIZE') ?? '50', 10),
   };
 }

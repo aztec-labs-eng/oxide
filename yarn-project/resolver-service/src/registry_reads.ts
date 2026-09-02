@@ -15,6 +15,21 @@ export type NameRegistration = {
   resolverOperator: ResolverOperatorArg;
 };
 
+/** Reads the on-chain registry rows a user address points at. Undefined when the address holds no record. */
+export async function readRegistrationByUser(
+  publicClient: PublicClient,
+  registry: Address,
+  userAddress: Address,
+): Promise<NameRegistration | undefined> {
+  const user = await getUser(publicClient, registry, userAddress);
+  // An address with no record reads back as an empty struct, whose name hash is zero.
+  if (BigInt(user.nameHash) === 0n) {
+    return undefined;
+  }
+  const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
+  return { userAddress, user, resolverOperator };
+}
+
 /** Reads the on-chain registry rows a name points at. Throws if the name is unregistered. */
 export async function readRegistration(
   publicClient: PublicClient,

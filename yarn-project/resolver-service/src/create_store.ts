@@ -8,8 +8,9 @@ import type { ResolverStore } from './resolver_store.js';
 export async function createStore(config: ResolverConfig): Promise<ResolverStore> {
   if (config.dbUrl) {
     const { PgResolverStore } = await import('./pg_resolver_store.js');
-    // The gateway holds one connection per instance (the fleet scales horizontally); the watcher a small handful.
-    const poolMax = config.mode === 'gateway' ? 1 : 5;
+    // The gateway and the prover hold one connection per instance (both scale horizontally as Lambdas); the
+    // watcher a small handful.
+    const poolMax = config.mode === 'gateway' || config.mode === 'prover' ? 1 : 5;
     return PgResolverStore.open(config.dbUrl, { poolMax, caPath: config.dbCaPath });
   }
   if (!config.dataDir) {
