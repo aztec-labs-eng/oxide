@@ -6296,6 +6296,27 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@oxide/l1-observer@workspace:l1-observer":
+  version: 0.0.0-use.local
+  resolution: "@oxide/l1-observer@workspace:l1-observer"
+  dependencies:
+    "@aws-sdk/client-secrets-manager": "npm:^3.1045.0"
+    "@jest/globals": "npm:^30.0.0"
+    "@oxide/l1-contracts": "workspace:^"
+    "@oxide/telemetry": "workspace:^"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/aws-lambda": "npm:^8.10.147"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    eslint: "npm:^9.26.0"
+    eslint-plugin-no-comments: "npm:^1.0.0"
+    jest: "npm:^30.0.0"
+    typescript: "npm:^5.3.3"
+    viem: "npm:@aztec/viem@2.38.2"
+  languageName: unknown
+  linkType: soft
+
 "@oxide/noir-contracts.js@workspace:^, @oxide/noir-contracts.js@workspace:noir-contracts.js":
   version: 0.0.0-use.local
   resolution: "@oxide/noir-contracts.js@workspace:noir-contracts.js"
@@ -7854,6 +7875,13 @@ __metadata:
   dependencies:
     "@types/node": "npm:*"
   checksum: 10c0/7b21efc78b98ed57063ac31588f871f11501c080cd1201ca3743cf02ee0aee74bdb5a634183bc0987dc8dc582b26316789fd203650319ccc89a66cf88311d64f
+  languageName: node
+  linkType: hard
+
+"@types/aws-lambda@npm:^8.10.147":
+  version: 8.10.162
+  resolution: "@types/aws-lambda@npm:8.10.162"
+  checksum: 10c0/0b93ebe339bf79d40e0811fb6ba658b425a5f9a45c2b07a2240e4260036ac949e6e5a5776db6269bc71218f127b046d7793f950f61ed7e94262b4fecf643eb7c
   languageName: node
   linkType: hard
 
@@ -10574,6 +10602,15 @@ __metadata:
   peerDependencies:
     eslint: ^7.0.0 || ^8.0.0 || ^9.0.0
   checksum: 10c0/8829eb841666e897ddce2677e8288fcdc231bab73add93236e14f2fc7f5d494f5809ac7fc1f809c64817abe532e9a7f4a6aa2eeac303c518d4f70f22ef13642c
+  languageName: node
+  linkType: hard
+
+"eslint-plugin-no-comments@npm:^1.0.0":
+  version: 1.2.1
+  resolution: "eslint-plugin-no-comments@npm:1.2.1"
+  peerDependencies:
+    eslint: ^9.0.0 || ^10.0.0
+  checksum: 10c0/b7aa9df24bc755d0a59a850ddc48696c2885aa412d2b4846c1b66db5a921de40a6f0875424ea790019ad0c95cc7326e5faf2a73f4df63ce9e9edd6ac541eb32b
   languageName: node
   linkType: hard
 

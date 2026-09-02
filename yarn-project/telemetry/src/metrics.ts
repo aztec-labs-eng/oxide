@@ -359,6 +359,56 @@ export const RESOLVER_SDN_LIST_AGE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_PORTAL_ESCROW_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal_escrow_balance',
+  description: 'Total balance held by known Oxide portals, in whole underlying tokens.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.active_portal_escrow_balance',
+  description: 'Total balance held by current Oxide portals, in whole underlying tokens.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.retired_portal_escrow_balance',
+  description: 'Total balance held by historical Oxide portals that are not current, in whole underlying tokens.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_SIPA_DEPLOYED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.sipa.deployed',
+  description: 'Number of clone deployments through the environment SIPA factory.',
+  unit: '{sipa}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_ACCOUNT_DEPLOYED = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.account.deployed',
+  description: 'Number of account clones deployed through the environment account factory.',
+  unit: '{account}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -402,6 +452,11 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_SIPA_EXPIRED,
   RESOLVER_FEE_JUICE_BALANCE,
   RESOLVER_SDN_LIST_AGE,
+  L1_OBSERVER_PORTAL_ESCROW_BALANCE,
+  L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE,
+  L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE,
+  L1_OBSERVER_SIPA_DEPLOYED,
+  L1_OBSERVER_ACCOUNT_DEPLOYED,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 
