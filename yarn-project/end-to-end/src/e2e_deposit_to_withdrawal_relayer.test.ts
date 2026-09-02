@@ -86,6 +86,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         l1Client,
         EthAddress.fromString(l1Client.account.address),
         portal.portal.address,
+        portal.pool.address,
         rollupSetup.priceFeed,
       );
       const operationExecutor = await deployOperationExecutor(l1Client);
