@@ -2,10 +2,12 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { AccountMetadataRegistryAbi, readAccountMetadataRegistry, readResolverOperator } from '@oxide/l1-contracts';
 import { addressKey } from '@oxide/watcher-lib/address-key';
+import { findContractCreationBlock, scanWindows } from '@oxide/watcher-lib/log-scan';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
 const DEFAULT_RESOLVER_REFRESH_MS = 600_000; // 10 minutes
+const DEFAULT_REGISTRY_SCAN_WINDOW = 1_000n;
 
 interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
@@ -23,13 +25,16 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
   scope: 'all';
   /** How often to refresh the resolver address list in `all` scope. Set to 0 to read every time. */
   resolverRefreshMs?: number;
+  /** Blocks per `eth_getLogs` call over the registry's events; a window the provider caps is retried at half its span. */
+  logScanWindow?: bigint;
 }
 
 /**
  * How the reader sources resolvers:
  * - `allowlist`: serve a fixed set, configured by the operator.
  * - `all`: discover ALL resolvers from the metadata registry's `ResolverOperatorUpdated` events (the registry keeps
- *   no on-chain enumeration), cached for `resolverRefreshMs`.
+ *   no on-chain enumeration), scanned in windows from the metadata registry's creation block, cached for
+ *   `resolverRefreshMs`.
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
@@ -57,6 +62,7 @@ export class ResolverPoolSet {
 // TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
 export class ResolverRegistryReader {
   private resolverCache?: { resolvers: string[]; expiresAtMs: number };
+  private registryCreationBlock?: bigint;
 
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
@@ -86,16 +92,30 @@ export class ResolverRegistryReader {
       return this.resolverCache.resolvers;
     }
 
-    const logs = await deps.publicClient.getContractEvents({
-      address: metadataRegistry,
-      abi: AccountMetadataRegistryAbi,
-      eventName: 'ResolverOperatorUpdated',
-      fromBlock: 'earliest',
-      toBlock: 'latest',
-    });
-    const normalized = [...new Set(logs.map(log => log.args.resolverOperator).filter(a => !!a) as string[])].map(
-      addressKey,
-    );
+    const latest = await deps.publicClient.getBlockNumber();
+    this.registryCreationBlock ??= await findContractCreationBlock(deps.publicClient, metadataRegistry, latest);
+    const range = {
+      fromBlock: this.registryCreationBlock,
+      toBlock: latest,
+      window: deps.logScanWindow ?? DEFAULT_REGISTRY_SCAN_WINDOW,
+    };
+    const found = new Set<string>();
+    for await (const { logs } of scanWindows(range, (fromBlock, toBlock) =>
+      deps.publicClient.getContractEvents({
+        address: metadataRegistry,
+        abi: AccountMetadataRegistryAbi,
+        eventName: 'ResolverOperatorUpdated',
+        fromBlock,
+        toBlock,
+      }),
+    )) {
+      for (const log of logs) {
+        if (log.args.resolverOperator) {
+          found.add(addressKey(log.args.resolverOperator));
+        }
+      }
+    }
+    const normalized = [...found];
     this.resolverCache = {
       resolvers: normalized,
       expiresAtMs: now + Math.max(0, deps.resolverRefreshMs ?? DEFAULT_RESOLVER_REFRESH_MS),

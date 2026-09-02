@@ -101,6 +101,7 @@ export class DepositRelayer {
     const tokens = depositTokensFor(config.chainId, portalToken);
     log.info(`Watching deposit tokens ${tokens.join(', ')} (portal underlying ${portalToken})`);
 
+    const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
     let resolverReader: ResolverRegistryReader;
     if (config.resolverScope === 'allowlist') {
       resolverReader = new ResolverRegistryReader({
@@ -114,6 +115,7 @@ export class DepositRelayer {
         publicClient: config.publicClient,
         registry: config.registry,
         scope: 'all',
+        logScanWindow,
       });
     }
 
@@ -139,8 +141,6 @@ export class DepositRelayer {
       networkName: l2Net,
       logger: log.createChild('sipa-syncer'),
     });
-
-    const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
 
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
