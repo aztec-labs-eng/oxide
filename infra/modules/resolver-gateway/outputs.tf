@@ -18,6 +18,11 @@ output "function_name" {
   value       = local.function_name
 }
 
+output "prover_function_name" {
+  description = "Name the stage script gives the prover Lambda; its log group and role grant are provisioned here."
+  value       = local.prover_function_name
+}
+
 output "execution_role_arn" {
   description = "Execution role ARN. The deploy role's iam:PassRole is scoped to this."
   value       = aws_iam_role.execution.arn

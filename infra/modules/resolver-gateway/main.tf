@@ -18,6 +18,10 @@ locals {
   function_name = "oxide-${var.name}"
   function_arn  = "arn:aws:lambda:${var.region}:${var.account_id}:function:${local.function_name}"
   log_group     = "/aws/lambda/${local.function_name}"
+  # The prover is a second deploy-owned function from the same image; the substrate here (role, log group, queue) is
+  # shared, so its name is fixed here and exported for the stage script.
+  prover_function_name = "${local.function_name}-prover"
+  prover_log_group     = "/aws/lambda/${local.prover_function_name}"
 }
 
 # ---------- Execution role ----------
@@ -35,10 +39,13 @@ data "aws_iam_policy_document" "trust" {
 
 data "aws_iam_policy_document" "execution" {
   statement {
-    sid       = "Logs"
-    effect    = "Allow"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["arn:aws:logs:${var.region}:${var.account_id}:log-group:${local.log_group}:*"]
+    sid     = "Logs"
+    effect  = "Allow"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = [
+      "arn:aws:logs:${var.region}:${var.account_id}:log-group:${local.log_group}:*",
+      "arn:aws:logs:${var.region}:${var.account_id}:log-group:${local.prover_log_group}:*",
+    ]
   }
 
   # VPC-attached functions manage their own ENIs; these actions have no resource-level scoping by AWS design.
@@ -145,6 +152,13 @@ resource "aws_vpc_security_group_egress_rule" "all" {
 resource "aws_cloudwatch_log_group" "this" {
   # checkov:skip=CKV_AWS_158:Gateway logs carry no key material or user data (name hashes and SIPA addresses are public on-chain), so the default AWS-managed key is sufficient.
   name              = local.log_group
+  retention_in_days = var.log_retention_days
+  tags              = var.tags
+}
+
+resource "aws_cloudwatch_log_group" "prover" {
+  # checkov:skip=CKV_AWS_158:Prover logs carry the same public data as the gateway's.
+  name              = local.prover_log_group
   retention_in_days = var.log_retention_days
   tags              = var.tags
 }

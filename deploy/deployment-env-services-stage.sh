@@ -39,6 +39,8 @@
 #   OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
 #   OXIDE_RESOLVER_DB_URL (the shared SQL store both halves read) [OXIDE_RESOLVER_POLL_INTERVAL_MS]
+#   [OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL OXIDE_RESOLVER_REGISTRY_START_BLOCK OXIDE_RESOLVER_SWEEP_PAGE_SIZE]
+#     the interim proof cache; unset leaves it off
 #   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT
 
@@ -277,6 +279,16 @@ if [ -n "${OXIDE_RESOLVER_POLL_INTERVAL_MS:-}" ]; then
   resolver_env="${resolver_env}
 OXIDE_RESOLVER_POLL_INTERVAL_MS=${OXIDE_RESOLVER_POLL_INTERVAL_MS}"
 fi
+# Interim proof cache. Unset leaves it off: the watcher posts no jobs and every resolve proves inline.
+for optional_cache in \
+  OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL \
+  OXIDE_RESOLVER_REGISTRY_START_BLOCK \
+  OXIDE_RESOLVER_SWEEP_PAGE_SIZE; do
+  if [ -n "${!optional_cache:-}" ]; then
+    resolver_env="${resolver_env}
+${optional_cache}=${!optional_cache}"
+  fi
+done
 # Optional observability wiring: OTel export and CloudWatch log shipping (host_stage's LOG_OPTS branch).
 for optional in \
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT \

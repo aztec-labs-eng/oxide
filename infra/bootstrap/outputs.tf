@@ -138,6 +138,11 @@ output "resolver_gateway_function_name" {
   value       = module.resolver_gateway.function_name
 }
 
+output "resolver_prover_function_name" {
+  description = "Prover Lambda name the manual prover stage uses."
+  value       = module.resolver_gateway.prover_function_name
+}
+
 output "resolver_proof_job_queue_url" {
   description = "URL of the interim proof-cache job queue. Staged into the gateway, prover, and watcher as OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL; unset disables the cache."
   value       = module.resolver_gateway.proof_job_queue_url
