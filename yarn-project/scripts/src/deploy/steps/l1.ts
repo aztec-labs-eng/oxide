@@ -20,6 +20,7 @@ import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 import { readPricingConfigEnv } from './config.js';
+import { type VerifyManifest, linkedLibraries, verifyTargets } from './l1_verify.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
@@ -57,6 +58,8 @@ const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
+/** Where forge records the DeployOxide broadcast, including the libraries it linked (relative to L1_DIR). */
+const BROADCAST_RECORD_REL = 'broadcast/DeployOxide.s.sol';
 /** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
@@ -76,9 +79,6 @@ interface DeployManifest {
   fpcFunder: string;
 }
 
-/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
-type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string };
-
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
@@ -92,6 +92,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   const profile = profileFor(deploymentEnv);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+
+  if (process.argv.includes('--verify')) {
+    ensureBuilt();
+    await verifyRecorded(state, version);
+    return;
+  }
+
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
     throw new Error(
       `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
@@ -101,13 +109,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     process.argv,
     profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
   );
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
-
-  if (process.argv.includes('--verify')) {
-    ensureBuilt();
-    await verifyRecorded(state, version);
-    return;
-  }
 
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
@@ -263,6 +264,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('== Broadcast: portal ==');
     broadcastArgs(FORGE_SCRIPT, forgeEnv);
     const manifest = readManifest();
+    const libraries = readBroadcastLibraries(chainId);
 
     console.error('== Broadcast: withdrawal subsidy manager ==');
     broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
@@ -294,6 +296,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
       unprocessedDeposit: manifest.unprocessedDeposit,
+      libraries,
     });
     // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
     // from here rather than re-resolving and risking mid-deploy drift.
@@ -315,7 +318,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager });
+      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -357,6 +360,20 @@ function readManifest(): DeployManifest {
     }
   }
   return parsed as DeployManifest;
+}
+
+/** The libraries forge linked during the DeployOxide broadcast, from its run record; empty when the record is absent. */
+function readBroadcastLibraries(chainId: string): string[] {
+  const recordPath = path.join(L1_DIR, BROADCAST_RECORD_REL, chainId, 'run-latest.json');
+  if (!existsSync(recordPath)) {
+    return [];
+  }
+  try {
+    return linkedLibraries(JSON.parse(readFileSync(recordPath, 'utf8')));
+  } catch (err: unknown) {
+    console.error(`  WARNING: could not read ${recordPath}: ${(err as Error).message}`);
+    return [];
+  }
 }
 
 /** Read the withdrawal subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
@@ -415,43 +432,37 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     throw new Error('no Etherscan API key (secret oxide/<deployment-env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  verifyContracts(forgeEnv, chainId, {
-    portal,
-    pool,
-    depositSubsidyManager,
-    withdrawalSubsidyManager,
-    operationExecutor,
-    firstProverProofSubmitter,
-    fpcFunder,
-    ...verifiers,
-  });
+  const libraries = verifiers?.libraries?.length ? verifiers.libraries : readBroadcastLibraries(chainId);
+  verifyContracts(
+    forgeEnv,
+    chainId,
+    {
+      portal,
+      pool,
+      depositSubsidyManager,
+      withdrawalSubsidyManager,
+      operationExecutor,
+      firstProverProofSubmitter,
+      fpcFunder,
+      frozenNotes: verifiers?.frozenNotes,
+      frozenDeposit: verifiers?.frozenDeposit,
+      unprocessedDeposit: verifiers?.unprocessedDeposit,
+    },
+    libraries,
+  );
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
-function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: VerifyManifest): void {
+function verifyContracts(
+  forgeEnv: NodeJS.ProcessEnv,
+  chainId: string,
+  manifest: VerifyManifest,
+  libraries: readonly string[],
+): void {
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
-  const targets: Array<[keyof VerifyManifest, string]> = [
-    ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['pool', 'src/periphery/Pool.sol:Pool'],
-    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
-    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
-    ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
-    ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
-    // The deploy script picks the funder variant by chain: mainnet gets the code-fixed DAI route.
-    [
-      'fpcFunder',
-      chainId === '1'
-        ? 'src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI'
-        : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
-    ],
-    ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
-    ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
-    ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
-  ];
-  for (const [field, contract] of targets) {
-    const address = manifest[field];
-    if (!address) {
-      console.error(`  NOTE: no ${field} recorded — skipping.`);
+  for (const target of verifyTargets(chainId, manifest, libraries)) {
+    if (target.skip) {
+      console.error(`  NOTE: ${target.field} @ ${target.address} skipped: ${target.skip}`);
       continue;
     }
     try {
@@ -459,19 +470,19 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
         'forge',
         [
           'verify-contract',
-          address,
-          contract,
+          target.address,
+          target.contract,
           '--chain',
           chainId,
           '--rpc-url',
           'l1',
-          '--guess-constructor-args',
+          ...target.flags,
           '--watch',
         ],
         { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' },
       );
     } catch {
-      console.error(`  WARNING: verification of ${contract} @ ${address} did not complete.`);
+      console.error(`  WARNING: verification of ${target.contract} @ ${target.address} did not complete.`);
     }
   }
 }
