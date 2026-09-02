@@ -219,6 +219,7 @@ export class DeploymentEnvState {
     securityGroupId: string;
     subnetIds: string;
     reservedConcurrency: string;
+    provisionedConcurrency: string;
     apiIntegrationId: string;
   }> {
     const [
@@ -229,6 +230,7 @@ export class DeploymentEnvState {
       securityGroupId,
       subnetIds,
       concurrency,
+      provisionedConcurrency,
       apiIntegrationId,
     ] = await Promise.all([
       this.getRequiredShared(this.sharedParam('resolver-gateway/api-endpoint-url')),
@@ -238,6 +240,7 @@ export class DeploymentEnvState {
       this.getRequiredShared(this.sharedParam('resolver-gateway/security-group-id')),
       this.getRequiredShared(this.sharedParam('resolver-gateway/subnet-ids')),
       this.getRequiredShared(this.sharedParam('resolver-gateway/reserved-concurrency')),
+      this.getRequiredShared(this.sharedParam('resolver-gateway/provisioned-concurrency')),
       this.getRequiredShared(this.sharedParam('resolver-gateway/integration-id')),
     ]);
     return {
@@ -248,6 +251,7 @@ export class DeploymentEnvState {
       securityGroupId,
       subnetIds,
       reservedConcurrency: concurrency,
+      provisionedConcurrency,
       apiIntegrationId,
     };
   }
