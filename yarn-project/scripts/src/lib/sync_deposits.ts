@@ -70,6 +70,9 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   }
 
   // The recovery address is the recipient's public key tweaked by the message secret — both known here.
+  // The key is the local derivation, not the registry record. If the record were changed, e.g. through
+  // `AccountRegistry.updateUserPublicKey`, the address computed here would be wrong for every SIPA resolved under
+  // the new key, and their sweeps would never be found.
   const userKey = deriveUserKey(secret);
   const publicKey = new Secp256k1Point(userKey.publicKey.x, userKey.publicKey.y);
   const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));

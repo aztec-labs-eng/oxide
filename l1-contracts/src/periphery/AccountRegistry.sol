@@ -169,7 +169,12 @@ contract AccountRegistry is IAccountRegistry, EIP712, Ownable {
     emit UserUpdated(msg.sender, user);
   }
 
-  /// @notice Updates the caller's public key.
+  /// @notice Updates the caller's public key. The new key applies to later resolutions only.
+  ///
+  ///         This function does not invalidate any previous keys. A SIPA resolved under a previous key keeps the
+  ///         recovery address derived from that key, because the recovery address is part of the SIPA's address. The
+  ///         holder of the previous key can still recover funds sent to those SIPAs, but not to any SIPAs created after
+  ///         the public key update, using the new key.
   function updateUserPublicKey(K1Point calldata publicKey) external {
     User storage user = users[msg.sender];
     if (user.nameHash == bytes32(0)) revert Errors.AccountRegistry__UserNotFound();
