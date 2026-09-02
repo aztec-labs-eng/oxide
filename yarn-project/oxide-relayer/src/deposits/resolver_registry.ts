@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { AccountMetadataRegistryAbi, readAccountMetadataRegistry } from '@oxide/l1-contracts';
+import { AccountMetadataRegistryAbi, readAccountMetadataRegistry, readResolverOperator } from '@oxide/l1-contracts';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
@@ -107,13 +107,7 @@ export class ResolverRegistryReader {
     metadataRegistry: ViemAddress,
     resolver: ViemAddress,
   ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
-    const entry = await this.deps.publicClient.readContract({
-      address: metadataRegistry,
-      abi: AccountMetadataRegistryAbi,
-      functionName: 'getResolverOperator',
-      args: [resolver],
-    });
-    // An unregistered address returns a zero-initialized struct (empty url).
+    const entry = await readResolverOperator(this.deps.publicClient, metadataRegistry, resolver);
     if (entry.url.length === 0) {
       return undefined;
     }

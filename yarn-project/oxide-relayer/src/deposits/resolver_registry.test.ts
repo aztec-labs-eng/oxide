@@ -1,6 +1,9 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { AccountMetadataRegistryAbi } from '@oxide/l1-contracts';
+
 import { describe, expect, it, jest } from '@jest/globals';
+import { ContractFunctionRevertedError, encodeErrorResult } from 'viem';
 
 import { ResolverRegistryReader } from './resolver_registry.js';
 
@@ -23,23 +26,38 @@ function entry(oxidePortal: EthAddress, depositFeeStore: EthAddress): ResolverEn
   };
 }
 
-const EMPTY: ResolverEntry = {
-  url: '',
-  oxidePortal: EthAddress.ZERO.toString(),
-  depositFeeStore: EthAddress.ZERO.toString(),
-};
+const METADATA_REGISTRY = EthAddress.random().toString();
+
+/** The revert `getResolverOperator` raises for an unregistered address. */
+function resolverOperatorNotFound(address: string): ContractFunctionRevertedError {
+  return new ContractFunctionRevertedError({
+    abi: AccountMetadataRegistryAbi,
+    functionName: 'getResolverOperator',
+    data: encodeErrorResult({
+      abi: AccountMetadataRegistryAbi,
+      errorName: 'AccountMetadataRegistry__ResolverOperatorNotFound',
+      args: [address as `0x${string}`],
+    }),
+  });
+}
 
 function fakeClient(opts: FakeClientOpts) {
   return {
-    readContract: jest.fn(({ args }: { functionName: string; args?: readonly unknown[] }) => {
-      return Promise.resolve(opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY);
+    readContract: jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      if (functionName === 'accountMetadataRegistry') {
+        return Promise.resolve(METADATA_REGISTRY);
+      }
+      const address = args![0] as string;
+      const e = opts.resolvers[address.toLowerCase()];
+      if (!e) {
+        return Promise.reject(resolverOperatorNotFound(address));
+      }
+      return Promise.resolve(e);
     }),
     getContractEvents: jest.fn(() => {
       // One ResolverOperatorUpdated log per (re-)registration; duplicates are expected and deduped by the reader.
       const addresses = (opts.resolverList ?? []).map(r => r.toString());
-      return Promise.resolve(
-        [...addresses, ...addresses].map(address => ({ args: { resolverOperatorAddress: address } })),
-      );
+      return Promise.resolve([...addresses, ...addresses].map(address => ({ args: { resolverOperator: address } })));
     }),
   } as any;
 }
@@ -103,8 +121,8 @@ describe('ResolverRegistryReader', () => {
     expect(client.getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
     );
-    // The fake emits two logs for r1 (re-registration); the record is still read once.
-    expect(client.readContract).toHaveBeenCalledTimes(1);
+    // The fake emits two logs for r1 (re-registration); the entry is still read once (plus the pointer read).
+    expect(client.readContract).toHaveBeenCalledTimes(2);
   });
 
   it('all scope refreshes the resolver list after the in-memory cache expires', async () => {
