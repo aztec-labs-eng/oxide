@@ -432,7 +432,16 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     throw new Error('no Etherscan API key (secret oxide/<deployment-env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  const libraries = verifiers?.libraries?.length ? verifiers.libraries : readBroadcastLibraries(chainId);
+  const recordedLibraries = verifiers?.libraries ?? [];
+  const broadcastLibraries = recordedLibraries.length ? [] : readBroadcastLibraries(chainId);
+  const libraries = recordedLibraries.length ? recordedLibraries : broadcastLibraries;
+  console.error(
+    recordedLibraries.length
+      ? `Linked libraries: ${recordedLibraries.length} from version SSM (verifiers.libraries).`
+      : broadcastLibraries.length
+        ? `Linked libraries: ${broadcastLibraries.length} from ${path.join(L1_DIR, BROADCAST_RECORD_REL, chainId, 'run-latest.json')} (this machine's last DeployOxide broadcast on chain ${chainId}).`
+        : 'Linked libraries: none recorded in version SSM and no broadcast record on this machine; the refund verifiers are skipped.',
+  );
   verifyContracts(
     forgeEnv,
     chainId,

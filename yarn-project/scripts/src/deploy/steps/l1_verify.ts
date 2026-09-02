@@ -23,7 +23,7 @@ export interface VerifyTarget {
 
 const LIBRARY_ENTRY = /^([^:]+):([^:]+):(0x[0-9a-fA-F]{40})$/;
 
-export const REFUND_VERIFIER_SOURCES: Record<'frozenNotes' | 'frozenDeposit' | 'unprocessedDeposit', string> = {
+const REFUND_VERIFIER_SOURCES: Record<'frozenNotes' | 'frozenDeposit' | 'unprocessedDeposit', string> = {
   frozenNotes: 'src/generated/FrozenNotesRefundVerifier.sol',
   frozenDeposit: 'src/generated/FrozenDepositRefundVerifier.sol',
   unprocessedDeposit: 'src/generated/UnprocessedDepositRefundVerifier.sol',
