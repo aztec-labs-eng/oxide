@@ -1,8 +1,6 @@
-
 /**
  * Binds the enclave-signed operation to the tx that actually gets broadcast.
  */
-
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { TxProvingResult } from '@aztec/stdlib/tx';
 
