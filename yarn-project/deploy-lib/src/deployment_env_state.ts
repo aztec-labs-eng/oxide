@@ -58,6 +58,28 @@ export interface DeploymentEnvContracts {
   zkTranscriptLib?: string;
 }
 
+/**
+ * A deployment env has some contracts recorded but not the full set the current contract topology requires (most
+ * often one recorded before `shared/sipa-resolver` existed). Reporting it as "never deployed" would let the contracts
+ * step redeploy the whole stack at fresh addresses and overwrite the recorded ones, so the read fails loudly and
+ * carries what is present for the operator to keep.
+ */
+export class DeploymentEnvContractsOutdatedError extends Error {
+  constructor(
+    readonly deploymentEnv: string,
+    readonly missing: readonly string[],
+    readonly present: Readonly<Record<string, string>>,
+  ) {
+    super(
+      `deployment env '${deploymentEnv}' has contracts recorded but is missing ${missing.join(', ')}. ` +
+        'It was deployed against an older contract topology, so redeploying it would abandon its live ' +
+        'contracts rather than complete them: migrate it deliberately, or pass --force-contracts to ' +
+        '01-contracts to accept a full redeploy at fresh addresses.',
+    );
+    this.name = 'DeploymentEnvContractsOutdatedError';
+  }
+}
+
 export class DeploymentEnvState {
   readonly deploymentEnv: DeploymentEnv;
   private readonly ssm: SSMClient;
@@ -377,8 +399,21 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('registration-terms')),
       this.getOptional(this.sharedParam('name-portal')),
     ]);
-    // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
-    // contract topology and must re-run this step.
+    const required = [
+      ['name-registry', nameRegistry],
+      ['account-metadata-registry', accountMetadataRegistry],
+      ['paymaster', paymaster],
+      ['account-factory', accountFactory],
+      ['resolver-proof-verifier', resolverProofVerifier],
+      ['deposit-fee-store', depositFeeStore],
+      ['entry-point', entryPoint],
+      ['sipa-factory', sipaFactory],
+      ['sipa-resolver', sipaResolver],
+    ] as const;
+    const missing = required.flatMap(([key, value]) => (value ? [] : [this.sharedParam(key)]));
+    if (missing.length === required.length) {
+      return undefined;
+    }
     if (
       !nameRegistry ||
       !accountMetadataRegistry ||
@@ -390,7 +425,14 @@ export class DeploymentEnvState {
       !sipaFactory ||
       !sipaResolver
     ) {
-      return undefined;
+      const optional: Array<[string, string | undefined]> = [
+        ['zk-transcript-lib', zkTranscriptLib],
+        ['registration-terms', registrationController],
+      ];
+      const present = Object.fromEntries(
+        [...required, ...optional].flatMap(([key, value]) => (value ? [[this.sharedParam(key), value]] : [])),
+      );
+      throw new DeploymentEnvContractsOutdatedError(this.deploymentEnv, missing, present);
     }
     return {
       nameRegistry,
@@ -429,6 +471,8 @@ export class DeploymentEnvState {
     }
   }
 
+  /** Whether this env has a complete recorded contract set. Throws {@link DeploymentEnvContractsOutdatedError} on a
+   *  partial one rather than reporting `false`, which a caller would read as "never deployed". */
   async hasContracts(): Promise<boolean> {
     return Boolean(await this.getContracts());
   }

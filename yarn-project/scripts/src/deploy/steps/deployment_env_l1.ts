@@ -2,7 +2,12 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import {
+  CANONICAL_ENTRY_POINT_V08,
+  type DeploymentEnvContracts,
+  DeploymentEnvContractsOutdatedError,
+  DeploymentEnvState,
+} from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
   DepositFeeStoreAbi,
@@ -19,8 +24,17 @@ import {
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, createPublicClient, createWalletClient, encodeAbiParameters, http } from 'viem';
+import {
+  type Address,
+  type Hex,
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  getAddress,
+  http,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
@@ -42,21 +56,26 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
  *
- * Idempotent: a no-op once all six addresses are recorded, unless --force.
+ * Idempotent: a no-op once the full address set is recorded. Redeploying over a recorded set is destructive, so it
+ * takes `--force-contracts` (not the plain `--force` the service steps use) plus a typed confirmation.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
-  const force = opts?.force ?? process.argv.includes('--force');
+  const force = opts?.force ?? process.argv.includes('--force-contracts');
   const verify = process.argv.includes('--verify');
   const profile = profileFor(deploymentEnv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
-  if (!force && (await state.hasContracts())) {
-    console.log('Env contracts already deployed (use --force to redeploy):', await state.getContracts());
+  const recorded = await readRecordedContracts(state, force);
+  if (recorded.present && !force) {
+    console.log('Env contracts already deployed (use --force-contracts to redeploy):', recorded.contracts);
     if (verify) {
       await verifyDeploymentEnvContracts(state, profile);
     }
     return;
+  }
+  if (recorded.present) {
+    await confirmContractRedeploy(deploymentEnv, recorded.contracts ?? recorded.partial ?? {});
   }
 
   const [chainId, l1RpcUrl, deployerKey, domainOwnerKey] = await Promise.all([
@@ -114,6 +133,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   const feeToken = (await state.token()) as Address;
   const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
   const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
+  const beneficiary = resolveRegistrationBeneficiary(process.argv, domainOwner, registrationMin, registrationFee);
+  if (beneficiary === domainOwner) {
+    console.error(
+      'WARNING: no --registration-beneficiary, so beneficiary id 0 is the domain-owner signing key. A registration ' +
+        'presenting signed terms can still route a fee there, whatever the fee flags say. Seed a real funder before ' +
+        'this deployment env takes paid registrations.',
+    );
+  }
   const registrationController = await deployRegistrationController(
     wallet,
     publicClient,
@@ -124,7 +151,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     feeToken,
     registrationMin,
     registrationFee,
-    domainOwner,
+    beneficiary,
   );
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
   await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
@@ -182,6 +209,93 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (verify) {
     await verifyDeploymentEnvContracts(state, profile);
+  }
+}
+
+/**
+ * The address registration fees route to, seeded as the controller's beneficiary id 0. The wallet commits
+ * `beneficiaryId` 0 inside the SIPA record, and `addBeneficiary` only appends, so id 0 cannot move afterwards. Pass the
+ * FPC funder. Required once either fee flag is set. A fee can also arrive through signed terms, invisible to these
+ * flags, so the zero-fee fallback is a convenience for unpriced environments and the caller warns when it takes it.
+ */
+export function resolveRegistrationBeneficiary(
+  args: readonly string[],
+  domainOwner: Address,
+  registrationMin: bigint,
+  registrationFee: bigint,
+): Address {
+  const flag = parseStringFlag(args, 'registration-beneficiary');
+  if (!flag) {
+    if (registrationMin > 0n || registrationFee > 0n) {
+      throw new Error(
+        '--registration-beneficiary is required once --registration-min or --registration-fee is set: name the FPC ' +
+          'funder registration fees should reach, since the wallet commits beneficiary id 0.',
+      );
+    }
+    return domainOwner;
+  }
+  let beneficiary: Address;
+  try {
+    beneficiary = getAddress(flag);
+  } catch {
+    throw new Error(`--registration-beneficiary '${flag}' is not a valid address.`);
+  }
+  if (beneficiary === ZERO_ADDRESS) {
+    throw new Error('--registration-beneficiary must not be the zero address.');
+  }
+  return beneficiary;
+}
+
+/**
+ * What this env already has recorded. An outdated set (recorded against an older contract topology) counts as
+ * present only once the operator has asked for a redeploy; without `--force-contracts` the read's own error is the
+ * right answer, since it names the missing params and the migration they imply.
+ */
+async function readRecordedContracts(
+  state: DeploymentEnvState,
+  force: boolean,
+): Promise<{ present: boolean; contracts?: DeploymentEnvContracts; partial?: Readonly<Record<string, string>> }> {
+  try {
+    const contracts = await state.getContracts();
+    return { present: Boolean(contracts), contracts };
+  } catch (err) {
+    if (force && err instanceof DeploymentEnvContractsOutdatedError) {
+      return { present: true, partial: err.present };
+    }
+    throw err;
+  }
+}
+
+/**
+ * Redeploying over a recorded set is a replacement: the deploys are plain nonce-CREATE, so the stack lands at fresh
+ * addresses and `writeContracts` overwrites what the env is published as. Every funded-but-unswept SIPA, name record
+ * and ERC-4337 account address stays bound to the old contracts. The recorded set is printed first, so the operator
+ * keeps it, and the operator types the env name back before the broadcast (`--yes` stands in off a TTY).
+ */
+async function confirmContractRedeploy(deploymentEnv: string, recorded: object): Promise<void> {
+  console.error(
+    `\n!! '${deploymentEnv}' already has deployment-env contracts recorded. A redeploy lands a fresh SIPAFactory, ` +
+      'NameRegistry, AccountMetadataRegistry, Resolver, RegistrationController and OxideAccountFactory at new ' +
+      'addresses and overwrites ' +
+      'the recorded ones, abandoning every existing SIPA deposit address, name record and 4337 account address.',
+  );
+  console.error(`Recorded set (keep it for a rollback): ${JSON.stringify(recorded)}`);
+  if (!process.stdin.isTTY) {
+    if (!process.argv.includes('--yes')) {
+      throw new Error(
+        `refusing to redeploy '${deploymentEnv}' contracts non-interactively — re-run on a TTY, or add --yes.`,
+      );
+    }
+    return;
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const reply = await rl.question(`Redeploy '${deploymentEnv}' contracts? Type '${deploymentEnv}' to proceed: `);
+    if (reply !== deploymentEnv) {
+      throw new Error(`aborted (got '${reply}').`);
+    }
+  } finally {
+    rl.close();
   }
 }
 

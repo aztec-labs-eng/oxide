@@ -18,11 +18,16 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * Owns the deployment env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder pool),
  * the off-chain service hosting, and the `shared` block publish. The per-release stack is `cli.ts`'s job.
  *
- *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
+ *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>]
+ *                                [--force] [--force-contracts [--yes]]
  *
  * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish, 06-l1-observer. The deployment
  * env profile (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly
  * naming a skipped step errors. The observer reads the published shared block, so it runs last.
+ *
+ * `--force` restages 04-services under a fresh image tag (ECR tags are immutable), which is routine.
+ * `--force-contracts` redeploys 01-contracts, which replaces a live environment's whole contract stack; it is
+ * deliberately a separate flag and prompts for the env name (`--yes` confirms off a TTY).
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
  * `seed-secrets.sh`. The resolver watcher is NOT started here — it is staged disabled and boots at the
@@ -57,16 +62,21 @@ function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
 }
 
+interface ForceFlags {
+  services: boolean;
+  contracts: boolean;
+}
+
 async function runStep(
   step: DeploymentEnvStep,
   deploymentEnv: DeploymentEnv,
-  force: boolean,
+  force: ForceFlags,
   state: DeploymentEnvState,
 ): Promise<void> {
-  const opts = { deploymentEnv, force };
+  const opts = { deploymentEnv, force: force.services };
   switch (step) {
     case '01-contracts':
-      await envL1Step(opts);
+      await envL1Step({ deploymentEnv, force: force.contracts });
       break;
     case '02-ens':
       await ensStep(opts);
@@ -76,7 +86,7 @@ async function runStep(
       break;
     case '04-services':
       // No resolver block: the resolver watcher is staged disabled until a version cutover starts it.
-      await stageServices(state, { force });
+      await stageServices(state, { force: force.services });
       break;
     case '05-publish':
       await envPublishStep(opts);
@@ -123,7 +133,7 @@ function selectSteps(args: readonly string[], profile: DeploymentEnvProfile): De
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const deploymentEnv = parseDeploymentEnvFlag(argv);
-  const force = argv.includes('--force');
+  const force: ForceFlags = { services: argv.includes('--force'), contracts: argv.includes('--force-contracts') };
   const steps = selectSteps(argv, profileFor(deploymentEnv));
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   await accountGuard(deploymentEnv);
