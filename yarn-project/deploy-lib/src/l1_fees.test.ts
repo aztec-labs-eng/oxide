@@ -27,6 +27,11 @@ describe('l1 priority fee floor', () => {
     expect(() => l1PriorityFeeWei()).toThrow(/decimal gwei/);
   });
 
+  it('rejects a zero override', () => {
+    process.env.OXIDE_L1_PRIORITY_FEE_GWEI = '0';
+    expect(() => l1PriorityFeeWei()).toThrow('OXIDE_L1_PRIORITY_FEE_GWEI must be greater than zero');
+  });
+
   it('pins the chain default priority fee', () => {
     delete process.env.OXIDE_L1_PRIORITY_FEE_GWEI;
     expect(withL1PriorityFee(mainnet).fees?.defaultPriorityFee).toBe(1_000_000_000n);

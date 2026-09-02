@@ -12,7 +12,11 @@ export function l1PriorityFeeWei(): bigint {
   if (raw !== undefined && raw !== '' && !/^\d+(\.\d+)?$/.test(raw)) {
     throw new Error(`OXIDE_L1_PRIORITY_FEE_GWEI must be a decimal gwei amount, got ${JSON.stringify(raw)}`);
   }
-  return parseGwei(raw || DEFAULT_PRIORITY_FEE_GWEI);
+  const wei = parseGwei(raw || DEFAULT_PRIORITY_FEE_GWEI);
+  if (wei === 0n) {
+    throw new Error('OXIDE_L1_PRIORITY_FEE_GWEI must be greater than zero');
+  }
+  return wei;
 }
 
 /** The chain with `fees.defaultPriorityFee` pinned to the floor, so viem stops asking the RPC for a tip. */
