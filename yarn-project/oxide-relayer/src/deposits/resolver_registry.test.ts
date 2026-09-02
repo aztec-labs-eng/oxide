@@ -1,9 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { AccountMetadataRegistryAbi } from '@oxide/l1-contracts';
-
 import { describe, expect, it, jest } from '@jest/globals';
-import { ContractFunctionRevertedError, encodeErrorResult } from 'viem';
 
 import { ResolverRegistryReader } from './resolver_registry.js';
 
@@ -28,18 +25,11 @@ function entry(oxidePortal: EthAddress, depositFeeStore: EthAddress): ResolverEn
 
 const METADATA_REGISTRY = EthAddress.random().toString();
 
-/** The revert `getResolverOperator` raises for an unregistered address. */
-function resolverOperatorNotFound(address: string): ContractFunctionRevertedError {
-  return new ContractFunctionRevertedError({
-    abi: AccountMetadataRegistryAbi,
-    functionName: 'getResolverOperator',
-    data: encodeErrorResult({
-      abi: AccountMetadataRegistryAbi,
-      errorName: 'AccountMetadataRegistry__ResolverOperatorNotFound',
-      args: [address as `0x${string}`],
-    }),
-  });
-}
+const EMPTY: ResolverEntry = {
+  url: '',
+  oxidePortal: EthAddress.ZERO.toString(),
+  depositFeeStore: EthAddress.ZERO.toString(),
+};
 
 function fakeClient(opts: FakeClientOpts) {
   return {
@@ -47,12 +37,9 @@ function fakeClient(opts: FakeClientOpts) {
       if (functionName === 'accountMetadataRegistry') {
         return Promise.resolve(METADATA_REGISTRY);
       }
-      const address = args![0] as string;
-      const e = opts.resolvers[address.toLowerCase()];
-      if (!e) {
-        return Promise.reject(resolverOperatorNotFound(address));
-      }
-      return Promise.resolve(e);
+      // `resolverOperators` mapping getter: the struct as a tuple.
+      const e = opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY;
+      return Promise.resolve([{ x: 0n, y: 0n }, `0x${'00'.repeat(32)}`, e.url, e.oxidePortal, e.depositFeeStore]);
     }),
     getContractEvents: jest.fn(() => {
       // One ResolverOperatorUpdated log per (re-)registration; duplicates are expected and deduped by the reader.
