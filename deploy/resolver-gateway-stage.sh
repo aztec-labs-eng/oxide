@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
 #
-# Stages the elastic resolver gateway: builds/pushes the resolver-service image and creates-or-updates
-# the Lambda function that serves the ENS CCIP gateway from it. The function lives here rather than in
-# Terraform because it needs an image that does not exist at bootstrap time; Terraform provisions
-# substrate only (see infra/modules/resolver-gateway). The image is the same one the EC2 watcher runs
-# (OXIDE_RESOLVER_MODE=gateway selects the half), so the gateway and watcher can never skew.
+# Stages the elastic resolver gateway: builds/pushes the resolver-service image, creates-or-updates the Lambda
+# function, then publishes a version and cuts the `live` alias over to it. The function lives here rather than in
+# Terraform because it needs an image that does not exist at bootstrap time; Terraform provisions substrate only
+# (see infra/modules/resolver-gateway). The image is the same one the EC2 watcher runs (OXIDE_RESOLVER_MODE=gateway
+# selects the half), so the gateway and watcher can never skew.
 #
-# Idempotent: a re-run on an unchanged commit skips the build and push, and `update-function-code` on
-# the same immutable tag re-resolves the digest.
+# Idempotent: a re-run on an unchanged commit skips the build and push, `update-function-code` on the same
+# immutable tag re-resolves the digest, and every step below is a no-op or a safe retry when its outcome already
+# holds — a rerun after any failure resumes at the incomplete step.
 #
-# All inputs arrive via env (the TS step resolves them from SSM + Secrets Manager); diagnostics go to
-# stderr. Inputs:
+# Deploy lock: every run serializes on an S3 conditional put (`If-None-Match: *`) of a lock object under
+# `resolver-gateway/deploy-lock` in DEPLOY_LOCK_BUCKET (the deployment-env manifest bucket — already
+# deploy-role-writable, so this design needs no new S3 substrate). There is NO automatic steal: a stale lock from a
+# crashed run must be removed by hand, only after confirming the run is actually dead. Break-glass:
+#   aws s3api delete-object --bucket <DEPLOY_LOCK_BUCKET> --key resolver-gateway/deploy-lock
+#
+# Manual rollback: move the alias back.
+#   aws lambda update-alias --function-name <fn> --name live --function-version <old-version> \
+#     --revision-id "$(aws lambda get-alias --function-name <fn> --name live --query RevisionId --output text)"
+#
+# All inputs arrive via env (the TS step resolves them from SSM + Secrets Manager); diagnostics go to stderr.
+# Inputs:
 #   DEPLOYMENT_ENV_NAME                     env name (default dev)
 #   RESOLVER_SERVICE_URI         ECR repo URI for the resolver-service image
 #   FUNCTION_NAME                Lambda function to create/update
@@ -20,7 +31,10 @@
 #   SUBNET_IDS SECURITY_GROUP_ID comma-separated subnets + the fleet SG (VPC config)
 #   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
 #                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
+#   API_INTEGRATION_ID           the AWS_PROXY integration id. Read with apigatewayv2 get-integration to tell
+#                                whether the integration already targets the alias (gates the legacy-permission add/remove)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
+#   DEPLOY_LOCK_BUCKET           bucket holding the deploy lock object (the deployment-env manifest bucket)
 #   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
 #                                waits on the account-concurrency quota increase (new accounts start at 10, which
 #                                admits no reservation at all). Set the cap by hand when the increase lands:
@@ -56,7 +70,8 @@ export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
-  API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
+  API_ENDPOINT API_EXECUTION_ARN API_INTEGRATION_ID RESERVED_CONCURRENCY \
+  DEPLOY_LOCK_BUCKET SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
@@ -65,7 +80,73 @@ for t in aws docker jq git curl; do
   command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
 done
 
-# ---------- Build + push ----------
+ALIAS_NAME="live"
+LOCK_KEY="resolver-gateway/deploy-lock"
+# execute_arn shape: arn:aws:execute-api:<region>:<account>:<api-id>. The api-id is the last colon-delimited field.
+API_ID="${API_EXECUTION_ARN##*:}"
+
+# ---------- Deploy lock: no automatic steal ----------
+
+RUN_ID="${DEPLOYMENT_ENV_NAME}-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}"
+LOCK_HELD=false
+
+oxide::acquire_lock() {
+  local body body_file
+  body="$(jq -n --arg run_id "$RUN_ID" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{run_id: $run_id, acquired_at: $ts}')"
+  # aws-cli v2 validates --body as a real file path and rejects a /dev/fd/N process substitution, so the body
+  # must be a real temp file.
+  body_file="$(mktemp)"
+  printf '%s' "$body" >"$body_file"
+  if aws s3api put-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" \
+    --body "$body_file" --if-none-match '*' >/dev/null 2>/tmp/oxide-lock-put.err; then
+    rm -f "$body_file"
+    LOCK_HELD=true
+    oxide::log "== Acquired deploy lock (run ${RUN_ID}) =="
+    return 0
+  fi
+  rm -f "$body_file"
+  # Only a conditional-put conflict (If-None-Match: * against an existing object) means another run holds the
+  # lock. Any other put failure (credentials, network, missing bucket) is a distinct fault, not a held lock.
+  local put_err
+  put_err="$(cat /tmp/oxide-lock-put.err 2>/dev/null || true)"
+  if ! printf '%s' "$put_err" | grep -qE 'PreconditionFailed|ConditionalRequestConflict'; then
+    oxide::log "  put-object: ${put_err}"
+    oxide::die "resolver-gateway-stage: could not acquire the deploy lock — put-object failed for a reason other than a held lock (see the error above)."
+  fi
+  local holder="(could not read the current lock — see the put-object error below)"
+  if aws s3api get-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" /tmp/oxide-lock-current.json >/dev/null 2>&1; then
+    holder="$(cat /tmp/oxide-lock-current.json)"
+  fi
+  oxide::log "  put-object: ${put_err}"
+  oxide::die "another resolver-gateway-stage run holds the deploy lock: ${holder}. There is NO automatic steal — if that run is confirmed dead, remove the lock by hand: aws s3api delete-object --bucket ${DEPLOY_LOCK_BUCKET} --key ${LOCK_KEY}"
+}
+
+# Release deletes the object only after re-reading it and matching this run's id — never a blind delete, so a
+# concurrent legitimate owner (should be impossible under the lock, but this is the failsafe) is never clobbered.
+oxide::release_lock() {
+  [ "$LOCK_HELD" = true ] || return 0
+  local current
+  if ! current="$(aws s3api get-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" /tmp/oxide-lock-release.json 2>&1)"; then
+    oxide::log "  deploy lock already gone; nothing to release."
+    LOCK_HELD=false
+    return 0
+  fi
+  local holder_run_id
+  holder_run_id="$(jq -r '.run_id' /tmp/oxide-lock-release.json 2>/dev/null || true)"
+  if [ "$holder_run_id" = "$RUN_ID" ]; then
+    aws s3api delete-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" >/dev/null
+    oxide::log "== Released deploy lock (run ${RUN_ID}) =="
+  else
+    oxide::log "  WARNING: deploy lock is held by a different run (${holder_run_id:-unknown}); not releasing it."
+  fi
+  LOCK_HELD=false
+}
+trap oxide::release_lock EXIT
+
+oxide::acquire_lock
+
+# ---------- Build + push (outside the lock's mutation span, but the lock is already held: only the build/push
+#             themselves touch nothing mutable). ----------
 
 # Tag by deployment env + commit. Same inputs ⇒ same tag ⇒ reuse. FORCE pushes under a fresh tag rather than
 # failing on the immutable-tag overwrite.
@@ -117,7 +198,7 @@ lambda_env="$(jq -n \
 
 vpc_config="SubnetIds=${SUBNET_IDS},SecurityGroupIds=${SECURITY_GROUP_ID}"
 
-# ---------- Create or update ----------
+# ---------- Create or update $LATEST (locked: every $LATEST mutation runs under the deploy lock) ----------
 
 if aws lambda get-function --function-name "$FUNCTION_NAME" >/dev/null 2>&1; then
   # get-function succeeds for a function still in Pending (a half-finished earlier run), and Lambda refuses to modify
@@ -164,33 +245,142 @@ else
     --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
 fi
 
-# Let the API invoke the function. Already-present is the normal case on a re-run — but Lambda rejects a duplicate
-# statement id whatever the rest of the statement says, so a statement left over from a replaced API (whose id matches
-# but whose source ARN does not) has to be replaced rather than accepted, or every invoke 403s.
-oxide::log "== Allow the HTTP API to invoke ${FUNCTION_NAME} =="
+# ---------- Settle $LATEST ----------
+
+aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+
+# ---------- Resolve or publish the version ----------
+#
+# Reuse an already-published version whose configuration matches $LATEST on EVERY field the stage manages, so a
+# rerun (including one resuming after a failure below) never publishes a redundant version.
+
+latest_config="$(aws lambda get-function-configuration --function-name "$FUNCTION_NAME")"
+
+# Canonical fingerprint: CodeSha256, environment variables, memory, timeout, role, KMS key, and VPC config with
+# subnet/security-group ids compared as sorted sets — jq -S over a normalized object makes field order and array
+# order both irrelevant to the comparison.
+oxide::fingerprint() {
+  jq -S '{
+    codeSha256: .CodeSha256,
+    env: (.Environment.Variables // {}),
+    memory: .MemorySize,
+    timeout: .Timeout,
+    role: .Role,
+    kms: (.KMSKeyArn // ""),
+    subnets: (.VpcConfig.SubnetIds // [] | sort),
+    securityGroups: (.VpcConfig.SecurityGroupIds // [] | sort)
+  }'
+}
+
+latest_fingerprint="$(printf '%s' "$latest_config" | oxide::fingerprint)"
+
+VERSION=""
+existing_versions="$(aws lambda list-versions-by-function --function-name "$FUNCTION_NAME" \
+  --query 'Versions[?Version!=`$LATEST`]' --output json)"
+version_count="$(printf '%s' "$existing_versions" | jq 'length')"
+for i in $(seq 0 $((version_count - 1))); do
+  candidate="$(printf '%s' "$existing_versions" | jq ".[$i]")"
+  candidate_fingerprint="$(printf '%s' "$candidate" | oxide::fingerprint)"
+  if [ "$candidate_fingerprint" = "$latest_fingerprint" ]; then
+    VERSION="$(printf '%s' "$candidate" | jq -r '.Version')"
+    oxide::log "== Reusing published version ${VERSION} (matches \$LATEST's fingerprint) =="
+    break
+  fi
+done
+if [ -z "$VERSION" ]; then
+  VERSION="$(aws lambda publish-version --function-name "$FUNCTION_NAME" --query Version --output text)"
+  oxide::log "== Published new version ${VERSION} =="
+fi
+
+# ---------- Cutover ----------
+
+previous_version=""
+previous_revision_id=""
+if alias_json="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" 2>/dev/null)"; then
+  previous_version="$(printf '%s' "$alias_json" | jq -r '.FunctionVersion')"
+  previous_revision_id="$(printf '%s' "$alias_json" | jq -r '.RevisionId')"
+fi
+
+if [ "$previous_version" = "$VERSION" ]; then
+  oxide::log "== ${ALIAS_NAME} already points at version ${VERSION}; cutover already done =="
+elif [ -z "$previous_version" ]; then
+  oxide::log "== Creating alias ${ALIAS_NAME} -> version ${VERSION} (first run) =="
+  aws lambda create-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" --function-version "$VERSION" >/dev/null
+else
+  oxide::log "== Cutting ${ALIAS_NAME} over: ${previous_version} -> ${VERSION} =="
+  if ! aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
+    --function-version "$VERSION" --revision-id "$previous_revision_id" >/dev/null 2>/tmp/oxide-cutover.err; then
+    # Should be impossible under the lock. Exit without touching the alias further.
+    oxide::log "  cutover CAS conflict: $(cat /tmp/oxide-cutover.err)"
+    oxide::die "alias ${ALIAS_NAME} revision changed underneath this locked run (stolen lock?) — investigate before rerunning."
+  fi
+fi
+
+# ---------- Alias-qualified permission ----------
+#
+# Whether the legacy unqualified statement is still needed depends on what the API integration currently targets —
+# read once and reused for both the add here and the cleanup removal below.
+integration_uri="$(aws apigatewayv2 get-integration --api-id "$API_ID" --integration-id "$API_INTEGRATION_ID" \
+  --query IntegrationUri --output text)"
+case "$integration_uri" in
+*":${ALIAS_NAME}") integration_targets_alias=true ;;
+*) integration_targets_alias=false ;;
+esac
+
+oxide::log "== Allow the HTTP API to invoke ${FUNCTION_NAME}:${ALIAS_NAME} =="
 grant_invoke() {
+  local statement_id="$1" qualifier="$2"
+  # botocore rejects an empty --qualifier (min length 1), so pass it only for the alias-qualified statement and
+  # omit it entirely for the unqualified (legacy) grant.
+  local qualifier_args=()
+  [ -n "$qualifier" ] && qualifier_args=(--qualifier "$qualifier")
   aws lambda add-permission \
     --function-name "$FUNCTION_NAME" \
-    --statement-id apigateway-invoke \
+    ${qualifier_args[@]+"${qualifier_args[@]}"} \
+    --statement-id "$statement_id" \
     --action lambda:InvokeFunction \
     --principal apigateway.amazonaws.com \
     --source-arn "${API_EXECUTION_ARN}/*/*" >/dev/null 2>&1
 }
-if ! grant_invoke; then
-  policy="$(aws lambda get-policy --function-name "$FUNCTION_NAME" --query 'Policy' --output text 2>/dev/null || true)"
+if ! grant_invoke "apigateway-invoke-live" "$ALIAS_NAME"; then
+  policy="$(aws lambda get-policy --function-name "$FUNCTION_NAME" --qualifier "$ALIAS_NAME" --query 'Policy' --output text 2>/dev/null || true)"
   if printf '%s' "$policy" | grep -qF "${API_EXECUTION_ARN}/"; then
-    oxide::log "  invoke permission already present."
+    oxide::log "  alias-qualified invoke permission already present."
   else
-    oxide::log "  existing apigateway-invoke statement does not reference ${API_EXECUTION_ARN}; replacing it."
-    aws lambda remove-permission --function-name "$FUNCTION_NAME" --statement-id apigateway-invoke >/dev/null
-    grant_invoke || oxide::die "could not grant the HTTP API invoke permission on ${FUNCTION_NAME}."
+    oxide::log "  existing apigateway-invoke-live statement does not reference ${API_EXECUTION_ARN}; replacing it."
+    aws lambda remove-permission --function-name "$FUNCTION_NAME" --qualifier "$ALIAS_NAME" --statement-id apigateway-invoke-live >/dev/null
+    grant_invoke "apigateway-invoke-live" "$ALIAS_NAME" || oxide::die "could not grant the HTTP API invoke permission on ${FUNCTION_NAME}:${ALIAS_NAME}."
   fi
 fi
 
-# ---------- Smoke ----------
+# The legacy unqualified statement is only still needed while the integration itself targets the unqualified
+# function (rollout phase 1); once it targets the alias, this is a no-op step and cleanup removes the statement.
+if [ "$integration_targets_alias" = false ]; then
+  grant_invoke "apigateway-invoke" "" || true
+fi
+
+# ---------- Smoke, with automatic rollback on failure ----------
 
 oxide::log "== Smoke ${API_ENDPOINT%/}/health =="
-oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null \
-  || oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health."
+if ! oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null; then
+  oxide::log "  smoke failed against version ${VERSION}."
+  if [ -n "$previous_version" ] && [ "$previous_version" != "$VERSION" ]; then
+    oxide::log "  rolling ${ALIAS_NAME} back to ${previous_version}."
+    current_rev="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" --query RevisionId --output text)"
+    aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
+      --function-version "$previous_version" --revision-id "$current_rev" >/dev/null
+  fi
+  oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health on version ${VERSION}; rolled back."
+fi
+oxide::log "  smoke passed on version ${VERSION}."
 
-oxide::log "Done. function=${FUNCTION_NAME} tag=${TAG} concurrency=${RESERVED_CONCURRENCY}"
+# ---------- Clean up ----------
+
+if [ "$integration_targets_alias" = true ]; then
+  oxide::log "== Integration already targets ${ALIAS_NAME}; removing the legacy unqualified permission (if present) =="
+  aws lambda remove-permission --function-name "$FUNCTION_NAME" --statement-id apigateway-invoke >/dev/null 2>&1 || true
+fi
+
+oxide::release_lock
+
+oxide::log "Done. function=${FUNCTION_NAME} version=${VERSION} tag=${TAG} reserved=${RESERVED_CONCURRENCY}"

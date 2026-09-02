@@ -18,6 +18,10 @@ locals {
   function_name = "oxide-${var.name}"
   function_arn  = "arn:aws:lambda:${var.region}:${var.account_id}:function:${local.function_name}"
   log_group     = "/aws/lambda/${local.function_name}"
+  # Alias ARN the stage script cuts over: constructed like the function ARN, not read from the resource, because the
+  # alias is deploy-owned (Terraform never creates it) and must exist before an apply that targets it (see the
+  # aws_lambda_alias data source below).
+  alias_arn = "${local.function_arn}:live"
 }
 
 # ---------- Execution role ----------
@@ -239,12 +243,30 @@ resource "aws_apigatewayv2_api" "this" {
   tags = var.tags
 }
 
-# The function ARN is constructed rather than referenced: API Gateway does not validate that the target exists, which
-# is what lets the substrate exist before the first image is ever built.
+# Looked up (not constructed) only when use_alias is true, and only to gate the apply on the alias actually
+# existing: the deploy stage creates `live` in phase 1 (use_alias still false), so a phase-2 apply run before that
+# stage has ever succeeded fails here in plan/apply, rather than routing traffic at a target that 403s.
+data "aws_lambda_alias" "live" {
+  count         = var.use_alias ? 1 : 0
+  function_name = local.function_name
+  name          = "live"
+
+  lifecycle {
+    postcondition {
+      condition     = self.function_version != ""
+      error_message = "resolver gateway alias 'live' does not exist yet — run the deploy stage (phase 1) before applying with use_alias = true."
+    }
+  }
+}
+
+# The function/alias ARN is constructed rather than referenced: API Gateway does not validate that the target
+# exists, which is what lets the substrate exist before the first image is ever built. Terraform NEVER creates or
+# manages the Lambda invoke permission in either mode — today's unqualified statement and the alias-qualified one
+# are both stage-owned.
 resource "aws_apigatewayv2_integration" "this" {
   api_id                 = aws_apigatewayv2_api.this.id
   integration_type       = "AWS_PROXY"
-  integration_uri        = local.function_arn
+  integration_uri        = var.use_alias ? local.alias_arn : local.function_arn
   payload_format_version = "2.0"
   timeout_milliseconds   = var.integration_timeout_ms
 }

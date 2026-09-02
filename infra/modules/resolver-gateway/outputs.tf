@@ -13,6 +13,11 @@ output "api_execution_arn" {
   value       = aws_apigatewayv2_api.this.execution_arn
 }
 
+output "integration_id" {
+  description = "The AWS_PROXY integration's id. The deploy stage reads the integration's current target with `apigatewayv2 get-integration` to decide whether the legacy unqualified invoke permission is safe to remove (rollout item 3)."
+  value       = aws_apigatewayv2_integration.this.id
+}
+
 output "function_name" {
   description = "Name the deploy stage script creates/updates the function under."
   value       = local.function_name
