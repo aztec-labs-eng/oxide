@@ -7,10 +7,7 @@ export class PermanentError extends Error {}
 /**
  * The proved tx does not match the operation the enclave signed. The wallet re-executes the private
  * calls at send time against freshly synced state, so a note or deposit that arrives for the sender
- * after the simulation can change which notes the tx spends. The published DA would then describe a
- * different tx, and every consumer that re-checks it against the creating tx's effects rejects the
- * created notes forever. Deliberately *not* a {@link PermanentError} — the operation is rebuilt from
- * the new state on a retry.
+ * after the simulation can change which notes the tx spends.
  */
 export class TokenOperationDrifted extends Error {
   constructor(

@@ -315,9 +315,6 @@ export async function submit(
     }),
   );
 
-  // The send below syncs and re-executes the private calls, so it can spend a different set of notes
-  // than the enclave signed. Check the proved tx against the signed effects and fail closed on drift:
-  // broadcasting a tx the published DA does not describe strands the created notes permanently.
   const signedEffects = describeAccountingEffects(collected);
   const guardedWallet = withProvenTxGuard(wallet, provenTx => {
     const provedEffects = describeAccountingEffects(

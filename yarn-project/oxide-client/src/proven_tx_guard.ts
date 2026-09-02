@@ -1,18 +1,13 @@
+
+/**
+ * Binds the enclave-signed operation to the tx that actually gets broadcast.
+ */
+
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { TxProvingResult } from '@aztec/stdlib/tx';
 
 import { PermanentError } from './errors.js';
 import type { CollectedAccountingEffects } from './token_operations_collector.js';
-
-/**
- * Binds the enclave-signed operation to the tx that actually gets broadcast.
- *
- * `submit` signs one simulation and then sends a separate tx: the wallet syncs and re-executes the
- * private calls before proving, so the real tx can spend a different set of notes. The published DA
- * still carries the first pass's required nullifiers, TEE notes and per-note signatures, which makes
- * the created notes unspendable forever. `BaseWallet.sendTx` proves the tx before it hands it to the
- * node, so this module checks the proved tx at that seam and fails closed on any mismatch.
- */
 
 /** Describes the accounting effects as deterministic text, for comparison and for error messages. */
 export function describeAccountingEffects(effects: CollectedAccountingEffects): string {
@@ -67,12 +62,6 @@ function wrapPxe(pxe: object, inspect: (provenTx: TxProvingResult) => void): obj
 
 /**
  * Returns a wallet that runs `inspect` on every tx it proves, before it broadcasts.
- *
- * Throwing from `inspect` aborts the send: `BaseWallet.sendTx` proves, then converts and broadcasts,
- * so nothing reaches the node. The proof is immutable once made, which is why this check has no race
- * — it reads the exact artifact that goes out, not a re-simulation that stands in for it.
- *
- * Throws if the wallet keeps no `pxe`, rather than sending an unchecked tx.
  */
 export function withProvenTxGuard(wallet: Wallet, inspect: (provenTx: TxProvingResult) => void): Wallet {
   const pxe = (wallet as unknown as { pxe?: object }).pxe;

@@ -84,7 +84,6 @@ With that setup, we check on spend that the note A, being spent, was created fol
 
 Upon receiving notes, users need to check that they were created following the rules (`requiredNullifiers`, etc.), to be sure that they will be able to contact later an enclave to spend them. The note sync code performs the same checks the enclave performs on spend.
 
-That check gives the sender an obligation too: the validity conditions the enclave signs describe one specific tx, so the tx that gets broadcast must be the tx the enclave signed. The client signs a simulation and then sends a separate tx, and the wallet re-syncs and re-executes the private calls before proving. A note or deposit that arrives for the sender in between can therefore change which notes the tx spends, because spend selection takes the fewest largest notes that cover the amount. The published validity conditions would then describe a different tx, and the recipient's sync, the enclave on the next spend, and the frozen-notes refund all reject the created notes — the funds are lost with no recovery path. So the client checks the proved tx against the signed conditions and refuses to broadcast on any mismatch, which turns that loss into a retryable error. The check runs on the proved tx rather than on a second simulation, because only the proved tx is the artifact that actually goes out.
 
 ### The big caveat
 
