@@ -214,6 +214,8 @@ async function writeRelayerDeploymentEnvManifest(
               enclaveUrl: '',
               l2SipaBroadcaster: args.sipaBroadcaster,
               operationExecutor: args.operationExecutor,
+              // The manifest parser requires the field; these modes never call the executor.
+              plainWithdrawalExecutor: '0x0000000000000000000000000000000000000002',
               fpcFunder: EthAddress.ZERO.toString(),
             },
             history: [],
