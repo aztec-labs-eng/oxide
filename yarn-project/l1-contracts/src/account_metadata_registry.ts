@@ -52,7 +52,7 @@ export function encodeUpdateUserResolverOperator(user: Address, resolverOperator
   });
 }
 
-/** The user's record; `publicKey.x === 0n` means no record in this registry. */
+/** The user's record; reverts when the user has none in this registry (check `hasUserRecord` first). */
 export async function getUserRecord(
   publicClient: PublicClient,
   registry: Address,

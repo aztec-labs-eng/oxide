@@ -9,6 +9,7 @@ import {
   encodeDepositIntentData,
   getSipaSweeps,
   getUserRecord,
+  hasUserRecord,
   predictAccountAddressLocally,
   predictSIPA,
   readAccountMetadataRegistry,
@@ -51,11 +52,11 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   // keyed by it. A zero resolver operator means no record, so the account holds no SIPA deposits.
   const bootstrap = deriveBootstrapKey(secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
-  const user = await getUserRecord(publicClient, registry, l1Account);
-  if (/^0x0+$/i.test(user.resolverOperator)) {
+  if (!(await hasUserRecord(publicClient, registry, l1Account))) {
     console.log(`  [sync] ${alias} has no AccountMetadataRegistry record; skipping SIPA discovery.`);
     return;
   }
+  const user = await getUserRecord(publicClient, registry, l1Account);
   const resolverOperator = await readResolverOperator(publicClient, registry, user.resolverOperator);
 
   // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's

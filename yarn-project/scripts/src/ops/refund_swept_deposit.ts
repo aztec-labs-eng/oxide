@@ -8,6 +8,7 @@ import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   OxidePortalEventsAbi,
   getUserRecord,
+  hasUserRecord,
   predictAccountAddressLocally,
   readAccountMetadataRegistry,
   readResolverOperator,
@@ -75,10 +76,10 @@ async function main() {
   const registry = await readAccountMetadataRegistry(publicClient, env.nameRegistryAddress());
   const bootstrap = deriveBootstrapKey(stored.secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
-  const user = await getUserRecord(publicClient, registry, l1Account);
-  if (/^0x0+$/i.test(user.resolverOperator)) {
+  if (!(await hasUserRecord(publicClient, registry, l1Account))) {
     throw new Error(`${alias} has no AccountMetadataRegistry record — it can hold no SIPA deposits.`);
   }
+  const user = await getUserRecord(publicClient, registry, l1Account);
 
   const sender =
     env.resolverL2Address() ??
