@@ -233,6 +233,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     // --sender pins the script-frame msg.sender to the keystore signer: the deploy scripts read
     // msg.sender inside startBroadcast for deploy-time owners, and without the flag forge leaves it
     // at its default sender while the broadcast txs sign as the keystore — owner-only config reverts.
+    // forge sizes its max fee from the RPC's tip estimate, which can be 0 on a quiet mainnet; hand it both so the
+    // priority floor never exceeds the max fee.
+    const priorityFee = l1PriorityFeeWei();
+    const maxFee = (await client.getBlock()).baseFeePerGas! * 2n + priorityFee;
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
@@ -248,7 +252,9 @@ export async function run(opts?: StepOpts): Promise<void> {
           '--password-file',
           ks.passwordFile,
           '--priority-gas-price',
-          l1PriorityFeeWei().toString(),
+          priorityFee.toString(),
+          '--with-gas-price',
+          maxFee.toString(),
           '--broadcast',
         ],
         { cwd: L1_DIR, env, stdio: 'inherit' },

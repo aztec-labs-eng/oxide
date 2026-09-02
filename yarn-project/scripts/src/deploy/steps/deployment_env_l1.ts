@@ -5,7 +5,6 @@ import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deploym
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
-  AccountRegistryAbi,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
   deployAccountRegistryStack,
