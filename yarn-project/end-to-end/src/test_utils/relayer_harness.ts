@@ -164,6 +164,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   enclaveUrl: '',
   depositSubsidyManager: EthAddress.ZERO.toString(),
   withdrawalSubsidyManager: EthAddress.ZERO.toString(),
+  plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
 };
