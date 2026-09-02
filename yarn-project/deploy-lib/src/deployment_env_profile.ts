@@ -20,6 +20,11 @@ export interface DeploymentEnvProfile {
   requiresRelayer: boolean;
   /** The portal's per-operation FPC funding cut, in underlying base units (decimal string). */
   fpcFundingCut: string;
+  /** Blocks per `eth_getLogs` query when the resolver watcher scans deposit-token transfers. Mainnet carries
+   *  every DAI/USDC/USDT transfer and Infura caps one answer at 10k logs, so prod scans a small window; the
+   *  test deployment envs scan one test token on Sepolia and keep the service default. The
+   *  `OXIDE_RESOLVER_LOG_SCAN_WINDOW` env var overrides it per stage. */
+  resolverLogScanWindow: number;
   /** TEE fleet sizing. `instanceType` is the enclave host EC2 type (the `OXIDE_FLEET_INSTANCE_TYPE` env var
    *  overrides it per deploy). `minCapacity` is applied by 04-register (never before the PCR0 approval);
    *  `maxSize` clamps what any capacity change can reach; `routerCount` is the Fargate router task
@@ -53,6 +58,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
+    resolverLogScanWindow: 1000,
     teeFleet: {
       httpsRequired: false,
       instanceType: 'c5.xlarge',
@@ -72,6 +78,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
+    resolverLogScanWindow: 1000,
     teeFleet: {
       httpsRequired: true,
       instanceType: 'c5.xlarge',
@@ -91,6 +98,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     doesEns: false,
     requiresRelayer: false,
     fpcFundingCut: '250000000000000000',
+    resolverLogScanWindow: 20,
     teeFleet: {
       httpsRequired: true,
       instanceType: 'c5.4xlarge',

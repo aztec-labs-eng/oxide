@@ -41,7 +41,8 @@ export async function stageServices(
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
   }
-  const stageAccount = profileFor(state.deploymentEnv).deploysAccountAbstraction;
+  const profile = profileFor(state.deploymentEnv);
+  const stageAccount = profile.deploysAccountAbstraction;
   const [
     resolverUri,
     launchTemplateId,
@@ -84,6 +85,7 @@ export async function stageServices(
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
     OXIDE_RESOLVER_REDIS_URL: redisUrl,
     OXIDE_RESOLVER_DB_URL: dbUrl,
+    OXIDE_RESOLVER_LOG_SCAN_WINDOW: process.env.OXIDE_RESOLVER_LOG_SCAN_WINDOW ?? String(profile.resolverLogScanWindow),
   };
   if (stageAccount) {
     const [accountUri, domainOwnerKey, pimlicoApiKey, pimlicoSponsorshipPolicyId] = await Promise.all([

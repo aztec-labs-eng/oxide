@@ -23,6 +23,7 @@ describe('profileFor', () => {
         doesEns: true,
         requiresRelayer: true,
         fpcFundingCut: '250000000000000000',
+        resolverLogScanWindow: 1000,
         teeFleet: {
           httpsRequired: deploymentEnv === 'staging',
           instanceType: 'c5.xlarge',
@@ -46,6 +47,7 @@ describe('profileFor', () => {
       doesEns: false,
       requiresRelayer: false,
       fpcFundingCut: '250000000000000000',
+      resolverLogScanWindow: 20,
       teeFleet: {
         httpsRequired: true,
         instanceType: 'c5.4xlarge',
@@ -81,6 +83,17 @@ describe('profileFor', () => {
   it('stages services everywhere — the resolver record every deployment env signs up needs a live gateway', () => {
     for (const deploymentEnv of ALL_DEPLOYMENT_ENVS) {
       expect(profileFor(deploymentEnv).stagesServices).toBe(true);
+    }
+  });
+
+  // Mainnet carries every DAI/USDC/USDT transfer, and Infura caps one `eth_getLogs` answer at 10k logs. A
+  // window that fits the answer under that cap keeps the watcher out of a crash loop. The test deployment
+  // envs scan one test token on Sepolia and keep the service default.
+  it('scans mainnet transfer logs in a smaller window than the test deployment envs', () => {
+    const prodWindow = profileFor('prod').resolverLogScanWindow;
+    expect(prodWindow).toBeGreaterThan(0);
+    for (const deploymentEnv of TEST_DEPLOYMENT_ENVS) {
+      expect(prodWindow).toBeLessThan(profileFor(deploymentEnv).resolverLogScanWindow);
     }
   });
 

@@ -38,7 +38,8 @@
 #   OXIDE_RESOLVER_HTTP_PORT OXIDE_RESOLVER_PRIVATE_KEY OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS
 #   OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
-#   OXIDE_RESOLVER_DB_URL (the shared SQL store both halves read) [OXIDE_RESOLVER_POLL_INTERVAL_MS]
+#   OXIDE_RESOLVER_DB_URL (the shared SQL store both halves read)
+#   [OXIDE_RESOLVER_POLL_INTERVAL_MS] [OXIDE_RESOLVER_LOG_SCAN_WINDOW]
 #   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT
 
@@ -276,6 +277,12 @@ fi
 if [ -n "${OXIDE_RESOLVER_POLL_INTERVAL_MS:-}" ]; then
   resolver_env="${resolver_env}
 OXIDE_RESOLVER_POLL_INTERVAL_MS=${OXIDE_RESOLVER_POLL_INTERVAL_MS}"
+fi
+# Blocks per eth_getLogs query. The caller passes the deployment env profile's value: mainnet transfer
+# density plus Infura's 10k-result cap force a small window on prod.
+if [ -n "${OXIDE_RESOLVER_LOG_SCAN_WINDOW:-}" ]; then
+  resolver_env="${resolver_env}
+OXIDE_RESOLVER_LOG_SCAN_WINDOW=${OXIDE_RESOLVER_LOG_SCAN_WINDOW}"
 fi
 # Optional observability wiring: OTel export and CloudWatch log shipping (host_stage's LOG_OPTS branch).
 for optional in \
