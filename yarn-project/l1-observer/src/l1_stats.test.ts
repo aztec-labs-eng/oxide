@@ -8,10 +8,24 @@ const PORTAL_A = '0x0000000000000000000000000000000000000002' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000003' as Address;
 const SIPA_FACTORY = '0x0000000000000000000000000000000000000004' as Address;
 const ACCOUNT_FACTORY = '0x0000000000000000000000000000000000000005' as Address;
+const ACCOUNT_REGISTRY = '0x0000000000000000000000000000000000000006' as Address;
+const DEPOSIT_SUBSIDY = '0x0000000000000000000000000000000000000007' as Address;
+const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000008' as Address;
+const FPC_FUNDER = '0x0000000000000000000000000000000000000009' as Address;
 
 describe('readL1Stats', () => {
   it('reads portal balances and factory deployment counts at one block', async () => {
-    const client = new FakeL1Client({ balances: { [PORTAL_A]: 2_000_000n, [PORTAL_B]: 3_000_000n } });
+    const client = new FakeL1Client({
+      balances: {
+        [PORTAL_A]: 2_000_000n,
+        [PORTAL_B]: 3_000_000n,
+        [DEPOSIT_SUBSIDY]: 4_000_000n,
+        [WITHDRAWAL_SUBSIDY]: 5_000_000n,
+        [FPC_FUNDER]: 6_000_000n,
+      },
+      fpcQuote: [6_000_000n, 600_000n],
+      frozenPortals: [PORTAL_A],
+    });
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest())).resolves.toEqual({
       activePortalBalance: 2_000_000n,
@@ -19,12 +33,17 @@ describe('readL1Stats', () => {
       totalPortalBalance: 5_000_000n,
       blockNumber: 123n,
       decimals: 6,
+      depositSubsidyBalance: 4_000_000n,
       deployedAccountCount: 2,
       deployedSipaCount: 2,
+      fpcFunderBalance: 6_000_000n,
+      fpcFunderBounty: 600_000n,
+      frozenPortalCount: 1,
       portalCount: 2,
       tokenSymbol: 'TST',
+      withdrawalSubsidyBalance: 5_000_000n,
     });
-    expect(client.blockNumbers).toEqual([123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n]);
+    expect(client.blockNumbers).toEqual([123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n, 123n]);
   });
 
   it('rejects a client connected to another chain', async () => {
@@ -84,6 +103,8 @@ class FakeL1Client {
   private readonly balances: Record<Address, bigint>;
   private readonly chainId: number;
   private readonly decimals: number;
+  private readonly fpcQuote: readonly [bigint, bigint];
+  private readonly frozenPortals: Address[];
   private readonly sipaFactoryNonce: number;
   private readonly tokenSymbol: string | Error;
   private readonly underlying: Address;
@@ -94,6 +115,8 @@ class FakeL1Client {
       balances?: Record<Address, bigint>;
       chainId?: number;
       decimals?: number;
+      fpcQuote?: readonly [bigint, bigint];
+      frozenPortals?: Address[];
       sipaFactoryNonce?: number;
       tokenSymbol?: string | Error;
       underlying?: Address;
@@ -103,6 +126,8 @@ class FakeL1Client {
     this.balances = options.balances ?? {};
     this.chainId = options.chainId ?? 11155111;
     this.decimals = options.decimals ?? 6;
+    this.fpcQuote = options.fpcQuote ?? [0n, 0n];
+    this.frozenPortals = options.frozenPortals ?? [];
     this.sipaFactoryNonce = options.sipaFactoryNonce ?? 5;
     this.tokenSymbol = options.tokenSymbol ?? 'TST';
     this.underlying = options.underlying ?? TOKEN;
@@ -123,10 +148,10 @@ class FakeL1Client {
 
   readContract(args: {
     address: Address;
-    functionName: 'UNDERLYING' | 'balanceOf' | 'decimals' | 'symbol';
+    functionName: 'UNDERLYING' | 'balanceOf' | 'decimals' | 'symbol' | '$frozen' | 'quoteBalanceAndBounty';
     args?: readonly [Address];
     blockNumber: bigint;
-  }): Promise<bigint | number | string> {
+  }): Promise<bigint | number | string | boolean | readonly [bigint, bigint]> {
     this.blockNumbers.push(args.blockNumber);
     if (args.functionName === 'UNDERLYING') {
       return Promise.resolve(this.underlying);
@@ -136,6 +161,12 @@ class FakeL1Client {
     }
     if (args.functionName === 'symbol') {
       return this.tokenSymbol instanceof Error ? Promise.reject(this.tokenSymbol) : Promise.resolve(this.tokenSymbol);
+    }
+    if (args.functionName === '$frozen') {
+      return Promise.resolve(this.frozenPortals.includes(args.address));
+    }
+    if (args.functionName === 'quoteBalanceAndBounty') {
+      return Promise.resolve(this.fpcQuote);
     }
     return Promise.resolve(this.balances[args.args![0]] ?? 0n);
   }
@@ -149,9 +180,18 @@ function manifest(overrides: Partial<DeploymentManifest> = {}): DeploymentManife
       token: TOKEN,
       sipaFactory: SIPA_FACTORY,
       accountFactory: ACCOUNT_FACTORY,
+      accountRegistry: ACCOUNT_REGISTRY,
     },
     versions: {
-      v1: { current: { portal: PORTAL_A }, history: [{ portal: PORTAL_A }, { portal: PORTAL_B }] },
+      v1: {
+        current: {
+          portal: PORTAL_A,
+          depositSubsidyManager: DEPOSIT_SUBSIDY,
+          withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY,
+          fpcFunder: FPC_FUNDER,
+        },
+        history: [{ portal: PORTAL_A }, { portal: PORTAL_B }],
+      },
     },
     ...overrides,
   };

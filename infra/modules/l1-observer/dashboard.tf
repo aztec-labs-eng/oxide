@@ -6,11 +6,24 @@ locals {
   l1_observer_filter             = "\"service.name\"=\"oxide-l1-observer\" \"deployment.environment.name\"=\"${var.deployment_env_name}\""
 
   l1_observer_search = {
-    portal_total   = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    portal_active  = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.active_portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    portal_retired = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.retired_portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    sipa_deployed  = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.sipa.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    accounts       = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.account.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    portal_total       = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    portal_active      = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.active_portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    portal_retired     = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.retired_portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    sipa_deployed      = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.sipa.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    accounts           = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.account.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    frozen_portals     = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.frozen\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    deposit_subsidy    = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.deposit_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    withdrawal_subsidy = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.withdrawal_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    fpc_balance        = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.fpc_funder.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    fpc_bounty         = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.fpc_funder.bounty\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    deposit_count      = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.deposit.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    deposit_volume     = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.deposit.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    withdrawal_count   = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.withdrawal.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    withdrawal_volume  = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.withdrawal.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    tip_count          = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.tip_released.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    tip_volume         = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal.tip_released.volume\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    registration_count = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.registration.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    registration_fees  = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.registration.fees\" ${local.l1_observer_filter}', 'Maximum', 300)"
   }
 }
 
@@ -24,19 +37,21 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         x      = 0
         y      = 0
         width  = 24
-        height = 5
+        height = 7
         properties = {
           markdown = join("\n\n", [
             "## Oxide L1 protocol (${var.deployment_env_name})",
             "**Portal balances** use the ERC-20 symbol read from the token contract. If the contract does not provide a valid symbol, the legend shows its address. **All portals** is the sum of unique active and retired portal contracts. **Active portals** serve at least one current deployment version. **Retired portals** are historical contracts that no current version uses. Balances below 0.000001 token report as zero.",
             "**Deployed SIPAs** are Segregated Incoming Payment Address contracts used for private deposits and registration. The value excludes resolved or funded SIPA addresses that do not have contract code. **Deployed accounts** are Oxide ERC-4337 smart-account contracts.",
+            "**Protocol funding** shows current deposit-subsidy, withdrawal-subsidy, and FPC-funder token balances. The FPC bounty is the amount currently offered to a caller that funds fee juice.",
+            "**Observed activity** contains cumulative finalized L1 events since this observer initialized its cursor. It excludes events from before that point.",
           ])
         }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 5
+        y      = 7
         width  = 16
         height = 6
         properties = {
@@ -56,7 +71,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
       {
         type   = "metric"
         x      = 16
-        y      = 5
+        y      = 7
         width  = 8
         height = 6
         properties = {
@@ -70,6 +85,8 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = "MAX(sipas_raw)", id = "sipas", label = "SIPA contracts" }],
             [{ expression = local.l1_observer_search.accounts, id = "accounts_raw", visible = false }],
             [{ expression = "MAX(accounts_raw)", id = "accounts", label = "ERC-4337 accounts" }],
+            [{ expression = local.l1_observer_search.frozen_portals, id = "frozen_raw", visible = false }],
+            [{ expression = "MAX(frozen_raw)", id = "frozen", label = "Frozen active portals" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -77,8 +94,75 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
       {
         type   = "metric"
         x      = 0
-        y      = 11
-        width  = 16
+        y      = 13
+        width  = 12
+        height = 6
+        properties = {
+          title     = "Current protocol funding"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.deposit_subsidy, id = "deposit_subsidy", label = "Deposit subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.withdrawal_subsidy, id = "withdrawal_subsidy", label = "Withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.fpc_balance, id = "fpc_balance", label = "FPC funder balance ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.fpc_bounty, id = "fpc_bounty", label = "FPC caller bounty ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 13
+        width  = 12
+        height = 6
+        properties = {
+          title     = "Observed finalized events"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.deposit_count, id = "deposit_count_raw", visible = false }],
+            [{ expression = "MAX(deposit_count_raw)", id = "deposit_count", label = "Deposits" }],
+            [{ expression = local.l1_observer_search.withdrawal_count, id = "withdrawal_count_raw", visible = false }],
+            [{ expression = "MAX(withdrawal_count_raw)", id = "withdrawal_count", label = "Withdrawals" }],
+            [{ expression = local.l1_observer_search.tip_count, id = "tip_count_raw", visible = false }],
+            [{ expression = "MAX(tip_count_raw)", id = "tip_count", label = "Tip releases" }],
+            [{ expression = local.l1_observer_search.registration_count, id = "registration_count_raw", visible = false }],
+            [{ expression = "MAX(registration_count_raw)", id = "registration_count", label = "Registrations" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 19
+        width  = 12
+        height = 6
+        properties = {
+          title     = "Observed finalized token amounts"
+          region    = var.region
+          period    = 300
+          view      = "singleValue"
+          sparkline = true
+          metrics = [
+            [{ expression = local.l1_observer_search.deposit_volume, id = "deposit_volume", label = "Net deposits ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.withdrawal_volume, id = "withdrawal_volume", label = "Net withdrawals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.tip_volume, id = "tip_volume", label = "Tips released ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.registration_fees, id = "registration_fees", label = "Registration fees ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+          ]
+          yAxis = { left = { min = 0, showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 19
+        width  = 12
         height = 6
         properties = {
           title  = "Portal balance history"
@@ -95,9 +179,29 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
       },
       {
         type   = "metric"
-        x      = 16
-        y      = 11
-        width  = 8
+        x      = 0
+        y      = 25
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Protocol funding history"
+          region = var.region
+          period = 300
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.l1_observer_search.deposit_subsidy, id = "deposit_subsidy_history", label = "Deposit subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.withdrawal_subsidy, id = "withdrawal_subsidy_history", label = "Withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.fpc_balance, id = "fpc_balance_history", label = "FPC funder ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.fpc_bounty, id = "fpc_bounty_history", label = "FPC bounty ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+          ]
+          yAxis = { left = { min = 0, label = "Token units", showUnits = false } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 25
+        width  = 12
         height = 6
         properties = {
           title  = "Deployed contract history"
@@ -109,6 +213,8 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = "MAX(sipas_history_raw)", id = "sipas_history", label = "SIPA contracts" }],
             [{ expression = local.l1_observer_search.accounts, id = "accounts_history_raw", visible = false }],
             [{ expression = "MAX(accounts_history_raw)", id = "accounts_history", label = "ERC-4337 accounts" }],
+            [{ expression = local.l1_observer_search.frozen_portals, id = "frozen_history_raw", visible = false }],
+            [{ expression = "MAX(frozen_history_raw)", id = "frozen_history", label = "Frozen active portals" }],
           ]
           yAxis = { left = { min = 0, label = "Deployed contracts", showUnits = false } }
         }

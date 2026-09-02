@@ -14,4 +14,12 @@ The portal balance metrics exclude unswept SIPA balances, subsidy-manager reserv
 
 `oxide.l1_observer.account.deployed` is the number of account clones deployed through the account factory. The observer derives the count from the factory account nonce after it subtracts the factory's initial nonce and its implementation deployment.
 
-The Lambda reads `OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID` from AWS Secrets Manager. It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` on each invocation. `OXIDE_L1_OBSERVER_VERSION` identifies the deployed image in telemetry.
+The observer also publishes current protocol funding and status:
+
+- `oxide.l1_observer.portal.frozen` is the number of current portals with `$frozen()` set.
+- `oxide.l1_observer.deposit_subsidy.balance` and `oxide.l1_observer.withdrawal_subsidy.balance` are the total portal-token balances held by current subsidy managers.
+- `oxide.l1_observer.fpc_funder.balance` and `oxide.l1_observer.fpc_funder.bounty` are the total input-token balance and currently quoted caller bounty from current FPC funders.
+
+The observer scans finalized L1 logs and publishes cumulative deposit, withdrawal, tip-release, and registration counts and token amounts. The first invocation starts at the latest finalized block and does not backfill earlier events. One SSM parameter stores the last processed finalized block, cumulative totals, and known registration controllers. Each invocation scans at most 2,000 blocks, so it catches up over multiple runs after a long outage.
+
+The Lambda reads `OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID` from AWS Secrets Manager. It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` on each invocation. `OXIDE_L1_OBSERVER_STATE_PARAMETER` identifies its runtime SSM state. `OXIDE_L1_OBSERVER_VERSION` identifies the deployed image in telemetry.

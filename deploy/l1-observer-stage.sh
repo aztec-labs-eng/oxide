@@ -27,10 +27,12 @@ environment="$(jq -n \
   --arg manifest "${MANIFEST_URL}" \
   --arg otel "${OTEL_ENDPOINT}" \
   --arg secret "oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url" \
+  --arg state "/oxide/${DEPLOYMENT_ENV_NAME}/runtime/l1-observer/state" \
   --arg version "${TAG}" \
   '{Variables: {
     OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: $manifest,
     OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID: $secret,
+    OXIDE_L1_OBSERVER_STATE_PARAMETER: $state,
     OXIDE_L1_OBSERVER_VERSION: $version,
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: $otel
   }}')"

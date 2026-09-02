@@ -410,6 +410,136 @@ export const L1_OBSERVER_ACCOUNT_DEPLOYED = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_PORTAL_FROZEN = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.frozen',
+  description: 'Number of current Oxide portals that are frozen.',
+  unit: '{portal}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.deposit_subsidy.balance',
+  description: 'Total token balance available from current deposit subsidy managers.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.withdrawal_subsidy.balance',
+  description: 'Total token balance available from current withdrawal subsidy managers.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_FPC_FUNDER_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.fpc_funder.balance',
+  description: 'Total input-token balance held by current FPC funders.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_FPC_FUNDER_BOUNTY = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.fpc_funder.bounty',
+  description: 'Total caller bounty currently offered by current FPC funders.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_DEPOSIT_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.deposit.count',
+  description: 'Portal deposits observed after the L1 event cursor was initialized.',
+  unit: '{deposit}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_DEPOSIT_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.deposit.volume',
+  description: 'Net portal deposit volume observed after the L1 event cursor was initialized.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.withdrawal.count',
+  description: 'Portal withdrawals observed after the L1 event cursor was initialized.',
+  unit: '{withdrawal}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_WITHDRAWAL_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.withdrawal.volume',
+  description: 'Net portal withdrawal volume observed after the L1 event cursor was initialized.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_TIP_RELEASED_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.tip_released.count',
+  description: 'Portal tip releases observed after the L1 event cursor was initialized.',
+  unit: '{release}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_TIP_RELEASED_VOLUME = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.portal.tip_released.volume',
+  description: 'Portal tip volume released after the L1 event cursor was initialized.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_REGISTRATION_COUNT = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.registration.count',
+  description: 'Registrations observed after the L1 event cursor was initialized.',
+  unit: '{registration}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_REGISTRATION_FEES = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.registration.fees',
+  description: 'Registration fees applied after the L1 event cursor was initialized.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
 export const TELEMETRY_E2E_VERIFICATION = defineMetric({
   kind: 'gauge',
   name: 'oxide.telemetry.e2e_verification',
@@ -458,6 +588,19 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE,
   L1_OBSERVER_SIPA_DEPLOYED,
   L1_OBSERVER_ACCOUNT_DEPLOYED,
+  L1_OBSERVER_PORTAL_FROZEN,
+  L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
+  L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_FPC_FUNDER_BALANCE,
+  L1_OBSERVER_FPC_FUNDER_BOUNTY,
+  L1_OBSERVER_DEPOSIT_COUNT,
+  L1_OBSERVER_DEPOSIT_VOLUME,
+  L1_OBSERVER_WITHDRAWAL_COUNT,
+  L1_OBSERVER_WITHDRAWAL_VOLUME,
+  L1_OBSERVER_TIP_RELEASED_COUNT,
+  L1_OBSERVER_TIP_RELEASED_VOLUME,
+  L1_OBSERVER_REGISTRATION_COUNT,
+  L1_OBSERVER_REGISTRATION_FEES,
   TELEMETRY_E2E_VERIFICATION,
 ] as const;
 

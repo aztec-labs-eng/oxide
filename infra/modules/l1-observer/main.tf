@@ -10,8 +10,9 @@ terraform {
 }
 
 locals {
-  name      = "oxide-l1-observer-${var.deployment_env_name}"
-  log_group = "/aws/lambda/${local.name}"
+  name                 = "oxide-l1-observer-${var.deployment_env_name}"
+  log_group            = "/aws/lambda/${local.name}"
+  state_parameter_name = "/oxide/${var.deployment_env_name}/runtime/l1-observer/state"
 }
 
 data "aws_iam_policy_document" "trust" {
@@ -55,6 +56,12 @@ data "aws_iam_policy_document" "execution" {
     sid       = "ReadL1Rpc"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [var.l1_rpc_secret_arn]
+  }
+
+  statement {
+    sid       = "EventState"
+    actions   = ["ssm:GetParameter", "ssm:PutParameter"]
+    resources = [aws_ssm_parameter.event_state.arn]
   }
 
   statement {
@@ -104,4 +111,16 @@ resource "aws_cloudwatch_log_group" "this" {
   name              = local.log_group
   retention_in_days = var.log_retention_days
   tags              = var.tags
+}
+
+resource "aws_ssm_parameter" "event_state" {
+  name        = local.state_parameter_name
+  description = "Finalized L1 event cursor and cumulative protocol totals for the L1 observer."
+  type        = "String"
+  value       = jsonencode({ schemaVersion = 1 })
+  tags        = var.tags
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
