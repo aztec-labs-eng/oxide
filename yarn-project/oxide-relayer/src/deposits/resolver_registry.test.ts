@@ -31,6 +31,9 @@ const EMPTY: ResolverEntry = {
   depositFeeStore: EthAddress.ZERO.toString(),
 };
 
+const REGISTRY_CREATION_BLOCK = 40n;
+const LATEST_BLOCK = 100n;
+
 function fakeClient(opts: FakeClientOpts) {
   return {
     readContract: jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
@@ -41,8 +44,16 @@ function fakeClient(opts: FakeClientOpts) {
       const e = opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY;
       return Promise.resolve([{ x: 0n, y: 0n }, `0x${'00'.repeat(32)}`, e.url, e.oxidePortal, e.depositFeeStore]);
     }),
-    getContractEvents: jest.fn(() => {
-      // One ResolverOperatorUpdated log per (re-)registration; duplicates are expected and deduped by the reader.
+    getBlockNumber: jest.fn(() => Promise.resolve(LATEST_BLOCK)),
+    getCode: jest.fn(({ blockNumber }: { blockNumber: bigint }) =>
+      Promise.resolve(blockNumber >= REGISTRY_CREATION_BLOCK ? '0x60' : undefined),
+    ),
+    getContractEvents: jest.fn(({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+      // One ResolverOperatorUpdated log per (re-)registration, all in the registry's first block; duplicates are
+      // expected and deduped by the reader.
+      if (fromBlock > REGISTRY_CREATION_BLOCK || toBlock < REGISTRY_CREATION_BLOCK) {
+        return Promise.resolve([]);
+      }
       const addresses = (opts.resolverList ?? []).map(r => r.toString());
       return Promise.resolve([...addresses, ...addresses].map(address => ({ args: { resolverOperator: address } })));
     }),
@@ -109,8 +120,13 @@ describe('ResolverRegistryReader', () => {
     const pools = await reader.inScopePools();
     expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
     expect(client.getContractEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
+      expect.objectContaining({ eventName: 'ResolverOperatorUpdated', fromBlock: REGISTRY_CREATION_BLOCK }),
     );
+    expect(
+      client.getContractEvents.mock.calls.every(
+        ([call]: [{ fromBlock: bigint }]) => call.fromBlock >= REGISTRY_CREATION_BLOCK,
+      ),
+    ).toBe(true);
     // The fake emits two logs for r1 (re-registration); the entry is still read once.
     expect(client.readContract).toHaveBeenCalledTimes(1);
   });

@@ -13,6 +13,7 @@
     "./event-store": "./dest/event_store.js",
     "./cursor": "./dest/cursor.js",
     "./ingester": "./dest/ingester.js",
+    "./log-scan": "./dest/log_scan.js",
     "./sanctions": "./dest/sanctions/index.js",
     "./address-key": "./dest/address_key.js",
     "./*": "./dest/*"
