@@ -75,7 +75,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalProverClaimSpent;
 
   mapping(uint256 epoch => mapping(uint256 leafId => bool claimed)) public $claimed;
-  mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
@@ -102,7 +101,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   event WithdrawalFinalized(bytes32 indexed withdrawalId, address indexed executor, uint256 executionAmount);
 
   event TipReleased(address indexed to, uint256 amount);
-  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   struct RefundVerifiers {
     IVerifier frozenNotes;
@@ -592,7 +590,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
       IOxidePortal.ProverClaimArgs calldata claimArgs = _claims[i].args;
       ProverClaimLib.ProverClaim calldata proof = _claims[i].proof;
       bytes32 messageContent = _consumeWithdrawProverClaim(claimArgs, proof);
-      ProverClaimLib.verify(msg.sender, proof, messageContent, chainEnv, $claimed, $firstProver);
+      ProverClaimLib.verify(msg.sender, proof, messageContent, chainEnv, $claimed);
       totalTip += claimArgs.content.proverTip;
     }
     totalSubsidy = _subsidyManager.batchProverSubsidy(_claims.length);
@@ -630,50 +628,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     messageContent = _withdrawalContentHash(_args.content);
   }
 
-  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
-    require(_prover != address(0), Errors.OxidePortal__InvalidProver());
-    uint256 proven = ROLLUP.getProvenCheckpointNumber();
-    require(proven < _checkpointNumber, Errors.OxidePortal__CheckpointAlreadyProven(_checkpointNumber, proven));
-    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
-    assembly {
-      tstore(slot, 1)
-    }
-  }
-
-  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
-    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
-    uint256 prepared;
-    assembly {
-      prepared := tload(slot)
-    }
-    require(prepared == 1, Errors.OxidePortal__FirstProverNotPrepared(_checkpointNumber, _prover));
-    uint256 proven = ROLLUP.getProvenCheckpointNumber();
-    require(proven == _checkpointNumber, Errors.OxidePortal__CheckpointNotJustProven(_checkpointNumber, proven));
-    address existing = $firstProver[_checkpointNumber];
-    require(existing == address(0), Errors.OxidePortal__FirstProverAlreadyRecorded(_checkpointNumber, existing));
-    require(
-      _proofLength > 0 && _proofLength <= _checkpointNumber,
-      Errors.OxidePortal__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
-    );
-    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
-    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
-    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
-    require(
-      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
-      Errors.OxidePortal__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
-    );
-    $firstProver[_checkpointNumber] = _prover;
-    emit FirstProverRecorded(_checkpointNumber, _prover);
-  }
-
   function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
     return ProverClaimLib.ChainEnv({
       rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION, l2Portal: $l2Portal, portal: address(this)
     });
-  }
-
-  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
-    return keccak256(abi.encode("OxidePortal.firstProverSlot", _checkpointNumber, _prover));
   }
 
   function _enforceTxCap(uint256 _amount) internal pure {

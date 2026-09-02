@@ -66,10 +66,8 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     rollup.setCheckpoint(CHECKPOINT - PROOF_LENGTH, bytes32(0), CLAIM_EPOCH - 1);
     rollup.setCheckpoint(CHECKPOINT, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH);
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, PROVER, true);
-    rollup.setProvenCheckpointNumber(CHECKPOINT - 1);
-    portal.prepareFirstProver(CHECKPOINT, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT);
-    portal.recordFirstProver(CHECKPOINT, PROOF_LENGTH, PROVER);
+    rollup.setFirstProvenBy(CHECKPOINT, PROVER);
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = _tip;
     p.checkpointNumber = CHECKPOINT;
@@ -110,9 +108,9 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   }
 
   /// @dev Like `_claim`, but leaves first-prover capture entirely to the caller: no
-  ///      `prepareFirstProver` / `recordFirstProver` call is made for `CHECKPOINT`. Used by the
-  ///      eligible-range boundary tests below, which need to place a capture somewhere other than
-  ///      the message's own checkpoint.
+  ///      `rollup.setFirstProvenBy` call is made for `CHECKPOINT`. Used by the eligible-range
+  ///      boundary tests below, which need to place a capture somewhere other than the message's
+  ///      own checkpoint.
   function _buildClaim(uint256 _tip, uint256 _proofLength)
     internal
     view
@@ -163,10 +161,8 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     rollup.setCheckpoint(captureCheckpoint, bytes32(0), CLAIM_EPOCH);
     rollup.setHasSubmitted(CLAIM_EPOCH, capturedProofLength, PROVER, true);
 
-    rollup.setProvenCheckpointNumber(captureCheckpoint - 1);
-    portal.prepareFirstProver(captureCheckpoint, PROVER);
     rollup.setProvenCheckpointNumber(captureCheckpoint);
-    portal.recordFirstProver(captureCheckpoint, capturedProofLength, PROVER);
+    rollup.setFirstProvenBy(captureCheckpoint, PROVER);
   }
 
   /// @dev Captures OTHER_PROVER at `CHECKPOINT + 1`, the first checkpoint of `CLAIM_EPOCH + 1`,
@@ -181,10 +177,8 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     rollup.setCheckpoint(nextEpochCheckpoint, bytes32(0), CLAIM_EPOCH + 1);
     rollup.setHasSubmitted(CLAIM_EPOCH + 1, 1, OTHER_PROVER, true);
 
-    rollup.setProvenCheckpointNumber(nextEpochCheckpoint - 1);
-    portal.prepareFirstProver(nextEpochCheckpoint, OTHER_PROVER);
     rollup.setProvenCheckpointNumber(nextEpochCheckpoint);
-    portal.recordFirstProver(nextEpochCheckpoint, 1, OTHER_PROVER);
+    rollup.setFirstProvenBy(nextEpochCheckpoint, OTHER_PROVER);
   }
 
   function testClaimPaysTipAndTracksLeaf() external {

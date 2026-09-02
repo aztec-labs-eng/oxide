@@ -7,13 +7,15 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IRollupFirstProver} from "@core/interfaces/IRollupFirstProver.sol";
 
-contract MockRollup {
+contract MockRollup is IRollupFirstProver {
   mapping(uint256 checkpointNumber => bytes32 archiveRoot) internal archives;
   mapping(uint256 checkpointNumber => uint256 epoch) internal epochs;
   uint256 internal provenCheckpointNumber;
   uint256 internal pendingCheckpointNumber;
   mapping(uint256 epoch => mapping(uint256 length => mapping(address prover => bool))) internal hasSubmitted;
+  mapping(uint256 checkpointNumber => address prover) internal firstProver;
   IInbox internal inbox;
   IOutbox internal outbox;
   IERC20 internal feeAsset;
@@ -57,6 +59,16 @@ contract MockRollup {
 
   function getHasSubmitted(Epoch _epoch, uint256 _length, address _prover) external view returns (bool) {
     return hasSubmitted[Epoch.unwrap(_epoch)][_length][_prover];
+  }
+
+  /// @notice Sketch of the PROPOSED upstream Rollup recording the first prover per checkpoint at
+  ///         proof submission. See `IRollupFirstProver`.
+  function setFirstProvenBy(uint256 _checkpointNumber, address _prover) external {
+    firstProver[_checkpointNumber] = _prover;
+  }
+
+  function firstProvenBy(uint256 _checkpointNumber) external view override returns (address) {
+    return firstProver[_checkpointNumber];
   }
 
   function setInbox(IInbox _inbox) external {
