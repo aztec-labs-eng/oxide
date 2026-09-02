@@ -91,6 +91,12 @@ variable "resolver_gateway_reserved_concurrency" {
   }
 }
 
+variable "resolver_gateway_use_alias" {
+  description = "Rollout switch (phase 2) for provisioned concurrency: routes the API Gateway integration at the `live` alias instead of the unqualified function. See engineering-design-docs/resolver-gateway-provisioned-concurrency.md 'Rollout'. Flip only after the deploy stage has run at least once with this false and published the alias."
+  type        = bool
+  default     = false
+}
+
 variable "resolver_api_throttle_rate" {
   description = "Steady-state requests/sec the gateway's API admits. Excess sheds as 429s at the edge for free. Must satisfy Little's law against the reserved concurrency; a check block asserts it."
   type        = number

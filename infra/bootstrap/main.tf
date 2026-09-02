@@ -937,6 +937,7 @@ module "resolver_gateway" {
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
+  use_alias           = var.resolver_gateway_use_alias
 
   geo_blocked_countries = var.geo_blocked_countries
 }
@@ -1317,6 +1318,10 @@ module "shared_config" {
     "shared/resolver-gateway/reserved-concurrency" = {
       description = "Reserved concurrency the deploy puts on the gateway function. The primary spend cap."
       value       = tostring(var.resolver_gateway_reserved_concurrency)
+    }
+    "shared/resolver-gateway/integration-id" = {
+      description = "The API Gateway AWS_PROXY integration id. The deploy stage reads the integration's current target (apigatewayv2 get-integration) to decide whether the legacy unqualified invoke permission is safe to remove."
+      value       = module.resolver_gateway.integration_id
     }
     "shared/resolver-db/proxy-endpoint" = {
       description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."

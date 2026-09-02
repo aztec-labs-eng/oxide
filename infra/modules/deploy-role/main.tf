@@ -104,6 +104,16 @@ data "aws_iam_policy_document" "boundary" {
     resources = ["*"]
   }
 
+  # Read-only API Gateway access for the resolver-gateway stage (apigatewayv2 get-integration). Effective
+  # permissions are the intersection of this ceiling and the inline compute policy, so the ceiling must admit
+  # apigateway:GET — scoped to the same /apis/* resource the inline ResolverGatewayApiRead statement uses.
+  statement {
+    sid       = "ApiGatewayReadCeiling"
+    effect    = "Allow"
+    actions   = ["apigateway:GET"]
+    resources = ["arn:aws:apigateway:${var.region}::/apis/*"]
+  }
+
   dynamic "statement" {
     for_each = var.fleet_route53_zone_arn == "" ? [] : [var.fleet_route53_zone_arn]
     iterator = fleet_zone
@@ -403,8 +413,27 @@ data "aws_iam_policy_document" "compute" {
         "lambda:GetPolicy",
         "lambda:TagResource",
         "lambda:ListTags",
+        # Versioned deploys and alias-qualified invocation. No lambda:DeleteFunction: unused versions cost
+        # nothing, so the stage keeps them rather than pruning.
+        "lambda:PublishVersion",
+        "lambda:CreateAlias",
+        "lambda:UpdateAlias",
+        "lambda:GetAlias",
+        "lambda:ListVersionsByFunction",
       ]
       resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-resolver-gateway-*"]
+    }
+  }
+
+  # Read-only: the stage reads the API integration's current target (apigatewayv2 get-integration) to decide
+  # whether the legacy unqualified invoke permission is safe to remove. No write action — the integration itself stays Terraform-owned.
+  dynamic "statement" {
+    for_each = var.resolver_gateway_execution_role_arn != "" ? [1] : []
+    content {
+      sid       = "ResolverGatewayApiRead"
+      effect    = "Allow"
+      actions   = ["apigateway:GET"]
+      resources = ["arn:aws:apigateway:${var.region}::/apis/*"]
     }
   }
 
