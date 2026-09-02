@@ -32,6 +32,11 @@ on:
         required: false
         default: main
         type: string
+      only:
+        description: "Run only this deploy step (e.g. 07-resolver-cutover); empty runs the full deploy"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   id-token: write # OIDC token to assume oxide-deploy
@@ -99,4 +104,4 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
 
       - name: Deploy
-        run: ./deploy/deploy --deployment-env "${{ inputs.deployment_env }}" --version "${{ inputs.version }}" --yes
+        run: ./deploy/deploy --deployment-env "${{ inputs.deployment_env }}" --version "${{ inputs.version }}" --yes ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
