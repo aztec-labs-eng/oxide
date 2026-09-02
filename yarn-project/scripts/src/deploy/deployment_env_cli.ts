@@ -9,6 +9,7 @@ import { stageServices } from '../lib/stage_services.js';
 import { run as envL1Step } from './steps/deployment_env_l1.js';
 import { run as envPublishStep } from './steps/deployment_env_publish.js';
 import { run as ensStep } from './steps/ens.js';
+import { run as l1ObserverStep } from './steps/l1_observer.js';
 import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 /**
@@ -18,9 +19,9 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
  *
- * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish. The deployment env profile
- * (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly naming a
- * skipped step errors.
+ * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish, 06-l1-observer. The deployment
+ * env profile (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly
+ * naming a skipped step errors. The observer reads the published shared block, so it runs last.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
  * `seed-secrets.sh`. The resolver watcher is NOT started here — it is staged disabled and boots at the
@@ -28,10 +29,17 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * version-owned (its own host per version) and never touches the deployment env deploy.
  */
 
-const DEPLOYMENT_ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services', '05-publish'] as const;
+const DEPLOYMENT_ENV_STEPS = [
+  '01-contracts',
+  '02-ens',
+  '03-resolver-signup',
+  '04-services',
+  '05-publish',
+  '06-l1-observer',
+] as const;
 type DeploymentEnvStep = (typeof DEPLOYMENT_ENV_STEPS)[number];
 
-/** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, and 05-publish run everywhere. */
+/** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, 05-publish, and 06-l1-observer run everywhere. */
 function deploymentEnvStepsFor(profile: DeploymentEnvProfile): DeploymentEnvStep[] {
   return DEPLOYMENT_ENV_STEPS.filter(s => {
     if (s === '02-ens') {
@@ -71,6 +79,9 @@ async function runStep(
       break;
     case '05-publish':
       await envPublishStep(opts);
+      break;
+    case '06-l1-observer':
+      await l1ObserverStep(opts);
       break;
   }
 }
