@@ -129,6 +129,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
     OXIDE_RELAYER_OPERATION_EXECUTOR: operationExecutor,
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',
+    OXIDE_RELAYER_MINIMUM_PRIORITY_FEE_PER_GAS_GWEI:
+      process.env.OXIDE_RELAYER_MINIMUM_PRIORITY_FEE_PER_GAS_GWEI ??
+      (deploymentEnv === 'dev' || deploymentEnv === 'staging' ? '3' : undefined),
   };
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
