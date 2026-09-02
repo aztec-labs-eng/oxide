@@ -9,6 +9,7 @@ import {
   RELAYER_SUBSYSTEM,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_OUTCOME,
+  RESOLVER_PROOF_JOB_OUTCOME,
   RESOLVER_SIPA_STATE,
   TEE_ROUTER_DISCOVERY_FAILURE_KIND,
   TEE_ROUTER_OUTCOME,
@@ -279,6 +280,28 @@ export const RESOLVER_PROOF_DURATION = defineMetric({
   histogramBoundaries: [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30],
 });
 
+// Filled by the prover Lambda (oxide-resolver-prover), one job per user.
+export const RESOLVER_PROOF_JOB_COUNT = defineMetric({
+  kind: 'counter',
+  name: 'oxide.resolver.proof_job.count',
+  description: 'Proof-cache jobs the prover completed, by outcome.',
+  unit: '{job}',
+  valueType: 'int',
+  requiredAttributes: [RESOLVER_PROOF_JOB_OUTCOME] as const,
+  optionalAttributes: [],
+});
+
+// Known users with no ready next-day cache row. A backlog that does not fall means the prover cannot keep up.
+export const RESOLVER_PROOF_CACHE_BACKLOG = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.resolver.proof_cache.backlog',
+  description: 'Known users with no ready next-day proof-cache row.',
+  unit: '{user}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const RESOLVER_WATCHER_AGE = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.resolver.watcher.age',
@@ -394,6 +417,8 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_RESOLVE_COUNT,
   RESOLVER_RESOLVE_DURATION,
   RESOLVER_PROOF_DURATION,
+  RESOLVER_PROOF_JOB_COUNT,
+  RESOLVER_PROOF_CACHE_BACKLOG,
   RESOLVER_WATCHER_AGE,
   RESOLVER_SCAN_LAG,
   RESOLVER_SIPA_FUNDED,

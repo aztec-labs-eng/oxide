@@ -127,8 +127,18 @@ export const RESOLVER_OUTCOME = defineAttribute({
     'proof_error',
     'store_error',
     'internal_error',
+    'cache_hit',
+    'cache_miss',
   ] as const,
   privacy: 'A fixed operational enum; names, addresses, IPs, and error messages are excluded.',
+});
+
+export const RESOLVER_PROOF_JOB_OUTCOME = defineAttribute({
+  name: 'oxide.resolver.proof_job.outcome',
+  description: 'Outcome of one proof-cache job the prover handled.',
+  valueType: 'string',
+  allowedValues: ['filled', 'skipped', 'failed'] as const,
+  privacy: 'A fixed operational enum; user addresses and error messages are excluded.',
 });
 
 export const RESOLVER_BROADCAST_OUTCOME = defineAttribute({
@@ -161,6 +171,7 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_STREAM,
   RELAYER_JOB_STATUS,
   RESOLVER_OUTCOME,
+  RESOLVER_PROOF_JOB_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,
 ] as const;
