@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   type DeploymentEntry,
+  type VersionRecord,
   loadValidator,
   publishDeploymentEnvManifest,
   validateDeploymentEntry,
@@ -30,6 +31,9 @@ import type { StepOpts } from './cli_args.js';
  *   --deployment-env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
  *     [--frozen-notes-refund-vk-sha256 <64-hex>] [--frozen-deposit-refund-vk-sha256 <64-hex>]
  *     [--unprocessed-deposit-refund-vk-sha256 <64-hex>]
+ *
+ * A republish of a label that already has a `current` entry refuses to move its `gitSha` unless `--git-sha` is
+ * explicit: a pinned wallet (`WEB_WALLET_OXIDE_EXPECTED_GIT_SHA`) is fatal on a tuple whose gitSha differs.
  */
 
 /** Repo root, resolved from this module's location (scripts/dest/deploy/*.js → up four). */
@@ -53,6 +57,21 @@ function gitHead(): string {
   return execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']).toString().trim();
 }
 
+export function assertRepublishGitSha(
+  prior: VersionRecord | undefined,
+  entry: DeploymentEntry,
+  gitShaExplicit: boolean,
+): void {
+  if (!prior || gitShaExplicit || prior.current.gitSha === entry.gitSha) {
+    return;
+  }
+  throw new Error(
+    `versions.${entry.version}.current.gitSha is ${prior.current.gitSha}, but this publish would set ${entry.gitSha}. ` +
+      'A wallet pinned by WEB_WALLET_OXIDE_EXPECTED_GIT_SHA refuses a tuple whose gitSha moved. ' +
+      `Pass --git-sha ${prior.current.gitSha} to republish under the live sha, or --git-sha ${entry.gitSha} to move it on purpose.`,
+  );
+}
+
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const version = opts?.version ?? requireFlag('version');
@@ -62,7 +81,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   const bucket = parseStringFlag(process.argv, 'bucket') ?? (await state.deploymentEnvManifestBucket());
   const distributionId =
     parseStringFlag(process.argv, 'cloudfront-distribution-id') ?? (await state.deploymentEnvManifestCloudfrontId());
-  const gitSha = parseStringFlag(process.argv, 'git-sha') ?? gitHead();
+  const gitShaFlag = parseStringFlag(process.argv, 'git-sha');
+  const gitSha = gitShaFlag ?? gitHead();
   const frozenNotesRefundVkSha256 =
     parseStringFlag(process.argv, 'frozen-notes-refund-vk-sha256') ?? vkSha256('frozen_notes_refund');
   const frozenDepositRefundVkSha256 =
@@ -93,6 +113,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     mutate: manifest => {
       // Roll the prior current (if any) into history; never delete it (audit trail + rollback context).
       const prior = manifest.versions[version];
+      assertRepublishGitSha(prior, entry, gitShaFlag !== undefined);
       manifest.versions[version] = { current: entry, history: prior ? [prior.current, ...prior.history] : [] };
     },
   });
