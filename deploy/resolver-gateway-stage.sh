@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 #
-# Stages the elastic resolver gateway: builds/pushes the resolver-service image and creates-or-updates
-# the Lambda function that serves the ENS CCIP gateway from it. The function lives here rather than in
-# Terraform because it needs an image that does not exist at bootstrap time; Terraform provisions
-# substrate only (see infra/modules/resolver-gateway). The image is the same one the EC2 watcher runs
-# (OXIDE_RESOLVER_MODE=gateway selects the half), so the gateway and watcher can never skew.
+# Stages one resolver-service Lambda: builds/pushes the image and creates-or-updates the function that
+# runs it. The function lives here rather than in Terraform because it needs an image that does not
+# exist at bootstrap time; Terraform provisions substrate only (see infra/modules/resolver-gateway).
+# The image is the same one the EC2 watcher runs (OXIDE_RESOLVER_MODE selects the half), so the halves
+# can never skew.
+#
+# Two invocations stage two functions from one image:
+#   MODE=gateway (default)  the ENS CCIP gateway behind the HTTP API
+#   MODE=prover             the SQS-fed filler of the interim proof cache, with an event source mapping
+#                           instead of an API integration
 #
 # Idempotent: a re-run on an unchanged commit skips the build and push, and `update-function-code` on
 # the same immutable tag re-resolves the digest.
@@ -18,17 +23,23 @@
 #   KMS_KEY_ARN                  app CMK encrypting the function environment. Lambda decrypts it as the execution
 #                                role, which is granted decrypt on this key but not on the AWS-managed default
 #   SUBNET_IDS SECURITY_GROUP_ID comma-separated subnets + the fleet SG (VPC config)
-#   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
-#                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
+#   MODE                         gateway (default) or prover; sets OXIDE_RESOLVER_MODE and selects the wiring below
+#   API_ENDPOINT API_EXECUTION_ARN   gateway mode only: API Gateway HTTPS base URL — the CloudFront origin, hit
+#                                directly by the smoke check so it does not wait for CDN propagation — plus API
+#                                execution ARN (invoke permission)
+#   OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL   proof-cache job queue. Unset disables the cache; required in prover mode
+#   EVENT_SOURCE_QUEUE_ARN       prover mode: queue the function reads. Creates or updates the mapping idempotently
+#   EVENT_SOURCE_MAX_CONCURRENCY prover mode: maximum concurrent invocations the mapping drives (default 4)
 #   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
 #   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
 #                                waits on the account-concurrency quota increase (new accounts start at 10, which
 #                                admits no reservation at all). Set the cap by hand when the increase lands:
 #                                  aws lambda put-function-concurrency --function-name <fn> \
 #                                    --reserved-concurrent-executions <n>
-#   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
+#   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL [SECRET_ID_REDIS_URL]
 #                                secret NAMES the function resolves at cold start (never values —
-#                                values in function config would be readable via GetFunctionConfiguration)
+#                                values in function config would be readable via GetFunctionConfiguration).
+#                                The cache URL is required in gateway mode only: the prover serves no client traffic
 #   OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS
 #                                the version-independent resolver env
@@ -48,16 +59,31 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
+MODE="${MODE:-gateway}"
 MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
 TIMEOUT_S="${TIMEOUT_S:-30}"
 PROVER_THREADS="${PROVER_THREADS:-2}"
+EVENT_SOURCE_MAX_CONCURRENCY="${EVENT_SOURCE_MAX_CONCURRENCY:-4}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
-for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
-  API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
-  OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
-  OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
+case "$MODE" in
+  gateway | prover) ;;
+  *) oxide::die "resolver-gateway-stage: MODE must be gateway or prover (got '${MODE}')." ;;
+esac
+
+required=(RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID
+  RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL
+  OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
+  OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS)
+if [ "$MODE" = gateway ]; then
+  # The gateway answers client traffic: it needs the API to invoke it and the shared limiter to bucket by.
+  required+=(API_ENDPOINT API_EXECUTION_ARN SECRET_ID_REDIS_URL)
+else
+  # The prover is fed by the queue and answers nobody: no API, no limiter.
+  required+=(EVENT_SOURCE_QUEUE_ARN OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL)
+fi
+for var in "${required[@]}"; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
 done
 for t in aws docker jq git curl; do
@@ -93,24 +119,30 @@ lambda_env="$(jq -n \
   --arg tokens "$OXIDE_RESOLVER_DEPOSIT_TOKENS" \
   --arg key_secret "$SECRET_ID_PRIVATE_KEY" \
   --arg db_secret "$SECRET_ID_DB_URL" \
-  --arg redis_secret "$SECRET_ID_REDIS_URL" \
+  --arg redis_secret "${SECRET_ID_REDIS_URL:-}" \
   --arg threads "$PROVER_THREADS" \
+  --arg mode "$MODE" \
+  --arg queue_url "${OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL:-}" \
+  --arg registry_start_block "${OXIDE_RESOLVER_REGISTRY_START_BLOCK:-}" \
   --arg otel_endpoint "${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}" \
   --arg otel_attrs "${OTEL_RESOURCE_ATTRIBUTES:-}" \
   '{Variables: ({
-      OXIDE_RESOLVER_MODE: "gateway",
+      OXIDE_RESOLVER_MODE: $mode,
       OXIDE_RESOLVER_HTTP_HOST: "127.0.0.1",
       OXIDE_RESOLVER_HTTP_PORT: "8081",
-      OXIDE_RESOLVER_PROXY_KIND: "cloudfront",
       OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: $registry,
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: $sipa_factory,
       OXIDE_RESOLVER_L1_RPC_URL: $rpc,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: $tokens,
       OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID: $key_secret,
       OXIDE_RESOLVER_DB_URL_SECRET_ID: $db_secret,
-      OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret,
       OXIDE_RESOLVER_PROVER_THREADS: $threads
    }
+   # Only the gateway sits behind CloudFront and rate-limits; the prover takes no client traffic.
+   + (if $mode == "gateway" then {OXIDE_RESOLVER_PROXY_KIND: "cloudfront"} else {} end)
+   + (if $redis_secret != "" then {OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret} else {} end)
+   + (if $queue_url != "" then {OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL: $queue_url} else {} end)
+   + (if $registry_start_block != "" then {OXIDE_RESOLVER_REGISTRY_START_BLOCK: $registry_start_block} else {} end)
    + (if $otel_endpoint != "" then {OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: $otel_endpoint} else {} end)
    + (if $otel_attrs != "" then {OTEL_RESOURCE_ATTRIBUTES: $otel_attrs} else {} end))}')"
 
@@ -163,6 +195,32 @@ else
     --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
 fi
 
+if [ "$MODE" = prover ]; then
+  # ---------- Event source ----------
+  #
+  # Batch size 1: one job per invocation, so a failed proof retries exactly the job that failed. The maximum
+  # concurrency bounds what the queue can drive independently of the function's own reservation.
+  oxide::log "== Wire ${FUNCTION_NAME} to ${EVENT_SOURCE_QUEUE_ARN} =="
+  mapping_uuid="$(aws lambda list-event-source-mappings \
+    --function-name "$FUNCTION_NAME" --event-source-arn "$EVENT_SOURCE_QUEUE_ARN" \
+    --query 'EventSourceMappings[0].UUID' --output text 2>/dev/null || echo None)"
+  if [ "$mapping_uuid" = None ] || [ -z "$mapping_uuid" ]; then
+    oxide::with_retry aws lambda create-event-source-mapping \
+      --function-name "$FUNCTION_NAME" \
+      --event-source-arn "$EVENT_SOURCE_QUEUE_ARN" \
+      --batch-size 1 \
+      --scaling-config "MaximumConcurrency=${EVENT_SOURCE_MAX_CONCURRENCY}" >/dev/null
+  else
+    oxide::with_retry aws lambda update-event-source-mapping \
+      --uuid "$mapping_uuid" \
+      --batch-size 1 \
+      --scaling-config "MaximumConcurrency=${EVENT_SOURCE_MAX_CONCURRENCY}" >/dev/null
+  fi
+
+  oxide::log "Done. function=${FUNCTION_NAME} mode=prover tag=${TAG} concurrency=${RESERVED_CONCURRENCY}"
+  exit 0
+fi
+
 # Let the API invoke the function. Already-present is the normal case on a re-run — but Lambda rejects a duplicate
 # statement id whatever the rest of the statement says, so a statement left over from a replaced API (whose id matches
 # but whose source ARN does not) has to be replaced rather than accepted, or every invoke 403s.
@@ -192,4 +250,4 @@ oxide::log "== Smoke ${API_ENDPOINT%/}/health =="
 oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null \
   || oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health."
 
-oxide::log "Done. function=${FUNCTION_NAME} tag=${TAG} concurrency=${RESERVED_CONCURRENCY}"
+oxide::log "Done. function=${FUNCTION_NAME} mode=gateway tag=${TAG} concurrency=${RESERVED_CONCURRENCY}"
