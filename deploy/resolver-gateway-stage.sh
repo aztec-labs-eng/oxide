@@ -20,12 +20,10 @@
 #   SUBNET_IDS SECURITY_GROUP_ID comma-separated subnets + the fleet SG (VPC config)
 #   API_ENDPOINT API_EXECUTION_ARN   API Gateway HTTPS base URL — the CloudFront origin, hit directly by the smoke
 #                                check so it does not wait for CDN propagation — plus API execution ARN (invoke permission)
-#   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth
-#   SKIP_RESERVED_CONCURRENCY    "true" stages the function without the spend cap. Only for an account that still
-#                                waits on the account-concurrency quota increase (new accounts start at 10, which
-#                                admits no reservation at all). Set the cap by hand when the increase lands:
-#                                  aws lambda put-function-concurrency --function-name <fn> \
-#                                    --reserved-concurrent-executions <n>
+#   RESERVED_CONCURRENCY         the spend cap; no default — the tfvar (via SSM) is the single source of truth.
+#                                An account whose Lambda concurrency quota admits no reservation (new accounts
+#                                start at 10) gets a warning and no cap; the log prints the quota-request command
+#                                and the put-function-concurrency command to run when the increase lands.
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
@@ -153,14 +151,23 @@ else
   aws lambda wait function-active-v2 --function-name "$FUNCTION_NAME"
 fi
 
-# The spend cap. Set after the function exists so a create failure never leaves an unbounded function.
-if [ "${SKIP_RESERVED_CONCURRENCY:-false}" = true ]; then
-  oxide::log "== SKIPPING reserved concurrency — the function has NO spend cap; set it by hand (see header) =="
-else
-  oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
-  aws lambda put-function-concurrency \
+# The spend cap. Set after the function exists so a create failure never leaves an unbounded function. Only the
+# account-quota refusal is tolerated: the function then runs uncapped until the quota increase lands.
+oxide::log "== Reserve concurrency ${RESERVED_CONCURRENCY} =="
+applied_concurrency="$RESERVED_CONCURRENCY"
+if ! reserve_err="$(aws lambda put-function-concurrency \
     --function-name "$FUNCTION_NAME" \
-    --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+    --reserved-concurrent-executions "$RESERVED_CONCURRENCY" 2>&1 >/dev/null)"; then
+  if printf '%s' "$reserve_err" | grep -q 'InvalidParameterValueException' \
+    && printf '%s' "$reserve_err" | grep -qi 'UnreservedConcurrentExecution'; then
+    applied_concurrency="none"
+    oxide::log "  WARNING: the account's Lambda concurrency quota admits no reservation; ${FUNCTION_NAME} runs with NO spend cap."
+    oxide::log "  Request the increase, then set the cap by hand:"
+    oxide::log "    aws service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 --desired-value 1000"
+    oxide::log "    aws lambda put-function-concurrency --function-name ${FUNCTION_NAME} --reserved-concurrent-executions ${RESERVED_CONCURRENCY}"
+  else
+    oxide::die "put-function-concurrency failed: ${reserve_err}"
+  fi
 fi
 
 # Let the API invoke the function. Already-present is the normal case on a re-run — but Lambda rejects a duplicate
@@ -192,4 +199,4 @@ oxide::log "== Smoke ${API_ENDPOINT%/}/health =="
 oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null \
   || oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health."
 
-oxide::log "Done. function=${FUNCTION_NAME} tag=${TAG} concurrency=${RESERVED_CONCURRENCY}"
+oxide::log "Done. function=${FUNCTION_NAME} tag=${TAG} concurrency=${applied_concurrency}"
