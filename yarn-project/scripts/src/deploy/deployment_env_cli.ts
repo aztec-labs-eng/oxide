@@ -6,6 +6,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { stageServices } from '../lib/stage_services.js';
+import { accountGuard } from './guards.js';
 import { run as envL1Step } from './steps/deployment_env_l1.js';
 import { run as envPublishStep } from './steps/deployment_env_publish.js';
 import { run as ensStep } from './steps/ens.js';
@@ -114,6 +115,7 @@ async function main(): Promise<void> {
   const force = argv.includes('--force');
   const steps = selectSteps(argv, profileFor(deploymentEnv));
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  await accountGuard(deploymentEnv);
 
   // Surface the deployer/record-owner/bundler addresses up front; they must be funded.
   const deployer = privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;

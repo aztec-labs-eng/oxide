@@ -140,7 +140,7 @@ async function deploy(args: readonly string[]): Promise<void> {
   requireTools(toolsFor(steps));
   // The account guard needs AWS; a build-only run doesn't.
   if (steps.some(s => s !== 'build')) {
-    const account = await accountGuard(state);
+    const account = await accountGuard(deploymentEnv);
     log(`account guard ok (${account}).`);
   }
 

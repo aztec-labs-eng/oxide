@@ -1,5 +1,6 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import { parseDeploymentEnvFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { type DeploymentEnv, VersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -8,25 +9,20 @@ import { createPublicClient, http } from 'viem';
 
 /**
  * Preflight guards for the orchestrator, run once before the step sequence rather than per step.
- * Mirror the bash `oxide::deploy::account_guard` / `require_tools` so a laptop run and a CI run share
- * the same checks.
  */
 
 /**
- * Shared subcommand preamble: resolve `--deployment-env`, build the version's {@link VersionState}, print the
- * banner, and run {@link accountGuard}. Each subcommand (seed / teardown / import) passes its
- * already-parsed version and a banner builder (handed the resolved deployment env) and gets back the guarded
- * state. Command-specific `--plan` handling stays in the caller — each prints different intent.
+ * Shared subcommand preamble: resolve `--deployment-env`, print the banner, run {@link accountGuard}, and build the
+ * version's {@link VersionState}. Command-specific `--plan` handling stays in the caller.
  */
 export async function withVersionState(
   args: readonly string[],
   opts: { version: string; banner: (deploymentEnv: DeploymentEnv) => string },
 ): Promise<VersionState> {
   const deploymentEnv = parseDeploymentEnvFlag(args);
-  const state = VersionState.forDeploymentEnv(deploymentEnv, opts.version);
   process.stderr.write(`\n${opts.banner(deploymentEnv)}\n`);
-  await accountGuard(state);
-  return state;
+  await accountGuard(deploymentEnv);
+  return VersionState.forDeploymentEnv(deploymentEnv, opts.version);
 }
 
 /** Fail early and loudly if a required CLI tool is absent from PATH. */
@@ -38,11 +34,24 @@ export function requireTools(tools: readonly string[]): void {
 }
 
 /**
- * Confirm the ambient AWS credentials target the same account the deployment env's shared handles live in. The
- * `deploy-role-arn` handle embeds that account id, so a present handle also proves the bootstrap ran
- * for this deployment env. Returns the caller's account id.
+ * The account a deployment env lives in is committed in its profile (pinned to the bootstrap tfvars by test), so the
+ * expectation never comes from state the caller's own account could hold.
  */
-export async function accountGuard(state: VersionState, region = 'us-east-1'): Promise<string> {
+export function assertCallerAccount(deploymentEnv: DeploymentEnv, caller: string | undefined): string {
+  const expected = profileFor(deploymentEnv).awsAccountId;
+  if (!caller) {
+    throw new Error('STS GetCallerIdentity returned no account id.');
+  }
+  if (caller !== expected) {
+    throw new Error(
+      `account guard: credentials are for ${caller}, but deployment env '${deploymentEnv}' is account ${expected}.`,
+    );
+  }
+  return caller;
+}
+
+/** Confirm the ambient AWS credentials target the deployment env's account. Returns the caller's account id. */
+export async function accountGuard(deploymentEnv: DeploymentEnv, region = 'us-east-1'): Promise<string> {
   const sts = new STSClient({ region, credentials: cliCredentialProvider() });
   let caller: string | undefined;
   try {
@@ -50,20 +59,7 @@ export async function accountGuard(state: VersionState, region = 'us-east-1'): P
   } catch (err: unknown) {
     throw new Error(`no valid AWS credentials (set AWS_PROFILE / refresh your SSO session): ${(err as Error).message}`);
   }
-  if (!caller) {
-    throw new Error('STS GetCallerIdentity returned no account id.');
-  }
-  const roleArn = await state.deployRoleArn();
-  const expected = roleArn.split(':')[4];
-  if (!expected) {
-    throw new Error(`could not parse account id from ${roleArn}.`);
-  }
-  if (caller !== expected) {
-    throw new Error(
-      `account guard: credentials are for ${caller}, but ${state.deploymentEnv} shared handles target ${expected}.`,
-    );
-  }
-  return caller;
+  return assertCallerAccount(deploymentEnv, caller);
 }
 
 /**
