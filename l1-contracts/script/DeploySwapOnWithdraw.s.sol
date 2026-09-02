@@ -12,8 +12,8 @@ import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowF
  * @title DeploySwapOnWithdraw
  * @notice Deploy the `SwapEscrowFactory` (which self-deploys its `SwapEscrow` implementation) against the canonical
  *         mainnet addresses. Standalone on purpose: the swap-on-withdraw feature is disposable, so this script is
- *         not wired into `DeployOxide.s.sol`, SSM state, or the deployment env manifest — the factory address
- *         reaches clients explicitly (env var / CLI argument).
+ *         not wired into `DeployOxide.s.sol`. The factory address reaches wallets through the deployment env
+ *         manifest: seed it with `deploy/deploy seed --swap-escrow-factory <address>` and republish `05-manifest`.
  *
  * @dev    Deploy (add `--verify` for Etherscan source verification):
  *        forge script script/DeploySwapOnWithdraw.s.sol:DeploySwapOnWithdraw \

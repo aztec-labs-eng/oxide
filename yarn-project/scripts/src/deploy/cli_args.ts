@@ -151,6 +151,8 @@ export interface SeedArgs {
   claimFpcClassId?: string;
   claimFpcPasswordHash?: string;
   claimFpcSalt?: string;
+  /** The standalone L1 SwapEscrowFactory this version's manifest entry advertises for swap-on-withdraw. */
+  swapEscrowFactory?: string;
   plan: boolean;
   force: boolean;
 }
@@ -165,6 +167,7 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     claimFpcClassId: parseStringFlag(args, 'claim-fpc-class-id'),
     claimFpcPasswordHash: parseStringFlag(args, 'claim-fpc-password-hash'),
     claimFpcSalt: parseStringFlag(args, 'claim-fpc-salt'),
+    swapEscrowFactory: parseStringFlag(args, 'swap-escrow-factory'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
   };
