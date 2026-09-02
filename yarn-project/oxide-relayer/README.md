@@ -5,8 +5,7 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
+The relayer is a single long-running process. It reads the selected deployment from the deployment env manifest (`--deployment-env-manifest`, `--version`). It runs all enabled modes for that deployment. For withdrawals, it runs for every current and historical manifest entry with the same `rollupVersion`.
 
 Run `oxide-relayer run --help` for the full option list.
 
@@ -59,6 +58,10 @@ The relayer:
 3. submits the batch through the `OperationExecutor`, which finalizes the withdrawals on the Portal and checks on-chain that the realized reward is not below the `minPayout` the relayer supplied.
 
 The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
+
+The selected deployment uses its configured withdrawal start checkpoint. A historical deployment uses its saved cursor, or scans from genesis if it has no saved state. If a historical processor cannot start, the current deployment continues to run. The relayer retries the historical processor after 15 seconds, 60 seconds, and 5 minutes. If all four attempts fail, the relayer logs that the deployment is not watched until restart.
+
+During a version cutover, keep the old relayer host active until the new host logs that its historical withdrawal processor started. Then stop the old host manually. The overlap is safe because the portal and outbox prevent a withdrawal from settling twice, but both hosts can do duplicate work during the overlap.
 
 ### 3. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 

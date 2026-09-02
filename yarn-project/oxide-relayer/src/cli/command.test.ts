@@ -66,7 +66,7 @@ describe('createCliProgram', () => {
     expect(config.signer.keystorePath).toBe('/data/relayer.json');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
-    expect(config.state.sqlitePath).toBe('/data/oxide-relayer.sqlite3');
+    expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
     expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
     expect(config.allowUnprofitable).toBe(false);
