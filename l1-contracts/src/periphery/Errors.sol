@@ -23,36 +23,13 @@ library Errors {
 
   // ── Pool ──
   error Pool__InvalidToken();
-  error Pool__InvalidProver();
   error Pool__PortalAlreadyRegisteredForToken();
-  error Pool__WrongRewardPool();
-  error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__CallerNotSIPA(address caller);
   error Pool__MissingAccountRegistry();
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
-  error Pool__ContextMismatch();
-  error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
-  error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
-  error Pool__CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
-  error Pool__FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
-  error Pool__InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
-  error Pool__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
-
-  // ── ProverClaimLib ──
-  error ProverClaim__UnprovenEpoch(uint256 epochNumber);
-  error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);
-  error ProverClaim__PathTooLong(uint256 pathLength);
-  error ProverClaim__LeafIndexOutOfBounds(uint256 leafIndex, uint256 pathLength);
-  error ProverClaim__CheckpointEpochMismatch(uint256 checkpointNumber, uint256 epochNumber);
-  error ProverClaim__CheckpointNotEpochBoundary(uint256 checkpointNumber, uint256 epochNumber);
-  error ProverClaim__ProofLengthBelowMessageCheckpoint(uint256 proofLength, uint256 messageCheckpointPosition);
-  error ProverClaim__ProofCheckpointNotInEpoch(uint256 proofCheckpointNumber, uint256 epochNumber);
-  error ProverClaim__ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
-  error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
-  error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
@@ -120,7 +97,7 @@ library Errors {
   error DepositSubsidyManager__FeedWithoutCode();
 
   // ── WithdrawalSubsidyManager ──
-  error WithdrawalSubsidyManager__UnauthorizedPool();
+  error WithdrawalSubsidyManager__UnauthorizedPortal();
   error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
   error WithdrawalSubsidyManager__FeedWithoutCode();

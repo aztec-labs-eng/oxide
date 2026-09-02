@@ -56,7 +56,7 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
-    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).POOL()), d.pool);
+    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);
   }
 
   /// `OXIDE_POST_DEPLOY_OWNER` hands the configured DepositSubsidyManager to another account; without it the manager

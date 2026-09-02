@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
@@ -31,7 +31,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   /// @dev A kick-in price no gas price can reach, which switches an operation type's subsidy off.
   uint256 internal constant SUBSIDY_OFF_WEI = type(uint256).max;
 
-  /// @dev Execution gas the Pool would hand the manager. Arbitrary: the manager only adds to it.
+  /// @dev Execution gas the Portal would hand the manager. Arbitrary: the manager only adds to it.
   uint256 internal constant MEASURED_GAS = 300_000;
 
   /// @dev The flat token amount most prover-claim tests configure. Arbitrary: the quote only multiplies it.
@@ -48,7 +48,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenConstructed_ThenImmutablesDerivedFromPortal() external view {
     assertEq(fm.PORTAL(), address(portal));
-    assertEq(fm.POOL(), address(pool));
     assertEq(address(fm.TOKEN()), address(underlying));
     assertEq(fm.TOKEN_DECIMALS(), 18);
     assertEq(address(fm.PRICE_FEED()), address(priceFeed));
@@ -407,27 +406,27 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchProverSubsidy(2), 2 * SUBSIDY_PER_PROVER_CLAIM);
   }
 
-  // ─── portal/pool guards ───
+  // ─── portal guards ───
 
   function test_GivenWrongPortal_ThenReverts() external {
     vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongPortal.selector);
     fm.batchWithdrawalSubsidy(address(0xdead), 1, 0, MEASURED_GAS);
   }
 
-  function test_GivenNonPoolCaller_WhenReleaseCalled_ThenReverts() external {
-    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedPool.selector);
+  function test_GivenNonPortalCaller_WhenReleaseCalled_ThenReverts() external {
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedPortal.selector);
     fm.release(IERC20(address(underlying)), 1, address(this));
   }
 
   function test_GivenWrongToken_WhenReleaseCalled_ThenReverts() external {
     address fakeToken = address(new OxideMock());
-    vm.prank(address(pool));
+    vm.prank(address(portal));
     vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongToken.selector);
     fm.release(IERC20(fakeToken), 1, address(this));
   }
 
-  function test_GivenPoolCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
-    vm.prank(address(pool));
+  function test_GivenPortalCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
+    vm.prank(address(portal));
     fm.release(IERC20(address(underlying)), 1 ether, address(this));
     assertEq(underlying.balanceOf(address(this)), 1 ether);
   }
@@ -494,7 +493,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   /// @dev Report the portal as frozen to the manager without driving the real freeze flow, which is not what
   ///      these unit tests are about.
   function _freezePortal() internal {
-    vm.mockCall(address(portal), abi.encodeWithSelector(ITippedPortal.$frozen.selector), abi.encode(true));
+    vm.mockCall(address(portal), abi.encodeWithSelector(IOxidePortal.$frozen.selector), abi.encode(true));
   }
 
   /// @dev Pin the effective gas price as basefee with no tip: the quote's priority-fee clamp never moves a

@@ -15,12 +15,10 @@ const discovered = (withdrawalIndex: number): DiscoveredClaim => ({
   portalId: 'portal-a',
   checkpointNumber: CheckpointNumber(10),
   rewardContext: {
-    operationSelector: '0x12345678',
     epochNumber: EpochNumber(1),
     messageLeafIndex: BigInt(withdrawalIndex),
     pathLength: 7n,
     tip: 10n,
-    policyData: '0x',
   },
   txRef: {
     epochNumber: EpochNumber(1),
