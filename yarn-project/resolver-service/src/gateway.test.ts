@@ -1,20 +1,27 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { createLogger } from '@aztec/foundation/log';
 
 import { describe, expect, it } from '@jest/globals';
 import type { IncomingMessage } from 'node:http';
-import { type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
+import { type Address, type Hex, type PublicClient, encodeFunctionData, parseAbi } from 'viem';
 
 import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import {
   type GatewayDeps,
+  type IssueResolution,
   type RunningGateway,
+  computeResolveResponse,
   decodeNameHash,
   parseRequest,
   redactInfuraKeys,
   startGateway,
 } from './gateway.js';
+import { InMemoryProofJobQueue } from './proof_job_queue.js';
 import type { RateLimiter } from './rate_limiter.js';
-import type { ResolverStore } from './resolver_store.js';
+import type { NameRegistration } from './registry_reads.js';
+import { contextHash } from './resolution_context.js';
+import type { ResolutionRecord, ResolverStore } from './resolver_store.js';
+import { record as resolutionRecord } from './test_helpers.js';
 
 const SIPA_RESOLVER = '0x00000000000000000000000000000000000000aa';
 const OLD_SIPA_RESOLVER = '0x00000000000000000000000000000000000000ab';
@@ -161,7 +168,7 @@ async function startStubbedGateway(opts: {
   } as unknown as PublicClient;
 
   const gateway = await startGateway(config, store, rateLimiter, publicClient, {
-    resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
+    resolve: opts.resolve ?? (() => Promise.resolve({ response: RESOLVE_RESPONSE, outcome: 'success' as const })),
     now: opts.now ?? (() => HEARTBEAT),
   });
   return { gateway, limiterCalls, url: `http://127.0.0.1:${gateway.port}` };
@@ -368,5 +375,143 @@ describe('gateway HTTP round-trip', () => {
     } finally {
       await t.gateway.close();
     }
+  });
+});
+
+// ── Proof cache ───────────────────────────────────────────────────────────────
+
+const OPERATOR = '0x00000000000000000000000000000000000000ee' as Address;
+const L2_ADDRESS = `0x${'11'.repeat(32)}` as Hex;
+const OTHER_L2_ADDRESS = `0x${'22'.repeat(32)}` as Hex;
+const PORTAL = '0x00000000000000000000000000000000000000f1' as Address;
+const FEE_STORE = '0x00000000000000000000000000000000000000f2' as Address;
+const CACHED_RESPONSE = '0xcac4ed' as Hex;
+const FRESH_RESPONSE = '0xfe5' as Hex;
+const DAY = 20_000;
+
+/** A registry the gateway can read one registration out of. `l2Address` moves the registry context. */
+function fakeRegistry(l2Address: Hex): { publicClient: PublicClient; registration: NameRegistration } {
+  const user = {
+    nameHash: NAME_HASH,
+    l2Address,
+    rollupVersion: 1n,
+    publicKey: { x: 1n, y: 2n },
+    resolverOperator: OPERATOR,
+    resolver: SIPA_RESOLVER as Address,
+  };
+  const resolverOperator = {
+    publicKey: { x: 3n, y: 4n },
+    l2Address,
+    url: 'https://gateway.example',
+    oxidePortal: PORTAL,
+    depositFeeStore: FEE_STORE,
+  };
+  const publicClient = {
+    readContract: ({ functionName }: { functionName: string }) => {
+      switch (functionName) {
+        case 'userByNameHash':
+          return Promise.resolve(USER_ADDRESS);
+        case 'getUser':
+          return Promise.resolve(user);
+        case 'resolverOperators':
+          return Promise.resolve([
+            resolverOperator.publicKey,
+            resolverOperator.l2Address,
+            resolverOperator.url,
+            resolverOperator.oxidePortal,
+            resolverOperator.depositFeeStore,
+          ]);
+        default:
+          return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
+      }
+    },
+    getBlock: () => Promise.resolve({ timestamp: BigInt(DAY) * 86_400n }),
+  } as unknown as PublicClient;
+  return { publicClient, registration: { userAddress: USER_ADDRESS as Address, user, resolverOperator } };
+}
+
+/** A store that serves one cached row for one registry context, and records what it was asked for. */
+function fakeCacheStore(servedContext?: Hex) {
+  const pops: { userAddress: Hex; day: number; contextHash: Hex }[] = [];
+  const stored: Omit<ResolutionRecord, 'sipaState'>[] = [];
+  const store = {
+    popCachedProof: (userAddress: Hex, day: number, hash: Hex) => {
+      pops.push({ userAddress, day, contextHash: hash });
+      return Promise.resolve(hash === servedContext ? CACHED_RESPONSE : undefined);
+    },
+    putResolution: (rec: Omit<ResolutionRecord, 'sipaState'>) => {
+      stored.push(rec);
+      return Promise.resolve();
+    },
+  } as unknown as ResolverStore;
+  return { store, pops, stored };
+}
+
+describe('computeResolveResponse cache path', () => {
+  const issue: IssueResolution = (_deps, _registration, day) =>
+    Promise.resolve({
+      record: resolutionRecord(EthAddress.fromString('0x0000000000000000000000000000000000000007'), { day }),
+      response: FRESH_RESPONSE,
+    });
+
+  const deps = (publicClient: PublicClient, store: ResolverStore, proofJobQueue?: InMemoryProofJobQueue): GatewayDeps =>
+    ({
+      config: { accountRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS) } as ResolverConfig,
+      store,
+      publicClient,
+      log: createLogger('test'),
+      issue,
+      proofJobQueue,
+    }) as unknown as GatewayDeps;
+
+  it('serves a cached row for the current registry context and posts a refill job', async () => {
+    const { publicClient, registration } = fakeRegistry(L2_ADDRESS);
+    const { store, pops, stored } = fakeCacheStore(contextHash(registration));
+    const queue = new InMemoryProofJobQueue();
+
+    const result = await computeResolveResponse(deps(publicClient, store, queue), NAME_HASH);
+
+    expect(result).toEqual({ response: CACHED_RESPONSE, outcome: 'cache_hit' });
+    expect(pops).toEqual([{ userAddress: USER_ADDRESS, day: DAY, contextHash: contextHash(registration) }]);
+    // The pop already activated the row, so the gateway must not insert a second resolution.
+    expect(stored).toEqual([]);
+    expect(queue.posted).toEqual([USER_ADDRESS]);
+  });
+
+  it('proves inline when the cache is empty', async () => {
+    const { publicClient } = fakeRegistry(L2_ADDRESS);
+    const { store, stored } = fakeCacheStore();
+    const queue = new InMemoryProofJobQueue();
+
+    const result = await computeResolveResponse(deps(publicClient, store, queue), NAME_HASH);
+
+    expect(result).toEqual({ response: FRESH_RESPONSE, outcome: 'cache_miss' });
+    expect(stored.map(r => r.day)).toEqual([DAY]);
+    // Nothing was served, so there is no emptied slot to refill.
+    expect(queue.posted).toEqual([]);
+  });
+
+  it('proves inline when the registry moved under a cached row', async () => {
+    // The row was made for the old context; the registry now says something else, so it must not be served.
+    const { registration: old } = fakeRegistry(L2_ADDRESS);
+    const { publicClient } = fakeRegistry(OTHER_L2_ADDRESS);
+    const { store, pops, stored } = fakeCacheStore(contextHash(old));
+
+    const result = await computeResolveResponse(deps(publicClient, store, new InMemoryProofJobQueue()), NAME_HASH);
+
+    expect(result.outcome).toBe('cache_miss');
+    expect(result.response).toBe(FRESH_RESPONSE);
+    expect(pops[0].contextHash).not.toBe(contextHash(old));
+    expect(stored).toHaveLength(1);
+  });
+
+  it('never touches the cache when no queue is configured', async () => {
+    const { publicClient, registration } = fakeRegistry(L2_ADDRESS);
+    const { store, pops } = fakeCacheStore(contextHash(registration));
+
+    const result = await computeResolveResponse(deps(publicClient, store), NAME_HASH);
+
+    expect(result).toEqual({ response: FRESH_RESPONSE, outcome: 'success' });
+    expect(pops).toEqual([]);
   });
 });

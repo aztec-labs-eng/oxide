@@ -34,9 +34,11 @@ import {
 
 import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
+import type { ProofJobQueue } from './proof_job_queue.js';
 import type { RateLimiter } from './rate_limiter.js';
-import { readRegistration } from './registry_reads.js';
-import { type ResolverStore, isWatcherReady } from './resolver_store.js';
+import { type NameRegistration, readRegistration } from './registry_reads.js';
+import { contextHash } from './resolution_context.js';
+import { type ResolutionRecord, type ResolverStore, isWatcherReady } from './resolver_store.js';
 import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
 import { sendJson } from './send_json.js';
 
@@ -44,14 +46,39 @@ const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (a
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
 const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
 
-export type GatewayDeps = {
+/**
+ * What issuing one resolution needs. The gateway and the prover both hold these, so one code path proves whether the
+ * proof is served now or cached for later.
+ */
+export type ResolutionDeps = {
   config: ResolverConfig;
   store: ResolverStore;
   publicClient: PublicClient;
+  telemetry?: ResolverTelemetry;
+  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
+  depositSIPAImplementation?: Address;
+  /** Proving core; injectable so gateway and prover tests can stub it. Defaults to {@link issueResolution}. */
+  issue?: IssueResolution;
+};
+
+/** The signature {@link issueResolution} has, so a caller can hold a stub with the same contract. */
+export type IssueResolution = (
+  deps: ResolutionDeps,
+  registration: NameRegistration,
+  day: number,
+) => Promise<{ record: Omit<ResolutionRecord, 'sipaState'>; response: Hex }>;
+
+/** What a completed resolve returns: the encoded response, and where it came from. */
+export type ResolveResult = {
+  response: Hex;
+  outcome: Extract<ResolveOutcome, 'success' | 'cache_hit' | 'cache_miss'>;
+};
+
+export type GatewayDeps = ResolutionDeps & {
   rateLimiter: RateLimiter;
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
-  resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
+  resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<ResolveResult>;
   /**
    * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
    * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
@@ -60,18 +87,17 @@ export type GatewayDeps = {
    */
   knownSenders: Set<string>;
   now: () => Date;
-  telemetry?: ResolverTelemetry;
+  /** Absent when no queue is configured: the cache is then off and every resolve proves inline, as before. */
+  proofJobQueue?: ProofJobQueue;
   /**
    * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
-  depositSIPAImplementation?: Address;
 };
 
 /** Reads and memoizes the deployment-constant deposit SIPA implementation the resolution SIPA commits to. */
-async function depositImplementation(deps: GatewayDeps): Promise<Address> {
+async function depositImplementation(deps: ResolutionDeps): Promise<Address> {
   return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
@@ -150,25 +176,23 @@ export function decodeNameHash(callData: Hex): Hex {
 }
 
 /**
- * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
- * `resolveWithProof` consumes.
+ * Core resolution work for one `(registration, day)`: fresh nonce → derivations → resolution proof. Returns the
+ * record and the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
+ * `resolveWithProof` consumes. It persists nothing: the caller decides whether the resolution becomes a watched
+ * record now (a resolve) or a dormant cache row that is activated when it is served (the prover).
  *
  * @dev `expectedSIPA` is the address persisted for the deposit watcher; the SIPAResolver reverts if its own
  * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
  * address.
  */
-export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
+export async function issueResolution(
+  deps: ResolutionDeps,
+  registration: NameRegistration,
+  day: number,
+): Promise<{ record: Omit<ResolutionRecord, 'sipaState'>; response: Hex }> {
   const { config, store, publicClient } = deps;
+  const { userAddress, user, resolverOperator } = registration;
 
-  // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
-  // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
-    readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
-    publicClient.getBlock(),
-  ]);
-
-  const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day).catch(err => {
     throw new ResolveStageError('store', err);
   });
@@ -220,8 +244,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     ),
   ]);
 
-  await store
-    .putResolution({
+  return {
+    record: {
       recipientCommitment,
       sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
       recoveryAddress,
@@ -232,13 +256,53 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,
-    })
-    .catch(err => {
+    },
+    response: encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
+      bytesToHex(proof),
+      publicInputs,
+      sipa,
+    ]),
+  };
+}
+
+/**
+ * One CCIP resolve: read the registry and the chain tip, then serve a pre-issued proof when the cache holds one for
+ * this `(user, day, context)`, else prove inline as before.
+ *
+ * A hit activates the dormant row inside `popCachedProof`, so a served SIPA is always a watched resolution, and then
+ * posts a job to refill the emptied slot. A miss — an empty cache, a registry change since the row was made, or no
+ * queue configured at all — costs exactly what a resolve cost before this cache existed.
+ */
+export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<ResolveResult> {
+  const { config, store, publicClient } = deps;
+
+  // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
+  // https://linear.app/aztec-labs/issue/OX-988
+  const [registration, block] = await Promise.all([
+    readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
+    publicClient.getBlock(),
+  ]);
+  const day = dayFromTimestamp(block.timestamp);
+
+  if (deps.proofJobQueue) {
+    const cached = await store.popCachedProof(registration.userAddress, day, contextHash(registration)).catch(err => {
       throw new ResolveStageError('store', err);
     });
+    if (cached !== undefined) {
+      deps.log.info(`served a cached resolution for ${nameHash} (day ${day})`);
+      // Refill the slot this pop emptied. Posting never throws, so a queue outage only costs the next resolve a proof.
+      await deps.proofJobQueue.post(registration.userAddress);
+      return { response: cached, outcome: 'cache_hit' };
+    }
+  }
 
-  deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
-  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
+  const { record, response } = await (deps.issue ?? issueResolution)(deps, registration, day);
+  await store.putResolution(record).catch(err => {
+    throw new ResolveStageError('store', err);
+  });
+
+  deps.log.info(`resolved ${nameHash} → sipa ${record.sipa} (day ${day}, nonce ${record.nonce})`);
+  return { response, outcome: deps.proofJobQueue ? 'cache_miss' : 'success' };
 }
 
 /**
@@ -375,10 +439,10 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
     await checkSender(deps, sender, nameHash);
     await checkWatcherReady(deps);
-    const response = await deps.resolve(deps, nameHash);
+    const resolved = await deps.resolve(deps, nameHash);
     status = 200;
-    body = { data: response };
-    outcome = 'success';
+    body = { data: resolved.response };
+    outcome = resolved.outcome;
   } catch (err) {
     status = err instanceof GatewayError ? err.status : 500;
     outcome = classifyResolveError(err);
@@ -407,7 +471,9 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest'>> = {},
+  overrides: Partial<
+    Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest' | 'proofJobQueue'>
+  > = {},
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.

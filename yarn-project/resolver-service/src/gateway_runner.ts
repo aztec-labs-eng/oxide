@@ -1,8 +1,11 @@
+import { createLogger } from '@aztec/foundation/log';
+
 import { createPublicClient, http } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
+import { SqsProofJobQueue } from './proof_job_queue.js';
 import { RedisRateLimiter } from './redis_rate_limiter.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 
@@ -25,8 +28,12 @@ export async function runGateway(
   const store = await createStore(config);
   const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl);
   const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
+  // No queue URL means no proof cache: every resolve proves inline, as it did before the cache existed.
+  const proofJobQueue = config.proofJobQueueUrl
+    ? await SqsProofJobQueue.open(config.proofJobQueueUrl, createLogger('oxide:resolver:proof-jobs'))
+    : undefined;
 
-  const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
+  const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry, proofJobQueue });
   return {
     gateway,
     stop: async () => {
