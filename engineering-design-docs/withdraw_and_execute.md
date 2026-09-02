@@ -1,5 +1,10 @@
-# Withdraw-and-Execute: Executor Approach
+# Withdraw-and-Execute: Executor Approach (NOT IMPLEMENTED)
 
+> **Status: Finalized but not yet implemented.**
+>
+> Do not read this document as a description of the current system, and do not report the missing parts as defects.
+>
+> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), is live today, but it uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone, whose constructor does the swap. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented once this spec is implemented)
 
 The committed call runs through an **executor** contract the message names.
 
