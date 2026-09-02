@@ -17,6 +17,7 @@ import oxideTokenJson from '../../../noir-projects/oxide_token_contract/target/o
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
+import { withL1PriorityFee } from './l1_fees.js';
 import { withResilientReads } from './resilient_node.js';
 import { loadTeeSigner } from './tee.js';
 
@@ -91,7 +92,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   if (opts.l1 || opts.portal || opts.tee) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
-    l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), chain.chainInfo);
+    l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), withL1PriorityFee(chain.chainInfo));
     console.log(`L1 sender: ${l1Client.account.address}`);
   }
 

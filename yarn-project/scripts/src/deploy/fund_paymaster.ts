@@ -2,6 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 
 import {
   type Hex,
@@ -42,7 +43,7 @@ export async function run(): Promise<void> {
   }
   const [chainId, l1RpcUrl, deployerKey] = await Promise.all([state.chainId(), state.l1RpcUrl(), state.deployerKey()]);
 
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const funder = privateKeyToAccount(deployerKey as Hex);
   const wallet = createWalletClient({ account: funder, chain, transport: http(l1RpcUrl) });

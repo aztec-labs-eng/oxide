@@ -7,6 +7,7 @@ import {
   PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS,
   ccipGatewayUrl,
 } from '@oxide/deploy-lib/deployment_env_state.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
   readDomainOwner,
   readResolverOperator,
@@ -59,7 +60,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.resolverServiceUrl(),
   ]);
 
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
 
