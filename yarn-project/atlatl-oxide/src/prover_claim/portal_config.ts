@@ -4,7 +4,7 @@ import { WithdrawalSubsidyManagerAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { EarlySubmitPortalConfig } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
-import { PortalContext, ProverClaimPortalConfig } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
+import { ProverClaimPortalConfig, ProverClaimPortalContext } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
@@ -13,7 +13,7 @@ export interface CreatePortalConfigOptions {
   subsidyManager: EthAddress;
 }
 
-async function buildContext(options: CreatePortalConfigOptions): Promise<PortalContext> {
+async function buildContext(options: CreatePortalConfigOptions): Promise<ProverClaimPortalContext> {
   const [l2Portal, token] = await Promise.all([options.portal.getL2Portal(), options.portal.getUnderlying()]);
   return { l1Portal: options.portal.address, l2Portal, token, subsidyManager: options.subsidyManager };
 }

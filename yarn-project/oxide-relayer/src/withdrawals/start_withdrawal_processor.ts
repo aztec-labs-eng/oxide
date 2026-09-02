@@ -31,13 +31,7 @@ export async function startWithdrawalProcessor(
     throw new Error('withdrawals mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
-  const subsidyManager = config.withdrawalSubsidyManager;
-  if (!subsidyManager) {
-    throw new Error('--withdrawal-subsidy-manager is required when the withdrawals mode submits L1 transactions.');
-  }
-
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
-  const poolAddress = await portalContract.getPool();
   const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
@@ -46,18 +40,16 @@ export async function startWithdrawalProcessor(
 
   const processor = await OxideTippedWithdrawalProcessor.create({
     node,
-    poolAddress,
     portalAddress: publicConfig.portal,
-    subsidyManagerAddress: subsidyManager,
     operationExecutor: publicConfig.operationExecutor,
     teeSigner: signer,
     l1TxUtils,
     l1SubmissionBatcher,
     priceOracle,
-    batchingPolicy: {
+    withdrawalPolicy: {
       minWithdrawalTip: config.withdrawalMinTip,
-      minBatchProfit: config.withdrawalMinBatchProfit,
-      minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
+      minWithdrawalProfit: config.withdrawalMinProfit,
+      minWithdrawalProfitMarginBps: config.withdrawalMinProfitMarginBps,
     },
     allowUnprofitable: config.allowUnprofitable,
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
@@ -72,7 +64,7 @@ export async function startWithdrawalProcessor(
       telemetry.observeWithdrawalJobs(store);
       return meterTombstones(store, telemetry);
     },
-    onBatchReconciled: telemetry && (outcome => telemetry.withdrawalBatchReconciled(outcome)),
+    onJobReconciled: telemetry && (outcome => telemetry.withdrawalJobReconciled(outcome)),
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);
     },

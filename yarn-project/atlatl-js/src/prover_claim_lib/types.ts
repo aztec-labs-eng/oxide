@@ -1,5 +1,6 @@
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
+import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
@@ -8,6 +9,9 @@ import { Hex } from 'viem';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export type { ObservedTx, PortalContext, TxRef } from '../types.js';
+
+/** Portal context for the prover-claim path: the manager the Pool calls to settle the subsidy at claim time. */
+export type ProverClaimPortalContext = PortalContext & { subsidyManager: EthAddress };
 
 export interface ProverClaimResult {
   content: Fr;
@@ -25,7 +29,10 @@ export interface ProverClaimResult {
 /** Discovery adaptor: all the prover-claim policy (early submit) needs. */
 export interface ProverClaimDiscoveryPortalAdaptor {
   /** Discover the prover-claimable messages in `tx`, for pricing and grouping (pre- or post-proof). */
-  buildProverClaims(tx: ObservedTx, portal: PortalContext): ProverClaimResult[] | Promise<ProverClaimResult[]>;
+  buildProverClaims(
+    tx: ObservedTx,
+    portal: ProverClaimPortalContext,
+  ): ProverClaimResult[] | Promise<ProverClaimResult[]>;
 }
 
 /** Assembled claim ready to submit, or an error the collector must exclude from the batch (e.g. the burn is
@@ -42,12 +49,12 @@ export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdap
     tx: TxRef,
     withdrawalIndex: number,
     proofLength: bigint,
-    portal: PortalContext,
+    portal: ProverClaimPortalContext,
   ): Promise<BuildProverClaimResult>;
 }
 
 export interface ProverPortalConfig {
-  context: PortalContext;
+  context: ProverClaimPortalContext;
   adaptor: ProverClaimDiscoveryPortalAdaptor;
 }
 

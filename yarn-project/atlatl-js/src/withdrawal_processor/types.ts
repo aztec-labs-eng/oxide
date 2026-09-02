@@ -12,20 +12,18 @@ export { omitUndefined, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
-  operationSelector: Hex;
   l1Recipient: EthAddress;
   processorTip: bigint;
   proverTip: bigint;
-  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
 }
 
-export type BuildProcessDataResult =
+export type BuildPortalCalldataResult =
   | {
       status: 'success';
-      processData: Hex;
+      portalCalldata: Hex;
     }
   | {
       status: 'error';
@@ -38,32 +36,23 @@ export type BuildProcessDataResult =
 
 export interface PortalAdaptor {
   decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
-  buildProcessData(
+  buildPortalCalldata(
     tx: TxRef,
     message: DiscoveredMessage,
     portal: PortalContext,
-  ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
+  ): BuildPortalCalldataResult | Promise<BuildPortalCalldataResult>;
 }
 
-export interface BatchingPolicy {
-  // Minimum per-withdrawal tip, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_TIP.
+export interface WithdrawalPolicy {
   minWithdrawalTip: bigint;
-  // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
   minWithdrawalProfit: bigint;
-  // Minimum per-withdrawal profit margin in basis points, measured against reward value.
-  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS.
   minWithdrawalProfitMarginBps: bigint;
-  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
-  minBatchProfit: bigint;
-  // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
-  minBatchProfitMarginBps: bigint;
 }
 
 export interface PortalConfig {
   context: PortalContext;
   adaptor: PortalAdaptor;
-  policy?: Partial<BatchingPolicy>;
+  policy?: Partial<WithdrawalPolicy>;
 }
 
 export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'unqualified' | 'failed';
@@ -101,11 +90,11 @@ interface WithdrawalJobBase {
 // optional fields? This is type system torture.
 export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'discovered'; message: DiscoveredMessage })
-  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; portalCalldata: Hex })
+  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; portalCalldata: Hex })
+  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; portalCalldata: Hex })
   // Parked by operator policy (tip below the configured minimum). Terminal for this process. A restart re-screens them.
-  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'unqualified'; message: BuiltMessage; portalCalldata: Hex })
   | (WithdrawalJobBase & {
       status: 'failed';
       message: DiscoveredMessage;

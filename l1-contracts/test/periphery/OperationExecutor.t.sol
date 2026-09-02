@@ -5,10 +5,29 @@ import {Test} from "forge-std/Test.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockOperation} from "../mocks/MockOperation.sol";
+
+contract ReentrantOperation {
+  OperationExecutor internal immutable EXECUTOR;
+  IERC20 internal immutable TOKEN;
+  bool public executed;
+
+  constructor(OperationExecutor _executor, IERC20 _token) {
+    EXECUTOR = _executor;
+    TOKEN = _token;
+  }
+
+  function run() external {
+    executed = true;
+    EXECUTOR.execute(address(this), abi.encodeCall(this.noop, ()), TOKEN, 0);
+  }
+
+  function noop() external {}
+}
 
 contract OperationExecutorTest is Test {
   uint256 internal constant REWARD = 1000;
@@ -30,7 +49,7 @@ contract OperationExecutorTest is Test {
       executor.execute(address(operation), abi.encodeCall(MockOperation.run, ()), IERC20(address(token)), minPayout);
   }
 
-  function test_executePaysFullBalanceToCaller() public {
+  function test_executePaysPayoutToCaller() public {
     vm.prank(RELAYER);
     uint256 payout = _executeCall(REWARD);
 
@@ -40,14 +59,15 @@ contract OperationExecutorTest is Test {
     assertTrue(operation.executed());
   }
 
-  function test_executeSweepsPreexistingBalance() public {
+  function test_executeDoesNotSweepPreexistingBalance() public {
     token.mint(address(executor), 5);
 
     vm.prank(RELAYER);
-    uint256 payout = _executeCall(REWARD + 5);
+    uint256 payout = _executeCall(REWARD);
 
-    assertEq(payout, REWARD + 5);
-    assertEq(token.balanceOf(RELAYER), REWARD + 5);
+    assertEq(payout, REWARD);
+    assertEq(token.balanceOf(RELAYER), REWARD);
+    assertEq(token.balanceOf(address(executor)), 5);
   }
 
   function test_executeRevertsOnPayoutBelowMinimum() public {
@@ -64,5 +84,17 @@ contract OperationExecutorTest is Test {
     vm.expectRevert("already executed");
     vm.prank(RELAYER);
     _executeCall(0);
+  }
+
+  function test_executeRevertsOnNestedExecutionAndRollsBackOuterOperation() public {
+    ReentrantOperation reentrantOperation = new ReentrantOperation(executor, IERC20(address(token)));
+
+    vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
+    vm.prank(RELAYER);
+    executor.execute(address(reentrantOperation), abi.encodeCall(ReentrantOperation.run, ()), IERC20(address(token)), 0);
+
+    assertFalse(reentrantOperation.executed());
+    assertEq(token.balanceOf(RELAYER), 0);
+    assertEq(token.balanceOf(address(executor)), 0);
   }
 }

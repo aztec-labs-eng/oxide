@@ -16,7 +16,6 @@ import {
 
 import type { Database } from 'sqlite';
 import type { Database as Sqlite3Database, Statement as Sqlite3Statement } from 'sqlite3';
-import type { Hex } from 'viem';
 
 import { type Row, numberField, stringField } from './row_fields.js';
 
@@ -223,13 +222,12 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
       `
         INSERT INTO withdrawal_jobs
           (
-            id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content, operation_selector,
-            l1_recipient, processor_tip, prover_tip, policy_data, withdrawal_index, message_index_in_tx, message_hash,
+            id, portal_id, epoch_number, checkpoint_number, block_number, tx_hash, content,
+            l1_recipient, processor_tip, prover_tip, withdrawal_index, message_index_in_tx, message_hash,
             status, retries, failure_reason, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
-          operation_selector = excluded.operation_selector,
           message_hash = excluded.message_hash,
           status = excluded.status,
           retries = excluded.retries,
@@ -243,11 +241,9 @@ export class SqliteWithdrawalJobStore implements WithdrawalJobStore {
       job.tx.blockNumber,
       job.tx.txHash.toString(),
       job.message.content.toString(),
-      job.message.operationSelector,
       job.message.l1Recipient.toString(),
       job.message.processorTip.toString(),
       job.message.proverTip.toString(),
-      job.message.policyData,
       job.message.withdrawalIndex,
       job.message.messageIndexInTx,
       job.message.messageHash.toString(),
@@ -309,11 +305,9 @@ function jobFromRow(row: Row, portal: PortalContext): WithdrawalJob {
   const status = stringField(row, 'status') === 'failed' ? 'failed' : 'discovered';
   const message = {
     content: Fr.fromString(stringField(row, 'content')),
-    operationSelector: stringField(row, 'operation_selector') as Hex,
     l1Recipient: EthAddress.fromString(stringField(row, 'l1_recipient')),
     processorTip: BigInt(stringField(row, 'processor_tip')),
     proverTip: BigInt(stringField(row, 'prover_tip')),
-    policyData: stringField(row, 'policy_data') as Hex,
     withdrawalIndex: numberField(row, 'withdrawal_index'),
     messageIndexInTx: numberField(row, 'message_index_in_tx'),
     messageHash: Fr.fromString(stringField(row, 'message_hash')),
@@ -344,15 +338,27 @@ function cursorFromRow(row: Row): DiscoveryCursor {
   };
 }
 
-/**
- * Create the withdrawal tables. A stale `withdrawal_jobs` schema — any shape lacking the `message_index_in_tx`
- * column — is unreleased, so it is dropped and recreated rather than migrated.
- */
 async function ensureSchema(db: SqliteDatabase): Promise<void> {
   const columns = await db.all<Row[]>('PRAGMA table_info(withdrawal_jobs)');
-  // An empty PRAGMA result means the table does not exist yet — do not drop in that case.
-  if (columns.length > 0 && !columns.some(col => col.name === 'message_index_in_tx')) {
-    await db.exec('DROP TABLE IF EXISTS withdrawal_jobs');
+  if (
+    columns.length > 0 &&
+    (!columns.some(col => col.name === 'message_index_in_tx') || columns.some(col => col.name === 'operation_selector'))
+  ) {
+    await db.exec(
+      'CREATE TABLE IF NOT EXISTS withdrawal_discovery_cursors (checkpoint_number INTEGER PRIMARY KEY, block_number INTEGER NOT NULL, block_hash TEXT NOT NULL)',
+    );
+    let committed = false;
+    await db.exec('BEGIN IMMEDIATE');
+    try {
+      await db.exec('DROP TABLE withdrawal_jobs');
+      await db.exec('DELETE FROM withdrawal_discovery_cursors');
+      await db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await db.exec('ROLLBACK').catch(() => undefined);
+      }
+    }
   }
   await db.exec(`
     CREATE TABLE IF NOT EXISTS withdrawal_jobs (
@@ -363,11 +369,9 @@ async function ensureSchema(db: SqliteDatabase): Promise<void> {
       block_number INTEGER NOT NULL,
       tx_hash TEXT NOT NULL,
       content TEXT NOT NULL,
-      operation_selector TEXT NOT NULL,
       l1_recipient TEXT NOT NULL,
       processor_tip TEXT NOT NULL,
       prover_tip TEXT NOT NULL,
-      policy_data TEXT NOT NULL,
       withdrawal_index INTEGER NOT NULL,
       message_index_in_tx INTEGER NOT NULL,
       message_hash TEXT NOT NULL,

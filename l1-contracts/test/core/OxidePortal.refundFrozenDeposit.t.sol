@@ -74,6 +74,31 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
+  function test_GivenProcessorTip_WhenRefundFrozenDepositIsCalled_ThenCallerReceivesTip()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-unspent-tip")
+    givenPortalIsFrozen
+  {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.processorTip = 7;
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs =
+      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+    frozenDepositRefundVerifier.setExpected(proof, publicInputs);
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    address submitter = address(0xCA11E);
+    uint256 recipientBalanceBefore = underlying.balanceOf(p.recipient);
+    uint256 submitterBalanceBefore = underlying.balanceOf(submitter);
+
+    vm.prank(submitter);
+    _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), recipientBalanceBefore + p.amount - p.processorTip);
+    assertEq(underlying.balanceOf(submitter), submitterBalanceBefore + p.processorTip);
+  }
+
   function test_GivenAmountExceedsTxLimit_WhenRefundFrozenDepositIsCalled()
     external
     givenPortalIsInitialized
@@ -253,98 +278,5 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     p.amount = p.amount + 1;
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
-  }
-
-  function test_GivenPoolDispatchesRefundFrozenDeposit_WhenProcessWithdrawalIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-dispatch-frozen-deposit")
-    givenPortalIsFrozen
-  {
-    // it should route the operation through the Pool dispatcher and return a context anchored
-    // to the freeze snapshot with a zero processor tip
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
-    frozenDepositRefundVerifier.setExpected(proof, publicInputs);
-
-    underlying.mint(address(portal), p.amount);
-    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
-
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundFrozenDeposit.selector,
-      abi.encode(
-        IOxidePortal.RefundFrozenDepositArgs({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          siloedNullifier: DEFAULT_SILOED_NULLIFIER,
-          proof: proof,
-          teeSignature: sig
-        })
-      )
-    );
-
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount);
-
-    vm.prank(address(pool));
-    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
-
-    assertEq(ctx.operationSelector, IOxidePortal.refundFrozenDeposit.selector);
-    assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
-    assertEq(ctx.messageLeafIndex, 0);
-    assertEq(ctx.tip, 0);
-
-    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
-    assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
-  }
-
-  function test_GivenPoolDispatchesTippedRefundFrozenDeposit_ThenRecipientReceivesNetOfTip()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-pool-dispatch-frozen-deposit-tipped")
-    givenPortalIsFrozen
-  {
-    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.processorTip = 5 ether;
-    bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
-    frozenDepositRefundVerifier.setExpected(proof, publicInputs);
-
-    underlying.mint(address(portal), p.amount);
-    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    uint256 portalBalanceBefore = underlying.balanceOf(address(portal));
-    bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
-
-    bytes memory processData = abi.encodePacked(
-      IOxidePortal.refundFrozenDeposit.selector,
-      abi.encode(
-        IOxidePortal.RefundFrozenDepositArgs({
-          recipient: p.recipient,
-          amount: p.amount,
-          processorTip: p.processorTip,
-          siloedNullifier: DEFAULT_SILOED_NULLIFIER,
-          proof: proof,
-          teeSignature: sig
-        })
-      )
-    );
-
-    uint256 expectedRecipientAmount = p.amount - p.processorTip;
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
-
-    vm.prank(address(pool));
-    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
-
-    assertEq(ctx.tip, p.processorTip);
-    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    // The tip stays in the portal's escrow for the Pool to drain via `release`.
-    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
   }
 }
