@@ -1,25 +1,33 @@
 # Resolver gateway provisioned concurrency
 
+## Summary
+
+- Keep three initialized Lambda environments for cache-hit requests.
+- Send API Gateway traffic through a stable `live` Lambda alias.
+- Warm each new version before cutover. Retain the old pool for rollback.
+- Let bursts above the pool use ordinary cold Lambda environments.
+- Add only MVP deploy safety. Defer scaling and alarms.
+
 ## Problem
 
-The resolver gateway uses on-demand Lambda environments. Cache hits avoid proofs, but new environments still start the container and open connections. PR #645 must deploy first. Its staging measurements will replace estimates.
+The gateway uses on-demand Lambda environments. Cache hits avoid proofs, but new environments start the container and open connections. PR #645 must deploy first. Its staging data will replace estimates.
 
 ## Goal
 
-Keep three initialized gateway environments. Accept cold spillover. Preserve warm cutover and automatic rollback.
+Reduce cache-hit cold starts. Accept cold spillover. Preserve safe cutover and rollback.
 
 ## Design
 
-1. **Fixed pool.** Keep three provisioned environments by default. `PROVISIONED_CONCURRENCY` overrides it. Recalculate from measured cache-hit concurrency after PR #645 deploys.
-2. **Version and alias.** Publish one Lambda version after each function update. A stable `live` alias identifies the served version because provisioned concurrency cannot target `$LATEST`.
-3. **Alias-qualified invocation.** API Gateway targets `live`. The stage owns both invoke permissions and leaves the unused unqualified permission in place for rollback.
-4. **Pool-first cutover.** Allocate the new version's pool and wait for `READY` before moving `live`. Keep the previous pool until public smoke passes.
-5. **Bounded failure.** An allocation failure leaves `live` unchanged. A smoke failure restores `live` with the cutover revision, then deletes the new allocation.
-6. **Safe cleanup.** Re-read `live` after the smoke test. Delete only the recorded previous allocation, and only when `live` still targets the new version.
+1. **Fixed pool.** Default to three provisioned environments. `PROVISIONED_CONCURRENCY` overrides it. Recalculate from cache-hit concurrency measured after PR #645 deploys.
+2. **Version and alias.** Publish a Lambda version after each function update. A stable `live` alias serves it because provisioned concurrency cannot target `$LATEST`.
+3. **Alias-qualified invocation.** API Gateway targets `live`. The stage owns both permissions and keeps the unqualified permission for rollback.
+4. **Pool-first cutover.** Warm the new pool to `READY` before moving `live`. Retain the previous pool until public smoke passes.
+5. **Bounded failure.** Allocation failure leaves `live` unchanged. Smoke failure restores the cutover revision, then deletes the new allocation.
+6. **Safe cleanup.** After smoke, re-read `live`. Delete the recorded previous allocation only when `live` targets the new version.
 7. **Owned deploy lock.** Use the existing deployment-env manifest bucket. Acquire `resolver-gateway/deploy-lock` with a conditional put before any `$LATEST` mutation. An exit trap releases only an owner-matched lock. Never steal a lock by age. An operator removes an abandoned lock after confirming its run stopped.
 8. **Concurrent deploys.** The workflow also serializes gateway stages by deployment environment. Alias updates use `RevisionId` compare-and-swap. A conflict exits without cleanup.
-9. **Spillover.** Requests above the fixed pool use ordinary on-demand environments. Existing API Gateway throttles and reserved concurrency remain the request and spend limits.
-10. **No proof warm-up.** Provisioned startup does not generate a throwaway proof. Cache hits do not need the prover. A cache miss accepts first-proof initialization.
+9. **Spillover.** Requests above the pool use on-demand environments. Existing API Gateway throttles and reserved concurrency remain the request and spend limits.
+10. **No proof warm-up.** Provisioned startup does not generate a throwaway proof. Cache hits do not need the prover. Cache misses accept first-proof initialization.
 
 The following invariants define the MVP:
 
@@ -30,24 +38,24 @@ The following invariants define the MVP:
 
 ## Cost
 
-Three environments at 10,240 MB cost about 330 USD monthly before invocation costs. The old N=11–14 estimate used inline-proof latency and no longer applies after PR #645.
+Three 10,240 MB environments cost about 330 USD monthly before invocations. N=11–14 assumed inline-proof latency and predates PR #645.
 
 ## Implementation
 
 ### Infrastructure (Terraform)
 
-- Add a `use_alias` input to the resolver-gateway module. When enabled, the API Gateway integration targets the `live` alias ARN.
-- Add an alias-existence data lookup when `use_alias` is true. Fail the apply before traffic changes when `live` does not exist.
+- Add `use_alias` to the resolver-gateway module. When enabled, API Gateway targets the `live` alias ARN.
+- When `use_alias` is true, fail the apply before traffic changes if `live` does not exist.
 - Grant the deploy role `PublishVersion`, alias read/write, and provisioned-concurrency read/write/delete actions.
-- Change deployment workflow concurrency from deployment environment plus version to deployment environment. This serializes changes to the shared gateway.
-- Pass the existing deployment-env manifest bucket to the stage script. The deploy role already has object read, write, and delete access.
+- Serialize gateway stages by deployment environment.
+- Pass the existing manifest bucket to the stage script. The deploy role already has object read, write, and delete access.
 - Do not add provisioned-concurrency SSM state, integration-id plumbing, capacity checks, or new alarms in the MVP.
 
 ### Stage script (`deploy/resolver-gateway-stage.sh`)
 
-Add `PROVISIONED_CONCURRENCY`, with a default of three, `DEPLOY_LOCK_BUCKET`, and `BOOTSTRAP_ALIAS`.
+Add `PROVISIONED_CONCURRENCY` with a default of three, `DEPLOY_LOCK_BUCKET`, and `BOOTSTRAP_ALIAS`.
 
-Bootstrap mode acquires the lock and publishes the current `$LATEST` state. If no change exists, it selects the highest published version. It warms that version, creates `live`, adds permission, and exits. It does not update `$LATEST`. Normal mode then runs these steps:
+Bootstrap mode locks and publishes the current `$LATEST` state. If no change exists, it selects the highest version. It warms that version, creates `live`, adds permission, and exits without updating `$LATEST`. Normal mode runs these steps:
 
 1. Acquire the owned deploy lock and install its owner-checked exit trap before updating the function.
 2. Run the existing function update and wait for completion.
