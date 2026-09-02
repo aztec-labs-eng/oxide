@@ -138,6 +138,16 @@ output "resolver_gateway_function_name" {
   value       = module.resolver_gateway.function_name
 }
 
+output "resolver_proof_job_queue_url" {
+  description = "URL of the interim proof-cache job queue. Staged into the gateway, prover, and watcher as OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL; unset disables the cache."
+  value       = module.resolver_gateway.proof_job_queue_url
+}
+
+output "resolver_proof_job_queue_arn" {
+  description = "ARN of the proof-cache job queue. The deploy creates the prover function's event source mapping against it."
+  value       = module.resolver_gateway.proof_job_queue_arn
+}
+
 output "resolver_db_proxy_endpoint" {
   description = "RDS Proxy hostname for the resolver store."
   value       = module.resolver_db.proxy_endpoint

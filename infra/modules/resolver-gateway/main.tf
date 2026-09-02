@@ -74,6 +74,20 @@ data "aws_iam_policy_document" "execution" {
     }
   }
 
+  # Both Lambdas share this role: the gateway posts a refill job after a served resolve, and the prover receives and
+  # deletes jobs. The event source mapping reads the queue as the function's role too, hence GetQueueAttributes.
+  statement {
+    sid    = "ProofJobQueue"
+    effect = "Allow"
+    actions = [
+      "sqs:SendMessage",
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:GetQueueAttributes",
+    ]
+    resources = [aws_sqs_queue.proof_jobs.arn]
+  }
+
   # Lambda decrypts the function's environment as this role at init, under whichever key encrypts it — the
   # AWS-managed `aws/lambda` one unless a CMK is configured. Without this the runtime never starts, and it
   # fails before it can log anything.

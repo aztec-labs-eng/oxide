@@ -27,3 +27,13 @@ output "security_group_id" {
   description = "Security group the function's ENIs attach to. Admitted by the store and cache."
   value       = aws_security_group.this.id
 }
+
+output "proof_job_queue_url" {
+  description = "URL of the interim proof-cache job queue. The gateway, prover, and watcher post to or read from it via OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL."
+  value       = aws_sqs_queue.proof_jobs.url
+}
+
+output "proof_job_queue_arn" {
+  description = "ARN of the proof-cache job queue. The deploy creates the prover's event source mapping against it, and the watcher host role is granted SendMessage on it."
+  value       = aws_sqs_queue.proof_jobs.arn
+}

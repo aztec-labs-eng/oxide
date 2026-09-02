@@ -941,6 +941,23 @@ module "resolver_gateway" {
   geo_blocked_countries = var.geo_blocked_countries
 }
 
+# The watcher posts a proof job when it sees a NameClaimed log and one per known user on its daily sweep, so its host
+# role needs send on the queue the gateway module owns. Receive stays with the Lambda execution role.
+data "aws_iam_policy_document" "resolver_proof_jobs_send" {
+  statement {
+    sid       = "PostProofJobs"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [module.resolver_gateway.proof_job_queue_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "service_host_proof_jobs" {
+  name   = "resolver-proof-jobs"
+  role   = module.service_host.host_role_name
+  policy = data.aws_iam_policy_document.resolver_proof_jobs_send.json
+}
+
 module "resolver_db" {
   source = "../modules/resolver-db"
   name   = local.resolver_db_name

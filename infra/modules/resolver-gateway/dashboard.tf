@@ -5,9 +5,12 @@ locals {
   resolver_dims_outcome   = "${local.resolver_dims_base}, \"oxide.resolver.outcome\""
   resolver_dims_broadcast = "${local.resolver_dims_base}, \"oxide.resolver.broadcast_outcome\""
   resolver_dims_state     = "${local.resolver_dims_base}, \"oxide.resolver.sipa_state\""
+  resolver_dims_job       = "${local.resolver_dims_base}, \"oxide.resolver.proof_job.outcome\""
 
   gateway_where = "WHERE \"service.name\" = 'oxide-resolver-gateway' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
   watcher_where = "WHERE \"service.name\" = 'oxide-resolver-watcher' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
+
+  prover_where = "WHERE \"service.name\" = 'oxide-resolver-prover' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
 
   watcher_log_group = "/oxide/${var.deployment_env_name}/resolver-watcher"
 
@@ -18,6 +21,9 @@ locals {
     resolutions_by_state  = "SELECT MAX(\"oxide.resolver.resolutions\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_state}) ${local.watcher_where} GROUP BY \"oxide.resolver.sipa_state\""
     sipas_funded          = "SELECT SUM(\"oxide.resolver.sipa.funded\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     broadcasts_by_outcome = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} GROUP BY \"oxide.resolver.broadcast_outcome\""
+    cache_outcomes        = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} AND (\"oxide.resolver.outcome\" = 'cache_hit' OR \"oxide.resolver.outcome\" = 'cache_miss') GROUP BY \"oxide.resolver.outcome\""
+    proof_jobs_by_outcome = "SELECT SUM(\"oxide.resolver.proof_job.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_job}) ${local.prover_where} GROUP BY \"oxide.resolver.proof_job.outcome\""
+    proof_cache_backlog   = "SELECT MAX(\"oxide.resolver.proof_cache.backlog\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
     fee_juice             = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where} GROUP BY \"service.version\""
   }
 
@@ -222,6 +228,57 @@ resource "aws_cloudwatch_dashboard" "resolver" {
           view    = "timeSeries"
           metrics = [[{ expression = local.resolver_mi.fee_juice, id = "juice" }]]
           yAxis   = { left = { min = 0 } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 34
+        width  = 8
+        height = 6
+        properties = {
+          title   = "Proof cache: hits vs misses (per min)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          stacked = true
+          metrics = [[{ expression = local.resolver_mi.cache_outcomes, id = "cacheres" }]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 8
+        y      = 34
+        width  = 8
+        height = 6
+        properties = {
+          title   = "Proof jobs by outcome (per min)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          stacked = true
+          metrics = [[{ expression = local.resolver_mi.proof_jobs_by_outcome, id = "jobs" }]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 16
+        y      = 34
+        width  = 8
+        height = 6
+        properties = {
+          title  = "Proof cache: backlog (users) and queue age (s)"
+          region = var.region
+          period = 60
+          view   = "timeSeries"
+          metrics = [
+            [{ expression = local.resolver_mi.proof_cache_backlog, id = "backlog", label = "backlog (users)" }],
+            ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", aws_sqs_queue.proof_jobs.name,
+            { stat = "Maximum", label = "queue age (s)", yAxis = "right" }],
+            ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", aws_sqs_queue.proof_jobs_dlq.name,
+            { stat = "Maximum", label = "dead-lettered" }],
+          ]
+          yAxis = { left = { min = 0 }, right = { min = 0 } }
         }
       },
       {

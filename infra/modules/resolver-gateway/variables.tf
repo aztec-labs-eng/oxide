@@ -82,6 +82,24 @@ variable "geo_blocked_countries" {
   }
 }
 
+variable "proof_job_visibility_timeout_seconds" {
+  description = "How long a delivered proof job stays invisible. Six times the prover's function timeout, per AWS guidance."
+  type        = number
+  default     = 360
+}
+
+variable "proof_job_dlq_retention_seconds" {
+  description = "How long a dead-lettered proof job is kept for inspection."
+  type        = number
+  default     = 1209600
+}
+
+variable "proof_job_age_alarm_seconds" {
+  description = "Age of the oldest queued proof job that trips the stalled-prover alarm."
+  type        = number
+  default     = 900
+}
+
 variable "tags" {
   description = "Tags to apply to every resource. Merged with provider-level default_tags."
   type        = map(string)
