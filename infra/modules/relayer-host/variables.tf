@@ -81,3 +81,9 @@ variable "region" {
   description = "AWS region, used by the dashboard widgets."
   type        = string
 }
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic the SDN and blocked-SIPA alarms notify. Empty disables notification (the alarms still evaluate)."
+  type        = string
+  default     = ""
+}

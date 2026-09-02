@@ -2,6 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { spawnSync } from 'node:child_process';
@@ -99,7 +100,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Surface the signer's balance up front: it is funded by hand (the address is published in the deployment env
   // manifest), and an unfunded relayer starts but cannot submit.
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
   const balance = await publicClient.getBalance({ address: relayerAddress });
   console.error(`Relayer signer ${relayerAddress} balance: ${formatEther(balance)} ETH`);
