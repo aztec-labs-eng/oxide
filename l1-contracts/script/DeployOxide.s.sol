@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
+import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
@@ -22,6 +23,7 @@ import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
@@ -109,11 +111,14 @@ contract DeployOxide is Script {
     address unprocessedDeposit;
     address operationExecutor;
     address plainWithdrawalExecutor;
+    address firstProverProofSubmitter;
     address fpcFunder;
   }
 
   function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
+
+    IRollup rollup = IRollup(address(i.registry.getRollup(i.rollupVersion)));
 
     vm.startBroadcast();
 
@@ -144,6 +149,7 @@ contract DeployOxide is Script {
     d.plainWithdrawalExecutor = address(new PlainWithdrawalExecutor(d.portal, i.token));
     {
       d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry));
+      d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup));
       DepositSubsidyManager depositSubsidyManagerContract =
         new DepositSubsidyManager(i.owner, d.depositGateway, i.priceFeed);
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
@@ -171,6 +177,7 @@ contract DeployOxide is Script {
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
     console.log("OperationExecutor                ", d.operationExecutor);
     console.log("PlainWithdrawalExecutor          ", d.plainWithdrawalExecutor);
+    console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
     console.log("OxidePortal                        ", d.portal);
 
@@ -198,7 +205,8 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
     vm.serializeAddress(obj, "plainWithdrawalExecutor", d.plainWithdrawalExecutor);
-    string memory json = vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
+    vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
+    string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);
   }
 }

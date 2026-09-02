@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
+import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
@@ -28,7 +29,7 @@ contract DeployOxideTest is OxidePortalBase {
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
   }
 
-  function testRunWiresPortalGatewayAndSubsidy() external {
+  function testRunWiresPortalGatewaySubsidyAndSubmitter() external {
     _prepareRun();
     DeployOxide.Deployment memory d = new DeployOxide().run();
     DepositGateway gateway = DepositGateway(d.depositGateway);
@@ -38,5 +39,6 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(DepositSubsidyManager(d.depositSubsidyManager).GATEWAY(), d.depositGateway);
     assertEq(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).PORTAL(), d.portal);
     assertEq(address(PlainWithdrawalExecutor(d.plainWithdrawalExecutor).ASSET()), address(underlying));
+    assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
   }
 }
