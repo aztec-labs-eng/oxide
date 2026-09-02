@@ -23,6 +23,15 @@ locals {
     gas_spent              = "SELECT SUM(\"oxide.relayer.gas.spent\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     tips_received          = "SELECT SUM(\"oxide.relayer.tips.received\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
     eth_balance            = "SELECT MIN(\"oxide.relayer.eth_balance\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
+    sdn_list_age           = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
+  }
+
+  # No GROUP BY: one series per deployment env, so one alarm covers every relayer version.
+  # The widgets keep the per-version breakdown, the only view of one dead relayer.
+  relayer_alarm_mi = {
+    sdn_list_age      = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where}"
+    sipa_blocked      = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'blocked'"
+    sipa_unscreenable = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'unscreenable'"
   }
 }
 
@@ -239,6 +248,21 @@ resource "aws_cloudwatch_dashboard" "relayer" {
           period  = 60
           view    = "timeSeries"
           metrics = [[{ expression = local.relayer_mi.sweep_defer_reasons, id = "sdefer" }]]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 8
+        y      = 26
+        width  = 8
+        height = 6
+        properties = {
+          title   = "SDN list age (s)"
+          region  = var.region
+          period  = 60
+          view    = "timeSeries"
+          metrics = [[{ expression = local.relayer_mi.sdn_list_age, id = "sdnage" }]]
+          yAxis   = { left = { min = 0 } }
         }
       },
       {
