@@ -77,13 +77,11 @@ if [ "$SVC" = oxide-relayer ]; then
   if [ -z "$STATE_PATH" ]; then
     STATE_PATH="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RELAYER_SQLITE_PATH=//p' | head -1)"
   fi
-  STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
+  STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3}"
   DATA_DIR="$(dirname "$STATE_PATH")"
   sudo mkdir -p "$DATA_DIR"
-  # Never delete the relayer state here. The path is bound to the deployment's contracts (the deploy scopes it
-  # by portal address), so an ordinary restage reuses the existing DB and preserves in-flight L1 txs, retry
-  # counts, and tombstones — none of which are rederivable from chain. A genuine binding change resolves to a
-  # fresh path, so the store never opens against mismatched contracts and no destructive wipe is needed.
+  # Never delete relayer state here. The app expands {portal} to one database per deployment, which preserves
+  # historical cursors, retry counts, in-flight transactions, and tombstones across restarts.
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
 

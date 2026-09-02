@@ -172,7 +172,7 @@ wait_host_provisioned "$INSTANCE_ID" \
 
 # ---------- Build the relayer env body ----------
 
-RELAYER_STATE_PATH="${OXIDE_RELAYER_STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
+RELAYER_STATE_PATH="${OXIDE_RELAYER_STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3}"
 relayer_env="$(cat <<EOF
 OXIDE_DEPLOYMENT_ENV_MANIFEST_URL=${OXIDE_DEPLOYMENT_ENV_MANIFEST_URL}
 OXIDE_VERSION=${VERSION}

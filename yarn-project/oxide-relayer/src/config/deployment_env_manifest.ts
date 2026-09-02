@@ -28,6 +28,13 @@ export interface DeploymentEnvManifestPublicConfig {
 
 export interface ResolvedDeploymentEnvManifest {
   selectedVersion: string;
+  current: ResolvedManifestDeployment;
+  historical: ResolvedManifestDeployment[];
+}
+
+/** One manifest deployment and the version label that contains it. */
+export interface ResolvedManifestDeployment {
+  versionLabel: string;
   publicConfig: DeploymentEnvManifestPublicConfig;
 }
 
@@ -42,7 +49,7 @@ export interface ResolveDeploymentEnvManifestOptions {
 interface DeploymentEnvManifestDocument {
   schemaVersion?: unknown;
   shared: { accountRegistry: string; sipaFactory: string };
-  versions?: Record<string, { current?: VersionEntry }>;
+  versions?: Record<string, { current?: VersionEntry; history?: VersionEntry[] }>;
 }
 interface VersionEntry {
   portal: string;
@@ -56,14 +63,14 @@ interface VersionEntry {
   fpcFunder: string;
 }
 
-/** Fetch `<deployment-env>.json`, select `versions.<version>.current`, and read the fields the relayer uses. */
+/** Fetch `<deployment-env>.json` and select every deployment on the selected current deployment's rollup version. */
 export async function resolveDeploymentEnvManifest(
   opts: ResolveDeploymentEnvManifestOptions,
 ): Promise<ResolvedDeploymentEnvManifest> {
   const doc = await readDocument(opts.deploymentEnvManifestUrl, opts.fetch ?? fetch);
 
-  const current = doc.versions?.[opts.version]?.current;
-  if (!current) {
+  const selectedEntry = doc.versions?.[opts.version]?.current;
+  if (!selectedEntry) {
     const available =
       Object.keys(doc.versions ?? {})
         .sort()
@@ -73,21 +80,62 @@ export async function resolveDeploymentEnvManifest(
     );
   }
 
+  const registry = EthAddress.fromString(doc.shared.accountRegistry);
+  const sipaFactory = EthAddress.fromString(doc.shared.sipaFactory);
+  const selectedRollupVersion = BigInt(selectedEntry.rollupVersion);
+  const current: ResolvedManifestDeployment = {
+    versionLabel: opts.version,
+    publicConfig: parseDeployment(selectedEntry, registry, sipaFactory),
+  };
+  const historical: ResolvedManifestDeployment[] = [];
+  const portals = new Set([current.publicConfig.portal.toString().toLowerCase()]);
+  const versions = doc.versions ?? {};
+
+  for (const versionLabel of Object.keys(versions).sort()) {
+    const record = versions[versionLabel];
+    const entries = [record.current, ...(record.history ?? [])];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry || (versionLabel === opts.version && i === 0)) {
+        continue;
+      }
+      if (BigInt(entry.rollupVersion) !== selectedRollupVersion) {
+        continue;
+      }
+      const publicConfig = parseDeployment(entry, registry, sipaFactory);
+      const portal = publicConfig.portal.toString().toLowerCase();
+      if (portals.has(portal)) {
+        continue;
+      }
+      portals.add(portal);
+      historical.push({ versionLabel, publicConfig });
+    }
+  }
+
   return {
     selectedVersion: opts.version,
-    publicConfig: {
-      portal: EthAddress.fromString(current.portal),
-      l2Token: AztecAddress.fromStringUnsafe(current.l2Token),
-      rollupVersion: BigInt(current.rollupVersion),
-      enclaveUrl: current.enclaveUrl,
-      registry: EthAddress.fromString(doc.shared.accountRegistry),
-      sipaFactory: EthAddress.fromString(doc.shared.sipaFactory),
-      sipaBroadcaster: AztecAddress.fromStringUnsafe(current.l2SipaBroadcaster),
-      depositSubsidyManager: parseAddressOrZero(current.depositSubsidyManager),
-      withdrawalSubsidyManager: parseAddressOrZero(current.withdrawalSubsidyManager),
-      operationExecutor: EthAddress.fromString(current.operationExecutor),
-      fpcFunder: EthAddress.fromString(current.fpcFunder),
-    },
+    current,
+    historical,
+  };
+}
+
+function parseDeployment(
+  entry: VersionEntry,
+  registry: EthAddress,
+  sipaFactory: EthAddress,
+): DeploymentEnvManifestPublicConfig {
+  return {
+    portal: EthAddress.fromString(entry.portal),
+    l2Token: AztecAddress.fromStringUnsafe(entry.l2Token),
+    rollupVersion: BigInt(entry.rollupVersion),
+    enclaveUrl: entry.enclaveUrl,
+    registry,
+    sipaFactory,
+    sipaBroadcaster: AztecAddress.fromStringUnsafe(entry.l2SipaBroadcaster),
+    depositSubsidyManager: parseAddressOrZero(entry.depositSubsidyManager),
+    withdrawalSubsidyManager: parseAddressOrZero(entry.withdrawalSubsidyManager),
+    operationExecutor: EthAddress.fromString(entry.operationExecutor),
+    fpcFunder: EthAddress.fromString(entry.fpcFunder),
   };
 }
 
