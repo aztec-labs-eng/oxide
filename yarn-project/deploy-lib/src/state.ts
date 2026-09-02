@@ -423,9 +423,6 @@ export class VersionState {
 
   // ── Shared infra handles (read-only here) ───────────────────────────────────
 
-  deployRoleArn(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('deploy-role-arn'));
-  }
   ecrTeeUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-uri'));
   }

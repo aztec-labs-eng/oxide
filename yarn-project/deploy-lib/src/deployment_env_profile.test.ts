@@ -1,10 +1,26 @@
 import { describe, expect, it } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { profileFor } from './deployment_env_profile.js';
 import type { DeploymentEnv } from './state.js';
 
 const ALL_DEPLOYMENT_ENVS: DeploymentEnv[] = ['dev', 'staging', 'prod'];
 const TEST_DEPLOYMENT_ENVS: DeploymentEnv[] = ['dev', 'staging'];
+const TFVARS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../infra/bootstrap/deployment-envs',
+);
+
+function tfvarsAccountId(deploymentEnv: DeploymentEnv): string {
+  const text = readFileSync(path.join(TFVARS_DIR, `${deploymentEnv}.tfvars`), 'utf8');
+  const match = /^account_id\s*=\s*"(\d{12})"/m.exec(text);
+  if (!match) {
+    throw new Error(`no account_id in ${deploymentEnv}.tfvars`);
+  }
+  return match[1];
+}
 
 describe('profileFor', () => {
   it('returns a profile naming its own deployment env, for every deployment env', () => {
@@ -17,6 +33,7 @@ describe('profileFor', () => {
     for (const deploymentEnv of TEST_DEPLOYMENT_ENVS) {
       expect(profileFor(deploymentEnv)).toEqual({
         deploymentEnv,
+        awsAccountId: deploymentEnv === 'staging' ? '469938015483' : '694559095512',
         l1Token: 'deploy-test',
         deploysAccountAbstraction: true,
         stagesServices: true,
@@ -40,6 +57,7 @@ describe('profileFor', () => {
   it('prod binds to a seeded token and runs the resolver but no relayer or ERC-4337 stack', () => {
     expect(profileFor('prod')).toEqual({
       deploymentEnv: 'prod',
+      awsAccountId: '432342420910',
       l1Token: 'seeded',
       deploysAccountAbstraction: false,
       stagesServices: true,
@@ -57,6 +75,12 @@ describe('profileFor', () => {
         feeJuiceLowThreshold: 10,
       },
     });
+  });
+
+  it('pins awsAccountId to the bootstrap tfvars account_id of every deployment env', () => {
+    for (const deploymentEnv of ALL_DEPLOYMENT_ENVS) {
+      expect(profileFor(deploymentEnv).awsAccountId).toBe(tfvarsAccountId(deploymentEnv));
+    }
   });
 
   it('keeps the fleet floor inside the ceiling, with a single-host death never a full prod outage', () => {

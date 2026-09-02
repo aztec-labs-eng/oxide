@@ -7,6 +7,7 @@ import type { DeploymentEnv } from './state.js';
  */
 export interface DeploymentEnvProfile {
   deploymentEnv: DeploymentEnv;
+  awsAccountId: string;
   /** Deploy a TestERC20, or bind to a seeded pre-existing mainnet ERC20 (prod: DAI). */
   l1Token: 'deploy-test' | 'seeded';
   /** Whether the deployment env deploy provisions the ERC-4337 stack (paymaster, account factory, EntryPoint pin). */
@@ -47,6 +48,7 @@ export interface DeploymentEnvProfile {
 const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
   dev: {
     deploymentEnv: 'dev',
+    awsAccountId: '694559095512',
     l1Token: 'deploy-test',
     deploysAccountAbstraction: true,
     stagesServices: true,
@@ -66,6 +68,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
   },
   staging: {
     deploymentEnv: 'staging',
+    awsAccountId: '469938015483',
     l1Token: 'deploy-test',
     deploysAccountAbstraction: true,
     stagesServices: true,
@@ -85,6 +88,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
   },
   prod: {
     deploymentEnv: 'prod',
+    awsAccountId: '432342420910',
     l1Token: 'seeded',
     deploysAccountAbstraction: false,
     stagesServices: true,
