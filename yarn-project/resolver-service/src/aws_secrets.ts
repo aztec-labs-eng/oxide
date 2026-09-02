@@ -13,13 +13,15 @@ export async function loadAwsSecrets(): Promise<void> {
   // Lazy import so non-AWS deployments never load the SDK.
   const { GetSecretValueCommand, SecretsManagerClient } = await import('@aws-sdk/client-secrets-manager');
   const client = new SecretsManagerClient({});
-  for (const name of pending) {
-    const secretId = process.env[`${name}_SECRET_ID`]!;
-    const res = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
-    if (!res.SecretString) {
-      throw new Error(`secret ${secretId} (for ${name}) has no string value`);
-    }
-    process.env[name] = res.SecretString;
-  }
+  await Promise.all(
+    pending.map(async name => {
+      const secretId = process.env[`${name}_SECRET_ID`]!;
+      const res = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
+      if (!res.SecretString) {
+        throw new Error(`secret ${secretId} (for ${name}) has no string value`);
+      }
+      process.env[name] = res.SecretString;
+    }),
+  );
   client.destroy();
 }

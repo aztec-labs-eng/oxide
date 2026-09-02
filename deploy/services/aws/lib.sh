@@ -55,7 +55,9 @@ oxide::build_and_push() {
     return 0
   fi
   oxide::log "== Build $(basename "$(dirname "$dockerfile")") image =="
-  docker build --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}" -f "$dockerfile" -t "$image_uri" "$context"
+  # The runtime images pin native binaries (bb, acvm) to amd64; an arm64 build host must still produce an amd64
+  # image, not a host-native one it cannot run.
+  docker build --platform linux/amd64 --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}" -f "$dockerfile" -t "$image_uri" "$context"
   oxide::log "== Push ${image_uri} =="
   oxide::with_retry oxide::ecr_login "$repo_uri"
   oxide::with_retry docker push "$image_uri"

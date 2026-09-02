@@ -1,4 +1,4 @@
-import { Barretenberg } from '@aztec/bb.js';
+import { BackendType, Barretenberg } from '@aztec/bb.js';
 import type { InputMap } from '@aztec/noir-noir_js';
 
 import { gunzipSync } from 'node:zlib';
@@ -11,6 +11,8 @@ import { generateWitness } from './resolver_circuit/witness.js';
 
 export { ResolverCircuit } from './resolver_circuit/artifact.js';
 export type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
+export { warmProver } from './warm_prover.js';
+export type { WarmProverOptions } from './warm_prover.js';
 
 // bb.js's `verifierTarget: 'evm'` settings. Must match the pinned ZK Honk verifier
 // (l1-contracts/src/pinned/PinnedResolverVerifier.sol).
@@ -30,8 +32,13 @@ export async function generateResolutionProof(
   const inputMap = buildResolutionNoirInput(input) as InputMap;
   const witness = await generateWitness(inputMap, options.acvmBinaryPath);
 
-  // Supplying the prebuilt vk skips bb's per-prove vk recomputation.
-  const api = await Barretenberg.initSingleton({ logger: options.logger, threads: options.threads });
+  // Supplying the prebuilt vk skips bb's per-prove vk recomputation. Pinning the backend matches warmProver: a
+  // warm-less caller fails loudly on a missing native binary instead of silently falling back to WASM.
+  const api = await Barretenberg.initSingleton({
+    logger: options.logger,
+    threads: options.threads,
+    backend: BackendType.NativeUnixSocket,
+  });
   const { proof, publicInputs } = await api.circuitProve({
     circuit: { name: 'resolver_circuit', bytecode: CIRCUIT_BYTECODE, verificationKey: ResolverCircuitVk },
     witness,
