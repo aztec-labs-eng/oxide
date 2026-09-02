@@ -15,18 +15,18 @@ Ownable contract that stores:
 - `nameHash -> owner` and `owner -> nameHash`. One owner holds at most one name.
 - The `domainOwner` public key, that signs NameClaims. Updatable by the Owner.
 - The consumed NameClaim nonces.
-- The current pointers: `accountMetadataRegistry`, `latestResolver`, and `registrationController`. Updatable by the Owner.
+- The current pointers: `accountMetadataRegistry`, `resolver`, and `registrationController`. Updatable by the Owner.
 
 A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address (see [the SIPA design doc](./sipa.md#accountregistry)). 
 
 The `NameRegistry` has two write methods. Both consume a NameClaim signature, and they are callable only by the current `registrationController`:
 
-- `claimFor(nameHash, owner, domainAuth)`. Claims a domain name for a given owner.
+- `claimName(nameHash, owner, domainAuth)`. Claims a domain name for a given owner.
 - `changeName(owner, newNameHash, domainAuth)`. Changes the domain name for a given owner.
 
 The registrationController is responsible for establishing which policy is needed to register a name or change a name. It might be a no op, and a domainAuth signature is sufficient, or it might impose extra constraints.
 
-The `NameRegistry` also holds the pointers to the relevant contract of the system. It exposes methods so the contract owner can change the `accountMetadataRegistry`, `latestResolver`, and `registrationController`. They can be changed by the Owner and not the domainOwner key, as the Owner can be a multisig or cold wallet but the domainOwner key needs to be hot to sign domainAuth claims.
+The `NameRegistry` also holds the pointers to the relevant contract of the system. It exposes methods so the contract owner can change the `accountMetadataRegistry`, `resolver`, and `registrationController`. They can be changed by the Owner and not the domainOwner key, as the Owner can be a multisig or cold wallet but the domainOwner key needs to be hot to sign domainAuth claims.
 
 The requirement of the signature by the domain owner can be disabled by the owner by setting the domain owner address to zero.
 
@@ -44,7 +44,7 @@ This contract is replaceable, in the case that we need to change what metadata i
 
 Write methods for users:
 
-- `setRecord(user, record)`, which writes the whole record.
+- `setUserRecord(user, record)`, which writes the whole record.
 - Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, ...), for partial updates.
 
 They are authorized as: `msg.sender` must be either the `user` itself or the current `registrationController`. That way our registration contract can set up accounts or update them, or the users individually can on migration using the 4337 account.
@@ -70,4 +70,4 @@ The registration controller is permissioned in both the NameRegistry and the Acc
 
 Other contracts in the system that need to read contract addresses that are subject to change, as for example, the Pool/DepositRouter needing to read what the current Resolver is, should do it through the NameRegistry.
 
-The one exception is ENS: the zk.money ENS record has to point directly at the current resolver contract, so it needs update whenever `latestResolver` changes.
+The one exception is ENS: the zk.money ENS record has to point directly at the current resolver contract, so it needs update whenever `resolver` changes.

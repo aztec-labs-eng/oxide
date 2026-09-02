@@ -16,7 +16,7 @@ export interface RelayerHarnessDeployment {
   portal: string;
   l2Token: string;
   rollupVersion: bigint;
-  accountRegistry: string;
+  nameRegistry: string;
   sipaFactory: string;
   sipaBroadcaster: string;
   enclaveUrl: string;
@@ -68,7 +68,7 @@ export class RelayerHarness {
         portal: args.deployment.portal,
         l2Token: args.deployment.l2Token,
         rollupVersion: args.deployment.rollupVersion,
-        registry: args.deployment.accountRegistry,
+        registry: args.deployment.nameRegistry,
         sipaBroadcaster: args.deployment.sipaBroadcaster,
       });
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.config.version, args.deployment);
@@ -154,7 +154,7 @@ async function writeRelayerDeploymentEnvManifest(
       {
         schemaVersion: '3',
         shared: {
-          accountRegistry: deployment.accountRegistry,
+          nameRegistry: deployment.nameRegistry,
           sipaFactory: deployment.sipaFactory,
         },
         versions: {

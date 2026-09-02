@@ -8,7 +8,13 @@ import { MerkleTreeCalculator, shaMerkleHash } from '@aztec/foundation/trees';
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { OxidePortalEventsAbi, getUser, predictAccountAddressLocally, readResolverOperator } from '@oxide/l1-contracts';
+import {
+  OxidePortalEventsAbi,
+  getUserRecord,
+  predictAccountAddressLocally,
+  readAccountMetadataRegistry,
+  readResolverOperator,
+} from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -85,16 +91,16 @@ async function main() {
   const stored = loadAccount(alias);
   const { addressPreimage, masterFallbackSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
 
-  // Same discovery path as ops:refund-swept-deposit: the AccountRegistry record names the resolver whose L2
+  // Same discovery path as ops:refund-swept-deposit: the metadata record names the resolver whose L2
   // account published the SIPA notes; each note's shared_secret_salt identifies one deposit.
   const chain = createEthereumChain([env.ethereumHost()], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(env.ethereumHost()), ccipRead: false });
-  const registry = env.accountRegistryAddress();
+  const registry = await readAccountMetadataRegistry(publicClient, env.nameRegistryAddress());
   const bootstrap = deriveBootstrapKey(stored.secret).address;
   const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
-  const user = await getUser(publicClient, registry, l1Account);
+  const user = await getUserRecord(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolverOperator)) {
-    throw new Error(`${alias} has no AccountRegistry record — it can hold no SIPA deposits.`);
+    throw new Error(`${alias} has no AccountMetadataRegistry record — it can hold no SIPA deposits.`);
   }
 
   const sender =

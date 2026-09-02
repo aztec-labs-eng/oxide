@@ -6,12 +6,12 @@ import { deployContract } from './deploy_contract.js';
 export function deploySIPAResolver(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  accountRegistry: Address,
+  nameRegistry: Address,
   sipaFactory: Address,
   verifier: Address,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, SIPAResolverAbi, SIPAResolverBytecode, [
-    accountRegistry,
+    nameRegistry,
     sipaFactory,
     verifier,
   ]);

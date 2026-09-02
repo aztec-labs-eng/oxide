@@ -497,8 +497,8 @@ describe('VersionState FPC beneficiary burn log', () => {
 
   it('round-trips a burn including the eligibility constants', async () => {
     const { st } = newState('v9');
-    await st.recordFpcBeneficiaryBurn({ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' });
-    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' }]);
+    await st.recordFpcBeneficiaryBurn({ ...rec, nameRegistry: '0xreg', domainOwner: '0xowner' });
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, nameRegistry: '0xreg', domainOwner: '0xowner' }]);
   });
 
   it('is env-scoped, so a teardown of the version params cannot clear it', async () => {

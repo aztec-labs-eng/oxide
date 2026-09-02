@@ -54,7 +54,7 @@ fn main(
 ) -> pub ResolutionPublicInputs {
     assert(nonce < MAX_NONCE, "nonce out of range");
 
-    // Both public keys are validated to be on the curve in the AccountRegistry.sol upon registration. Since these keys
+    // Both public keys are validated to be on the curve in AccountMetadataRegistry.sol when the record is written. Since these keys
     // are a public input that gets checked against those values we don't need to perform the validation here.
     let user_pk = user_public_key.to_secp256k1();
     let resolver_pk = resolver_public_key.to_secp256k1();

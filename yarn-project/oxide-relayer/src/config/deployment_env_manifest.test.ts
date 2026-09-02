@@ -33,7 +33,7 @@ const CURRENT = {
 function document(): string {
   return JSON.stringify({
     schemaVersion: '3',
-    shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+    shared: { nameRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
     versions: { v4: { current: CURRENT, history: [] } },
   });
 }
@@ -69,7 +69,7 @@ describe('resolveDeploymentEnvManifest', () => {
   it('reads an unprovisioned subsidy manager as the zero address', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      shared: { nameRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
       versions: {
         v4: {
           current: { ...CURRENT, depositSubsidyManager: ZERO_ADDRESS, withdrawalSubsidyManager: ZERO_ADDRESS },
@@ -90,7 +90,7 @@ describe('resolveDeploymentEnvManifest', () => {
     } = CURRENT;
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      shared: { nameRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
       versions: { v4: { current: currentWithoutSubsidy, history: [] } },
     });
     const { publicConfig } = await resolve(body);
@@ -101,7 +101,7 @@ describe('resolveDeploymentEnvManifest', () => {
   it('throws when the requested version is absent', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      shared: { nameRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
       versions: { v3: { current: CURRENT, history: [] } },
     });
     await expect(resolve(body)).rejects.toThrow(/no versions\.v4/);
@@ -110,7 +110,7 @@ describe('resolveDeploymentEnvManifest', () => {
   it('reads only the selected version, ignoring unrelated records', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',
-      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      shared: { nameRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
       versions: {
         v3: { current: { version: 'v3' }, history: [] }, // never selected, so never read
         v4: { current: CURRENT, history: [] },
@@ -122,7 +122,7 @@ describe('resolveDeploymentEnvManifest', () => {
   it('rejects an unsupported schemaVersion', async () => {
     const body = JSON.stringify({
       schemaVersion: '1',
-      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      shared: { nameRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
       versions: { v4: { current: CURRENT, history: [] } },
     });
     await expect(resolve(body)).rejects.toThrow(/schemaVersion/);

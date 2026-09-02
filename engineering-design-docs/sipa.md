@@ -40,44 +40,48 @@ A relayer looking to deposit funds for the recipient needs to construct the SIPA
 
 ## Entities
 
-### AccountRegistry
+### NameRegistry and AccountMetadataRegistry
 
-For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
+For a given ENS domain name, like zk.money, two registry contracts are deployed. The permanent `NameRegistry` stores which user holds which name and points at the current resolution module, registration controller and metadata registry. The replaceable `AccountMetadataRegistry` stores the per-user metadata a resolution needs and the resolver operator entries. [L1 User Account Management](./l1_user_account_management.md) describes the why.
 
 A user is identified by an Ethereum address.
 
 ```solidity
-struct User {
-    nameHash: NameHash,
+// NameRegistry
+mapping(NameHash => address) public ownerOf; // nameHash => account address
+mapping(address => NameHash) public nameOf;  // account address => nameHash
+
+// AccountMetadataRegistry
+struct UserRecord {
     l2Address: L2Address,
     rollupVersion: uint256, // To be updated in tandem with l2Address
     publicKey: K1Point,
-    resolver: address,
+    resolverOperator: address,
 }
 
-struct Resolver {
+struct ResolverOperator {
     publicKey: K1Point,
     l2Address: bytes32, // L2 account the resolver broadcasts SIPA notes from
     url: string,
-    depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
+    oxidePortal: address, // Routes deposits into the per-token portals and pays relayer rewards
     depositFeeStore: address, // Store serving the flat protocol deposit fee
 }
 
-mapping(address => User) public users; // account address => User
-mapping(NameHash => address) public userByNameHash; // nameHash => account address
-mapping(address => Resolver) public resolvers;
+mapping(address => UserRecord) public userRecords; // account address => UserRecord
+mapping(address => ResolverOperator) public resolverOperators;
 
 ```
 
 A name claim — at signup or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run.
 
-The registry contract performs CCIP name resolution:
+The resolution module (the `Resolver` contract the ENS record points at) performs CCIP name resolution:
 
 ```solidity
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userByNameHash[nameHash]];
-    Resolver storage resolver = this.resolvers[user.resolver];
+    AccountMetadataRegistry registry = nameRegistry.accountMetadataRegistry();
+    UserRecord storage user = registry.userRecords[nameRegistry.ownerOf[nameHash]];
+    ResolverOperator storage resolver = registry.resolverOperators[user.resolverOperator];
 
     bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
     string[] memory urls = new string[](1);
@@ -86,7 +90,7 @@ function resolve(bytes calldata name, bytes calldata data) returns(bytes memory)
         address(this),
         urls,
         callData,
-        AccountRegistry.resolveWithProof.selector,
+        Resolver.resolveWithProof.selector,
         callData
     );
 }
@@ -98,11 +102,12 @@ Which triggers the sender to call the resolver url, and the sender comes back wi
 ```solidity
 function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userByNameHash[nameHash]];
-    Resolver storage resolver = this.resolvers[user.resolver];
+    AccountMetadataRegistry registry = nameRegistry.accountMetadataRegistry();
+    UserRecord storage user = registry.userRecords[nameRegistry.ownerOf[nameHash]];
+    ResolverOperator storage resolver = registry.resolverOperators[user.resolverOperator];
 
     // The user has not yet migrated to the version that the portals support
-    assert(resolver.depositPool.rollupVersion() == user.rollupVersion);
+    assert(resolver.oxidePortal.rollupVersion() == user.rollupVersion);
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
@@ -125,7 +130,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
         recipientCommitment,
         recoveryAddress,
         user.rollupVersion,
-        resolver.depositPool,
+        resolver.oxidePortal,
         resolver.depositFeeStore,
         true // resweepable
     );
@@ -273,7 +278,7 @@ interface IDepositFeeStore {
 The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
 
 The portal escrows a single token (mainnet: DAI) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
-This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
+This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytecode requires a new resolution module.
 
 ### SIPA contract
 
@@ -281,7 +286,7 @@ It's a counterfactual contract predicted by the resolver and deployed and swept 
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA logic is deployed once as a shared implementation owned by the `SIPAFactory`; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
 SIPAs can be `resweepable` or not.
 A resweepable SIPA can be swept any number of times, while non-resweepable only once.

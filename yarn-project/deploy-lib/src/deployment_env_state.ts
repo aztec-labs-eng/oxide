@@ -22,7 +22,7 @@ export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000
 export const PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS =
   '0x0000000000000000000000000000000000000000000000000000000000000001';
 
-/** The EIP-3668 CCIP gateway URL template the AccountRegistry hands back verbatim, derived from the resolver
+/** The EIP-3668 CCIP gateway URL template the resolver module hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
 export function ccipGatewayUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/{sender}/{data}.json`;
@@ -33,10 +33,12 @@ const DEFAULT_REGION = 'us-east-1';
 /** The deployment-env-level contract addresses the deployment env deploy writes, read back by the publish
  * + resolver steps. */
 export interface DeploymentEnvContracts {
-  accountRegistry: string;
-  /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, signed terms) blessed by the
-   *  registry via `updateRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
-   *  have it until re-deployed. */
+  /** Permanent name store and pointer root every other contract and client pins. */
+  nameRegistry: string;
+  /** Replaceable per-user metadata store the NameRegistry currently points at. */
+  accountMetadataRegistry: string;
+  /** The registration policy contract blessed by the NameRegistry via `updateRegistrationController`. Optional:
+   *  deployment envs deployed before the payment-policy split won't have it until re-deployed. */
   registrationController?: string;
   paymaster: string;
   accountFactory: string;
@@ -45,7 +47,7 @@ export interface DeploymentEnvContracts {
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
-  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  /** Latest CCIP resolution module (`NameRegistry.resolver`). */
   sipaResolver: string;
   /** Linked library (resolver verifier → ZKTranscriptLib), recorded so source verification can pass
    *  `--libraries`. Optional: deployment envs deployed before this was captured won't have it until re-deployed
@@ -270,7 +272,7 @@ export class DeploymentEnvState {
     }
     return value;
   }
-  /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
+  /** Optional multisig `NameRegistry.domainOwner` is handed to after the resolver signup. Seeded
    *  manually on deployment envs whose domain ownership must not stay on the hot signing EOA. */
   getDomainOwnerMultisig(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));
@@ -308,8 +310,8 @@ export class DeploymentEnvState {
 
   // ── deployment env contract addresses (read/write) ───────────────────────────────────────
 
-  getAccountRegistry(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('account-registry'));
+  getNameRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('name-registry'));
   }
   getDepositFeeStore(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('deposit-fee-store'));
@@ -317,7 +319,8 @@ export class DeploymentEnvState {
 
   async getContracts(): Promise<DeploymentEnvContracts | undefined> {
     const [
-      accountRegistry,
+      nameRegistry,
+      accountMetadataRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -328,7 +331,8 @@ export class DeploymentEnvState {
       zkTranscriptLib,
       registrationController,
     ] = await Promise.all([
-      this.getOptional(this.sharedParam('account-registry')),
+      this.getOptional(this.sharedParam('name-registry')),
+      this.getOptional(this.sharedParam('account-metadata-registry')),
       this.getOptional(this.sharedParam('paymaster')),
       this.getOptional(this.sharedParam('account-factory')),
       this.getOptional(this.sharedParam('resolver-proof-verifier')),
@@ -342,7 +346,8 @@ export class DeploymentEnvState {
     // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
     // contract topology and must re-run this step.
     if (
-      !accountRegistry ||
+      !nameRegistry ||
+      !accountMetadataRegistry ||
       !paymaster ||
       !accountFactory ||
       !resolverProofVerifier ||
@@ -354,7 +359,8 @@ export class DeploymentEnvState {
       return undefined;
     }
     return {
-      accountRegistry,
+      nameRegistry,
+      accountMetadataRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
@@ -368,7 +374,8 @@ export class DeploymentEnvState {
   }
 
   async writeContracts(c: DeploymentEnvContracts): Promise<void> {
-    await this.put(this.sharedParam('account-registry'), c.accountRegistry);
+    await this.put(this.sharedParam('name-registry'), c.nameRegistry);
+    await this.put(this.sharedParam('account-metadata-registry'), c.accountMetadataRegistry);
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);

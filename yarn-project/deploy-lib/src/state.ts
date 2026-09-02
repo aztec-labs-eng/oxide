@@ -170,9 +170,9 @@ export interface FpcBeneficiaryBurn {
   portal: string;
   fpcFunder: string;
   version: string;
-  /** AccountRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
-  accountRegistry?: string;
-  /** `AccountRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
+  /** NameRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
+  nameRegistry?: string;
+  /** `NameRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
   domainOwner?: string;
 }
 
@@ -406,9 +406,9 @@ export class VersionState {
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
-  accountRegistry(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('account-registry'));
+  /** The deployment-env-level NameRegistry whose `resolver` authenticates the Pool's SIPA callers. */
+  nameRegistry(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('name-registry'));
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));

@@ -40,8 +40,9 @@ export interface DepositRelayerConfig {
   l1TxUtils?: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
+  /** NameRegistry — record reads go through it. */
   registry: EthAddress;
-  /** SIPAFactory — SIPA address derivation and sweep deploys target it; record reads stay on the registry. */
+  /** SIPAFactory — SIPA address derivation and sweep deploys target it. */
   sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;

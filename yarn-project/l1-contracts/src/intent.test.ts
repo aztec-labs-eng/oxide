@@ -1,36 +1,36 @@
 import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
 
-import type { UserArg } from './account_registry.js';
+import type { UserRecordArg } from './account_metadata_registry.js';
 import {
   type RegistrationIntent,
   type RegistrationProofs,
   decodeIntentPayload,
   decodeRegistrationIntentData,
   decodeRegistrationProofs,
-  decodeUserRecord,
+  decodeRegistrationRecord,
   encodeDepositIntentData,
   encodeIntentPayload,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  encodeUserRecord,
+  encodeRegistrationRecord,
 } from './intent.js';
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
-const USER: UserArg = {
-  nameHash: `0x${'11'.repeat(32)}`,
+const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
+const RECORD: UserRecordArg = {
   l2Address: `0x${'22'.repeat(32)}`,
   rollupVersion: 4n,
   publicKey: { x: 123n, y: 456n },
   resolverOperator: '0x2222222222222222222222222222222222222222',
-  resolver: '0x0000000000000000000000000000000000000000',
 };
 
 const INTENT: RegistrationIntent = {
   owner: OWNER,
-  user: USER,
+  nameHash: NAME_HASH,
+  record: RECORD,
   beneficiaryId: 7n,
   recipientCommitment: RECIPIENT_COMMITMENT,
 };
@@ -55,9 +55,9 @@ describe('intent codec', () => {
     expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
   });
 
-  test('user record round-trips', () => {
-    const recordData = encodeUserRecord(OWNER, USER);
-    expect(decodeUserRecord(recordData)).toEqual({ owner: OWNER, user: USER });
+  test('registration record round-trips', () => {
+    const recordData = encodeRegistrationRecord(OWNER, NAME_HASH, RECORD);
+    expect(decodeRegistrationRecord(recordData)).toEqual({ owner: OWNER, nameHash: NAME_HASH, record: RECORD });
   });
 
   test('registration intent round-trips', () => {

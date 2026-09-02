@@ -18,7 +18,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IResolver} from "./interfaces/IResolver.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
@@ -55,7 +55,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
   ///         module whether a `relayedDeposit` caller is one.
-  address public immutable ACCOUNT_REGISTRY;
+  address public immutable NAME_REGISTRY;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
@@ -102,12 +102,12 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 failedAttemptGas;
   }
 
-  constructor(IRollup _rollup, address _owner, address _accountRegistry) Ownable(_owner) {
-    require(_accountRegistry != address(0), Errors.Pool__MissingAccountRegistry());
+  constructor(IRollup _rollup, address _owner, address _nameRegistry) Ownable(_owner) {
+    require(_nameRegistry != address(0), Errors.Pool__MissingNameRegistry());
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
-    ACCOUNT_REGISTRY = _accountRegistry;
+    NAME_REGISTRY = _nameRegistry;
 
     if (block.chainid == MAINNET_CHAIN_ID) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
@@ -179,7 +179,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    * plus a registry re-point — no Pool change.
    */
   function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
+    IResolver resolver = IResolver(INameRegistry(NAME_REGISTRY).resolver());
     require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
