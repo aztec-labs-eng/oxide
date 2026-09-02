@@ -3,6 +3,17 @@ import type { createLogger } from '@aztec/foundation/log';
 import type { Address } from 'viem';
 
 /**
+ * A queue URL is `https://sqs.<region>.amazonaws.com/<account>/<queue>`. The region is read from it rather than from
+ * the environment because the watcher host runs with no AWS_REGION set, and SDK v3 throws "Region is missing" there —
+ * which `post` would swallow, silently posting nothing for the life of the process.
+ */
+const SQS_URL_REGION = /^https:\/\/sqs\.([a-z0-9-]+)\.amazonaws\.com\//;
+
+export function regionFromQueueUrl(queueUrl: string): string | undefined {
+  return SQS_URL_REGION.exec(queueUrl)?.[1] ?? process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION;
+}
+
+/**
  * Where a "make this user's interim proofs" job goes. One job names one user; the prover reads the registry itself,
  * so the message carries no proof input a poster could get wrong.
  *
@@ -25,7 +36,15 @@ export class SqsProofJobQueue implements ProofJobQueue {
   /** Loads the SQS client lazily so a process with no queue configured never pulls the SDK in. */
   static async open(queueUrl: string, log: ReturnType<typeof createLogger>): Promise<SqsProofJobQueue> {
     const { SQSClient, SendMessageCommand } = await import('@aws-sdk/client-sqs');
-    const client = new SQSClient({});
+    const region = regionFromQueueUrl(queueUrl);
+    // Hard bounds on the call. A gateway resolve has already popped its row by the time it posts, and the watcher
+    // poll has a heartbeat gate to make: neither may wait on a hung queue, so one short try and a fast give-up beat
+    // the SDK defaults (100 s socket timeout, three attempts).
+    const client = new SQSClient({
+      ...(region === undefined ? {} : { region }),
+      maxAttempts: 2,
+      requestHandler: { requestTimeout: 2_000, connectionTimeout: 1_000 },
+    });
     return new SqsProofJobQueue(
       body => client.send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: body })),
       log,

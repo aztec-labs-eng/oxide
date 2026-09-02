@@ -1,7 +1,7 @@
 import { createLogger } from '@aztec/foundation/log';
 
 import { type Server, createServer } from 'node:http';
-import { type Address, type PublicClient, createPublicClient, http, isAddress } from 'viem';
+import { type Address, type PublicClient, createPublicClient, getAddress, http, isAddress } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
@@ -55,7 +55,11 @@ export async function runProofJob(deps: ProverDeps, userAddress: Address): Promi
         continue;
       }
       const { record, response } = await (deps.issue ?? issueResolution)(deps, registration, day);
-      await store.fillCachedProof(key, record.nonce, record, response);
+      // A false fill means the claim was reclaimed mid-proof and another prover owns the slot; this proof is dropped.
+      if (!(await store.fillCachedProof(key, record.nonce, record, response))) {
+        log.warn(`dropped a proof for ${userAddress} (day ${day}, slot ${slot}): the claim was reclaimed`);
+        continue;
+      }
       log.info(`cached a resolution for ${userAddress} (day ${day}, slot ${slot}, nonce ${record.nonce})`);
       filled++;
     }
@@ -63,13 +67,18 @@ export async function runProofJob(deps: ProverDeps, userAddress: Address): Promi
   return filled > 0 ? 'filled' : 'skipped';
 }
 
-/** Reads the user address out of one SQS record body. Throws on anything else, so a malformed job is visible. */
+/**
+ * Reads the user address out of one SQS record body. Throws on anything else, so a malformed job is visible.
+ *
+ * The address is checksummed: cache rows are keyed by the address as a string, and the gateway pops with what the
+ * registry returned, which is checksummed. A hand-posted lowercase job would otherwise fill rows nothing pops.
+ */
 export function parseProofJob(body: string): Address {
   const job = JSON.parse(body) as Partial<ProofJob>;
-  if (typeof job.userAddress !== 'string' || !isAddress(job.userAddress)) {
+  if (typeof job.userAddress !== 'string' || !isAddress(job.userAddress, { strict: false })) {
     throw new Error('proof job must be {"userAddress": "0x..."}');
   }
-  return job.userAddress;
+  return getAddress(job.userAddress);
 }
 
 type SqsEvent = { Records?: { body: string }[] };

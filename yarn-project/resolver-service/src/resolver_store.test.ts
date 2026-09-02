@@ -243,6 +243,19 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount,
       expect(await store.claimCachedProofSlot(key)).toBe(true);
     });
 
+    it('refuses to fill a slot another prover reclaimed, so the late proof is dropped', async () => {
+      expect(await store.claimCachedProofSlot(key)).toBe(true);
+      await expireClaim(store, key);
+      expect(await store.claimCachedProofSlot(key)).toBe(true); // a second prover now owns the slot
+      await store.fillCachedProof(key, 1, record(SIPA_B, { day: key.day, nonce: 1 }), RESPONSE);
+
+      // The first prover finishes last: its fill must not overwrite the live claim.
+      expect(await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), '0xbeef' as Hex)).toBe(
+        false,
+      );
+      expect((await store.getCachedProof(key))!.nonce).toBe(1);
+    });
+
     it('never reclaims a filled slot', async () => {
       await store.claimCachedProofSlot(key);
       await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
@@ -252,7 +265,7 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount,
 
     it('fills a claimed slot and reads it back', async () => {
       await store.claimCachedProofSlot(key);
-      await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE);
+      expect(await store.fillCachedProof(key, 3, record(SIPA_A, { day: key.day, nonce: 3 }), RESPONSE)).toBe(true);
       const cached = (await store.getCachedProof(key))!;
       expect(cached.state).toBe('ready');
       expect(cached.nonce).toBe(3);

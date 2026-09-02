@@ -437,8 +437,8 @@ export class PgResolverStore implements ResolverStore {
     nonce: number,
     record: Omit<ResolutionRecord, 'sipaState'>,
     response: Hex,
-  ): Promise<void> {
-    await this.pool.query({
+  ): Promise<boolean> {
+    const res = await this.pool.query({
       text: `
         UPDATE cached_proofs SET state = 'ready', nonce = $5, record = $6, response = $7
         WHERE user_address = $1 AND day = $2 AND context_hash = $3 AND slot = $4 AND state = 'pending'
@@ -453,6 +453,7 @@ export class PgResolverStore implements ResolverStore {
         Buffer.from(response.slice(2), 'hex'),
       ],
     });
+    return res.rowCount === 1;
   }
 
   async popCachedProof(userAddress: Hex, day: number, contextHash: Hex): Promise<Hex | undefined> {

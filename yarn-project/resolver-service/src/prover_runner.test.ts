@@ -21,6 +21,8 @@ const DAY = 20_000;
 /** The operator key this service holds. A user pointed at any other key is not ours to prove for. */
 const OUR_KEY = { x: 3n, y: 4n };
 const L2_ADDRESS = `0x${'11'.repeat(32)}` as Hex;
+/** A checksummed address with letters in it, so a case change is observable. */
+const MIXED_CASE_USER = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed' as Address;
 
 function fakeClient(opts: { registered?: boolean; operatorKey?: { x: bigint; y: bigint } } = {}): PublicClient {
   const user = {
@@ -74,6 +76,9 @@ const registration = (): NameRegistration => ({
 describe('parseProofJob', () => {
   it('reads the user address and rejects anything else', () => {
     expect(parseProofJob(JSON.stringify({ userAddress: USER }))).toBe(USER);
+    // Rows are keyed by the address string the registry returns, which is checksummed: a lowercase job must key the
+    // same rows a resolve pops, not a parallel set nothing reads.
+    expect(parseProofJob(JSON.stringify({ userAddress: MIXED_CASE_USER.toLowerCase() }))).toBe(MIXED_CASE_USER);
     expect(() => parseProofJob(JSON.stringify({ userAddress: 'not-an-address' }))).toThrow('proof job must be');
     expect(() => parseProofJob(JSON.stringify({}))).toThrow('proof job must be');
   });

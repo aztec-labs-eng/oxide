@@ -45,7 +45,7 @@
 #                                the version-independent resolver env
 #   MEMORY_SIZE_MB               gateway default 3008; prover default 3008 (~1.7 vCPU). New AWS accounts cap
 #                                Lambda memory at 3008 MB until a quota increase
-#   TIMEOUT_S                    default 30 (the HTTP API ceiling)
+#   TIMEOUT_S                    gateway default 30 (the HTTP API ceiling); prover default 60
 #   PROVER_THREADS               gateway default 2; prover default 2
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 
@@ -59,7 +59,7 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 MODE="${MODE:-gateway}"
-TIMEOUT_S="${TIMEOUT_S:-30}"
+TIMEOUT_S="${TIMEOUT_S:-30}"  # gateway; prover mode overrides below
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
@@ -69,6 +69,8 @@ case "$MODE" in
 esac
 
 if [ "$MODE" = prover ]; then
+  # Two proofs per job at ~1.7 vCPU, plus registry reads; the queue visibility timeout (360 s) is six times this.
+  TIMEOUT_S="${TIMEOUT_S:-60}"
   MEMORY_SIZE_MB="${MEMORY_SIZE_MB:-3008}"
   PROVER_THREADS="${PROVER_THREADS:-2}"
   RESERVED_CONCURRENCY="${RESERVED_CONCURRENCY:-8}"
@@ -146,6 +148,11 @@ lambda_env="$(jq -n \
    }
    # Only the gateway sits behind CloudFront and rate-limits; the prover takes no client traffic.
    + (if $mode == "gateway" then {OXIDE_RESOLVER_PROXY_KIND: "cloudfront"} else {} end)
+   # The Lambda Web Adapter only fails an invocation for statuses named here; with the default (none) a 5xx from
+   # /events would look like a success to the event source mapping, which would then delete the job. The prover
+   # depends on that failure for its SQS retries and its dead-letter queue. Never set for the gateway: its error
+   # bodies are ordinary JSON 4xx/5xx responses, and failing the invocation would turn them into 502s.
+   + (if $mode == "prover" then {AWS_LWA_ERROR_STATUS_CODES: "500-599"} else {} end)
    + (if $redis_secret != "" then {OXIDE_RESOLVER_REDIS_URL_SECRET_ID: $redis_secret} else {} end)
    + (if $queue_url != "" then {OXIDE_RESOLVER_PROOF_JOB_QUEUE_URL: $queue_url} else {} end)
    + (if $registry_start_block != "" then {OXIDE_RESOLVER_REGISTRY_START_BLOCK: $registry_start_block} else {} end)

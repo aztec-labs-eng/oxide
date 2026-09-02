@@ -65,8 +65,14 @@ export type CachedProofKey = {
  */
 export const CACHED_PROOF_SLOTS_PER_DAY = 1;
 
-/** A claimed but unfilled slot is retried after this long, so a prover that died mid-proof does not hold it. */
-export const CACHED_PROOF_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
+/**
+ * A claimed but unfilled slot is retried after this long, so a prover that died mid-proof does not hold it.
+ *
+ * It MUST stay below the job queue's visibility timeout. Above it, a redelivered job finds its own failed claim still
+ * pending, skips the slot, and reports success — the delivery is then deleted and nothing reaches the dead-letter
+ * queue. Two minutes clears the prover's own 60 s function timeout and sits well under the 360 s visibility timeout.
+ */
+export const CACHED_PROOF_CLAIM_TIMEOUT_MS = 2 * 60 * 1000;
 
 /** A user the registry ingest has seen, with the L1 block its `NameClaimed` log was in. */
 export type KnownUser = {
@@ -192,13 +198,16 @@ export interface ResolverStore {
    */
   claimCachedProofSlot(key: CachedProofKey): Promise<boolean>;
 
-  /** Fills a claimed slot with the proved resolution. The row is servable from here on. */
+  /**
+   * Fills a claimed slot with the proved resolution. The row is servable from here on. Returns false when no pending
+   * row holds the slot any more — the claim was reclaimed and re-proved by another prover, so this proof is dropped.
+   */
   fillCachedProof(
     key: CachedProofKey,
     nonce: number,
     record: Omit<ResolutionRecord, 'sipaState'>,
     response: Hex,
-  ): Promise<void>;
+  ): Promise<boolean>;
 
   /**
    * Takes one ready row for `(user, day, contextHash)` and activates it: the row is deleted and its resolution is

@@ -305,16 +305,16 @@ export class LmdbResolverStore implements ResolverStore {
     });
   }
 
-  async fillCachedProof(
+  fillCachedProof(
     key: CachedProofKey,
     nonce: number,
     record: Omit<ResolutionRecord, 'sipaState'>,
     response: Hex,
-  ): Promise<void> {
-    await this.store.transactionAsync(async () => {
+  ): Promise<boolean> {
+    return this.store.transactionAsync(async () => {
       const existing = await this.cachedProofs.getAsync(cacheKey(key));
       if (existing?.state !== 'pending') {
-        return;
+        return false;
       }
       await this.cachedProofs.set(cacheKey(key), {
         ...existing,
@@ -323,6 +323,7 @@ export class LmdbResolverStore implements ResolverStore {
         record: resolutionToJson(record),
         response,
       });
+      return true;
     });
   }
 
