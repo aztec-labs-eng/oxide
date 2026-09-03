@@ -56,9 +56,12 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
 
   const manifest = await resolveDeploymentEnvManifest({
     deploymentEnvManifestUrl: runConfig.deploymentEnvManifestUrl,
-    version: runConfig.version,
+    portal: runConfig.portal,
   });
   const currentPublicConfig = manifest.current.publicConfig;
+  for (const skip of manifest.skipped) {
+    console.warn(`manifest entry skipped label=${skip.label} portal=${skip.portal}: ${skip.reason}`);
+  }
   const config = withResolvedSubsidyManagers(runConfig, currentPublicConfig);
   const historicalDeployments =
     config.modes.includes('withdrawals') && !config.disableSubmission ? manifest.historical : [];
@@ -97,10 +100,10 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
   const deployment = relayerDeploymentFromConfig(currentPublicConfig, chainId, config.modes);
 
   // Endpoint arrives through the standard OTel env vars set by the deploy; external operators set nothing
-  // and every instrument is a no-op. The selected manifest version doubles as service.version.
+  // and every instrument is a no-op. The pinned entry's label is service.version.
   const telemetryClient = await initTelemetry({
     serviceName: 'oxide-relayer',
-    serviceVersion: manifest.selectedVersion,
+    serviceVersion: manifest.current.label,
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
   if (telemetryClient.isEnabled() && (config.modes.includes('deposits') || config.modes.includes('withdrawals'))) {
@@ -118,7 +121,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     const priceOracle = new ChainlinkPriceOracle(publicClient, { chainId });
     console.log(
       [
-        `oxide-relayer starting version=${manifest.selectedVersion}`,
+        `oxide-relayer starting label=${manifest.current.label}`,
         `modes=${config.modes.join(',')}`,
         // Hostnames only: the read RPC URL embeds a provider API key.
         `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
@@ -126,6 +129,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         `portal=${currentPublicConfig.portal}`,
         `rollupVersion=${currentPublicConfig.rollupVersion}`,
         `historicalWithdrawals=${historicalDeployments.length}`,
+        `skippedDeployments=${manifest.skipped.length}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
         `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
         `enclaveUrl=${currentPublicConfig.enclaveUrl || '(none)'}`,
@@ -297,7 +301,7 @@ function createHistoricalWithdrawalSupervisor(opts: {
   const { historical } = opts;
   const portal = historical.publicConfig.portal.toString();
   return new HistoricalWithdrawalSupervisor({
-    versionLabel: historical.versionLabel,
+    label: historical.label,
     portal,
     start: async () => {
       const config = historicalWithdrawalConfig(opts.baseConfig, historical.publicConfig);
@@ -428,6 +432,7 @@ async function startDepositRelayer(
     l1SubmissionBatcher,
     store: state,
     registry,
+    accountMetadataRegistry: publicConfig.accountMetadataRegistry,
     sipaFactory: publicConfig.sipaFactory,
     sipaBroadcaster,
     portal: publicConfig.portal,

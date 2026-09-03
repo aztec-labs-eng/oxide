@@ -1,5 +1,6 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 import {
+  ENTRY_SCHEMA_VERSION,
   PRE_REGISTRY_SPLIT_PROTOCOL,
   RELAYER_PROTOCOL,
   RESOLVER_PROTOCOL,
@@ -30,7 +31,7 @@ const Ajv: AjvCtor = ((AjvDefault as { default?: unknown }).default ?? AjvDefaul
 const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: unknown }).default ??
   addFormatsDefault) as (ajv: unknown) => void;
 
-export const ENTRY_SCHEMA_VERSION = '1';
+export { ENTRY_SCHEMA_VERSION };
 
 export interface Protocols {
   relayer: string;

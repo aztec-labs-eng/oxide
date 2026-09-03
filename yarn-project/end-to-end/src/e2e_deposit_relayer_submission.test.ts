@@ -40,7 +40,7 @@ import {
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,6 +73,7 @@ import {
   waitForL1,
 } from './test_utils/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
+import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -195,13 +196,15 @@ describe('e2e_deposit_relayer_submission', () => {
       portal: l1.portal,
       rollupVersion,
       nameRegistry: l1.nameRegistry,
+      accountMetadataRegistry: l1.accountMetadataRegistry,
       sipaFactory: l1.sipaFactory,
       sipaBroadcaster: broadcaster.address.toString(),
+      operationExecutor: '0x0000000000000000000000000000000000000001',
     });
 
     const relayerConfig: RunConfig = {
       deploymentEnvManifestUrl: deploymentEnvManifestPath,
-      version: 'local',
+      portal: EthAddress.fromString(l1.portal),
       readL1RpcUrl,
       flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
       aztecNodeUrl: nodeHttpServer.url,
@@ -470,47 +473,6 @@ describe('e2e_deposit_relayer_submission', () => {
 
 function depositToken(l1Client: ExtendedViemWalletClient, address: Address) {
   return getContract({ address, abi: TestERC20Abi, client: l1Client });
-}
-
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
-  args: {
-    portal: Address;
-    rollupVersion: bigint;
-    nameRegistry: Address;
-    sipaFactory: Address;
-    sipaBroadcaster: string;
-  },
-): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '3',
-        shared: {
-          nameRegistry: args.nameRegistry,
-          sipaFactory: args.sipaFactory,
-        },
-        versions: {
-          local: {
-            current: {
-              version: 'local',
-              portal: args.portal,
-              l2Token: AztecAddress.ZERO.toString(),
-              rollupVersion: String(args.rollupVersion),
-              enclaveUrl: '',
-              l2SipaBroadcaster: args.sipaBroadcaster,
-              operationExecutor: '0x0000000000000000000000000000000000000001',
-              fpcFunder: EthAddress.ZERO.toString(),
-            },
-            history: [],
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  );
 }
 
 function bigIntMin(a: bigint, b: bigint): bigint {

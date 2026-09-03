@@ -14,8 +14,8 @@ const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
 const REQUIRED_ARGS = [
   '--deployment-env-manifest',
   'https://manifest.example/prod.json',
-  '--version',
-  'v4',
+  '--portal',
+  '0x0000000000000000000000000000000000000001',
   '--read-l1-rpc',
   'https://rpc.example',
   '--aztec-node',
@@ -72,10 +72,21 @@ describe('createCliProgram', () => {
     expect(config.allowUnprofitable).toBe(false);
   });
 
+  it('requires --portal or OXIDE_PORTAL', async () => {
+    await expect(
+      parseRunConfig([], {
+        OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.v4.json',
+        READ_L1_RPC_URL: 'https://rpc.example',
+        AZTEC_NODE_URL: 'https://aztec.example',
+        DISABLE_SUBMISSION: '1',
+      }),
+    ).rejects.toThrow(/--portal or OXIDE_PORTAL/);
+  });
+
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example',
@@ -84,7 +95,7 @@ describe('createCliProgram', () => {
     });
 
     expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
-    expect(config.version).toBe('v4');
+    expect(config.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
     expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.proverNodeUrl).toBe('https://prover.example');
@@ -95,7 +106,7 @@ describe('createCliProgram', () => {
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       L1_RPC_URL: 'https://legacy-rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -142,7 +153,7 @@ describe('createCliProgram', () => {
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -181,8 +192,8 @@ describe('createCliProgram', () => {
     const args = [
       '--deployment-env-manifest',
       'https://manifest.example/prod.json',
-      '--version',
-      'v4',
+      '--portal',
+      '0x0000000000000000000000000000000000000001',
       '--read-l1-rpc',
       'https://rpc.example',
       '--aztec-node',
@@ -198,8 +209,8 @@ describe('createCliProgram', () => {
     const args = [
       '--deployment-env-manifest',
       'https://manifest.example/prod.json',
-      '--version',
-      'v4',
+      '--portal',
+      '0x0000000000000000000000000000000000000001',
       '--read-l1-rpc',
       'https://rpc.example',
       '--aztec-node',

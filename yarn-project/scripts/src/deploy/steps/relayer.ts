@@ -89,7 +89,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await Promise.all([
       deploymentEnvState.chainId(),
       deploymentEnvState.l1RpcUrl(),
-      deploymentEnvState.deploymentEnvManifestUrl(),
+      deploymentEnvState.deploymentEnvManifestV4Url(),
       deploymentEnvState.ecrRelayerUri(),
       deploymentEnvState.relayerHostLaunchTemplateId(),
       deploymentEnvState.proverNodeUrl(),
@@ -115,6 +115,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     ...process.env,
     DEPLOYMENT_ENV_NAME: deploymentEnv,
     VERSION: version,
+    PORTAL: portal,
     FORCE: force ? 'true' : 'false',
     RELAYER_SERVICE_URI: relayerUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,

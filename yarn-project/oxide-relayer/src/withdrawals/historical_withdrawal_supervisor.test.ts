@@ -21,7 +21,7 @@ describe('HistoricalWithdrawalSupervisor', () => {
     const delay = jest.fn<(_ms: number, _signal: AbortSignal) => Promise<void>>(() => Promise.resolve());
     const log = logger();
     const supervisor = new HistoricalWithdrawalSupervisor({
-      versionLabel: 'v5',
+      label: 'v5',
       portal: '0x1',
       start,
       retryDelaysMs: [15, 60, 300],
@@ -46,7 +46,7 @@ describe('HistoricalWithdrawalSupervisor', () => {
     const delay = jest.fn<(_ms: number, _signal: AbortSignal) => Promise<void>>(() => Promise.resolve());
     const log = logger();
     const supervisor = new HistoricalWithdrawalSupervisor({
-      versionLabel: 'v5',
+      label: 'v5',
       portal: '0x1',
       start,
       retryDelaysMs: [15, 60, 300],
@@ -69,7 +69,7 @@ describe('HistoricalWithdrawalSupervisor', () => {
         new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true })),
     );
     const supervisor = new HistoricalWithdrawalSupervisor({
-      versionLabel: 'v5',
+      label: 'v5',
       portal: '0x1',
       start,
       retryDelaysMs: [15, 60, 300],

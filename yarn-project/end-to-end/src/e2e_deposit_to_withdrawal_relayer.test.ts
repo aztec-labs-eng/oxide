@@ -98,10 +98,12 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           relayerPrivateKey,
           deployment: {
             chainId,
+            label: 'local',
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
             rollupVersion: BigInt(rollupVersion),
             nameRegistry: rollupSetup.nameRegistry.toString(),
+            accountMetadataRegistry: depositPeriphery.accountMetadataRegistry.toString(),
             sipaFactory: rollupSetup.sipaFactory.toString(),
             sipaBroadcaster: broadcaster.address.toString(),
             enclaveUrl: ENCLAVE_URL,
@@ -111,7 +113,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             fpcFunder: portal.fpcFunderAddress.toString(),
           },
           config: {
-            version: 'local',
             readL1RpcUrl,
             flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
             modes: ['deposits', 'withdrawals'],

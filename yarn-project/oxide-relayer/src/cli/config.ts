@@ -59,7 +59,8 @@ export interface L1OperationsSubmissionConfig {
  */
 export interface RunConfig {
   deploymentEnvManifestUrl: string;
-  version: string;
+  /** The deployment this relayer serves: the portal of one entry of the v4 manifest. */
+  portal: EthAddress;
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
    * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
@@ -131,7 +132,7 @@ export interface StateConfig {
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions {
   deploymentEnvManifest?: string;
-  version?: string;
+  portal?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
   aztecNode?: string;

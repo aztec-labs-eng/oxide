@@ -40,8 +40,10 @@ export interface DepositRelayerConfig {
   l1TxUtils?: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
-  /** NameRegistry — record reads go through it. */
+  /** NameRegistry the deployment was built against. */
   registry: EthAddress;
+  /** AccountMetadataRegistry the deployment was built against; resolver-operator records are read from it. */
+  accountMetadataRegistry: EthAddress;
   /** SIPAFactory — SIPA address derivation and sweep deploys target it. */
   sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -106,6 +108,7 @@ export class DepositRelayer {
       resolverReader = new ResolverRegistryReader({
         publicClient: config.publicClient,
         registry: config.registry,
+        accountMetadataRegistry: config.accountMetadataRegistry,
         scope: 'allowlist',
         allowlist: config.resolverAllowlist,
       });
@@ -113,6 +116,7 @@ export class DepositRelayer {
       resolverReader = new ResolverRegistryReader({
         publicClient: config.publicClient,
         registry: config.registry,
+        accountMetadataRegistry: config.accountMetadataRegistry,
         scope: 'all',
       });
     }

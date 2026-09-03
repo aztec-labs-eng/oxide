@@ -22,7 +22,7 @@ import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js'
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, getContract } from 'viem';
@@ -34,6 +34,7 @@ import {
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
+import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -131,6 +132,7 @@ describe('e2e_fpc_funding', () => {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
+          portal: DUMMY_PORTAL,
           rollupVersion: BigInt(rollupVersion),
           operationExecutor: executor,
           fpcFunder: funder,
@@ -138,7 +140,7 @@ describe('e2e_fpc_funding', () => {
 
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
-          version: 'local',
+          portal: EthAddress.fromString(DUMMY_PORTAL),
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
@@ -220,38 +222,6 @@ describe('e2e_fpc_funding', () => {
     TIMEOUT,
   );
 });
-
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
-  args: { rollupVersion: bigint; operationExecutor: Address; fpcFunder: Address },
-): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '3',
-        shared: { nameRegistry: EthAddress.ZERO.toString(), sipaFactory: EthAddress.ZERO.toString() },
-        versions: {
-          local: {
-            current: {
-              version: 'local',
-              portal: DUMMY_PORTAL,
-              l2Token: AztecAddress.ZERO.toString(),
-              rollupVersion: String(args.rollupVersion),
-              enclaveUrl: '',
-              l2SipaBroadcaster: AztecAddress.ZERO.toString(),
-              operationExecutor: args.operationExecutor,
-              fpcFunder: args.fpcFunder,
-            },
-            history: [],
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-}
 
 function assertRelayerHealthy(error: unknown): void {
   if (error instanceof Error) {

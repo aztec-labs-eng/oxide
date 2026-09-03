@@ -25,7 +25,7 @@ const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
-  'OXIDE_VERSION',
+  'OXIDE_PORTAL',
   'READ_L1_RPC_URL',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
@@ -95,7 +95,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'deployment env manifest URL',
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
-  { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
+  { flags: '--portal <address>', description: 'portal of the manifest deployment to run', env: 'OXIDE_PORTAL' },
   {
     flags: '--read-l1-rpc <url>',
     description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',

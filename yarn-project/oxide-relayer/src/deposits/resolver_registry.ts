@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { AccountMetadataRegistryAbi, readAccountMetadataRegistry, readResolverOperator } from '@oxide/l1-contracts';
+import { AccountMetadataRegistryAbi, readResolverOperator } from '@oxide/l1-contracts';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
@@ -9,8 +9,10 @@ const DEFAULT_RESOLVER_REFRESH_MS = 600_000; // 10 minutes
 
 interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
-  /** NameRegistry; operator entries are read from the metadata registry it points at. */
+  /** NameRegistry the deployment was built against. */
   registry: EthAddress;
+  /** AccountMetadataRegistry the deployment was built against; operator entries are read from it. */
+  accountMetadataRegistry: EthAddress;
 }
 
 interface ResolverRegistryAllowlistDeps extends ResolverRegistryReaderBaseDeps {
@@ -62,7 +64,7 @@ export class ResolverRegistryReader {
 
   async inScopePools(): Promise<ResolverPoolSet> {
     const deps = this.deps;
-    const metadataRegistry = await readAccountMetadataRegistry(deps.publicClient, deps.registry.toString());
+    const metadataRegistry = deps.accountMetadataRegistry.toString() as ViemAddress;
     const resolvers =
       deps.scope === 'allowlist' ? deps.allowlist.map(addressKey) : await this.readResolvers(deps, metadataRegistry);
 

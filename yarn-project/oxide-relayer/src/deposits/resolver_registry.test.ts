@@ -60,6 +60,7 @@ describe('ResolverRegistryReader', () => {
     const reader = new ResolverRegistryReader({
       publicClient: client,
       registry,
+      accountMetadataRegistry: EthAddress.fromString(METADATA_REGISTRY),
       scope: 'allowlist',
       allowlist: [r1],
     });
@@ -81,6 +82,7 @@ describe('ResolverRegistryReader', () => {
     const reader = new ResolverRegistryReader({
       publicClient: client,
       registry,
+      accountMetadataRegistry: EthAddress.fromString(METADATA_REGISTRY),
       scope: 'allowlist',
       allowlist: [r1, r2],
     });
@@ -100,6 +102,7 @@ describe('ResolverRegistryReader', () => {
     const reader = new ResolverRegistryReader({
       publicClient: client,
       registry,
+      accountMetadataRegistry: EthAddress.fromString(METADATA_REGISTRY),
       scope: 'all',
     });
 
@@ -108,8 +111,8 @@ describe('ResolverRegistryReader', () => {
     expect(client.getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
     );
-    // The fake emits two logs for r1 (re-registration); the entry is still read once (plus the pointer read).
-    expect(client.readContract).toHaveBeenCalledTimes(2);
+    // The fake emits two logs for r1 (re-registration); the entry is still read once.
+    expect(client.readContract).toHaveBeenCalledTimes(1);
   });
 
   it('all scope refreshes the resolver list after the in-memory cache expires', async () => {
@@ -126,6 +129,7 @@ describe('ResolverRegistryReader', () => {
     const reader = new ResolverRegistryReader({
       publicClient: client,
       registry,
+      accountMetadataRegistry: EthAddress.fromString(METADATA_REGISTRY),
       scope: 'all',
       resolverRefreshMs: 1_000,
     });
