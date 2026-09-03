@@ -11,7 +11,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { type SipaIntentBroadcaster, packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 
 import { keccak256 } from 'viem';
 
@@ -83,23 +83,26 @@ export class SipaBroadcaster {
     // to the intent hash carried as two big-endian u128 limbs; the opaque payload rides the broadcast for the sweep.
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = BigInt(keccak256(intentData));
-    const { bytesLen, fields } = packIntentPayload(Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'));
-    const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
-    const { receipt } = await broadcaster.methods
-      .broadcast_sipa(
-        AztecAddress.fromStringUnsafe(record.recipientL2Address),
-        Fr.fromString(record.sharedSecretSalt),
-        intentHash >> 128n,
-        intentHash & ((1n << 128n) - 1n),
-        this.depositSIPAImplementation,
-        record.recoveryAddress,
-        record.depositPool,
-        record.depositFeeStore,
-        true, // CCIP resolutions always produce resweepable SIPAs.
-        bytesLen,
-        fields,
-      )
-      .send({ from: this.account!.address });
+    const { tier, bytesLen, fields } = packIntentPayload(
+      Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
+    );
+    const broadcaster: SipaIntentBroadcaster = SIPABroadcasterContract.at(
+      this.config.sipaBroadcasterAddress,
+      this.wallet!,
+    );
+    const { receipt } = await broadcaster.methods[tier.method](
+      AztecAddress.fromStringUnsafe(record.recipientL2Address),
+      Fr.fromString(record.sharedSecretSalt),
+      intentHash >> 128n,
+      intentHash & ((1n << 128n) - 1n),
+      this.depositSIPAImplementation,
+      record.recoveryAddress,
+      record.depositPool,
+      record.depositFeeStore,
+      true, // CCIP resolutions always produce resweepable SIPAs.
+      bytesLen,
+      fields,
+    ).send({ from: this.account!.address });
     this.log.info(`broadcast sipa ${record.sipa}`);
     return receipt.txHash;
   }

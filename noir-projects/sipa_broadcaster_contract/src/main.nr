@@ -20,7 +20,8 @@ pub contract SIPABroadcaster {
     };
     use oxide_lib::constants::{
         L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_32K,
-        L1_OPERATION_CALLDATA_FIELDS_64K, L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS,
+        L1_OPERATION_CALLDATA_FIELDS_64K, L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE,
+        SIPA_INTENT_PAYLOAD_FIELDS_SMALL,
     };
 
     #[event]
@@ -40,9 +41,15 @@ pub contract SIPABroadcaster {
     // held until the tx finalizes, signalled by the `SIPABroadcast` log. `intent_payload` is the opaque abi-encoded
     // `(intentData, proofs)` the relayer sweeps with (`abi.encode(recipientCommitment)` for a deposit, the record
     // plus proofs for registration), packed into 31-byte field chunks. Everything the relayer reads is public: the
-    // sweep re-verifies every field on-chain, so a forged broadcast only wastes the caller's gas.
+    // sweep re-verifies every field on-chain, so a forged broadcast only wastes the caller's gas. Unconstrained note
+    // delivery is sufficient: the resolver is trusted to broadcast honestly - see the trust model in
+    // engineering-design-docs/sipa.md#resolver.
+    //
+    // The payload comes in size tiers so a broadcast only proves the capacity it needs — a deposit fits the small
+    // tier, registration the large one. Tier sizes live in oxide_lib::constants and are mirrored to TS for the
+    // relayer decoder; every tier enqueues the same `sipa_broadcast_event()`, which is what the relayer matches on.
     #[external("private")]
-    fn broadcast_sipa(
+    fn broadcast_sipa_small(
         recipient: AztecAddress,
         shared_secret_salt: Field,
         intent_hash_hi: u128,
@@ -53,26 +60,49 @@ pub contract SIPABroadcaster {
         deposit_fee_store: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
-        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS],
+        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS_SMALL],
     ) {
-        // Unconstrained delivery is sufficient: the resolver is trusted to broadcast honestly - see the trust model
-        // in engineering-design-docs/sipa.md#resolver.
         let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
         self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
 
-        let metadata = crate::sipa_broadcast::build_metadata(
+        enqueue_sipa_broadcast(
+            self.context,
             implementation,
             recovery_address,
             deposit_pool,
             deposit_fee_store,
             resweepable,
             intent_payload_bytes_len,
+            intent_payload,
         );
-        self.context.call_public_function(
-            self.context.this_address(),
-            comptime { FunctionSelector::from_signature("sipa_broadcast_event()") },
-            metadata.concat(intent_payload.serialize()),
-            false,
+    }
+
+    #[external("private")]
+    fn broadcast_sipa_large(
+        recipient: AztecAddress,
+        shared_secret_salt: Field,
+        intent_hash_hi: u128,
+        intent_hash_lo: u128,
+        implementation: EthAddress,
+        recovery_address: EthAddress,
+        deposit_pool: EthAddress,
+        deposit_fee_store: EthAddress,
+        resweepable: bool,
+        intent_payload_bytes_len: u32,
+        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS_LARGE],
+    ) {
+        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
+        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
+
+        enqueue_sipa_broadcast(
+            self.context,
+            implementation,
+            recovery_address,
+            deposit_pool,
+            deposit_fee_store,
+            resweepable,
+            intent_payload_bytes_len,
+            intent_payload,
         );
     }
 
@@ -163,6 +193,33 @@ pub contract SIPABroadcaster {
             context.this_address(),
             comptime { FunctionSelector::from_signature("l1_operation_event()") },
             metadata.concat(l1_calldata.serialize()),
+            false,
+        );
+    }
+
+    #[contract_library_method]
+    fn enqueue_sipa_broadcast<let N: u32>(
+        context: &mut PrivateContext,
+        implementation: EthAddress,
+        recovery_address: EthAddress,
+        deposit_pool: EthAddress,
+        deposit_fee_store: EthAddress,
+        resweepable: bool,
+        intent_payload_bytes_len: u32,
+        intent_payload: [Field; N],
+    ) {
+        let metadata = crate::sipa_broadcast::build_metadata(
+            implementation,
+            recovery_address,
+            deposit_pool,
+            deposit_fee_store,
+            resweepable,
+            intent_payload_bytes_len,
+        );
+        context.call_public_function(
+            context.this_address(),
+            comptime { FunctionSelector::from_signature("sipa_broadcast_event()") },
+            metadata.concat(intent_payload.serialize()),
             false,
         );
     }
