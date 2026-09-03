@@ -29,9 +29,9 @@ import { getJson, sponsorSignAndBundle } from '../lib/user_op.js';
  *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single sponsored UserOp —
  *      ERC-4337 `initCode` deploys the account, the batch installs the key, and the bootstrap k1 key
  *      signs (which retires that key),
- *   3. register the name. The free `userSignup` path was removed — the AccountRegistry only creates records through
- *      `registerUser`, driven by the RegistrationController on a funded registration SIPA — so this step currently
- *      fails with a pointer to that flow. TODO(benesjan): rewire this script to registration-by-deposit.
+ *   3. register the name. Names are only claimed through the RegistrationController on a funded registration SIPA,
+ *      so this step currently fails with a pointer to that flow. TODO(benesjan): rewire this script to
+ *      registration-by-deposit.
  *
  * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
  * if the name already resolves to this account).
@@ -53,7 +53,7 @@ export async function run(): Promise<void> {
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded — run the deployment-env deploy first.');
   }
-  const registry = getAddress(contracts.accountRegistry);
+  const nameRegistry = getAddress(contracts.nameRegistry);
   const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
@@ -111,7 +111,7 @@ export async function run(): Promise<void> {
   // 4. Register the name (idempotent).
   const name = `${alias}.${ensDomain}`;
   const nameHash = namehash(name);
-  const existing = await readUserAddress(publicClient, registry, nameHash);
+  const existing = await readUserAddress(publicClient, nameRegistry, nameHash);
   if (existing.toLowerCase() === account.toLowerCase()) {
     log(`'${name}' already registered to ${account} — done.`);
     return;
@@ -120,12 +120,12 @@ export async function run(): Promise<void> {
     throw new Error(`'${name}' is already registered to a different account (${existing}).`);
   }
 
-  // TODO(benesjan): the free `userSignup` path was removed; names are now registered only through
-  // `RegistrationController.register`, driven by a funded registration SIPA. Rewire this step to the
-  // registration-by-deposit flow (see e2e_deposit_relayer_submission.test.ts for a driver of that rail).
+  // TODO(benesjan): names are registered only through `RegistrationController.register`, driven by a funded
+  // registration SIPA. Rewire this step to the registration-by-deposit flow (see
+  // e2e_deposit_relayer_submission.test.ts for a driver of that rail).
   throw new Error(
-    `cannot register '${name}': direct signup was removed from AccountRegistry — registration goes through the ` +
-      `RegistrationController on a funded registration SIPA, which this script does not drive yet.`,
+    `cannot register '${name}': registration goes through the RegistrationController on a funded registration ` +
+      `SIPA, which this script does not drive yet.`,
   );
 }
 

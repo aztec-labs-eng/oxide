@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {AccountRegistry} from "./AccountRegistry.sol";
+import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
-import {IAccountRegistry, DomainAuth} from "./interfaces/IAccountRegistry.sol";
+import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -14,17 +14,18 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The registration payment policy: fee token, floor, fee amount, the beneficiary allowlist, and the
-///         operator-signed terms override. Split out of `AccountRegistry` so the registry is payment-agnostic and the
+///         operator-signed terms override. Split out of `NameRegistry` so the registry is payment-agnostic and the
 ///         fee schedule is swappable without redeploying the registry or re-pinning names — the operator deploys a
-///         new controller and blesses it via `registry.updateRegistrationController`.
+///         new controller and blesses it via `NameRegistry.updateRegistrationController`.
 ///
 ///         `RegistrationController` authenticates its caller as a genuine registration SIPA (so registration stays
 ///         atomic with a real funded deposit and the operator's NameClaim is never consumed without payment),
 ///         verifies the owner's consent signature over the identity record, enforces the policy, drives the
-///         registry's `registerUser` (which the registry gates on `msg.sender == registrationController`), and
-///         deploys the owner's 4337 account. It moves no tokens: it returns a `Routing` and the SIPA base transfers
-///         the fee and bridges the remainder. The domain owner (name-claim signer, terms signer, allowlist curator)
-///         is read from the registry, so the two contracts share one operator.
+///         `NameRegistry`'s `claimName` and the `AccountMetadataRegistry`'s `setUserRecord` (both gated on
+///         `msg.sender == registrationController`), and deploys the owner's 4337 account. It moves no tokens: it
+/// returns a `Routing` and the SIPA base transfers the fee and bridges the remainder. The domain owner (name-claim
+/// signer, terms signer, allowlist curator)
+///         is read from the name registry, so the contracts share one operator.
 contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice EIP-712 type hash for operator-signed terms: a per-registration `(fee, minDeposit)` schedule bound to
   ///         `(nameHash, owner)` and — through this contract's EIP-712 domain — to this controller and chain;
@@ -33,8 +34,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
 
-  /// @notice The registry this controller registers against and shares a domain owner with.
-  IAccountRegistry public immutable REGISTRY;
+  /// @notice The name registry this controller registers against and shares a domain owner with.
+  INameRegistry public immutable NAME_REGISTRY;
   /// @notice The permanent CREATE2 deployer every SIPA address commits to; `register` re-derives its caller's clone
   ///         address against it. Exposed through `IRegistrationController` so `RegistrationRouter` deploys its clone
   ///         through the exact factory this contract authenticates against.
@@ -72,7 +73,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
   );
 
   constructor(
-    IAccountRegistry registry,
+    INameRegistry nameRegistry,
     SIPAFactory sipaFactory,
     IOxideAccountFactory accountFactory,
     IERC20 feeToken,
@@ -80,11 +81,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
     uint256 registrationFee,
     address initialBeneficiary
   ) EIP712("Oxide RegistrationController", "1") {
-    require(address(registry) != address(0), Errors.RegistrationController__ZeroRegistry());
+    require(address(nameRegistry) != address(0), Errors.RegistrationController__ZeroNameRegistry());
     require(address(sipaFactory) != address(0), Errors.RegistrationController__ZeroSIPAFactory());
     require(address(accountFactory) != address(0), Errors.RegistrationController__ZeroAccountFactory());
     require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
-    REGISTRY = registry;
+    NAME_REGISTRY = nameRegistry;
     SIPA_FACTORY = address(sipaFactory);
     REGISTRATION_SIPA_IMPLEMENTATION = sipaFactory.registrationSIPAImplementation();
     ACCOUNT_FACTORY = accountFactory;
@@ -95,11 +96,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
     _addBeneficiary(initialBeneficiary);
   }
 
-  /// @notice Add a fee beneficiary (an FPC funder) to the allowlist and return its id. Gated to the registry's domain
-  ///         owner and add-only: a registration's signed record commits to a `beneficiaryId`, so an entry is never
+  /// @notice Add a fee beneficiary (an FPC funder) to the allowlist and return its id. Gated to the name registry's
+  /// domain owner and add-only: a registration's signed record commits to a `beneficiaryId`, so an entry is never
   ///         removed. On an FPC roll the operator adds the new funder here and new registrations select it.
   function addBeneficiary(address beneficiary) external returns (uint256 beneficiaryId) {
-    require(msg.sender == REGISTRY.domainOwner(), Errors.RegistrationController__NotDomainOwner());
+    require(msg.sender == NAME_REGISTRY.domainOwner(), Errors.RegistrationController__NotDomainOwner());
     beneficiaryId = _addBeneficiary(beneficiary);
   }
 
@@ -124,7 +125,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
-    // The committed intent splits into the identity record the registry stores and the payment routing only this
+    // The committed intent splits into the identity record the registries store and the payment routing only this
     // contract reads: `beneficiaryId` selects the fee's funder, `recipientCommitment` is the L2 remainder recipient.
     (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment) =
       abi.decode(registrationData, (bytes, uint256, bytes32));
@@ -142,12 +143,14 @@ contract RegistrationController is IRegistrationController, EIP712 {
   {
     (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
       abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
-    // The identity slice of the registration intent, decoded here for consent verification and to bind the signed
-    // terms to `(nameHash, owner)`. The registry decodes the same bytes for the record it writes.
-    (address owner, AccountRegistry.User memory user) = abi.decode(recordData, (address, AccountRegistry.User));
+    // The identity slice of the registration intent, decoded here for consent verification, to bind the signed
+    // terms to `(nameHash, owner)`, and for the name claim and record write in step 5.
+    (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
+      abi.decode(recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
-    // 3. consentSig binds the identity record, the chain, and the registry, and recovers to a bootstrap key whose
-    //    predicted account is the record's owner. The recovered key is reused to deploy that account in step 6.
+    // 3. consentSig binds the identity record, the domain name, the chain, and the metadata registry, and recovers to a
+    // bootstrap key whose predicted account is the record's owner. The recovered key is reused to deploy that account
+    // in step 6.
     address bootstrapKey = ECDSA.recover(_consentDigest(recordData), consentSig);
     address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
     require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
@@ -157,7 +160,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     //    a relayer cannot redirect it. The SIPA base performs the transfer from the returned routing; this only
     //    checks the floor and resolves the recipient.
     uint256 floor;
-    if (_consumeSignedTermsIfPresent(user.nameHash, owner, terms)) {
+    if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
       routing.fee = terms.fee;
       floor = terms.minDeposit + terms.fee;
     } else {
@@ -172,9 +175,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
       );
     }
 
-    // 5. Persist the name. The registry consumes the NameClaim (binding nameHash to owner under the domain owner's
-    //    signature) and writes the record. It authenticates this call by `msg.sender == registrationController`.
-    REGISTRY.registerUser(recordData, domainAuth);
+    // 5. Persist the name and the record. The name registry consumes the NameClaim (binding nameHash to owner under
+    //    the domain owner's signature); the metadata registry writes the record. Both authenticate this call by
+    //    `msg.sender == registrationController`.
+    NAME_REGISTRY.claimName(nameHash, owner, domainAuth);
+    AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry()).setUserRecord(owner, record);
 
     // 6. Deploy the owner's 4337 account if it has none yet, so it is live for its XMTP binding and later ops. The
     //    factory is idempotent, but the code check skips the external call for an already-deployed account.
@@ -183,11 +188,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
     }
   }
 
-  /// @dev The consent digest: `keccak256(recordData, chainId, registryAddress)`. Binding the chain and the registry
-  ///      stops a consent signature from being replayed against another chain or registry, while binding to the
-  ///      registry rather than this contract keeps consents valid across a controller roll.
+  /// @dev The consent digest: `keccak256(recordData, chainId, accountMetadataRegistry)`. Binding the chain and the
+  ///      metadata registry stops a consent signature from being replayed against another chain or registry, while
+  ///      binding to the registry rather than this contract keeps consents valid across a controller roll.
   function _consentDigest(bytes memory recordData) internal view returns (bytes32) {
-    return keccak256(abi.encode(recordData, block.chainid, address(REGISTRY)));
+    return keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry()));
   }
 
   /// @dev Rejects any caller that is not a registration SIPA clone the factory deployed, then binds `registrationData`
@@ -224,7 +229,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     bytes32 structHash = keccak256(
       abi.encode(SIGNED_TERMS_TYPEHASH, nameHash, owner, terms.fee, terms.minDeposit, terms.nonce, terms.deadline)
     );
-    if (ECDSA.recover(_hashTypedDataV4(structHash), terms.signature) != REGISTRY.domainOwner()) {
+    if (ECDSA.recover(_hashTypedDataV4(structHash), terms.signature) != NAME_REGISTRY.domainOwner()) {
       revert Errors.RegistrationController__InvalidTermsSignature();
     }
 

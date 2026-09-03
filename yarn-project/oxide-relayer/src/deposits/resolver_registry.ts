@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { AccountRegistryAbi } from '@oxide/l1-contracts';
+import { AccountMetadataRegistryAbi, readAccountMetadataRegistry, readResolverOperator } from '@oxide/l1-contracts';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
@@ -9,6 +9,7 @@ const DEFAULT_RESOLVER_REFRESH_MS = 600_000; // 10 minutes
 
 interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
+  /** NameRegistry; operator entries are read from the metadata registry it points at. */
   registry: EthAddress;
 }
 
@@ -27,8 +28,8 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 /**
  * How the reader sources resolvers:
  * - `allowlist`: serve a fixed set, configured by the operator.
- * - `all`: discover ALL resolvers from the registry's `ResolverOperatorUpdated` events (the registry keeps no
- *   on-chain enumeration), cached for `resolverRefreshMs`.
+ * - `all`: discover ALL resolvers from the metadata registry's `ResolverOperatorUpdated` events (the registry keeps
+ *   no on-chain enumeration), cached for `resolverRefreshMs`.
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
@@ -61,11 +62,13 @@ export class ResolverRegistryReader {
 
   async inScopePools(): Promise<ResolverPoolSet> {
     const deps = this.deps;
-    const resolvers = deps.scope === 'allowlist' ? deps.allowlist.map(addressKey) : await this.readResolvers(deps);
+    const metadataRegistry = await readAccountMetadataRegistry(deps.publicClient, deps.registry.toString());
+    const resolvers =
+      deps.scope === 'allowlist' ? deps.allowlist.map(addressKey) : await this.readResolvers(deps, metadataRegistry);
 
     const byPair = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
-      const entry = await this.readResolver(resolver as ViemAddress);
+      const entry = await this.readResolver(metadataRegistry, resolver as ViemAddress);
       if (!entry) {
         continue;
       }
@@ -77,20 +80,20 @@ export class ResolverRegistryReader {
     return new ResolverPoolSet(byPair);
   }
 
-  private async readResolvers(deps: ResolverRegistryAllDeps): Promise<string[]> {
+  private async readResolvers(deps: ResolverRegistryAllDeps, metadataRegistry: ViemAddress): Promise<string[]> {
     const now = Date.now();
     if (this.resolverCache && now < this.resolverCache.expiresAtMs) {
       return this.resolverCache.resolvers;
     }
 
     const logs = await deps.publicClient.getContractEvents({
-      address: deps.registry.toString(),
-      abi: AccountRegistryAbi,
+      address: metadataRegistry,
+      abi: AccountMetadataRegistryAbi,
       eventName: 'ResolverOperatorUpdated',
       fromBlock: 'earliest',
       toBlock: 'latest',
     });
-    const normalized = [...new Set(logs.map(log => log.args.resolverOperatorAddress).filter(a => !!a) as string[])].map(
+    const normalized = [...new Set(logs.map(log => log.args.resolverOperator).filter(a => !!a) as string[])].map(
       addressKey,
     );
     this.resolverCache = {
@@ -101,15 +104,10 @@ export class ResolverRegistryReader {
   }
 
   private async readResolver(
+    metadataRegistry: ViemAddress,
     resolver: ViemAddress,
   ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
-    const entry = await this.deps.publicClient.readContract({
-      address: this.deps.registry.toString(),
-      abi: AccountRegistryAbi,
-      functionName: 'getResolverOperator',
-      args: [resolver],
-    });
-    // An unregistered address returns a zero-initialized struct (empty url).
+    const entry = await readResolverOperator(this.deps.publicClient, metadataRegistry, resolver);
     if (entry.url.length === 0) {
       return undefined;
     }

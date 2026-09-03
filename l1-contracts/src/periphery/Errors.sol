@@ -30,7 +30,7 @@ library Errors {
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__CallerNotSIPA(address caller);
-  error Pool__MissingAccountRegistry();
+  error Pool__MissingNameRegistry();
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
@@ -67,27 +67,34 @@ library Errors {
   error Resolver__ResolverOperatorRecordMismatch();
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
-  error Resolver__ResolverOperatorNotFound(address resolverOperator);
 
-  // ── AccountRegistry ──
-  error AccountRegistry__InvalidPublicKey();
-  error AccountRegistry__EmptyNameHash();
-  error AccountRegistry__UserAlreadyExists();
-  error AccountRegistry__NameHashAlreadyRegistered();
-  error AccountRegistry__EmptyResolverOperatorURL();
-  error AccountRegistry__EmptyOxidePortal();
-  error AccountRegistry__EmptyDepositFeeStore();
-  error AccountRegistry__EmptyResolverOperatorL2Address();
-  error AccountRegistry__UserNotFound();
-  error AccountRegistry__DomainAuthExpired();
-  error AccountRegistry__DomainNonceAlreadyUsed();
-  error AccountRegistry__InvalidDomainSignature();
-  error AccountRegistry__CallerNotRegistrationController(address caller);
-  error AccountRegistry__ZeroRegistrationController();
-  error AccountRegistry__ZeroResolver();
+  // ── NameRegistry ──
+  error NameRegistry__EmptyNameHash();
+  error NameRegistry__ZeroOwner();
+  error NameRegistry__NameAlreadyRegistered();
+  error NameRegistry__OwnerAlreadyHasName();
+  error NameRegistry__NameNotFound();
+  error NameRegistry__DomainAuthExpired();
+  error NameRegistry__DomainNonceAlreadyUsed();
+  error NameRegistry__InvalidDomainSignature();
+  error NameRegistry__CallerNotRegistrationController(address caller);
+  error NameRegistry__ZeroRegistrationController();
+  error NameRegistry__ZeroResolver();
+  error NameRegistry__ZeroAccountMetadataRegistry();
+
+  // ── AccountMetadataRegistry ──
+  error AccountMetadataRegistry__ZeroNameRegistry();
+  error AccountMetadataRegistry__Unauthorized(address caller, address user);
+  error AccountMetadataRegistry__UserRecordNotFound(address user);
+  error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator);
+  error AccountMetadataRegistry__InvalidPublicKey();
+  error AccountMetadataRegistry__EmptyResolverOperatorURL();
+  error AccountMetadataRegistry__EmptyOxidePortal();
+  error AccountMetadataRegistry__EmptyDepositFeeStore();
+  error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   // ── RegistrationController ──
-  error RegistrationController__ZeroRegistry();
+  error RegistrationController__ZeroNameRegistry();
   error RegistrationController__ZeroSIPAFactory();
   error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();

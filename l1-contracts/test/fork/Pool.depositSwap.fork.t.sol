@@ -169,7 +169,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
     DepositSIPA sipa = _sipa(address(freshPool), address(feeStore));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 

@@ -1,0 +1,73 @@
+# L1 User Account Management
+
+ZK money needs an on chain source of truth for user accounts: whether a user is registered, which name they hold, and the metadata a sender needs to send funds to them (their L2 address, the rollup version it lives on, their SIPA public key, and the resolver operator that serves them).
+
+However, we also need to be able to iterate rapidly with constantly changing requirements. As such, we should design the system in a way where users can self migrate in almost all cases, avoiding the need for us to create new contracts with prefilled data to migrate users over.
+
+The one part that is extremely unlikely to ever change is the user -> domain name association storage. Everything else is metadata and pinned contracts that are subject to change. For example, when SIPA derivation uses different curve points, we'll want to change the user metadata structure, and have users migrate writing the new key format in a metadata registry.
+
+In order to achieve this, we use as the pinned contract that we expect never changes a NameRegistry. It's a glorified store of user -> domainName, domainOwner and some updatable contracts by the domainOwner (which would be ZK money for zk.money). All other user related contracts are subject to change in future migrations. As a note, we could in the future technically replace the NameRegistry, we'd just have to prefill the mapping of user->domainName. But it's extremely unlikely that we want to wipe the address -> domainName association.
+
+## NameRegistry
+
+Ownable contract that stores:
+
+- `nameHash -> owner` and `owner -> nameHash`. One owner holds at most one name.
+- The `domainOwner` public key, that signs NameClaims. Updatable by the Owner.
+- The consumed NameClaim nonces.
+- The current pointers: `accountMetadataRegistry`, `resolver`, and `registrationController`. Updatable by the Owner.
+
+A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address (see [the SIPA design doc](./sipa.md#accountregistry)). 
+
+The `NameRegistry` has two write methods. Both consume a NameClaim signature, and they are callable only by the current `registrationController`:
+
+- `claimName(nameHash, owner, domainAuth)`. Claims a domain name for a given owner.
+- `changeName(owner, newNameHash, domainAuth)`. Changes the domain name for a given owner.
+
+The registrationController is responsible for establishing which policy is needed to register a name or change a name. It might be a no op, and a domainAuth signature is sufficient, or it might impose extra constraints.
+
+The `NameRegistry` also holds the pointers to the relevant contract of the system. It exposes methods so the contract owner can change the `accountMetadataRegistry`, `resolver`, and `registrationController`. They can be changed by the Owner and not the domainOwner key, as the Owner can be a multisig or cold wallet but the domainOwner key needs to be hot to sign domainAuth claims.
+
+The requirement of the signature by the domain owner can be disabled by the owner by setting the domain owner address to zero.
+
+## AccountMetadataRegistry
+
+Contract that stores, keyed by user address, everything we know about a user that is not their domain name:
+
+- `l2Address` and `rollupVersion`, updated in tandem.
+- `publicKey`, the key used for SIPA derivation.
+- `resolverOperator`, the gateway operator that serves this user.
+
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
+
+This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading NameRegistry state (they are registered, there is a AccountMetadataRegistry, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the NameRegistry immutably.
+
+Write methods for users:
+
+- `setUserRecord(user, record)`, which writes the whole record.
+- Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, ...), for partial updates.
+
+They are authorized as: `msg.sender` must be either the `user` itself or the current `registrationController`. That way our registration contract can set up accounts or update them, or the users individually can on migration using the 4337 account.
+
+Write methods for resolver operators:
+
+- `setResolverOperator(entry)`, which writes the caller's whole operator entry, keyed by `msg.sender`.
+
+
+## Resolver
+
+The resolver module is the contract that does the CCIP resolution described in [the SIPA design doc](./sipa.md#resolver), the one the zk.money ENS record points at. 
+
+The resolver doesn't hold state: it holds the NameRegistry address as an immutable to go from `nameHash -> user`, and reads the current AccountMetadataRegistry pointer from the NameRegistry at call time to go from `user -> record` and `user -> resolver operator entry`.
+
+## RegistrationController
+
+The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
+
+The registration controller is permissioned in both the NameRegistry and the AccountMetadataRegistry, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
+
+## Other contracts
+
+Other contracts in the system that need to read contract addresses that are subject to change, as for example, the Pool/DepositRouter needing to read what the current Resolver is, should do it through the NameRegistry.
+
+The one exception is ENS: the zk.money ENS record has to point directly at the current resolver contract, so it needs update whenever `resolver` changes.

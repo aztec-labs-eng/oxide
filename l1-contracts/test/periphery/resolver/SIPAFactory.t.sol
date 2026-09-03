@@ -3,9 +3,9 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {AccountRegistryTestBase} from "./AccountRegistryTestBase.sol";
+import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 
-contract SIPAFactoryTest is AccountRegistryTestBase {
+contract SIPAFactoryTest is RegistriesTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
     bytes32 intentHash,
     address recoveryAddress,
@@ -33,8 +33,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     assertEq(sipa.resweepable(), resweepable);
   }
 
-  // Salt is constant zero, so the same parameters always map to one address; a second deployment
-  // is a CREATE2 collision and must revert (the deposit for a given resolution already exists).
+  // Salt is constant zero: a second deployment with the same params is a CREATE2 collision.
   function test_deployTwiceWithSameParamsReverts() public {
     address impl = sipaFactory.depositSIPAImplementation();
     bytes32 intentHash = keccak256("intent");
@@ -50,10 +49,8 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     );
   }
 
-  // Deployment is ungated, but a clone of a non-blessed implementation never authenticates as a SIPA against the
-  // resolution module — the gate the deposit-subsidy farm protection relies on.
+  // A clone of a non-blessed implementation never authenticates as a SIPA against the module.
   function test_unblessedImplementationCloneFailsIsSIPA() public {
-    // Byte-identical to the blessed deposit impl but at a different, unblessed address — the strongest impostor.
     address rogue = address(new DepositSIPA());
     address clone = sipaFactory.deploySIPA(
       rogue,
@@ -78,8 +75,7 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
     assertTrue(resolver.isSIPA(blessed));
   }
 
-  // Every immutable arg — the implementation included — feeds the init-code hash, so changing any one moves the
-  // address.
+  // Every immutable arg feeds the init-code hash, so changing any one moves the address.
   function test_eachParamChangesAddress() public {
     address impl = sipaFactory.depositSIPAImplementation();
     bytes32 intentHash = keccak256("intent");
@@ -88,8 +84,6 @@ contract SIPAFactoryTest is AccountRegistryTestBase {
       impl, intentHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore), true
     );
 
-    // The implementation is the intent type, so a registration SIPA and a deposit SIPA for otherwise identical params
-    // resolve to different addresses.
     assertNotEq(
       sipaFactory.predictSIPA(
         sipaFactory.registrationSIPAImplementation(),

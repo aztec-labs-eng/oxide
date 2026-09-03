@@ -43,7 +43,7 @@ import { readPricingConfigEnv } from './config.js';
  * counterfactual, derived here from the deployment env's seeded `claim-fpc/*` inputs (class id, password hash,
  * salt) and written back as the version's `fpc-beneficiary` + `fpc-beneficiary-salt` so the manifest carries
  * the pair zkmoney deploys against. A salt whose address was already baked against a since-replaced
- * AccountRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
+ * NameRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
  * salt. The portal's funding cut comes from the deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
@@ -123,7 +123,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     certManager,
     nitroValidator,
     priceFeed,
-    accountRegistry,
+    nameRegistry,
     chainId,
     aztecNodeUrl,
     pin,
@@ -136,7 +136,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.certManager(),
     state.nitroValidator(),
     state.priceFeed(),
-    state.accountRegistry(),
+    state.nameRegistry(),
     state.chainId(),
     state.aztecNodeUrl(),
     state.rollupVersionPin(),
@@ -156,7 +156,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // beneficiary whose ClaimFPC binds retired constants can be caught.
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
   const fpcSalt = claimFpc.salt;
-  const eligibility = await readClaimFpcEligibility(l1RpcUrl, accountRegistry);
+  const eligibility = await readClaimFpcEligibility(l1RpcUrl, nameRegistry);
   assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, { deploymentEnv, eligibility });
 
   console.error(
@@ -174,7 +174,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_PRICE_FEED: priceFeed,
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
-    OXIDE_ACCOUNT_REGISTRY: accountRegistry,
+    OXIDE_NAME_REGISTRY: nameRegistry,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
     OXIDE_FPC_FUNDING_CUT: profile.fpcFundingCut,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
@@ -287,7 +287,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       portal: manifest.portal,
       fpcFunder: manifest.fpcFunder,
       version,
-      accountRegistry: eligibility.accountRegistry,
+      nameRegistry: eligibility.nameRegistry,
       domainOwner: eligibility.domainOwner,
     });
     await state.setVerifiers({

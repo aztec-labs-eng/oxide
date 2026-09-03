@@ -14,6 +14,7 @@ export interface DeploymentEnvManifestPublicConfig {
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
+  /** NameRegistry — the root the deposit relayer reads records through. */
   registry: EthAddress;
   /** SIPAFactory — the CREATE2 deployer every SIPA address commits to; sweep deploys target it. */
   sipaFactory: EthAddress;
@@ -48,7 +49,7 @@ export interface ResolveDeploymentEnvManifestOptions {
 /** The slice of the document the relayer reads; the publisher's schema guarantees the rest. */
 interface DeploymentEnvManifestDocument {
   schemaVersion?: unknown;
-  shared: { accountRegistry: string; sipaFactory: string };
+  shared: { nameRegistry: string; sipaFactory: string };
   versions?: Record<string, { current?: VersionEntry; history?: VersionEntry[] }>;
 }
 interface VersionEntry {
@@ -80,7 +81,7 @@ export async function resolveDeploymentEnvManifest(
     );
   }
 
-  const registry = EthAddress.fromString(doc.shared.accountRegistry);
+  const registry = EthAddress.fromString(doc.shared.nameRegistry);
   const sipaFactory = EthAddress.fromString(doc.shared.sipaFactory);
   const selectedRollupVersion = BigInt(selectedEntry.rollupVersion);
   const current: ResolvedManifestDeployment = {

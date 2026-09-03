@@ -162,7 +162,7 @@ async function updateRegistrationControllers(
   manifest: DeploymentManifest,
   args: { existing: Address[]; range: BlockRange },
 ): Promise<Address[]> {
-  const registry = getAddress(manifest.shared.accountRegistry);
+  const registry = getAddress(manifest.shared.nameRegistry);
   const updates = await client.getLogs({
     address: registry,
     event: CONTROLLER_UPDATED_EVENT,
@@ -188,7 +188,7 @@ async function readRegistrationController(
 ): Promise<Address> {
   return getAddress(
     await client.readContract({
-      address: getAddress(manifest.shared.accountRegistry),
+      address: getAddress(manifest.shared.nameRegistry),
       abi: REGISTRY_ABI,
       functionName: 'registrationController',
       blockNumber,

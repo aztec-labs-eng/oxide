@@ -203,7 +203,7 @@ async function writeRelayerDeploymentEnvManifest(
     JSON.stringify(
       {
         schemaVersion: '3',
-        shared: { accountRegistry: EthAddress.ZERO.toString(), sipaFactory: EthAddress.ZERO.toString() },
+        shared: { nameRegistry: EthAddress.ZERO.toString(), sipaFactory: EthAddress.ZERO.toString() },
         versions: {
           local: {
             current: {

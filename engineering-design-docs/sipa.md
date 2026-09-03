@@ -40,17 +40,21 @@ A relayer looking to deposit funds for the recipient needs to construct the SIPA
 
 ## Entities
 
-Terminology: the *resolver contract* (`Resolver`) is the on-chain CCIP resolution module (the resolver in the ENS sense) the registry points to; the *resolver service* is the off-chain CCIP gateway + deposit watcher; a *resolver operator* is the entity that operates a resolver service, and its registry record (`ResolverOperator`) carries the operator's CCIP gateway URL, keys, and deposit contracts.
+Terminology: the *resolver contract* (`Resolver`) is the on-chain CCIP resolution module (the resolver in the ENS sense) the `NameRegistry` points to; the *resolver service* is the off-chain CCIP gateway + deposit watcher; a *resolver operator* is the entity that operates a resolver service, and its registry record (`ResolverOperator`) carries the operator's CCIP gateway URL, keys, and deposit contracts.
 
-### AccountRegistry
+### NameRegistry and AccountMetadataRegistry
 
-For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolverOperators`.
+For a given ENS domain name, like zk.money, two registry contracts are deployed. The permanent `NameRegistry` stores which user holds which name and points at the current resolution module, registration controller and metadata registry. The replaceable `AccountMetadataRegistry` stores the per-user metadata a resolution needs and the resolver operator entries. [L1 User Account Management](./l1_user_account_management.md) describes the why.
 
 A user is identified by an Ethereum address.
 
 ```solidity
-struct User {
-    nameHash: NameHash,
+// NameRegistry
+mapping(NameHash => address) public ownerOf; // nameHash => account address
+mapping(address => NameHash) public nameOf;  // account address => nameHash
+
+// AccountMetadataRegistry
+struct UserRecord {
     l2Address: L2Address,
     rollupVersion: uint256, // To be updated in tandem with l2Address
     publicKey: K1Point,
@@ -65,21 +69,21 @@ struct ResolverOperator {
     depositFeeStore: address, // Store serving the flat protocol deposit fee
 }
 
-mapping(address => User) public users; // account address => User
-mapping(NameHash => address) public userByNameHash; // nameHash => account address
+mapping(address => UserRecord) public userRecords; // account address => UserRecord
 mapping(address => ResolverOperator) public resolverOperators;
 
 ```
 
 A name claim — at registration or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run. The domain owner is a hot service key that only signs: the registry itself is `Ownable` by a cold-storage key, which administers the contract (resolver contract, registration controller) and rotates the domain-owner key when it leaks or rolls.
 
-The resolver contract — a swappable, stateless module the registry points to — performs CCIP name resolution, reading records off the registry:
+The resolver contract — a swappable, stateless module the `NameRegistry` points to — performs CCIP name resolution, reading names off the `NameRegistry` and records off the `AccountMetadataRegistry` it points at:
 
 ```solidity
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userByNameHash[nameHash]];
-    ResolverOperator storage resolverOperator = this.resolverOperators[user.resolverOperator];
+    AccountMetadataRegistry registry = nameRegistry.accountMetadataRegistry();
+    UserRecord storage user = registry.userRecords[nameRegistry.ownerOf[nameHash]];
+    ResolverOperator storage resolverOperator = registry.resolverOperators[user.resolverOperator];
 
     bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
     string[] memory urls = new string[](1);
@@ -100,8 +104,9 @@ Which triggers the sender to call the resolver operator's CCIP gateway URL, and 
 ```solidity
 function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userByNameHash[nameHash]];
-    ResolverOperator storage resolverOperator = this.resolverOperators[user.resolverOperator];
+    AccountMetadataRegistry registry = nameRegistry.accountMetadataRegistry();
+    UserRecord storage user = registry.userRecords[nameRegistry.ownerOf[nameHash]];
+    ResolverOperator storage resolverOperator = registry.resolverOperators[user.resolverOperator];
 
     // The user has not yet migrated to the version that the portals support
     assert(resolverOperator.oxidePortal.rollupVersion() == user.rollupVersion);
@@ -287,7 +292,7 @@ interface IDepositFeeStore {
 The portal itself skims a second amount, the FPC funding cut (see [fpc_funding.md](./fpc_funding.md)), from the amount forwarded to it. A swept deposit therefore credits `sweptAmount - depositFee - FPC_FUNDING_CUT` on L2.
 
 The portal escrows a single token (mainnet: DAI) while senders pay SIPAs in any supported stablecoin, so `relayedDeposit` swaps the swept balance into the portal token before depositing.
-This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytcode requires re-deploying Account Registry that contains user state.
+This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than the SIPA contract because updating SIPA bytecode requires a new resolution module.
 
 ### SIPA contract
 
@@ -295,7 +300,7 @@ It's a counterfactual contract predicted by the resolver service and deployed an
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
-SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+SIPA logic is deployed once as a shared implementation owned by the `SIPAFactory`; each SIPA is an ERC-1167 clone of it with the six creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
 
 SIPAs can be `resweepable` or not.
 A resweepable SIPA can be swept any number of times, while non-resweepable only once.
@@ -369,15 +374,15 @@ contract SIPA {
 
 ### Registration by deposit
 
-A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the payment routing. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` splits into an identity part and a payment part: `abi.encode(recordData, beneficiaryId, recipientCommitment)` with `recordData = abi.encode(owner, User{ nameHash, l2Address, rollupVersion, publicKey, resolverOperator, resolver })` (the `resolver` field is ignored: the registry stamps the record with its latest resolution module). The identity record is the only part `AccountRegistry` ever sees — the registry stays a pure name/key directory. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to; both are payer-side routing only `RegistrationController` reads. Because the SIPA address commits to the full hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
+A name is registered by depositing to a registration SIPA whose address commits to the name, its owner, and the payment routing. The SIPA is a clone of the `RegistrationSIPA` implementation committing to `intentHash = keccak256(registrationData)`, where `registrationData` splits into an identity part and a payment part: `abi.encode(recordData, beneficiaryId, recipientCommitment)` with `recordData = abi.encode(owner, nameHash, UserRecord{ l2Address, rollupVersion, publicKey, resolverOperator })`. The identity record is the only part the registries ever see — they stay pure name and metadata directories. `beneficiaryId` selects which allowlisted funder the fee flows to (see below); `recipientCommitment` is the owner's L2 recipient the deposit remainder bridges to; both are payer-side routing only `RegistrationController` reads. Because the SIPA address commits to the full hash, a variant with swapped routing keys, a swapped `beneficiaryId`, or a swapped recipient is a different address the payer never funded.
 
-A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's registry, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
+A registration SIPA is swept through the generic `sweep(token, relayer, subsidyManager, intentData, proofs)` with `intentData = registrationData` and `proofs = abi.encode(consentSig, domainAuth, signedTerms)`. The base verifies `keccak256(intentData) == intentHash`, runs `RegistrationSIPA._execute`, and moves the funds per the `Routing` it returns: the fee to the beneficiary and the remainder through `relayedDeposit`, exactly as a plain deposit sweep does. `_execute` reads the SIPA balance, reads the `RegistrationController` from its deposit pool's `NameRegistry`, and calls `RegistrationController.register(token, balance, registrationData, proofs)`, returning that `Routing`. It moves no tokens itself; custody stays in the base.
 
-`RegistrationController.register(token, balance, registrationData, proofs)` owns everything except the name write itself: SIPA authentication, owner consent, the payment policy, and the owner-account deploy. It authenticates the caller as a genuine `RegistrationSIPA` clone whose `intentHash` commits to `registrationData` (re-derived against the registry's `registrationSIPAImplementation`), so a name is never claimed, and the funder's `NameClaim` never consumed, without a real funded deposit; requires `token == FEE_TOKEN` (the funder's input token, DAI on mainnet, so the fee cannot strand); checks `consentSig` over `keccak256(recordData, chainId, registryAddress)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner` — the consent covers only the identity record, not the payment routing, which the payer already controls unilaterally through the funded address, and binds to the registry rather than the controller so consents survive a controller roll; consumes the optional `signedTerms` and sets the schedule: valid signed terms DEFINE the fee and the minimum deposit (present-but-invalid terms revert, never fall back), absent terms use the immutable `REGISTRATION_FEE`/`REGISTRATION_MIN`; enforces `balance >= minDeposit + fee` off that schedule; resolves the allowlisted beneficiary the intent's `beneficiaryId` selects; and returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }`. Before returning it calls `AccountRegistry.registerUser(recordData, domainAuth)`, which the registry gates on `msg.sender == registrationController`, and deploys the owner's 4337 account through the factory if it has no code yet (idempotent), reusing the bootstrap key recovered for the consent check. `registerUser` is the only path that creates a user record — there is no self-service signup — and consumes the `domainAuth` claim (the `NameClaimed` event, binding `(nameHash, owner)` under the domain owner's signature — so even a compromised controller cannot register a name without an operator-issued claim) and writes the identity record, so the name resolves immediately. The registry holds no fee logic and no factory: the base performs the fee transfer and bridge from the returned `Routing`. An operator-signed `SignedTerms` over `(nameHash, owner, fee, minDeposit)`, a separate EIP-712 signature from `domainAuth` verified against the `RegistrationController` domain, single-use per nonce with a deadline, replaces both the fee and the floor with the signed values; a fully-waived grant (0/0) admits any funded deposit, and the bridge minimum still applies physically.
+`RegistrationController.register(token, balance, registrationData, proofs)` owns everything except the name and record writes themselves: SIPA authentication, owner consent, the payment policy, and the owner-account deploy. It authenticates the caller as a genuine `RegistrationSIPA` clone whose `intentHash` commits to `registrationData` (re-derived against the `SIPAFactory`'s `registrationSIPAImplementation`), so a name is never claimed, and the funder's `NameClaim` never consumed, without a real funded deposit; requires `token == FEE_TOKEN` (the funder's input token, DAI on mainnet, so the fee cannot strand); checks `consentSig` over `keccak256(recordData, chainId, accountMetadataRegistry)` recovers to a bootstrap key whose `OxideAccountFactory.predictAccountAddress` equals `owner` — the consent covers only the identity record, not the payment routing, which the payer already controls unilaterally through the funded address, and binds to the metadata registry rather than the controller so consents survive a controller roll; consumes the optional `signedTerms` and sets the schedule: valid signed terms DEFINE the fee and the minimum deposit (present-but-invalid terms revert, never fall back), absent terms use the immutable `REGISTRATION_FEE`/`REGISTRATION_MIN`; enforces `balance >= minDeposit + fee` off that schedule; resolves the allowlisted beneficiary the intent's `beneficiaryId` selects; and returns `Routing{ feeRecipient, fee, remainderRecipient = recipientCommitment }`. Before returning it calls `NameRegistry.claimName(nameHash, owner, domainAuth)` and `AccountMetadataRegistry.setUserRecord(owner, record)`, which both registries gate on `msg.sender == registrationController`, and deploys the owner's 4337 account through the factory if it has no code yet (idempotent), reusing the bootstrap key recovered for the consent check. `claimName` is the only path that creates a name — there is no self-service signup — and consumes the `domainAuth` claim (the `NameClaimed` event, binding `(nameHash, owner)` under the domain owner's signature — so even a compromised controller cannot register a name without an operator-issued claim) ; `setUserRecord` writes the metadata record, so the name resolves immediately. The registries hold no fee logic and no factory: the base performs the fee transfer and bridge from the returned `Routing`. An operator-signed `SignedTerms` over `(nameHash, owner, fee, minDeposit)`, a separate EIP-712 signature from `domainAuth` verified against the `RegistrationController` domain, single-use per nonce with a deadline, replaces both the fee and the floor with the signed values; a fully-waived grant (0/0) admits any funded deposit, and the bridge minimum still applies physically.
 
-The fee beneficiary is an operator-curated allowlist on `RegistrationController`, not a rate-limited sink. It holds `beneficiaries[id] → funder`, add-only via `addBeneficiary(funder)` (gated by the registry's domain owner, the single operator across both contracts); the constructor seeds the initial funder as id 0. Each registration selects one by the `beneficiaryId` committed in its intent, and `register` reverts on an id that is not allowlisted, then routes the fee straight to that funder, fee → funder → L2, exactly as `OxidePortal` sends its skim to `FPC_FUNDER`. There is no drip and no per-day rate: the funder already meters its own conversion to Fee Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling the token transfer in front of it buys nothing. The allowlist is add-only because a registration commits to its id in the SIPA address, so a de-listed id would brick every registration bound to it. On an FPC roll the operator adds the new funder; a full fee-schedule change is a fresh `RegistrationController` deploy plus `updateRegistrationController(terms)`, with no registry redeploy and no name re-pin.
+The fee beneficiary is an operator-curated allowlist on `RegistrationController`, not a rate-limited sink. It holds `beneficiaries[id] → funder`, add-only via `addBeneficiary(funder)` (gated by the name registry's domain owner, the single operator across the contracts); the constructor seeds the initial funder as id 0. Each registration selects one by the `beneficiaryId` committed in its intent, and `register` reverts on an id that is not allowlisted, then routes the fee straight to that funder, fee → funder → L2, exactly as `OxidePortal` sends its skim to `FPC_FUNDER`. There is no drip and no per-day rate: the funder already meters its own conversion to Fee Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling the token transfer in front of it buys nothing. The allowlist is add-only because a registration commits to its id in the SIPA address, so a de-listed id would brick every registration bound to it. On an FPC roll the operator adds the new funder; a full fee-schedule change is a fresh `RegistrationController` deploy plus `updateRegistrationController(terms)`, with no registry redeploy and no name re-pin.
 
-`RegistrationRouter` is a permissionless one-transaction helper for self-custody deposits: it pulls the caller's tokens, deploys the SIPA clone through the registry, and sweeps with the caller as relayer. It holds no authority; `RegistrationController` and the registry re-verify everything.
+`RegistrationRouter` is a permissionless one-transaction helper for self-custody deposits: it pulls the caller's tokens, deploys the SIPA clone through the `SIPAFactory`, and sweeps with the caller as relayer. It holds no authority; `RegistrationController` and the registries re-verify everything.
 
 ### Relayer
 

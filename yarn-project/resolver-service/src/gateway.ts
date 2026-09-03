@@ -3,14 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import {
-  encodeDepositIntentData,
-  getUser,
-  predictSIPA,
-  readDepositSIPAImplementation,
-  readLatestResolver,
-  readUserAddress,
-} from '@oxide/l1-contracts';
+import { encodeDepositIntentData, predictSIPA, readDepositSIPAImplementation, readResolver } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -29,7 +22,6 @@ import {
   keccak256,
   parseAbi,
   parseAbiParameters,
-  zeroAddress,
 } from 'viem';
 
 import type { ProxyKind, ResolverConfig } from './config.js';
@@ -52,12 +44,8 @@ export type GatewayDeps = {
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
-  /**
-   * Senders confirmed to be registry-blessed Resolver modules. Every user record's `resolver` is stamped from
-   * `latestResolver`, so the reachable set is owner-blessed and only ever grows; a positive result is cached for
-   * the life of the instance. Misses re-check the chain (and sit behind the rate limiter, so unknown-sender spam
-   * cannot farm RPC calls).
-   */
+  /** Senders confirmed to be the NameRegistry's `resolver`; a positive result is cached for the life of the
+   *  instance. Misses re-check the chain behind the rate limiter. */
   knownSenders: Set<string>;
   now: () => Date;
   telemetry?: ResolverTelemetry;
@@ -164,7 +152,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
   const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
-    readRegistration(publicClient, config.accountRegistryAddress.toString(), nameHash),
+    readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
 
@@ -320,27 +308,17 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
   }
 }
 
-/**
- * Accepts the registry's `latestResolver` or the module stamped on the record of the name being resolved, so a
- * module swap never strands anyone: ENS points fresh lookups at the latest module while records still pinned to an
- * older module keep resolving through it. Records are only ever stamped from `latestResolver`, so the reachable
- * set of senders is owner-blessed; a miss costs at most three `eth_call`s.
- */
-async function checkSender(deps: GatewayDeps, sender: Hex, nameHash: Hex): Promise<void> {
+/** Accepts only the NameRegistry's `resolver`. `sender` is client-supplied, so this is a fail-fast check for a
+ *  mismatched module, not a security control. */
+async function checkSender(deps: GatewayDeps, sender: Hex): Promise<void> {
   const key = addressKey(sender);
   if (deps.knownSenders.has(key)) {
     return;
   }
   let listed: boolean;
   try {
-    const registry = deps.config.accountRegistryAddress.toString();
-    listed = addressKey(await readLatestResolver(deps.publicClient, registry)) === key;
-    if (!listed) {
-      const userAddress = await readUserAddress(deps.publicClient, registry, nameHash);
-      listed =
-        userAddress !== zeroAddress &&
-        addressKey((await getUser(deps.publicClient, registry, userAddress)).resolver) === key;
-    }
+    const nameRegistry = deps.config.nameRegistryAddress.toString();
+    listed = addressKey(await readResolver(deps.publicClient, nameRegistry)) === key;
   } catch (err) {
     deps.log.error(`sender membership check failed: ${(err as Error).message}`);
     // Fail closed: an unreachable registry must never become a sender-check bypass.
@@ -373,7 +351,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
     // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
-    await checkSender(deps, sender, nameHash);
+    await checkSender(deps, sender);
     await checkWatcherReady(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;
