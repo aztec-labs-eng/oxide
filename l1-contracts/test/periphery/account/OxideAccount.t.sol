@@ -229,47 +229,145 @@ contract OxideAccountTest is Test {
   }
 
   // ---------------------------------------------------------------------------
-  // isValidSignature (ERC-1271)
+  // isValidSignature (ERC-1271 via ERC-7739)
   // ---------------------------------------------------------------------------
 
-  // Magic values from the ERC-1271 document, hardcoded so the test does not share the contract's derivation.
+  // Magic values from the ERC-1271 and ERC-7739 documents, hardcoded so the test does not share the contract's
+  // derivation.
   bytes4 internal constant ERC1271_VALID = 0x1626ba7e;
   bytes4 internal constant ERC1271_INVALID = 0xffffffff;
+  bytes4 internal constant ERC7739_SUPPORTED = 0x77390001;
+  bytes32 internal constant ERC7739_DETECTION_HASH = 0x7739773977397739773977397739773977397739773977397739773977397739;
+
+  bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
+    keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+  bytes32 internal constant PERSONAL_SIGN_TYPEHASH = keccak256("PersonalSign(bytes prefixed)");
+
+  function _domainSeparator(string memory name, address verifyingContract) internal view returns (bytes32) {
+    return keccak256(
+      abi.encode(EIP712_DOMAIN_TYPEHASH, keccak256(bytes(name)), keccak256("1"), block.chainid, verifyingContract)
+    );
+  }
+
+  /// @dev The digest an ERC-1271 signer signs for `hash`: the ERC-7739 `PersonalSign` envelope under the
+  ///      account's own domain.
+  function _personalSignDigest(OxideAccount account, bytes32 hash) internal view returns (bytes32) {
+    bytes32 structHash = keccak256(abi.encode(PERSONAL_SIGN_TYPEHASH, hash));
+    return keccak256(abi.encodePacked("\x19\x01", _domainSeparator("OxideAccount", address(account)), structHash));
+  }
 
   function test_isValidSignature_k1SucceedsWhileNoR1Key() public {
     OxideAccount account = _deploy();
     bytes32 hash = keccak256("message");
-    assertEq(account.isValidSignature(hash, _k1Signature(bootstrapKey, hash)), ERC1271_VALID);
+    bytes memory sig = _k1Signature(bootstrapKey, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
   }
 
   function test_isValidSignature_k1FailsWithWrongSigner() public {
     OxideAccount account = _deploy();
     (, uint256 wrongKey) = makeAddrAndKey("wrong");
     bytes32 hash = keccak256("message");
-    assertEq(account.isValidSignature(hash, _k1Signature(wrongKey, hash)), ERC1271_INVALID);
+    bytes memory sig = _k1Signature(wrongKey, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
   function test_isValidSignature_k1FailsOnceR1KeyExists() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    assertEq(account.isValidSignature(hash, _k1Signature(bootstrapKey, hash)), ERC1271_INVALID);
+    bytes memory sig = _k1Signature(bootstrapKey, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
   function test_isValidSignature_r1SucceedsWithHeldKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    assertEq(account.isValidSignature(hash, _r1Signature(0, p256Key1, hash)), ERC1271_VALID);
+    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
   }
 
   function test_isValidSignature_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    assertEq(account.isValidSignature(hash, _r1Signature(0, p256Key2, hash)), ERC1271_INVALID);
+    bytes memory sig = _r1Signature(0, p256Key2, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
+  }
+
+  /// @dev An app's EIP-712 message signed through the ERC-7739 `TypedDataSign` envelope: the signer signs the
+  ///      app's contents nested with the account's domain, and the signature carries the app domain separator,
+  ///      the contents hash and the contents type so the account can rebuild the envelope.
+  function test_isValidSignature_r1SucceedsWithTypedDataSignEnvelope() public {
+    OxideAccount account = _deployWithR1Key();
+
+    bytes32 appSeparator = _domainSeparator("App", address(0xA99));
+    string memory contentsDescr = "Order(uint256 amount)";
+    bytes32 contentsHash = keccak256(abi.encode(keccak256(bytes(contentsDescr)), uint256(42)));
+    bytes32 hash = keccak256(abi.encodePacked("\x19\x01", appSeparator, contentsHash));
+
+    bytes32 typedDataSignTypehash = keccak256(
+      abi.encodePacked(
+        "TypedDataSign(Order contents,string name,string version,uint256 chainId,address verifyingContract,bytes32 salt)",
+        contentsDescr
+      )
+    );
+    bytes32 structHash = keccak256(
+      abi.encode(
+        typedDataSignTypehash,
+        contentsHash,
+        keccak256("OxideAccount"),
+        keccak256("1"),
+        block.chainid,
+        address(account),
+        bytes32(0)
+      )
+    );
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", appSeparator, structHash));
+
+    bytes memory sig = abi.encodePacked(
+      _r1Signature(0, p256Key1, digest), appSeparator, contentsHash, contentsDescr, uint16(bytes(contentsDescr).length)
+    );
+    assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
   }
 
   function test_isValidSignature_failsOnGarbageSignature() public {
     OxideAccount account = _deployWithR1Key();
     assertEq(account.isValidSignature(keccak256("message"), hex"deadbeef"), ERC1271_INVALID);
+  }
+
+  function test_isValidSignature_advertisesErc7739Support() public {
+    OxideAccount account = _deployWithR1Key();
+    assertEq(account.isValidSignature(ERC7739_DETECTION_HASH, ""), ERC7739_SUPPORTED);
+  }
+
+  /// @dev A signature the ERC-1271 path accepts must not validate a UserOp whose hash is the signed message.
+  function test_isValidSignature_acceptedSignatureDoesNotValidateUserOp() public {
+    bytes32 hash = keccak256("message");
+
+    OxideAccount account = _deploy();
+    bytes memory k1Sig = _k1Signature(bootstrapKey, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, k1Sig), ERC1271_VALID);
+    assertEq(_validateAs(account, k1Sig, hash), ERC4337Utils.SIG_VALIDATION_FAILED);
+
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key1, "passkey:alice");
+    bytes memory r1Sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash));
+    assertEq(account.isValidSignature(hash, r1Sig), ERC1271_VALID);
+    assertEq(_validateAs(account, r1Sig, hash), ERC4337Utils.SIG_VALIDATION_FAILED);
+  }
+
+  /// @dev A UserOp signature must not pass the ERC-1271 path for the `userOpHash` it authorizes.
+  function test_validateUserOp_acceptedSignatureDoesNotValidateErc1271() public {
+    bytes32 userOpHash = keccak256("op");
+
+    OxideAccount account = _deploy();
+    bytes memory k1Sig = _k1Signature(bootstrapKey, userOpHash);
+    assertEq(_validateAs(account, k1Sig, userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS);
+    assertEq(account.isValidSignature(userOpHash, k1Sig), ERC1271_INVALID);
+
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key1, "passkey:alice");
+    bytes memory r1Sig = _r1Signature(0, p256Key1, userOpHash);
+    assertEq(_validateAs(account, r1Sig, userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS);
+    assertEq(account.isValidSignature(userOpHash, r1Sig), ERC1271_INVALID);
   }
 
   // ---------------------------------------------------------------------------

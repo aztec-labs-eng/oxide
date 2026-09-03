@@ -3,7 +3,8 @@ pragma solidity >=0.8.27;
 
 import {Account} from "@openzeppelin/contracts/account/Account.sol";
 import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
-import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
+import {ERC7739} from "@openzeppelin/contracts/utils/cryptography/signers/draft-ERC7739.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {IEntryPoint} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
@@ -19,7 +20,7 @@ import {Errors} from "@periphery/Errors.sol";
 ///         Each account is an ERC-1167 clone of a single implementation with the bootstrap key embedded in the
 ///         clone's bytecode as an immutable arg (deployed by OxideAccountFactory), so the CREATE2 address is
 ///         derived solely from the bootstrap key while deployment pays only for the small proxy.
-contract OxideAccount is Account, ERC7821, IERC1271 {
+contract OxideAccount is Account, ERC7821, ERC7739 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
   struct R1Key {
     bytes32 qx;
@@ -44,6 +45,8 @@ contract OxideAccount is Account, ERC7821, IERC1271 {
 
   /// @dev Arbitrary user data (e.g. an xmtp handle), writable only through the account's own execution path.
   mapping(bytes32 key => bytes value) internal kvStore;
+
+  constructor() EIP712("OxideAccount", "1") {}
 
   function entryPoint() public pure override returns (IEntryPoint) {
     return ERC4337Utils.ENTRYPOINT_V08;
@@ -98,13 +101,13 @@ contract OxideAccount is Account, ERC7821, IERC1271 {
     return kvStore[key];
   }
 
-  /// @notice Used by the `Account` contract to verify a signature.
+  /// @notice Used by the `Account` (UserOp) and `ERC7739` (ERC-1271) paths to verify a signature.
   ///
   /// @dev Never reverts on accounts (clones), so the ERC-4337 caller gets `SIG_VALIDATION_FAILED`
   /// @dev While no r1 key is registered, `signature` is a raw secp256k1 ECDSA signature by the bootstrap key
   ///      over `hash`. Once r1 keys exist, `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)` and
-  ///      validates the assertion from the selected r1 key over `hash` (the v0.8 `userOpHash`). `requireUV`
-  ///      is false: a user-presence assertion suffices.
+  ///      validates the assertion from the selected r1 key over `hash` (the v0.8 `userOpHash`, or the ERC-7739
+  ///      nested digest). `requireUV` is false: a user-presence assertion suffices.
   function _rawSignatureValidation(bytes32 hash, bytes calldata signature) internal view override returns (bool) {
     if (authKeys.length == 0) {
       // `tryRecover` yields address(0) on failure. The factory already checks for a zero bootstrap owner,
@@ -122,11 +125,6 @@ contract OxideAccount is Account, ERC7821, IERC1271 {
 
     R1Key storage key = authKeys[keyIndex].key;
     return WebAuthn.verify(abi.encodePacked(hash), auth, key.qx, key.qy, false);
-  }
-
-  /// @notice ERC-1271. Validates `signature` over `hash` with the same rules and encodings as the UserOp path.
-  function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
-    return _rawSignatureValidation(hash, signature) ? IERC1271.isValidSignature.selector : bytes4(0xffffffff);
   }
 
   /// @dev Allow the EntryPoint (and self) to drive batched execution.
