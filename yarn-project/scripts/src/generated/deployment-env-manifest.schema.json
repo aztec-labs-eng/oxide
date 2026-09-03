@@ -256,6 +256,11 @@
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{64}$"
         },
+        "swapEscrowFactory": {
+          "description": "L1 SwapEscrowFactory wallets route swap-on-withdraw through (the withdrawal burns to a counterfactual escrow and broadcasts `deploy` as an L1 operation for this version's OperationExecutor). Optional: absent means the version offers no swap-on-withdraw; when present it is a live, non-zero contract.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
         "frozenNotesRefundVkSha256": {
           "description": "SHA-256 of the frozen-notes refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
