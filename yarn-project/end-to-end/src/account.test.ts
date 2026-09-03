@@ -1,11 +1,9 @@
 import {
   type Call,
-  EntryPointAbi,
   type PackedUserOperation,
   type R1PublicKeyArg,
   buildUserOp,
   deployAccount,
-  deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
   encodeAccountInitCode,
@@ -46,6 +44,7 @@ import {
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
 import { hashToScalar, privateR1KeyToPublicKey, rpcUrl, webAuthnSign } from './utils.js';
 
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
@@ -114,24 +113,6 @@ describe('account e2e', () => {
       waitForReceipt: true,
     });
     return account;
-  }
-
-  // Deploys the EntryPoint and relocates its runtime to the canonical address the account expects. The
-  // EntryPoint's SenderCreator (which runs `initCode`) only accepts calls from the EntryPoint address baked
-  // into it at construction, so that immutable is patched to the canonical address too.
-  async function deployCanonicalEntryPoint(): Promise<void> {
-    const deployed = await deployEntryPoint(deployerWallet, publicClient);
-    const runtime = await publicClient.getCode({ address: deployed });
-    await publicClient.request({ method: 'anvil_setCode' as any, params: [CANONICAL_ENTRY_POINT, runtime] as any });
-
-    const senderCreator = (await publicClient.readContract({
-      address: deployed,
-      abi: EntryPointAbi,
-      functionName: 'senderCreator',
-    } as any)) as Address;
-    const scRuntime = (await publicClient.getCode({ address: senderCreator }))!;
-    const patched = scRuntime.split(deployed.slice(2).toLowerCase()).join(CANONICAL_ENTRY_POINT.slice(2).toLowerCase());
-    await publicClient.request({ method: 'anvil_setCode' as any, params: [senderCreator, patched] as any });
   }
 
   // Deploys and funds a paymaster trusting `sponsor`, allow-listing `deployer` as the bundler, and funds its
@@ -223,7 +204,7 @@ describe('account e2e', () => {
   });
 
   test('k1 key signs UserOps until the first r1 key is installed, then stops validating', async () => {
-    await deployCanonicalEntryPoint();
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const r1Scalar = hashToScalar('account-r1', P256_N);
 
@@ -247,7 +228,7 @@ describe('account e2e', () => {
   });
 
   test('stores arbitrary KV data through a k1-signed sponsored UserOp', async () => {
-    await deployCanonicalEntryPoint();
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const paymaster = await deployFundedPaymaster();
     const { account } = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address, {
@@ -273,7 +254,7 @@ describe('account e2e', () => {
   });
 
   test('deploys the account and installs the r1 key in a single sponsored UserOp via initCode', async () => {
-    await deployCanonicalEntryPoint();
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const paymaster = await deployFundedPaymaster();
     const r1Scalar = hashToScalar('account-r1', P256_N);
@@ -315,7 +296,7 @@ describe('account e2e', () => {
   });
 
   test('sponsors UserOps via a verifying paymaster while the account holds no balance', async () => {
-    await deployCanonicalEntryPoint();
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const paymaster = await deployFundedPaymaster();
     const r1Scalar = hashToScalar('account-r1', P256_N);
@@ -338,7 +319,7 @@ describe('account e2e', () => {
   });
 
   test('relays a sponsored arbitrary call to another address after the r1 handover', async () => {
-    await deployCanonicalEntryPoint();
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const paymaster = await deployFundedPaymaster();
     const r1Scalar = hashToScalar('account-r1', P256_N);
@@ -370,7 +351,7 @@ describe('account e2e', () => {
   });
 
   test('rejects a UserOp the paymaster signer did not authorize', async () => {
-    await deployCanonicalEntryPoint();
+    await deployCanonicalEntryPoint(deployerWallet, publicClient);
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const r1Scalar = hashToScalar('account-r1', P256_N);
     const account = await deployAndInstallR1Key(factory, privateR1KeyToPublicKey(r1Scalar));
