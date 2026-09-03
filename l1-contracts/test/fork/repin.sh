@@ -23,8 +23,7 @@ echo "==> Clearing foundry fork cache for block $FORK_BLOCK"
 rm -f "$CACHE"
 
 echo "==> Live fork run to repopulate the cache (forge test test/fork/*)"
-# The `*.live.t.sol` suites fork the latest block through their own key and add nothing to the pinned cache.
-forge test --match-path 'test/fork/*' --no-match-path 'test/fork/*.live.t.sol'
+forge test --match-path 'test/fork/*'
 
 [ -f "$CACHE" ] || { echo "cache not written at $CACHE — did the live run fork?" >&2; exit 1; }
 

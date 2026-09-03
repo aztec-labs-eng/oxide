@@ -214,8 +214,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
    * @notice Swap this contract's `_amountIn` of USDC/USDT into DAI through the pinned Curve 3pool.
    *
    * @dev    No min-out: at the 3pool's depth a sandwich of a cap-size (`TX_AMOUNT_CAP`, 2583 DAI) deposit breaks even
-   *         only above ~$10k of input (Sep 2026). This code is temporary; `test/fork/SwapRouteDepth.live.t.sol`
-   *         re-measures that margin and fails if the cap changes, so the margin gets re-evaluated with it.
+   *         only above ~$10k of input (Sep 2026). This code is temporary, and the margin is a point-in-time
+   *         measurement, not a live check: `test/periphery/SwapRouteDepth.t.sol` only pins `TX_AMOUNT_CAP` to the
+   *         value it was measured against, so raising the cap fails that test until the margin is re-measured.
    */
   function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
     int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
