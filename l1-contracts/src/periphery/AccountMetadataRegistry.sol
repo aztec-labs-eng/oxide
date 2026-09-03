@@ -6,7 +6,6 @@ import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Replaceable per-user metadata and resolver-operator entries, keyed by address.
 contract AccountMetadataRegistry {
   event UserRecordUpdated(address indexed user, UserRecord record);
   event ResolverOperatorUpdated(address indexed resolverOperator, ResolverOperator entry);
@@ -44,70 +43,60 @@ contract AccountMetadataRegistry {
     NAME_REGISTRY = nameRegistry;
   }
 
-  /// @dev The user itself or the current registration controller.
-  modifier onlyUserOrController(address user) {
-    require(
-      msg.sender == user || msg.sender == NAME_REGISTRY.registrationController(),
-      Errors.AccountMetadataRegistry__Unauthorized(msg.sender, user)
-    );
-    _;
-  }
-
-  modifier onlyExisting(address user) {
-    // publicKey.x guaranteed nonzero in _isValidPublicKey
-    require(userRecords[user].publicKey.x != 0, Errors.AccountMetadataRegistry__UserRecordNotFound(user));
-    _;
-  }
-
   // ---------------------------------------------------------------------------
   // User records
   // ---------------------------------------------------------------------------
 
-  function setUserRecord(address user, UserRecord calldata record) external onlyUserOrController(user) {
+  function setUserRecord(address user, UserRecord calldata record) external {
+    _checkMsgSenderAuthorizedToUpdate(user);
     _isValidPublicKey(record.publicKey);
     userRecords[user] = record;
     emit UserRecordUpdated(user, record);
   }
 
-  function updateL2Address(address user, bytes32 l2Address, uint256 rollupVersion)
-    external
-    onlyUserOrController(user)
-    onlyExisting(user)
-  {
-    UserRecord storage record = userRecords[user];
+  function updateL2Address(address user, bytes32 l2Address, uint256 rollupVersion) external {
+    _checkMsgSenderAuthorizedToUpdate(user);
+    UserRecord storage record = _getUserRecordStorage(user);
     record.l2Address = l2Address;
     record.rollupVersion = rollupVersion;
     emit UserRecordUpdated(user, record);
   }
 
-  function updatePublicKey(address user, K1Point calldata publicKey)
-    external
-    onlyUserOrController(user)
-    onlyExisting(user)
-  {
+  function updatePublicKey(address user, K1Point calldata publicKey) external {
+    _checkMsgSenderAuthorizedToUpdate(user);
     _isValidPublicKey(publicKey);
-    UserRecord storage record = userRecords[user];
+    UserRecord storage record = _getUserRecordStorage(user);
     record.publicKey = publicKey;
     emit UserRecordUpdated(user, record);
   }
 
-  function updateUserResolverOperator(address user, address resolverOperator)
-    external
-    onlyUserOrController(user)
-    onlyExisting(user)
-  {
-    UserRecord storage record = userRecords[user];
+  function updateUserResolverOperator(address user, address resolverOperator) external {
+    _checkMsgSenderAuthorizedToUpdate(user);
+    UserRecord storage record = _getUserRecordStorage(user);
     record.resolverOperator = resolverOperator;
     emit UserRecordUpdated(user, record);
   }
 
   /// @notice The user's record; reverts when the user has none.
-  function getUserRecord(address user) external view onlyExisting(user) returns (UserRecord memory) {
-    return userRecords[user];
+  function getUserRecord(address user) external view returns (UserRecord memory) {
+    return _getUserRecordStorage(user);
   }
 
   function hasUserRecord(address user) external view returns (bool) {
     return userRecords[user].publicKey.x != 0;
+  }
+
+  function _checkMsgSenderAuthorizedToUpdate(address user) internal view {
+    require(
+      msg.sender == user || msg.sender == NAME_REGISTRY.registrationController(),
+      Errors.AccountMetadataRegistry__Unauthorized(msg.sender, user)
+    );
+  }
+
+  function _getUserRecordStorage(address user) internal view returns (UserRecord storage record) {
+    record = userRecords[user];
+    // publicKey.x guaranteed nonzero in _isValidPublicKey
+    require(record.publicKey.x != 0, Errors.AccountMetadataRegistry__UserRecordNotFound(user));
   }
 
   // ---------------------------------------------------------------------------
@@ -126,7 +115,6 @@ contract AccountMetadataRegistry {
     emit ResolverOperatorUpdated(msg.sender, entry);
   }
 
-  /// @notice The operator's entry; reverts when the operator has none.
   function getResolverOperator(address resolverOperator) external view returns (ResolverOperator memory) {
     ResolverOperator memory entry = resolverOperators[resolverOperator];
     // url guaranteed non-empty in setResolverOperator

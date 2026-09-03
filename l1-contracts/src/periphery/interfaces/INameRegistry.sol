@@ -9,7 +9,6 @@ struct DomainAuth {
   bytes signature;
 }
 
-/// @notice The permanent name store and pointer root every other contract pins.
 interface INameRegistry {
   function registrationController() external view returns (address);
   function accountMetadataRegistry() external view returns (address);
