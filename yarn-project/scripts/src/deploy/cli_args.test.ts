@@ -139,6 +139,7 @@ describe('selectSteps', () => {
       'build',
       '01-l1',
       '02-l2',
+      '05-manifest',
       '06-relayer',
       '07-resolver-cutover',
       '08-fund-subsidies',
@@ -148,11 +149,16 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
     expect(selectSteps({ ...base, plan: true, only: '07-resolver-cutover' }, dev)).toEqual(['07-resolver-cutover']);
   });
+  it('accepts --plan on 05-manifest (a real dry run)', () => {
+    expect(selectSteps({ ...base, plan: true, only: '05-manifest' }, dev)).toEqual(['05-manifest']);
+  });
+
   it('rejects --plan on a step with no dry-run', () => {
     expect(() => selectSteps({ ...base, plan: true, only: '04-register' }, dev)).toThrow(/has no dry-run/);
   });
   it('drops steps with no dry-run from a --plan range', () => {
     expect(selectSteps({ ...base, plan: true, from: '03-enclave-fleet', to: '07-resolver-cutover' }, dev)).toEqual([
+      '05-manifest',
       '06-relayer',
       '07-resolver-cutover',
     ]);

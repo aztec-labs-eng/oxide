@@ -38,6 +38,7 @@ const PLAN_CAPABLE: readonly Step[] = [
   'build',
   '01-l1',
   '02-l2',
+  '05-manifest',
   '06-relayer',
   '07-resolver-cutover',
   '08-fund-subsidies',

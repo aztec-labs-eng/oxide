@@ -1,4 +1,5 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { type DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 import type { VersionDeployment } from '@oxide/deploy-lib/state.js';
 
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
@@ -102,6 +103,52 @@ export function zeroShared(): SharedConfig {
     ensNode: '',
     resolverGatewayUrl: '',
     accountServiceUrl: '',
+  };
+}
+
+/**
+ * Assemble the published `shared` block from env SSM: deployment env contracts, shared L1 handles (chain id,
+ * token, certManager, nitroValidator), and the ENS + service endpoints. The ZKTranscriptLib linked-lib address
+ * falls back to the zero address on deployment envs deployed before it was captured; ENS/URL fields are empty
+ * until provisioned.
+ */
+export async function readSharedConfig(state: DeploymentEnvState): Promise<SharedConfig> {
+  const contracts = await state.getContracts();
+  if (!contracts) {
+    throw new Error('no deployment-env contracts recorded — run the deployment-env contracts step first.');
+  }
+  const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
+    [
+      state.chainId(),
+      state.token(),
+      state.certManager(),
+      state.nitroValidator(),
+      state.getEnsDomain(),
+      state.getEnsNode(),
+      state.getResolverServiceUrl(),
+      state.accountServiceUrl(),
+    ],
+  );
+  return {
+    chainId,
+    nameRegistry: contracts.nameRegistry,
+    accountMetadataRegistry: contracts.accountMetadataRegistry,
+    paymaster: contracts.paymaster,
+    accountFactory: contracts.accountFactory,
+    resolverProofVerifier: contracts.resolverProofVerifier,
+    depositFeeStore: contracts.depositFeeStore,
+    entryPoint: contracts.entryPoint,
+    sipaFactory: contracts.sipaFactory,
+    sipaResolver: contracts.sipaResolver,
+    namePortal: contracts.namePortal ?? ZERO_ADDRESS,
+    zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
+    token,
+    certManager,
+    nitroValidator,
+    ensDomain: ensDomain ?? '',
+    ensNode: ensNode ?? '',
+    resolverGatewayUrl: resolverBase ? ccipGatewayUrl(resolverBase) : '',
+    accountServiceUrl: accountUrl ?? '',
   };
 }
 

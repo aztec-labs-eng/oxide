@@ -178,6 +178,25 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
 The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
 
+### Deployment-env manifest
+
+Each deployment env publishes two JSON documents behind CloudFront. `<deployment-env>.v4.json` is the current shape: `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. `<deployment-env>.json` (schema 3) stays published beside it until the last consumer reads v4.
+
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, pool, L2 token, SIPA broadcaster, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, SIPA factory, resolver, fee store, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`), an entry `schemaVersion`, and `protocols` (the semver of the surface each service role reads).
+
+The rules:
+
+- `portal` is the identity and the key of the list. It is unique and compared lowercase. `label` is the name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. Each label names one portal.
+- A publish is an upsert by portal. A republish can change provenance, optional handles, the fleet fields and the endpoints. It cannot change a chain handle or the on-chain tuple; that is a new deployment under a new label. `deployedAt` is the first publish of the portal and never changes; every write sets `updatedAt`.
+- Chain handles are frozen in the entry. A registry, fee-store, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
+- Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry (`05-manifest --remove <portal>`).
+- Each entry names its own record shape in `schemaVersion`. A reader skips an entry it cannot parse and stops only when that entry is its pin. A required field added later is a new entry schema with a derivation from the old one in reader code; old entries are never rewritten for shape alone.
+- `protocols.<role>` is the semver of the surface that role reads. A service compares the major with its own constant: its pinned entry must match, other entries are skipped with a logged reason, an absent field is incompatible.
+
+`05-manifest` is the only writer. It composes the entry from the label's SSM scope and the env handles at publish time. Its modes: publish (upsert), `--backfill --label <l>` (copy the v3 entries of a label), `--patch-endpoints` (rewrite the two URLs on every entry), `--remove <portal>`; `--plan` prints the diff and writes nothing.
+
+Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches withdrawals on the other same-rollup entries.
+
 ## Deposit
 
 To deposit, a user first computes a `recipientCommitment` offchain as:

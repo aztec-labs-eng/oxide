@@ -58,6 +58,14 @@ export interface DeploymentEnvContracts {
   zkTranscriptLib?: string;
 }
 
+/** `<env>.json` → `<env>.v4.json`, same origin and path. */
+export function manifestV4UrlFrom(v3Url: string): string {
+  if (!/\/[^/]+\.json$/.test(v3Url)) {
+    throw new Error(`deployment-env manifest URL ${v3Url} does not end in <name>.json`);
+  }
+  return v3Url.replace(/\.json$/, '.v4.json');
+}
+
 export class DeploymentEnvState {
   readonly deploymentEnv: DeploymentEnv;
   private readonly ssm: SSMClient;
@@ -204,6 +212,15 @@ export class DeploymentEnvState {
   deploymentEnvManifestUrl(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-url'));
   }
+  /** `<env>.v4.json` beside the v3 document. `05-manifest` records the value after each publish; until then it is
+   *  derived from the v3 URL. */
+  async deploymentEnvManifestV4Url(): Promise<string> {
+    const recorded = await this.getOptional(this.sharedParam('deployment-env-manifest-v4-url'));
+    return recorded ?? manifestV4UrlFrom(await this.deploymentEnvManifestUrl());
+  }
+  async recordDeploymentEnvManifestV4Url(url: string): Promise<void> {
+    await this.put(this.sharedParam('deployment-env-manifest-v4-url'), url);
+  }
   /** Optional read of the env's OTel collector OTLP metrics URL — empty until the bootstrap deploys the collector. */
   getOtelCollectorEndpoint(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('otel/collector-endpoint'));
@@ -342,6 +359,9 @@ export class DeploymentEnvState {
 
   // ── deployment env contract addresses (read/write) ───────────────────────────────────────
 
+  getRegistrationController(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('registration-terms'));
+  }
   getNameRegistry(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('name-registry'));
   }
