@@ -178,6 +178,17 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
 The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
 
+### Deployment-env manifest
+
+Each deployment env publishes one JSON document, `<deployment-env>.json`, behind CloudFront. The document holds one `versions.<label>` record for each deployed label. `current` is the live tuple of the label: portal, pool, L2 token, enclave URL, PCR0, git SHA, and the ClaimFPC pair. `history` lists the deployments a user of the label can hold funds on. The wallet reads `history` with that meaning. The relayer computes the same set from every label on the rollup version.
+
+`05-manifest` composes `history` from two sources:
+
+- The label's own prior `current`, when the label republishes. The step does not change the prior chain.
+- The `current` and `history` of each label named with `--migrate-from <label>`. The step copies the entries in flag order, drops an entry whose portal is already in the history, and refuses an entry on a different rollup version. A copied entry keeps its own `version` field, which names the label that deployed it.
+
+When a new label joins a rollup version that another label runs, the step refuses to write. The operator must pass `--migrate-from <label>` or `--no-migrate-from`. The publish fails; the wallet does not.
+
 ## Deposit
 
 To deposit, a user first computes a `recipientCommitment` offchain as:

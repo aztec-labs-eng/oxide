@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://oxide.aztec-labs/deployment-env-manifest.schema.json",
   "title": "Oxide env manifest (deployment record)",
-  "description": "Shape of `<deployment-env>.json` (e.g. `dev.json`) published to the CloudFront-fronted deployment-env-manifest bucket. `shared` holds the env-level (version-independent) contract addresses, shared L1 handles, and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` is the append-only record of prior deployments of that version. Every listed field is required; values not yet provisioned carry the zero address / empty string / `\"0\"` sentinel rather than being absent.",
+  "description": "Shape of `<deployment-env>.json` (e.g. `dev.json`) published to the CloudFront-fronted deployment-env-manifest bucket. `shared` holds the env-level (version-independent) contract addresses, shared L1 handles, and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` lists the deployments a user of that version can hold funds on: the version's prior `current` entries plus the entries copied from other labels at publish. Every listed field is required; values not yet provisioned carry the zero address / empty string / `\"0\"` sentinel rather than being absent.",
   "type": "object",
   "additionalProperties": true,
   "required": ["schemaVersion", "shared", "versions"],
@@ -13,7 +13,7 @@
     },
     "shared": { "$ref": "#/definitions/shared" },
     "versions": {
-      "description": "All deployed versions, keyed by version label (e.g. `v4`). Each has a live `current` and append-only `history`.",
+      "description": "All deployed versions, keyed by version label (e.g. `v4`). Each has a live `current` and a `history` of deployments its users can hold funds on.",
       "type": "object",
       "patternProperties": {
         "^[a-z][a-z0-9-]{0,30}$": {
@@ -154,7 +154,7 @@
       ],
       "properties": {
         "version": {
-          "description": "Version label this deployment belongs to. Must match the parent key.",
+          "description": "Version label that deployed this entry. Equals the parent key for `current` and for the label's own prior entries; a history entry copied from another label keeps its source label.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,30}$"
         },

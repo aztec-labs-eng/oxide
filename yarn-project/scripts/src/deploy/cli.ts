@@ -32,6 +32,7 @@ import { run as updateDeploymentEnvManifest } from './update_deployment_env_mani
  *
  *   deploy/deploy --deployment-env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan]
  *     [--force] [--yes]
+ *     [--migrate-from <label>]... | [--no-migrate-from]   (05-manifest: labels whose portals join the published label's history)
  *   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
  *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
  *     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…]

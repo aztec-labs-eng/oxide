@@ -144,6 +144,45 @@ describe('resolveDeploymentEnvManifest', () => {
     ]);
   });
 
+  it('attributes a history entry copied from another label to its source label', async () => {
+    const v2 = {
+      ...CURRENT,
+      version: 'v2',
+      portal: '0x0000000000000000000000000000000000000012',
+      l2Token: `0x${'00'.repeat(31)}77`,
+      l2SipaBroadcaster: `0x${'00'.repeat(31)}88`,
+    };
+    const v5 = { ...CURRENT, version: 'v5', portal: '0x0000000000000000000000000000000000000015' };
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      versions: {
+        v2: { current: v2, history: [CURRENT, v5] },
+        v4: { current: CURRENT, history: [] },
+        v5: { current: v5, history: [] },
+      },
+    });
+    const manifest = await resolve(body, 'v2');
+
+    expect(manifest.historical.map(deployment => deployment.versionLabel)).toEqual(['v4', 'v5']);
+    expect(manifest.historical.map(deployment => deployment.publicConfig.portal.toString())).toEqual([
+      CURRENT.portal,
+      v5.portal,
+    ]);
+  });
+
+  it('falls back to the enclosing label when a history entry has no version field', async () => {
+    const { version: _dropped, ...unlabelled } = { ...CURRENT, portal: '0x0000000000000000000000000000000000000013' };
+    const body = JSON.stringify({
+      schemaVersion: '3',
+      shared: { accountRegistry: REGISTRY, sipaFactory: SIPA_FACTORY },
+      versions: { v4: { current: CURRENT, history: [unlabelled] } },
+    });
+    const manifest = await resolve(body);
+
+    expect(manifest.historical.map(deployment => deployment.versionLabel)).toEqual(['v4']);
+  });
+
   it('skips duplicate portals on the selected rollup version', async () => {
     const body = JSON.stringify({
       schemaVersion: '3',

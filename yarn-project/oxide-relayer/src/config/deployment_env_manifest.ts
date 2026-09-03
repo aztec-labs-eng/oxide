@@ -52,6 +52,7 @@ interface DeploymentEnvManifestDocument {
   versions?: Record<string, { current?: VersionEntry; history?: VersionEntry[] }>;
 }
 interface VersionEntry {
+  version?: string;
   portal: string;
   l2Token: string;
   rollupVersion: string;
@@ -108,7 +109,7 @@ export async function resolveDeploymentEnvManifest(
         continue;
       }
       portals.add(portal);
-      historical.push({ versionLabel, publicConfig });
+      historical.push({ versionLabel: entry.version ?? versionLabel, publicConfig });
     }
   }
 
