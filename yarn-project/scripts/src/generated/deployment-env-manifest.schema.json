@@ -5,13 +5,19 @@
   "description": "Shape of `<deployment-env>.json` (e.g. `dev.json`) published to the CloudFront-fronted deployment-env-manifest bucket. `shared` holds the env-level (version-independent) contract addresses, shared L1 handles, and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` is the append-only record of prior deployments of that version. Every listed field is required; values not yet provisioned carry the zero address / empty string / `\"0\"` sentinel rather than being absent.",
   "type": "object",
   "additionalProperties": true,
-  "required": ["schemaVersion", "shared", "versions"],
+  "required": [
+    "schemaVersion",
+    "shared",
+    "versions"
+  ],
   "properties": {
     "schemaVersion": {
       "description": "Bump on breaking changes; readers should reject unknown values rather than guess.",
       "const": "3"
     },
-    "shared": { "$ref": "#/definitions/shared" },
+    "shared": {
+      "$ref": "#/definitions/shared"
+    },
     "versions": {
       "description": "All deployed versions, keyed by version label (e.g. `v4`). Each has a live `current` and append-only `history`.",
       "type": "object",
@@ -19,12 +25,19 @@
         "^[a-z][a-z0-9-]{0,30}$": {
           "type": "object",
           "additionalProperties": true,
-          "required": ["current", "history"],
+          "required": [
+            "current",
+            "history"
+          ],
           "properties": {
-            "current": { "$ref": "#/definitions/deployment" },
+            "current": {
+              "$ref": "#/definitions/deployment"
+            },
             "history": {
               "type": "array",
-              "items": { "$ref": "#/definitions/deployment" }
+              "items": {
+                "$ref": "#/definitions/deployment"
+              }
             }
           }
         }
@@ -34,13 +47,11 @@
   },
   "definitions": {
     "shared": {
-      "description": "Env-level, version-independent deployment. Addresses are the zero address and strings are empty until the env deploy populates them (a freshly-seeded or migrated doc carries zeros).",
+      "description": "Env-level, version-independent deployment. Addresses are the zero address and strings are empty until the env deploy populates them (a freshly-seeded or migrated doc carries zeros). The registry is either the split pair `nameRegistry` + `accountMetadataRegistry` or, on an env published before the split, one `accountRegistry`.",
       "type": "object",
       "additionalProperties": true,
       "required": [
         "chainId",
-        "nameRegistry",
-        "accountMetadataRegistry",
         "paymaster",
         "accountFactory",
         "resolverProofVerifier",
@@ -63,10 +74,31 @@
           "type": "string",
           "pattern": "^[0-9]+$"
         },
-        "nameRegistry": { "description": "L1 NameRegistry — permanent name store and pointer root.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "accountMetadataRegistry": { "description": "L1 AccountMetadataRegistry — replaceable per-user metadata and resolver-operator store the NameRegistry points at.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "paymaster": { "description": "L1 OxidePaymaster.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "accountFactory": { "description": "L1 OxideAccountFactory.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+        "nameRegistry": {
+          "description": "L1 NameRegistry \u2014 permanent name store and pointer root.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "accountMetadataRegistry": {
+          "description": "L1 AccountMetadataRegistry \u2014 replaceable per-user metadata and resolver-operator store the NameRegistry points at.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "accountRegistry": {
+          "description": "L1 AccountRegistry of an env published before the registry split: one contract held the names and the per-user metadata. Present instead of `nameRegistry` + `accountMetadataRegistry` on such an env until an env-level publish records the split pair.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "paymaster": {
+          "description": "L1 OxidePaymaster.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "accountFactory": {
+          "description": "L1 OxideAccountFactory.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
         "resolverProofVerifier": {
           "description": "L1 resolver-proof Honk verifier the SIPAResolver was bound to.",
           "type": "string",
@@ -83,12 +115,12 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "sipaFactory": {
-          "description": "L1 SIPAFactory — permanent CREATE2 deployer every SIPA address commits to.",
+          "description": "L1 SIPAFactory \u2014 permanent CREATE2 deployer every SIPA address commits to.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "sipaResolver": {
-          "description": "L1 Resolver — the latest CCIP resolution module (`NameRegistry.resolver`).",
+          "description": "L1 Resolver \u2014 the latest CCIP resolution module (`NameRegistry.resolver`).",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -103,7 +135,7 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "token": {
-          "description": "Shared L1 portal underlying (TestERC20) — the default SIPA deposit asset.",
+          "description": "Shared L1 portal underlying (TestERC20) \u2014 the default SIPA deposit asset.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -131,10 +163,23 @@
           "type": "string"
         },
         "accountServiceUrl": {
-          "description": "Public account-service base URL (EIP-fronted, plain HTTP — testnet posture). Empty until provisioned.",
+          "description": "Public account-service base URL (EIP-fronted, plain HTTP \u2014 testnet posture). Empty until provisioned.",
           "type": "string"
         }
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "nameRegistry",
+            "accountMetadataRegistry"
+          ]
+        },
+        {
+          "required": [
+            "accountRegistry"
+          ]
+        }
+      ]
     },
     "deployment": {
       "type": "object",
@@ -175,19 +220,23 @@
           "type": "string",
           "format": "date-time"
         },
-        "portal": { "description": "L1 OxidePortal address.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+        "portal": {
+          "description": "L1 OxidePortal address.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
         "pool": {
           "description": "L1 Atlatl Pool the resolver record is re-pointed at for this version.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "depositSubsidyManager": {
-          "description": "L1 Atlatl DepositSubsidyManager paired with this version's SIPA deposits — the subsidy budget the relayer's deposit sweeps top up from.",
+          "description": "L1 Atlatl DepositSubsidyManager paired with this version's SIPA deposits \u2014 the subsidy budget the relayer's deposit sweeps top up from.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "withdrawalSubsidyManager": {
-          "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's Pool — the fixed-profit budget consulted while processing tipped-withdrawal batches and early prover tips.",
+          "description": "L1 Atlatl WithdrawalSubsidyManager paired with this version's Pool \u2014 the fixed-profit budget consulted while processing tipped-withdrawal batches and early prover tips.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
