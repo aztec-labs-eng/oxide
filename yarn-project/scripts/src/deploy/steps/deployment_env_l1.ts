@@ -123,20 +123,21 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
-  // ── Account abstraction (profile-gated) ───────────────────────────────────────
+  // ── EntryPoint ────────────────────────────────────────────────────────────────
+  // Every profile needs it: registration writes the account's XMTP binding through a UserOperation, so a chain
+  // without the v0.8 singleton cannot complete a registration sweep. The singleton is permissionless and lives at
+  // the same address on every chain that has one, so this pins and checks rather than deploys.
+  const entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
+  const entryPointCode = await publicClient.getCode({ address: entryPoint });
+  if (!entryPointCode || entryPointCode === '0x') {
+    throw new Error(
+      `EntryPoint ${entryPoint} has no code on chain ${chainId} — registration binds the account through it, so pin a chain hosting the v0.8 EntryPoint.`,
+    );
+  }
+
+  // ── Paymaster (profile-gated) ─────────────────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
-  let entryPoint: Address = ZERO_ADDRESS as Address;
   if (profile.deploysAccountAbstraction) {
-    entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
-
-    // EntryPoint is pinned; the deployment env's chain must already host it.
-    const code = await publicClient.getCode({ address: entryPoint });
-    if (!code || code === '0x') {
-      throw new Error(
-        `EntryPoint ${entryPoint} has no code on chain ${chainId} — pin a chain hosting the v0.8 EntryPoint.`,
-      );
-    }
-
     // paymasterSigner signs sponsorships and bundler is the paymaster's authorized bundler.
     const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
     const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
@@ -145,7 +146,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
   } else {
     console.error(
-      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address paymaster/entryPoint sentinels.`,
+      `Paymaster not provisioned (deployment env profile: ${deploymentEnv}) — recording a zero-address sentinel.`,
     );
   }
 
@@ -242,8 +243,8 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
 
   console.error('== Verify deployment-env contracts on the explorer (best-effort; re-run with --verify to retry) ==');
 
-  // Plain (un-linked) contracts: explicit constructor args, no libraries. The AA pair only exists
-  // on profiles that provision it (zero-address sentinels otherwise).
+  // Plain (un-linked) contracts: explicit constructor args, no libraries. The paymaster exists only on
+  // profiles that provision it (a zero-address sentinel otherwise).
   if (profile.deploysAccountAbstraction) {
     const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
     const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
