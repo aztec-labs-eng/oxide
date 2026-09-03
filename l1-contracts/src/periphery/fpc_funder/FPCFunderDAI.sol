@@ -133,13 +133,28 @@ contract FPCFunderDAI is IFPCFunder {
     bytes memory commands =
       abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH), uint8(Commands.V4_SWAP));
     bytes[] memory inputs = new bytes[](3);
-    // The WETH out stays in the router; the unwrap then leaves its ETH there for the v4 settle.
+    // The WETH out stays in the router; the unwrap then leaves its ETH there for the v4 settle. Zero minimums on
+    // purpose; see above.
     inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-      ActionConstants.ADDRESS_THIS, usdcAmount, abi.encodePacked(address(USDC), USDC_WETH_POOL_FEE, WETH)
+      ActionConstants.ADDRESS_THIS,
+      usdcAmount,
+      /* amountOutMinimum */
+      0,
+      abi.encodePacked(address(USDC), USDC_WETH_POOL_FEE, WETH)
     );
-    inputs[1] = UniversalRouterLib.unwrapWethInput(ActionConstants.ADDRESS_THIS);
+    inputs[1] = UniversalRouterLib.unwrapWethInput(
+      ActionConstants.ADDRESS_THIS,
+      /* amountMinimum */
+      0
+    );
     inputs[2] = UniversalRouterLib.v4SwapAllInput(
-      address(0), address(FEE_ASSET), AZTEC_ETH_POOL_FEE, AZTEC_ETH_POOL_TICK_SPACING, AZTEC_ETH_POOL_HOOKS
+      address(0),
+      address(FEE_ASSET),
+      /* amountOutMinimum */
+      0,
+      AZTEC_ETH_POOL_FEE,
+      AZTEC_ETH_POOL_TICK_SPACING,
+      AZTEC_ETH_POOL_HOOKS
     );
 
     UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);

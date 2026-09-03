@@ -120,10 +120,19 @@ contract SwapEscrow {
       IERC20(USDC).safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), usdcAmount);
       bytes memory commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH));
       bytes[] memory inputs = new bytes[](2);
+      // Zero minimums on purpose; see the contract notice.
       inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-        ActionConstants.ADDRESS_THIS, usdcAmount, abi.encodePacked(USDC, USDC_WETH_POOL_FEE, WETH)
+        ActionConstants.ADDRESS_THIS,
+        usdcAmount,
+        /* amountOutMinimum */
+        0,
+        abi.encodePacked(USDC, USDC_WETH_POOL_FEE, WETH)
       );
-      inputs[1] = UniversalRouterLib.unwrapWethInput(_recipient);
+      inputs[1] = UniversalRouterLib.unwrapWethInput(
+        _recipient,
+        /* amountMinimum */
+        0
+      );
       UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);
     } else {
       revert SwapEscrow__UnknownRoute(_route);
