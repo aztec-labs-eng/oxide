@@ -21,8 +21,8 @@ contract RegistrationRouter {
 
   /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
   ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
-  ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
-  ///      revealed proofs.
+  ///      (its `intentHash` is `keccak256(registrationData)`);
+  /// `consentSig`/`domainAuth`/`signedTerms`/`bindingUserOpSig` are the sweep's revealed proofs.
   struct RegisterParams {
     address recoveryAddress;
     uint256 rollupVersion;
@@ -36,6 +36,7 @@ contract RegistrationRouter {
     bytes consentSig;
     DomainAuth domainAuth;
     SignedTerms signedTerms;
+    bytes bindingUserOpSig;
   }
 
   /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
@@ -61,7 +62,11 @@ contract RegistrationRouter {
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
     SIPABase(sipa)
       .sweep(
-        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms)
+        p.token,
+        msg.sender,
+        p.subsidyManager,
+        p.registrationData,
+        abi.encode(p.consentSig, p.domainAuth, p.signedTerms, p.bindingUserOpSig)
       );
   }
 }

@@ -109,6 +109,7 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+  error RegistrationController__BindingNotStored();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

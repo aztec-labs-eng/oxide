@@ -1,12 +1,14 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { BYTES_PER_FIELD } from './field_bytes.js';
 import {
   MAX_SIPA_INTENT_PAYLOAD_BYTES,
-  SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS,
-  SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS,
+  SIPA_INTENT_BROADCAST_TIERS,
   packIntentPayload,
   unpackIntentPayload,
 } from './intent_payload.js';
+
+const [SMALL_TIER, LARGE_TIER] = SIPA_INTENT_BROADCAST_TIERS;
 
 function patterned(len: number): Buffer {
   const bytes = Buffer.alloc(len);
@@ -17,21 +19,30 @@ function patterned(len: number): Buffer {
 }
 
 describe('SIPA intent payload codec', () => {
-  // 160 bytes is the deposit payload (abi.encode(bytes intentData=32, bytes proofs=0)); ~1088 is registration.
-  it.each([0, 1, 31, 32, 160, 288, 1088, MAX_SIPA_INTENT_PAYLOAD_BYTES])('round-trips %i bytes', len => {
+  // 160 bytes is the deposit payload (abi.encode(bytes intentData=32, bytes proofs=0)); 1216 is registration.
+  it.each([0, 1, 31, 32, 160, 288, 1216, MAX_SIPA_INTENT_PAYLOAD_BYTES])('round-trips %i bytes', len => {
     const payload = patterned(len);
-    const { bytesLen, fields } = packIntentPayload(payload);
+    const { tier, bytesLen, fields } = packIntentPayload(payload);
     expect(bytesLen).toBe(len);
-    // The array is always the fixed size the Noir broadcast argument declares.
-    expect(fields).toHaveLength(
-      SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS - SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS,
-    );
+    // The array is always the fixed size the tier's Noir broadcast argument declares.
+    expect(fields).toHaveLength(tier.fields);
     expect(unpackIntentPayload(bytesLen, fields).equals(payload)).toBe(true);
   });
 
-  it('holds the worst-case registration intent payload with headroom', () => {
-    // abi.encode(bytes intentData=288B record, bytes proofs=736B (consentSig + domainAuth + signedTerms)) = 1152 bytes.
-    expect(MAX_SIPA_INTENT_PAYLOAD_BYTES).toBeGreaterThanOrEqual(1152);
+  it('dispatches to the smallest tier that fits', () => {
+    const smallCapacity = SMALL_TIER.fields * BYTES_PER_FIELD;
+    expect(packIntentPayload(Buffer.alloc(0)).tier).toBe(SMALL_TIER);
+    // The deposit payload is what the small tier exists for.
+    expect(packIntentPayload(Buffer.alloc(160)).tier).toBe(SMALL_TIER);
+    expect(packIntentPayload(Buffer.alloc(smallCapacity)).tier).toBe(SMALL_TIER);
+    expect(packIntentPayload(Buffer.alloc(smallCapacity + 1)).tier).toBe(LARGE_TIER);
+    expect(packIntentPayload(Buffer.alloc(MAX_SIPA_INTENT_PAYLOAD_BYTES)).tier).toBe(LARGE_TIER);
+  });
+
+  it('holds a registration intent payload carrying a signed ERC-4337 UserOp', () => {
+    // The widest registration — operator-signed terms plus the XMTP binding write — measures 1536 bytes, which
+    // `l1-contracts`'s intent codec test pins. The cap keeps headroom for a codec that grows again.
+    expect(MAX_SIPA_INTENT_PAYLOAD_BYTES).toBeGreaterThanOrEqual(2048);
   });
 
   it('round-trips through unpadded fields', () => {

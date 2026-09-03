@@ -28,9 +28,12 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
 }
 
-/** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
- *  slice the controller decodes to claim the name and write the record, and the exact bytes the owner's consent
- *  signature covers (`keccak256(recordData, chainId, accountMetadataRegistry)`). */
+/** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record,
+ *  bytes xmtpBinding)` — the slice the controller decodes to claim the name, write the record and install the
+ *  messaging binding, and the exact bytes the owner's consent signature covers (`keccak256(recordData, chainId,
+ *  accountMetadataRegistry)`). The binding VALUE belongs here rather than in `proofs`: the consent signature and the
+ *  SIPA's CREATE2 address both commit to these bytes, so a relayer cannot substitute another inbox. `0x` means the
+ *  registration installs no binding. */
 const REGISTRATION_RECORD_ABI = [
   { name: 'owner', type: 'address' },
   { name: 'nameHash', type: 'bytes32' },
@@ -51,15 +54,21 @@ const REGISTRATION_RECORD_ABI = [
       { name: 'resolverOperator', type: 'address' },
     ],
   },
+  { name: 'xmtpBinding', type: 'bytes' },
 ] as const;
 
-export function encodeRegistrationRecord(owner: Address, nameHash: Hex, record: UserRecordArg): Hex {
-  return encodeAbiParameters(REGISTRATION_RECORD_ABI, [owner, nameHash, record]);
+export function encodeRegistrationRecord(owner: Address, nameHash: Hex, record: UserRecordArg, xmtpBinding: Hex): Hex {
+  return encodeAbiParameters(REGISTRATION_RECORD_ABI, [owner, nameHash, record, xmtpBinding]);
 }
 
-export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nameHash: Hex; record: UserRecordArg } {
-  const [owner, nameHash, record] = decodeAbiParameters(REGISTRATION_RECORD_ABI, recordData);
-  return { owner, nameHash, record: record as UserRecordArg };
+export function decodeRegistrationRecord(recordData: Hex): {
+  owner: Address;
+  nameHash: Hex;
+  record: UserRecordArg;
+  xmtpBinding: Hex;
+} {
+  const [owner, nameHash, record, xmtpBinding] = decodeAbiParameters(REGISTRATION_RECORD_ABI, recordData);
+  return { owner, nameHash, record: record as UserRecordArg, xmtpBinding };
 }
 
 /** The full registration intent a registration SIPA commits to: the registration record plus the payment routing only
@@ -69,6 +78,8 @@ export interface RegistrationIntent {
   owner: Address;
   nameHash: Hex;
   record: UserRecordArg;
+  /** The signed XMTP binding envelope the controller writes into `owner`'s account; `0x` for none. */
+  xmtpBinding: Hex;
   beneficiaryId: bigint;
   recipientCommitment: Hex;
 }
@@ -79,7 +90,7 @@ const REGISTRATION_INTENT_ABI = [{ type: 'bytes' }, { type: 'uint256' }, { type:
  *  recipientCommitment)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
-    encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
+    encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record, intent.xmtpBinding),
     intent.beneficiaryId,
     intent.recipientCommitment,
   ]);
@@ -108,6 +119,12 @@ export interface RegistrationProofs {
   domainAuth: DomainAuthArg;
   /** Operator-signed terms; an empty `signature` reads as "no terms" and the immutable schedule applies. */
   signedTerms: SignedTermsArg;
+  /** Raw 65-byte secp256k1 signature by the owner's bootstrap key over the canonical EntryPoint v0.8 `userOpHash` of
+   *  the binding write (no ERC-191 prefix). Every other field of that operation is a constant the controller rebuilds
+   *  (see `xmtp_binding.ts`), and the binding VALUE is in the committed `recordData` — so this is the only part that
+   *  can ride the uncommitted `proofs` without giving a relayer anything to swap. `0x` when the record installs no
+   *  binding. */
+  bindingUserOpSig: Hex;
 }
 
 /** The empty `SignedTerms` the terms contract reads as "no signed terms". */
@@ -139,17 +156,18 @@ const SIGNED_TERMS_TUPLE = {
   ],
 } as const;
 
-const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE] as const;
+const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, { type: 'bytes' }] as const;
 
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [
     proofs.consentSig,
     proofs.domainAuth,
     proofs.signedTerms ?? EMPTY_SIGNED_TERMS,
+    proofs.bindingUserOpSig ?? '0x',
   ]);
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, domainAuth, signedTerms] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
-  return { consentSig, domainAuth, signedTerms } as RegistrationProofs;
+  const [consentSig, domainAuth, signedTerms, bindingUserOpSig] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
+  return { consentSig, domainAuth, signedTerms, bindingUserOpSig } as RegistrationProofs;
 }

@@ -10,6 +10,7 @@ import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 
 /// @notice End-to-end registration-intent tests over the real Pool + Portal rail: happy path, the SIPA's commitment to
 ///         the record, consent, front-running, the fee/floor/claim gates, and operator-signed terms.
@@ -512,6 +513,47 @@ contract RegisterTest is RegistrationTestBase {
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     assertEq(defaultOwner.codehash, codeHashBefore, "account not redeployed");
+  }
+
+  // ── the owner's messaging binding ──
+
+  function test_writesXmtpBindingAtRegistration() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner, XMTP_BINDING);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    bytes memory bindingOpSig = _bindingOpSig(bootstrapKey, defaultOwner, XMTP_BINDING);
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), bindingOpSig);
+
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(_storedBinding(defaultOwner), XMTP_BINDING, "binding not stored");
+    assertEq(entryPoint.getNonce(defaultOwner, 0), 1, "binding op nonce not consumed");
+  }
+
+  /// @dev The op is public once the intent is broadcast and `handleOps` is permissionless, so anyone can land it
+  ///      first and burn nonce 0. The sweep's own `handleOps` then fails on the nonce, and only the stored value
+  ///      decides — the funded registration must still go through.
+  function test_frontRunBindingOpStillRegisters() external {
+    // A front-runner needs a live account to submit against, so the account is already deployed here.
+    accountFactory.deploy(bootstrap);
+
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner, XMTP_BINDING);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    bytes memory bindingOpSig = _bindingOpSig(bootstrapKey, defaultOwner, XMTP_BINDING);
+
+    PackedUserOperation memory op = _bindingUserOp(defaultOwner, XMTP_BINDING);
+    op.signature = bindingOpSig;
+    _handleOp(op, makeAddr("frontRunner"));
+    assertEq(_storedBinding(defaultOwner), XMTP_BINDING, "front-runner did not land the op");
+    assertEq(entryPoint.getNonce(defaultOwner, 0), 1, "front-runner did not burn nonce 0");
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), bindingOpSig);
+
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(_storedBinding(defaultOwner), XMTP_BINDING);
   }
 
   // ── beneficiary allowlist + per-registration selection ──

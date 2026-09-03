@@ -9,6 +9,9 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
+import {IOxideAccountData} from "@periphery/interfaces/IOxideAccountData.sol";
+import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
+import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 
 /// @notice Shared fixture for the registration-by-deposit flow over `OxidePortalBase`'s real Pool + Portal +
 ///         registries. Domain ownership moves to a key the tests control so claims and signed terms can be signed.
@@ -25,6 +28,18 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
 
+  /// @dev The account implementation pins the canonical v0.8 EntryPoint address; the suite deploys the real one there.
+  address internal constant ENTRYPOINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
+  /// Mirror of the controller's KV slot; a drift breaks the happy-path assertion.
+  bytes32 internal constant XMTP_KV_KEY = keccak256("OBSIDION_XMTP_BINDING");
+  /// Mirrors of the gas the controller rebuilds the binding op with; a drift breaks the happy-path signature.
+  uint256 internal constant BINDING_VERIFICATION_GAS = 150_000;
+  uint256 internal constant BINDING_CALL_GAS = 400_000;
+  /// A stand-in for the wallet's signed XMTP binding — 97 bytes, so the KV write spans several slots.
+  bytes internal constant XMTP_BINDING = hex"1f8b4a7c2d0e5b93a604c7e81d2f36b0958ae7c41d63028fb5e97a10c3d426f8"
+    hex"7c15e0934ba6d82f01573ce9a4b8d206f31e5a7c98d04b62ef135a09c7d84e26"
+    hex"03b9d1f7a5c284e60193bd7fa2c845e13096b7da5f28c401e935a7bd6cf81420" hex"1b";
+
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
   // The L2 recipient the deposit remainder bridges to; distinct from the persistent account `L2_ADDRESS`.
@@ -32,6 +47,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   // The controller's initial allowlisted funder (`FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
   uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
+  EntryPoint internal entryPoint;
   DepositFeeStore internal feeStore;
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
@@ -50,6 +66,10 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     super.setUp();
     _initialize();
     feeStore = new DepositFeeStore();
+
+    // The binding write rides `EntryPoint.handleOps`, so the suite needs the real EntryPoint at the pinned address.
+    deployCodeTo("EntryPoint.sol:EntryPoint", ENTRYPOINT);
+    entryPoint = EntryPoint(payable(ENTRYPOINT));
 
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);
@@ -81,18 +101,33 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     });
   }
 
-  /// @dev The registration record — `abi.encode(owner, nameHash, Record)` — the slice the consent signature covers.
+  /// @dev The registration record — `abi.encode(owner, nameHash, Record, binding)` — the slice the consent
+  /// signature
+  ///      covers. The no-binding overload is what the policy tests use.
   function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
+    return _recordData(nameHash, owner, "");
+  }
+
+  function _recordData(bytes32 nameHash, address owner, bytes memory binding) internal view returns (bytes memory) {
     return abi.encode(
       owner,
       nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION)
+      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION),
+      binding
     );
   }
 
   /// @dev The full registration intent the SIPA commits to: the record plus the payment routing.
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT);
+    return _registrationData(nameHash, owner, "");
+  }
+
+  function _registrationData(bytes32 nameHash, address owner, bytes memory binding)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encode(_recordData(nameHash, owner, binding), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT);
   }
 
   function _registrationDataFull(
@@ -105,7 +140,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     uint256 beneficiaryId
   ) internal pure returns (bytes memory) {
     bytes memory recordData = abi.encode(
-      owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
+      owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion), bytes("")
     );
     return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT);
   }
@@ -223,13 +258,23 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     underlying.mint(address(sipa), amount);
   }
 
-  /// @dev The registration sweep proofs `RegistrationSIPA` hands to `register`.
+  /// @dev The registration sweep proofs `RegistrationSIPA` hands to `register`. The short overload carries no binding
+  ///      signature, which is what a record with an empty binding needs.
   function _regProofs(bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory signedTerms)
     internal
     pure
     returns (bytes memory)
   {
-    return abi.encode(consentSig, domainAuth, signedTerms);
+    return _regProofs(consentSig, domainAuth, signedTerms, "");
+  }
+
+  function _regProofs(
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    SignedTerms memory signedTerms,
+    bytes memory bindingUserOpSig
+  ) internal pure returns (bytes memory) {
+    return abi.encode(consentSig, domainAuth, signedTerms, bindingUserOpSig);
   }
 
   /// @dev A single-external-call registration sweep, so `vm.expectRevert` targets the sweep directly.
@@ -240,12 +285,62 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     DomainAuth memory domainAuth,
     SignedTerms memory signedTerms
   ) internal {
+    _sweepRegistration(sipa, registrationData, consentSig, domainAuth, signedTerms, "");
+  }
+
+  function _sweepRegistration(
+    SIPABase sipa,
+    bytes memory registrationData,
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    SignedTerms memory signedTerms,
+    bytes memory bindingUserOpSig
+  ) internal {
     sipa.sweep(
       address(underlying),
       relayer,
       address(depositSubsidyManager),
       registrationData,
-      _regProofs(consentSig, domainAuth, signedTerms)
+      _regProofs(consentSig, domainAuth, signedTerms, bindingUserOpSig)
     );
+  }
+
+  // ── the binding UserOp ──
+
+  /// @dev The op the controller reconstructs for the binding write. Mirrors `RegistrationController._bindAccount`
+  ///      field for field: any drift shows up as a failing signature on the happy path.
+  function _bindingUserOp(address account, bytes memory binding) internal pure returns (PackedUserOperation memory op) {
+    op.sender = account;
+    op.nonce = 0;
+    op.callData = abi.encodeCall(IOxideAccountData.setData, (XMTP_KV_KEY, binding));
+    op.accountGasLimits = bytes32((BINDING_VERIFICATION_GAS << 128) | BINDING_CALL_GAS);
+  }
+
+  /// @dev The owner's authorization of the binding write: a raw k1 signature over the v0.8 `userOpHash`, which is what
+  ///      an account still on its bootstrap key validates.
+  function _bindingOpSig(uint256 signerKey, address account, bytes memory binding)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return _signOp(signerKey, _bindingUserOp(account, binding));
+  }
+
+  function _signOp(uint256 signerKey, PackedUserOperation memory op) internal view returns (bytes memory) {
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, entryPoint.getUserOpHash(op));
+    return abi.encodePacked(r, s, v);
+  }
+
+  /// @dev Submits one op to the EntryPoint directly, the way a front-runner would.
+  function _handleOp(PackedUserOperation memory op, address bundler) internal {
+    PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+    ops[0] = op;
+    vm.prank(bundler, bundler);
+    entryPoint.handleOps(ops, payable(bundler));
+  }
+
+  /// @dev The binding stored on `account`.
+  function _storedBinding(address account) internal view returns (bytes memory) {
+    return IOxideAccountData(account).getData(XMTP_KV_KEY);
   }
 }

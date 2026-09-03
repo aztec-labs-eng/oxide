@@ -4,9 +4,12 @@ pragma solidity >=0.8.27;
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
+import {IOxideAccountData} from "./interfaces/IOxideAccountData.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
+import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
+import {PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
@@ -22,10 +25,10 @@ import {Errors} from "@periphery/Errors.sol";
 ///         atomic with a real funded deposit and the operator's NameClaim is never consumed without payment),
 ///         verifies the owner's consent signature over the identity record, enforces the policy, drives the
 ///         `NameRegistry`'s `claimName` and the `AccountMetadataRegistry`'s `setUserRecord` (both gated on
-///         `msg.sender == registrationController`), and deploys the owner's 4337 account. It moves no tokens: it
-/// returns a `Routing` and the SIPA base transfers the fee and bridges the remainder. The domain owner (name-claim
-/// signer, terms signer, allowlist curator)
-///         is read from the name registry, so the contracts share one operator.
+///         `msg.sender == registrationController`), deploys the owner's 4337 account and writes its messaging binding
+///         through the EntryPoint. It moves no tokens: it returns a `Routing` and the SIPA base transfers the fee and
+///         bridges the remainder. The domain owner (name-claim signer, terms signer, allowlist curator) is read from
+///         the name registry, so the contracts share one operator.
 contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice EIP-712 type hash for operator-signed terms: a per-registration `(fee, minDeposit)` schedule bound to
   ///         `(nameHash, owner)` and — through this contract's EIP-712 domain — to this controller and chain;
@@ -33,6 +36,18 @@ contract RegistrationController is IRegistrationController, EIP712 {
   bytes32 private constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
+
+  /// @notice The account KV slot the owner's messaging binding lives under. Version-free: the binding envelope carries
+  ///         its own version, so the slot survives a format bump.
+  bytes32 public constant XMTP_KV_KEY = keccak256("OBSIDION_XMTP_BINDING");
+
+  /// @dev The gas the binding UserOp is rebuilt with. Fixed rather than transported: the op's gas fields are not
+  ///      committed in the SIPA address, so a relayer could otherwise starve the call and fail an already-funded
+  ///      registration. The call ceiling sizes the KV write, capping the binding at roughly 500 bytes. Nothing
+  ///      reimburses a bundler here, so `preVerificationGas` is zero, and so are the gas fees — which makes the
+  ///      required prefund zero, so the account funds nothing and no paymaster is involved.
+  uint256 private constant BINDING_VERIFICATION_GAS = 150_000;
+  uint256 private constant BINDING_CALL_GAS = 400_000;
 
   /// @notice The name registry this controller registers against and shares a domain owner with.
   INameRegistry public immutable NAME_REGISTRY;
@@ -96,6 +111,10 @@ contract RegistrationController is IRegistrationController, EIP712 {
     _addBeneficiary(initialBeneficiary);
   }
 
+  /// @dev `EntryPoint._compensate` calls the bundler beneficiary with empty calldata even when it collected nothing,
+  ///      and the binding op names this contract. No path here spends ETH.
+  receive() external payable {}
+
   /// @notice Add a fee beneficiary (an FPC funder) to the allowlist and return its id. Gated to the name registry's
   /// domain owner and add-only: a registration's signed record commits to a `beneficiaryId`, so an entry is never
   ///         removed. On an FPC roll the operator adds the new funder here and new registrations select it.
@@ -130,50 +149,39 @@ contract RegistrationController is IRegistrationController, EIP712 {
     (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment) =
       abi.decode(registrationData, (bytes, uint256, bytes32));
 
-    routing = _register(recordData, beneficiaryId, balance, proofs);
+    routing = _register(recordData, balance, proofs);
 
-    // The base bridges the remainder to the owner's L2 recipient the payer committed to in the intent.
-    routing.remainderRecipient = recipientCommitment;
-  }
-
-  /// @dev Steps 3–6 of `register`, split out to keep `register`'s stack shallow.
-  function _register(bytes memory recordData, uint256 beneficiaryId, uint256 balance, bytes calldata proofs)
-    internal
-    returns (SIPABase.Routing memory routing)
-  {
-    (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
-      abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
-    // The identity slice of the registration intent, decoded here for consent verification, to bind the signed
-    // terms to `(nameHash, owner)`, and for the name claim and record write in step 5.
-    (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
-      abi.decode(recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
-
-    // 3. consentSig binds the identity record, the domain name, the chain, and the metadata registry, and recovers to a
-    // bootstrap key whose predicted account is the record's owner. The recovered key is reused to deploy that account
-    // in step 6.
-    address bootstrapKey = ECDSA.recover(_consentDigest(recordData), consentSig);
-    address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
-    require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
-
-    // 4. Valid signed terms replace the immutable schedule with the signed `(fee, minDeposit)`; invalid present terms
-    //    revert rather than fall back. The fee routes to the allowlisted beneficiary the committed intent selects, so
-    //    a relayer cannot redirect it. The SIPA base performs the transfer from the returned routing; this only
-    //    checks the floor and resolves the recipient.
-    uint256 floor;
-    if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
-      routing.fee = terms.fee;
-      floor = terms.minDeposit + terms.fee;
-    } else {
-      routing.fee = REGISTRATION_FEE;
-      floor = REGISTRATION_MIN + routing.fee;
-    }
-    require(balance >= floor, Errors.RegistrationController__BalanceBelowFloor(balance, floor));
+    // The fee routes to the allowlisted beneficiary the committed intent selects, so a relayer cannot redirect it,
+    // and the base bridges the remainder to the owner's L2 recipient the payer committed to.
     if (routing.fee > 0) {
       routing.feeRecipient = beneficiaries[beneficiaryId];
       require(
         routing.feeRecipient != address(0), Errors.RegistrationController__BeneficiaryNotAllowlisted(beneficiaryId)
       );
     }
+    routing.remainderRecipient = recipientCommitment;
+  }
+
+  /// @dev Steps 3–7 of `register`, split out to keep `register`'s stack shallow.
+  function _register(bytes memory recordData, uint256 balance, bytes calldata proofs)
+    internal
+    returns (SIPABase.Routing memory routing)
+  {
+    (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms, bytes memory bindingUserOpSig) =
+      abi.decode(proofs, (bytes, DomainAuth, SignedTerms, bytes));
+    // The identity slice of the registration intent, decoded here for consent verification, to bind the signed
+    // terms to `(nameHash, owner)`, and for the name claim, record write and binding write in steps 5-7. The binding
+    // rides the record rather than the proofs so consent covers it and the SIPA address commits to it.
+    (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record, bytes memory binding) =
+      abi.decode(recordData, (address, bytes32, AccountMetadataRegistry.UserRecord, bytes));
+
+    // 3. consentSig binds the identity record, the domain name, the chain, and the metadata registry, and recovers to a
+    // bootstrap key whose predicted account is the record's owner. The recovered key is reused to deploy that account
+    // in step 6.
+    address bootstrapKey = _recoverBootstrapKey(recordData, consentSig, owner);
+
+    // 4. The payment schedule and the floor it sets; `register` resolves the fee's recipient from the routing.
+    routing = _price(nameHash, owner, balance, terms);
 
     // 5. Persist the name and the record. The name registry consumes the NameClaim (binding nameHash to owner under
     //    the domain owner's signature); the metadata registry writes the record. Both authenticate this call by
@@ -186,6 +194,77 @@ contract RegistrationController is IRegistrationController, EIP712 {
     if (owner.code.length == 0) {
       ACCOUNT_FACTORY.deploy(bootstrapKey);
     }
+
+    // 7. Write the messaging binding into the account. Last of the storage effects, and still ahead of the fund
+    //    movement the SIPA base performs from the returned routing.
+    _bindAccount(owner, binding, bindingUserOpSig);
+  }
+
+  /// @dev Stores the owner's messaging binding in its account's KV store. `setData` is restricted to the account's
+  ///      EntryPoint, so the write rides a UserOp this contract reconstructs and submits as bundler; a freshly
+  ///      deployed account validates it with a raw secp256k1 signature by its bootstrap key. Every field but the
+  ///      signature is fixed here, so the relayer's only input is the signature the owner produced.
+  ///
+  ///      The stored value, not `handleOps`, decides whether the registration stands. `handleOps` does not bubble a
+  ///      failed call phase (it only emits `UserOperationRevertReason`), and the broadcast payload is public while
+  ///      `handleOps` is permissionless, so anyone may land this exact op first and burn nonce 0 — which would
+  ///      otherwise fail the sweep of an already-funded registration. Under the try/catch a front-runner merely
+  ///      writes the same binding and the postcondition still holds.
+  ///
+  ///      An empty binding is a registration that asks for none: nothing is written and the postcondition is
+  ///      vacuous. It is committed in the SIPA address like any other value, so a relayer cannot induce it.
+  function _bindAccount(address account, bytes memory binding, bytes memory opSignature) private {
+    if (binding.length == 0) return;
+
+    PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+    ops[0] = PackedUserOperation({
+      sender: account,
+      nonce: 0,
+      initCode: "",
+      callData: abi.encodeCall(IOxideAccountData.setData, (XMTP_KV_KEY, binding)),
+      accountGasLimits: bytes32((BINDING_VERIFICATION_GAS << 128) | BINDING_CALL_GAS),
+      preVerificationGas: 0,
+      gasFees: bytes32(0),
+      paymasterAndData: "",
+      signature: opSignature
+    });
+
+    try ERC4337Utils.ENTRYPOINT_V08.handleOps(ops, payable(address(this))) {} catch {}
+
+    require(
+      keccak256(IOxideAccountData(account).getData(XMTP_KV_KEY)) == keccak256(binding),
+      Errors.RegistrationController__BindingNotStored()
+    );
+  }
+
+  /// @dev Recovers the bootstrap key from the owner's consent over `recordData` and requires the account it predicts
+  ///      to be the record's `owner`. Returned so step 6 deploys that same account.
+  function _recoverBootstrapKey(bytes memory recordData, bytes memory consentSig, address owner)
+    internal
+    view
+    returns (address bootstrapKey)
+  {
+    bootstrapKey = ECDSA.recover(_consentDigest(recordData), consentSig);
+    address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
+    require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
+  }
+
+  /// @dev The fee the registration pays and the deposit floor it must clear. Valid signed terms replace the immutable
+  ///      schedule with the signed `(fee, minDeposit)`; invalid present terms revert rather than fall back. The SIPA
+  ///      base performs the transfer from the returned routing; this only sets the fee and checks the floor.
+  function _price(bytes32 nameHash, address owner, uint256 balance, SignedTerms memory terms)
+    internal
+    returns (SIPABase.Routing memory routing)
+  {
+    uint256 floor;
+    if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
+      routing.fee = terms.fee;
+      floor = terms.minDeposit + terms.fee;
+    } else {
+      routing.fee = REGISTRATION_FEE;
+      floor = REGISTRATION_MIN + routing.fee;
+    }
+    require(balance >= floor, Errors.RegistrationController__BalanceBelowFloor(balance, floor));
   }
 
   /// @dev The consent digest: `keccak256(recordData, chainId, accountMetadataRegistry)`. Binding the chain and the

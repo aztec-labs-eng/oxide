@@ -218,6 +218,17 @@ export {
   decodeRegistrationProofs,
 } from './intent.js';
 export type { RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+// The registration's XMTP binding write: the one UserOp the controller rebuilds and the client signs in advance.
+export {
+  ENTRY_POINT_V08,
+  XMTP_BINDING_USER_OP_GAS,
+  XMTP_BINDING_USER_OP_NONCE,
+  XMTP_KV_KEY,
+  buildXmtpBindingUserOp,
+  buildXmtpBindingUserOpForSigning,
+  signedXmtpBindingUserOp,
+} from './xmtp_binding.js';
+export type { XmtpBindingUserOpArgs } from './xmtp_binding.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,
