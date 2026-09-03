@@ -209,12 +209,15 @@ Whenever the resolver service creates a recipient_commitment and recovery_addres
 
 The broadcast is intent-generic. A deposit is the **deposit intent** (`intentData = abi.encode(recipientCommitment)`, empty `proofs`); registration and future intents ride the same broadcast with a larger payload. Every SIPA commits to `intentHash = keccak256(intentData)` and a clone of a per-intent `implementation`; only the `intentHash` and the opaque payload travel on the broadcast.
 
+The payload rides a fixed-size Noir array, and the declared array size is what a broadcast pays for in enqueued-call DA whether or not it fills it, so there is one entrypoint per payload size tier — `broadcast_sipa_small` (`SIPA_INTENT_PAYLOAD_FIELDS_SMALL` = 8 fields, 248 bytes), `broadcast_sipa_large` (80 fields, 2480 bytes) and `broadcast_sipa_xlarge` (800 fields, 24800 bytes) — exactly as an L1 operation broadcast is tiered. A deposit payload is 160 bytes and fits the small tier; the widest registration is 1248 bytes and fits the large one; the xlarge tier is headroom for an intent codec that outgrows both. The ceiling on any tier is the protocol's `MAX_FR_CALLDATA_TO_ALL_ENQUEUED_CALLS` (16000 fields), which every enqueued call in a tx shares: at 800 fields a broadcast spends 807 of that budget and still batches with the fee-payment calls beside it. Clients pick the smallest tier that fits (`packIntentPayload`), and all three enqueue the same `sipa_broadcast_event()`.
+
 ```rust
 
 contract SIPABroadcaster {
 
+    // One entrypoint per payload tier; _large and _xlarge differ only in the intent_payload array size.
     #[private]
-    fn broadcast_sipa(
+    fn broadcast_sipa_small(
         recipient: AztecAddress,
         shared_secret_salt: Field,
         intent_hash_hi: u128,       // keccak256(intentData), big-endian: high 16 bytes
@@ -225,12 +228,19 @@ contract SIPABroadcaster {
         deposit_fee_store: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
-        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS], // abi.encode(intentData, proofs), 31 bytes/field
+        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS_SMALL], // abi.encode(intentData, proofs), 31 bytes/field
     ) {
         // The recipient's discovery note: carries the intentHash it re-derives the SIPA address from.
         create_sipa_note(recipient, shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo);
-        // The relayer's intent: metadata plus the opaque payload, enqueued as a public call's arguments (short-lived DA
-        // held until the tx finalizes), signalled by the SIPABroadcast public log.
+        enqueue_sipa_broadcast(
+            implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,
+            intent_payload_bytes_len, intent_payload,
+        );
+    }
+
+    // The relayer's intent: metadata plus the opaque payload, enqueued as a public call's arguments (short-lived DA
+    // held until the tx finalizes), signalled by the SIPABroadcast public log. Generic over the tier's array size.
+    fn enqueue_sipa_broadcast<let N: u32>(/* ... */ intent_payload: [Field; N]) {
         enqueue_sipa_broadcast_event(
             [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, intent_payload_bytes_len],
             intent_payload,
@@ -387,6 +397,8 @@ The fee beneficiary is an operator-curated allowlist on `RegistrationController`
 ### Relayer
 
 The relayer entity watches the L2 network for `SIPABroadcast` public logs of the SIPABroadcaster contract. The log is only a signal: the intent lives in the broadcast tx's public call arguments (short-lived DA the node holds until the tx finalizes). The relayer reads the metadata and the opaque payload from those arguments, decodes `(intentData, proofs)`, recomputes `intentHash = keccak256(intentData)`, predicts the SIPA address, and checks on L1 that it holds funds in one of the input tokens the Pool accepts (DAI, USDC or USDT). It is intent-agnostic: it never decodes the intent — the SIPA implementation does that on-chain.
+
+It finds those arguments by matching an enqueued call's argument count against the set of per-tier calldata lengths (selector + metadata + the tier's payload fields) and its selector against `sipa_broadcast_event()`. The match is a filter, not an assertion: a call that matches no tier is skipped in silence, so a tier the relayer does not know is an un-swept SIPA with no error anywhere. Adding a broadcast tier means adding it to `SIPA_INTENT_BROADCAST_TIERS`, which is the single list both the client's tier choice and the relayer's length set are built from.
 
 Before it sweeps, the relayer applies the same OFAC SDN screen as the resolver to the SIPA's funders and recovery address. It reads that funder history from a window that starts a fixed number of L1 blocks below the discovery block and ends at the chain tip. The start of the window never moves, so a delayed sweep cannot age the funding out of it. The relayer also screens the sender of each deposit when it ingests the `Transfer`, so a listed sender blocks the SIPA before a sweep is queued. A match blocks the SIPA permanently, and while the funder history cannot be read the sweep waits. This is the second, independent gate: it also covers SIPAs broadcast by third-party resolvers.
 
