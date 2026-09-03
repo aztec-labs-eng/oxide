@@ -180,7 +180,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 ### Deployment-env manifest
 
-Each deployment env publishes two JSON documents behind CloudFront. `<deployment-env>.v4.json` is the current shape: `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. `<deployment-env>.json` (schema 3) stays published beside it until the last consumer reads v4.
+Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. `05-manifest --legacy` also writes the schema-3 document `<deployment-env>.json` as a rollback output for one release.
 
 A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, pool, L2 token, SIPA broadcaster, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, SIPA factory, resolver, fee store, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`), an entry `schemaVersion`, and `protocols` (the semver of the surface each service role reads).
 
@@ -193,7 +193,7 @@ The rules:
 - Each entry names its own record shape in `schemaVersion`. A reader skips an entry it cannot parse and stops only when that entry is its pin. A required field added later is a new entry schema with a derivation from the old one in reader code; old entries are never rewritten for shape alone.
 - `protocols.<role>` is the semver of the surface that role reads. A service compares the major with its own constant: its pinned entry must match, other entries are skipped with a logged reason, an absent field is incompatible.
 
-`05-manifest` is the only writer. It composes the entry from the label's SSM scope and the env handles at publish time. Its modes: publish (upsert), `--backfill --label <l>` (copy the v3 entries of a label), `--patch-endpoints` (rewrite the two URLs on every entry), `--remove <portal>`; `--plan` prints the diff and writes nothing.
+`05-manifest` is the only writer. It composes the entry from the label's SSM scope and the env handles in SSM at publish time. Its modes: publish (upsert), `--backfill --label <l>` (copy the v3 entries of a label), `--patch-endpoints` (rewrite the two URLs on every entry), `--remove <portal>`; `--plan` prints the diff and writes nothing.
 
 Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches withdrawals on the other same-rollup entries.
 

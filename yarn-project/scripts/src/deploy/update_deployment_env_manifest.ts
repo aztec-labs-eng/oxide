@@ -2,6 +2,7 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState, ccipGatewayUrl, manifestV4UrlFrom } from '@oxide/deploy-lib/deployment_env_state.js';
 import { type VersionDeployment, VersionState } from '@oxide/deploy-lib/state.js';
+import { RELAYER_PROTOCOL, RESOLVER_PROTOCOL } from '@oxide/oxide-lib/manifest_protocols.js';
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,6 +16,7 @@ import {
   type SharedConfig,
   loadValidator,
   publishDeploymentEnvManifest,
+  readSharedConfig,
   validateDeploymentEntry,
 } from '../lib/deployment_env_manifest.js';
 import {
@@ -22,11 +24,9 @@ import {
   type DeploymentEnvManifestV4,
   ENTRY_SCHEMA_VERSION,
   type Protocols,
-  type PublishedSharedConfig,
   backfillDeployments,
   defaultClients,
   emptyManifestV4,
-  envHandlesFromShared,
   patchEndpoints,
   publishDeploymentEnvManifestV4,
   readObjectJson,
@@ -40,13 +40,13 @@ import { runAsScript } from '../lib/entrypoint.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
- * The per-version deploy's deployment-env-manifest step. Publishes one version's deployment to both documents of
- * the env: `<deployment-env>.json` (schema 3: `versions.<label>.current`, prior current rolled into `history`) and
- * `<deployment-env>.v4.json` (schema 4: one self-contained entry per portal, upsert by portal). Both come from one
- * SSM read. The v4 document also has maintenance modes; `--plan` reads, mutates a copy, validates and prints the
- * diff without writing.
+ * The per-version deploy's deployment-env-manifest step. Publishes one version's deployment to
+ * `<deployment-env>.v4.json` (schema 4: one self-contained entry per portal, upsert by portal). `--legacy` also
+ * publishes `<deployment-env>.json` (schema 3: `versions.<label>.current`, prior current rolled into `history`) from
+ * the same SSM read; it is the rollback output for one release. The v4 document also has maintenance modes; `--plan`
+ * reads, mutates a copy, validates and prints the diff without writing.
  *
- *   --deployment-env dev --version v4 [--plan] [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
+ *   --deployment-env dev --version v4 [--plan] [--legacy] [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
  *     [--frozen-notes-refund-vk-sha256 <64-hex>] [--frozen-deposit-refund-vk-sha256 <64-hex>]
  *     [--unprocessed-deposit-refund-vk-sha256 <64-hex>]
  *   --deployment-env dev --version v4 --backfill --label <l>...      copy the v3 entries of the named labels into v4
@@ -54,9 +54,9 @@ import type { StepOpts } from './cli_args.js';
  *   --deployment-env dev --version v4 --remove <portal>              retire a v4 entry
  *
  * The maintenance modes read `--version` only because the orchestrator requires it. A v4 entry takes its env
- * handles and protocol versions from the published v3 `shared` block (the env layer's `05-publish` is its writer); an
- * env published before the registry split gets both registry fields from its one `accountRegistry` and the pre-split
- * protocol version.
+ * handles from SSM (`readSharedConfig`) and its protocol versions from the constants of the deployed tree; `--backfill`
+ * still reads the v3 document and maps an env published before the registry split (one `accountRegistry`) to both
+ * registry fields with the pre-split protocol version.
  */
 
 /** Repo root, resolved from this module's location (scripts/dest/deploy/*.js → up four). */
@@ -81,13 +81,14 @@ function gitHead(): string {
 }
 
 export type ManifestMode =
-  | { mode: 'publish' }
+  | { mode: 'publish'; legacy: boolean }
   | { mode: 'backfill'; labels: string[] }
   | { mode: 'patch-endpoints' }
   | { mode: 'remove'; portal: string };
 
 export function parseManifestMode(argv: readonly string[]): ManifestMode {
   const modes: ManifestMode[] = [];
+  const legacy = argv.includes('--legacy');
   if (argv.includes('--backfill')) {
     const labels = argv.flatMap((arg, i) =>
       arg === '--label' && argv[i + 1] && !argv[i + 1].startsWith('--') ? [argv[i + 1]] : [],
@@ -110,7 +111,10 @@ export function parseManifestMode(argv: readonly string[]): ManifestMode {
   if (modes.length > 1) {
     throw new Error(`use one of --backfill, --patch-endpoints, --remove (got ${modes.map(m => m.mode).join(', ')}).`);
   }
-  return modes[0] ?? { mode: 'publish' };
+  if (legacy && modes.length > 0) {
+    throw new Error('--legacy applies to a publish only.');
+  }
+  return modes[0] ?? { mode: 'publish', legacy };
 }
 
 const REQUIRED_TUPLE_FIELDS: readonly [keyof VersionDeployment, string][] = [
@@ -198,9 +202,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const readPublishedV3 = async (): Promise<DeploymentEnvManifest> => {
     const v3 = await readObjectJson<DeploymentEnvManifest>(clients.s3, bucket, key);
     if (!v3 || v3.schemaVersion !== '3' || !v3.shared) {
-      throw new Error(
-        `s3://${bucket}/${key} is not a published schema-3 manifest; run deploy-deployment-env 05-publish first.`,
-      );
+      throw new Error(`s3://${bucket}/${key} is not a published schema-3 manifest; nothing to backfill from.`);
     }
     return v3;
   };
@@ -230,20 +232,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
     // Envs without a first-party relayer publish no relayerAddress (third-party relayers bring their own).
     const tuple = await state.readDeployment({ requireRelayer: profileFor(deploymentEnv).requiresRelayer });
-    const { handles: shared, protocols } = envHandlesFromShared(
-      (await readPublishedV3()).shared as PublishedSharedConfig,
-    );
+    const shared = await readSharedConfig(envState);
+    const protocols: Protocols = { relayer: RELAYER_PROTOCOL, resolver: RESOLVER_PROTOCOL };
     const registrationController = await envState.getRegistrationController();
-    const entry: DeploymentEntry = {
-      version,
-      gitSha,
-      timestamp: now,
-      ...tuple,
-      frozenNotesRefundVkSha256,
-      frozenDepositRefundVkSha256,
-      unprocessedDepositRefundVkSha256,
-    };
-    validateDeploymentEntry(loadValidator(), entry);
     const deployment = composeDeployment({
       tuple,
       shared,
@@ -263,22 +254,36 @@ export async function run(opts?: StepOpts): Promise<void> {
     validateManifestV4(upsertDeployment(v4Now, deployment, now));
 
     if (plan) {
-      console.log(`--plan: would publish versions.${version}.current to s3://${bucket}/${key} (v3).`);
+      if (mode.legacy) {
+        console.log(`--plan: would publish versions.${version}.current to s3://${bucket}/${key} (v3, --legacy).`);
+      }
       await publishV4(doc => upsertDeployment(doc, deployment, now));
       return;
     }
-    await publishDeploymentEnvManifest({
-      bucket,
-      distributionId,
-      key,
-      label: version,
-      mutate: manifest => {
-        // Roll the prior current (if any) into history; never delete it (audit trail + rollback context).
-        const prior = manifest.versions[version];
-        manifest.versions[version] = { current: entry, history: prior ? [prior.current, ...prior.history] : [] };
-      },
-    });
-    console.log(`\nPublished versions.${version}.current to s3://${bucket}/${key}.`);
+    if (mode.legacy) {
+      const entry: DeploymentEntry = {
+        version,
+        gitSha,
+        timestamp: now,
+        ...tuple,
+        frozenNotesRefundVkSha256,
+        frozenDepositRefundVkSha256,
+        unprocessedDepositRefundVkSha256,
+      };
+      validateDeploymentEntry(loadValidator(), entry);
+      await publishDeploymentEnvManifest({
+        bucket,
+        distributionId,
+        key,
+        label: version,
+        mutate: manifest => {
+          // Roll the prior current (if any) into history; never delete it (audit trail + rollback context).
+          const prior = manifest.versions[version];
+          manifest.versions[version] = { current: entry, history: prior ? [prior.current, ...prior.history] : [] };
+        },
+      });
+      console.log(`\nPublished versions.${version}.current to s3://${bucket}/${key} (--legacy).`);
+    }
     await publishV4(doc => upsertDeployment(doc, deployment, now));
   }
 

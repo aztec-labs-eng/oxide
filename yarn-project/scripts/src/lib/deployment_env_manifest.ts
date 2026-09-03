@@ -11,11 +11,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The `<deployment-env>.json` deployment-env-manifest document and the read-modify-write publisher both the per-version
- * deploy and the deployment-env-level deploy go through. One CloudFront-fronted object per env holds the shared
- * (version-independent) block plus every version's current+history tuple. Two writers (the deployment env step
- * mutates `shared`, the version step mutates `versions`) share this code so they preserve each
- * other's keys; serialize their publishes so a read-modify-write race can't drop one.
+ * The schema-3 `<deployment-env>.json` document and its read-modify-write publisher. One CloudFront-fronted object
+ * per env holds the `shared` (version-independent) block plus every version's current+history tuple. The one writer
+ * is `05-manifest --legacy`, which mutates `versions` and preserves every other key; serialize publishes so a
+ * read-modify-write race cannot drop one.
  */
 
 // ajv + ajv-formats ship CommonJS default exports; unwrap defensively rather than flipping
@@ -81,7 +80,7 @@ export interface DeploymentEnvManifest {
   versions: Record<string, VersionRecord>;
 }
 
-/** A fully-zeroed shared block — what a freshly-seeded or migrated doc carries before the deployment env deploy. */
+/** A fully-zeroed shared block — what a freshly-seeded or migrated doc carries; no step writes `shared`. */
 export function zeroShared(): SharedConfig {
   return {
     chainId: '0',
@@ -107,7 +106,7 @@ export function zeroShared(): SharedConfig {
 }
 
 /**
- * Assemble the published `shared` block from env SSM: deployment env contracts, shared L1 handles (chain id,
+ * Assemble the `shared` block from env SSM: deployment env contracts, shared L1 handles (chain id,
  * token, certManager, nitroValidator), and the ENS + service endpoints. The ZKTranscriptLib linked-lib address
  * falls back to the zero address on deployment envs deployed before it was captured; ENS/URL fields are empty
  * until provisioned.
@@ -115,7 +114,9 @@ export function zeroShared(): SharedConfig {
 export async function readSharedConfig(state: DeploymentEnvState): Promise<SharedConfig> {
   const contracts = await state.getContracts();
   if (!contracts) {
-    throw new Error('no deployment-env contracts recorded — run the deployment-env contracts step first.');
+    throw new Error(
+      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
+    );
   }
   const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
     [

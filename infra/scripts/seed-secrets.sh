@@ -65,7 +65,7 @@ RESOLVER_RECORD_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-record-owner
 RESOLVER_CIRCUIT_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-circuit-key"
 TEE_REGISTRAR_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/tee-registrar-key"
 MANIFEST_BUCKET="oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}"
-MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.json"
+MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.v4.json"
 KMS_ALIAS="alias/oxide-${DEPLOYMENT_ENV_NAME}"
 
 # Secret values go through a 0600 temp file, never argv. Cleaned up on exit.
@@ -182,7 +182,7 @@ prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key
 if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" >/dev/null 2>&1; then
   echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: already exists, left untouched"
 else
-  printf '%s' '{"schemaVersion":"3","versions":{}}' \
+  printf '%s' '{"schemaVersion":"4","deployments":[]}' \
     | aws s3 cp - "s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}" \
         --content-type application/json --sse aws:kms --sse-kms-key-id "$KMS_ALIAS" --no-progress >/dev/null
   echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: seeded empty manifest"

@@ -74,7 +74,8 @@ describe('composeDeployment', () => {
 
 describe('parseManifestMode', () => {
   it('defaults to publish and parses each maintenance mode', () => {
-    expect(parseManifestMode(['--version', 'v2'])).toEqual({ mode: 'publish' });
+    expect(parseManifestMode(['--version', 'v2'])).toEqual({ mode: 'publish', legacy: false });
+    expect(parseManifestMode(['--version', 'v2', '--legacy'])).toEqual({ mode: 'publish', legacy: true });
     expect(parseManifestMode(['--backfill', '--label', 'v1', '--label', 'v2'])).toEqual({
       mode: 'backfill',
       labels: ['v1', 'v2'],
@@ -90,5 +91,6 @@ describe('parseManifestMode', () => {
     expect(() => parseManifestMode(['--backfill'])).toThrow(/--backfill requires --label/);
     expect(() => parseManifestMode(['--remove'])).toThrow(/--remove requires a portal/);
     expect(() => parseManifestMode(['--backfill', '--label', 'v1', '--remove', '0x1'])).toThrow(/one of/);
+    expect(() => parseManifestMode(['--legacy', '--remove', '0x1'])).toThrow(/--legacy applies to a publish only/);
   });
 });

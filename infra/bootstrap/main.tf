@@ -1175,11 +1175,11 @@ module "shared_config" {
       value       = module.deployment_env_manifest_bucket.bucket_id
     }
     "shared/deployment-env-manifest-cloudfront-id" = {
-      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.json."
+      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.v4.json."
       value       = module.deployment_env_manifest_bucket.cloudfront_distribution_id
     }
     "shared/deployment-env-manifest-url" = {
-      description = "Public deployment-env manifest document URL consumed by oxide-relayer."
+      description = "Public URL of the schema-3 deployment-env manifest document (legacy). The v4 document is at <env>.v4.json; 05-manifest records its URL under shared/deployment-env-manifest-v4-url."
       value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.json"
     }
     "shared/registration-ui-bucket" = {

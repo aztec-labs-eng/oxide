@@ -230,8 +230,8 @@ own — do one or the other, not both.
 Seed the deployment-env manifest object the per-version deploy appends to:
 
 ```bash
-echo '{"schemaVersion":"3","versions":{}}' \
-  | aws s3 cp - s3://oxide-deployment-env-manifest-dev/dev.json \
+echo '{"schemaVersion":"4","deployments":[]}' \
+  | aws s3 cp - s3://oxide-deployment-env-manifest-dev/dev.v4.json \
     --content-type application/json --sse aws:kms \
     --sse-kms-key-id alias/oxide-dev --profile $AWS_PROFILE
 ```
