@@ -38,12 +38,15 @@ contract MockUniversalRouter {
       $lastInputs.push(_inputs[i]);
     }
 
-    (address recipient, uint256 amountIn,, bytes memory path,) =
+    (address recipient, uint256 amountIn, uint256 amountOutMinimum, bytes memory path,) =
       abi.decode(_inputs[0], (address, uint256, uint256, bytes, bool));
     uint256 amountOut = (amountIn * rate[_lastPathToken(path)]) / 1e18;
+    // Enforced like the real router's `V3TooLittleReceived`, so the escrow's minOuts are exercised.
+    require(amountOut >= amountOutMinimum, "MockUniversalRouter: too little received");
 
     if (_hasUnwrapWeth(_commands)) {
-      (address ethRecipient,) = abi.decode(_inputs[1], (address, uint256));
+      (address ethRecipient, uint256 amountMinimum) = abi.decode(_inputs[1], (address, uint256));
+      require(amountOut >= amountMinimum, "MockUniversalRouter: insufficient ETH");
       (bool success,) = ethRecipient.call{value: amountOut}("");
       require(success, "MockUniversalRouter: ETH send failed");
     } else {

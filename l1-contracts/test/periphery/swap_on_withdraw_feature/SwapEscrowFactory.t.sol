@@ -11,7 +11,8 @@ import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowF
 import {SwapEscrowTestBase} from "./SwapEscrowTestBase.sol";
 
 /// @notice `SwapEscrowFactory.deploy`: address commitment, the balance-gated waiting no-op, the one-shot, access
-///         control of the escrow it deploys, and the relayer-shaped path through the `OperationExecutor`.
+///         control of the escrow it deploys, the execute-free `deployEscrow`, and the relayer-shaped path through
+///         the `OperationExecutor`.
 contract SwapEscrowFactoryTest is SwapEscrowTestBase {
   function test_PredictionMatchesDeployAndGettersReturnCommittedArgs() external {
     SwapEscrow.Args memory args = _args(1);
@@ -23,6 +24,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertGt(escrow.code.length, 0);
     assertEq(SwapEscrow(escrow).route(), 1);
     assertEq(SwapEscrow(escrow).recipient(), alice);
+    assertEq(SwapEscrow(escrow).recoveryAddress(), recovery);
     assertEq(SwapEscrow(escrow).relayerTip(), TIP);
     assertEq(SwapEscrow(escrow).nonce(), NONCE);
   }
@@ -40,6 +42,10 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     address recipientEscrow = factory.predictEscrowAddress(changed);
 
     changed = base;
+    changed.recoveryAddress = makeAddr("other-recovery");
+    address recoveryEscrow = factory.predictEscrowAddress(changed);
+
+    changed = base;
     changed.relayerTip = TIP + 1;
     address tipEscrow = factory.predictEscrowAddress(changed);
 
@@ -49,6 +55,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
 
     assertNotEq(routeEscrow, baseEscrow);
     assertNotEq(recipientEscrow, baseEscrow);
+    assertNotEq(recoveryEscrow, baseEscrow);
     assertNotEq(tipEscrow, baseEscrow);
     assertNotEq(nonceEscrow, baseEscrow);
   }
@@ -168,6 +175,50 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertEq(usdc.balanceOf(alice), ((earlySwapAmount + AMOUNT - TIP) * USDC_RATE) / 1e18);
     assertEq(dai.balanceOf(honestRelayer), TIP);
     assertEq(dai.balanceOf(escrow), 0);
+  }
+
+  // --- deployEscrow: the recovery-reachability entry point ---
+
+  function test_DeployEscrowDeploysUnfundedCloneWithoutExecuting() external {
+    SwapEscrow.Args memory args = _args(0);
+    address predicted = factory.predictEscrowAddress(args);
+
+    vm.prank(makeAddr("anyone"));
+    address escrow = factory.deployEscrow(args);
+
+    assertEq(escrow, predicted);
+    assertGt(escrow.code.length, 0);
+    assertEq(SwapEscrow(escrow).recoveryAddress(), recovery);
+    assertEq(router.callCount(), 0);
+    assertEq(dai.balanceOf(escrow), 0);
+  }
+
+  function test_DeployEscrowOnFundedEscrowDoesNotSwapOrPayTip() external {
+    SwapEscrow.Args memory args = _args(0);
+    address escrow = factory.predictEscrowAddress(args);
+    dai.mint(escrow, AMOUNT);
+
+    vm.prank(relayer);
+    factory.deployEscrow(args);
+
+    assertGt(escrow.code.length, 0);
+    assertEq(router.callCount(), 0);
+    assertEq(dai.balanceOf(escrow), AMOUNT);
+    assertEq(dai.balanceOf(relayer), 0);
+    assertEq(usdc.balanceOf(alice), 0);
+  }
+
+  function test_DeployEscrowIsIdempotentAndDeployReusesTheClone() external {
+    SwapEscrow.Args memory args = _args(0);
+    address escrow = factory.deployEscrow(args);
+    assertEq(factory.deployEscrow(args), escrow);
+
+    // The pre-deployed clone is the canonical escrow: a later funded `deploy` executes on it as usual.
+    dai.mint(escrow, AMOUNT);
+    vm.prank(relayer);
+    assertEq(factory.deploy(args), escrow);
+    assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(usdc.balanceOf(alice), ((AMOUNT - TIP) * USDC_RATE) / 1e18);
   }
 
   function test_ExecuteRevertsForNonFactoryCaller() external {

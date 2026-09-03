@@ -65,6 +65,8 @@ const USDT_RATE = 99n * 10n ** 16n;
 const ROUTER_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+/** Committed in the escrow address; never exercised here (the swap succeeds), so any nonzero address does. */
+const RECOVERY_ADDRESS = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_swap_on_withdraw', () => {
   let rollupSetup: RollupSetup;
@@ -124,12 +126,14 @@ describe('e2e_swap_on_withdraw', () => {
           args: [usdt, USDT_RATE],
         }),
       );
+      // The ETH/USD feed stub RollupSetup installs prices the escrow's ETH-route minOut (unused on the USDT route).
       const swapEscrowFactory = await deploySwapEscrowFactory(l1Client, publicClient, {
         dai: dai.toString(),
         usdc,
         usdt,
         weth,
         router,
+        ethUsdFeed: rollupSetup.priceFeed.toString(),
       });
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-swap-withdrawal-e2e-'));
@@ -206,6 +210,7 @@ describe('e2e_swap_on_withdraw', () => {
           proverTip: PROVER_TIP,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
+          recoveryAddress: RECOVERY_ADDRESS,
           relayerTip: SWAP_TIP,
         });
         const { receipt } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
@@ -214,6 +219,7 @@ describe('e2e_swap_on_withdraw', () => {
         const escrowArgs = {
           route: SwapRoute.USDT,
           recipient: BOB_L1_RECIPIENT.toString(),
+          recoveryAddress: RECOVERY_ADDRESS.toString(),
           relayerTip: SWAP_TIP,
           nonce: swap.nonce,
         };

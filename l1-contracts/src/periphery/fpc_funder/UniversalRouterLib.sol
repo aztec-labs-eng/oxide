@@ -12,8 +12,9 @@ import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 /// @notice Builds UniversalRouter command inputs for the FPC funder routes.
 library UniversalRouterLib {
   /// @notice `V3_SWAP_EXACT_IN` input. `_recipient` is a raw or sentinel address (`ActionConstants.MSG_SENDER` /
-  ///         `ADDRESS_THIS`) the router maps at execution.
-  function v3SwapExactInInput(address _recipient, uint256 _amountIn, bytes memory _path)
+  ///         `ADDRESS_THIS`) the router maps at execution. The router reverts when the output is below
+  ///         `_amountOutMinimum`.
+  function v3SwapExactInInput(address _recipient, uint256 _amountIn, uint256 _amountOutMinimum, bytes memory _path)
     internal
     pure
     returns (bytes memory)
@@ -21,21 +22,17 @@ library UniversalRouterLib {
     return abi.encode(
       _recipient,
       _amountIn,
-      /* amountOutMinimum */
-      uint256(0),
+      _amountOutMinimum,
       _path,
       /* payerIsUser */
       false
     );
   }
 
-  /// @notice `UNWRAP_WETH` input unwrapping the router's whole WETH balance to `_recipient`.
-  function unwrapWethInput(address _recipient) internal pure returns (bytes memory) {
-    return abi.encode(
-      _recipient,
-      /* amountMinimum */
-      uint256(0)
-    );
+  /// @notice `UNWRAP_WETH` input unwrapping the router's whole WETH balance to `_recipient`. The router reverts when
+  ///         that balance is below `_amountMinimum`.
+  function unwrapWethInput(address _recipient, uint256 _amountMinimum) internal pure returns (bytes memory) {
+    return abi.encode(_recipient, _amountMinimum);
   }
 
   /**

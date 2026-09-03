@@ -129,4 +129,9 @@ library Errors {
   error FPCFunder__ZeroBeneficiary();
   error FPCFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);
   error FPCFunder__NothingToDeposit();
+  error FPCFunder__FeedWithoutCode();
+
+  // ── EthUsdMinOutLib ──
+  error EthUsdMinOut__InvalidPrice(int256 answer);
+  error EthUsdMinOut__StalePrice(uint256 updatedAt);
 }

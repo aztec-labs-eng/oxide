@@ -64,6 +64,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   int128 internal constant POOL3_USDC_IDX = 1;
   int128 internal constant POOL3_USDT_IDX = 2;
 
+  uint256 internal constant BPS_DENOMINATOR = 10_000;
+  /// @notice Slippage the deposit swap accepts from parity (1 USDC/USDT = 1 USD). Normal execution at the deposit
+  ///         cap is under 10 bps; moving the 3pool 1% costs an attacker more than 1% of a cap-size deposit.
+  uint256 internal constant DEPOSIT_SWAP_MAX_SLIPPAGE_BPS = 100;
+  /// @dev USDC and USDT have 6 decimals; DAI has 18.
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
+
   uint256 internal constant MAINNET_CHAIN_ID = 1;
   // ##################################
 
@@ -213,17 +220,19 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /**
    * @notice Swap this contract's `_amountIn` of USDC/USDT into DAI through the pinned Curve 3pool.
    *
-   * @dev    The swap carries no min-out: sandwiching is not much of a concern here as we have low deposit caps and
-   *         when the deposit caps are to be removed it is expected that the swap here will be dropped as we will
-   *         support more than 1 underlying asset.
+   * @dev    The swap requires parity less `DEPOSIT_SWAP_MAX_SLIPPAGE_BPS`, so the permissionless sweep cannot be
+   * sandwiched
+   *         for more than that; the 3pool reverts below the minOut and the relayer defers the sweep.
    *         The 3pool returns nothing so the output is read as a balance delta. Reading the whole balance instead
    *         would let anyone brick the route by donating DAI: the donation would ride along into every swap and push
    *         the deposit over the cap.
    */
   function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
     int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
+    uint256 minDy =
+      (_amountIn * STABLE_TO_DAI_DECIMAL_SCALE * (BPS_DENOMINATOR - DEPOSIT_SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR;
     uint256 daiBefore = DAI.balanceOf(address(this));
-    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
+    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, minDy);
     return DAI.balanceOf(address(this)) - daiBefore;
   }
 

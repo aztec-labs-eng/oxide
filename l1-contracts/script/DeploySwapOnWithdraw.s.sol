@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 
 /**
@@ -27,10 +28,13 @@ contract DeploySwapOnWithdraw is Script {
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =
     IUniversalRouter(0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af);
+  // Chainlink ETH/USD, the same feed `infra/scripts/shared-l1.sh` and `chainlink_price_oracle.ts` use.
+  AggregatorV3Interface internal constant ETH_USD_FEED =
+    AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   function run() external returns (SwapEscrowFactory factory) {
     vm.startBroadcast();
-    factory = new SwapEscrowFactory(DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER);
+    factory = new SwapEscrowFactory(DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER, ETH_USD_FEED);
     vm.stopBroadcast();
 
     console.log("SwapEscrowFactory        ", address(factory));

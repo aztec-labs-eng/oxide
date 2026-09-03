@@ -5,6 +5,7 @@ import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 
 import {DAI, USDC, USDT} from "@periphery/Pool.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 
@@ -17,6 +18,9 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   // Canonical addresses as pinned in `FPCFunderDAI.sol` (DAI/USDC/USDT come from `Pool.sol`).
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+  /// @dev Chainlink ETH/USD, as pinned in `DeploySwapOnWithdraw.s.sol`; its slots are in the offline allocs fixture.
+  AggregatorV3Interface internal constant ETH_USD_FEED =
+    AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
@@ -35,7 +39,7 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
     _selectMainnetFork();
     // No `super.setUp()`: the escrow swaps against the real Uniswap deployment, not the base's mock stack.
     factory = new SwapEscrowFactory(
-      OzIERC20(address(DAI)), address(USDC), address(USDT), WETH, IUniversalRouter(UNIVERSAL_ROUTER)
+      OzIERC20(address(DAI)), address(USDC), address(USDT), WETH, IUniversalRouter(UNIVERSAL_ROUTER), ETH_USD_FEED
     );
   }
 
@@ -46,6 +50,7 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
     uint256 usdcOut = USDC.balanceOf(recipient);
     assertGt(usdcOut, 2482e6);
     assertLt(usdcOut, 2508e6);
+    assertGe(usdcOut, _stableMinOut());
     _assertTipPaidAndNothingSticks(escrow);
   }
 
@@ -56,6 +61,7 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
     uint256 usdtOut = USDT.balanceOf(recipient);
     assertGt(usdtOut, 2470e6);
     assertLt(usdtOut, 2520e6);
+    assertGe(usdtOut, _stableMinOut());
     _assertTipPaidAndNothingSticks(escrow);
   }
 
@@ -64,17 +70,40 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
 
     assertGt(recipient.balance, ETH_OUT_BAND_LOW);
     assertLt(recipient.balance, ETH_OUT_BAND_HIGH);
+    // The live feed at `FORK_BLOCK` answers ~1878.76 USD/ETH, so the 200 bps minOut is ~1.3014 ETH, below the band.
+    assertGe(recipient.balance, _ethMinOut());
     _assertTipPaidAndNothingSticks(escrow);
   }
 
   function _fundAndDeploy(uint8 _route) internal returns (address escrow) {
-    SwapEscrow.Args memory args =
-      SwapEscrow.Args({route: _route, recipient: recipient, relayerTip: TIP, nonce: keccak256("fork-nonce")});
+    SwapEscrow.Args memory args = SwapEscrow.Args({
+      route: _route,
+      recipient: recipient,
+      recoveryAddress: makeAddr("recovery"),
+      relayerTip: TIP,
+      nonce: keccak256("fork-nonce")
+    });
     escrow = factory.predictEscrowAddress(args);
     deal(address(DAI), escrow, AMOUNT);
 
     vm.prank(relayer);
     factory.deploy(args);
+  }
+
+  /// @dev The escrow's stable minOut for `SWAPPED`, in 6-decimal units.
+  function _stableMinOut() internal view returns (uint256) {
+    SwapEscrow escrow = SwapEscrow(factory.IMPLEMENTATION());
+    return (SWAPPED * (escrow.BPS_DENOMINATOR() - escrow.STABLE_MAX_SLIPPAGE_BPS())) / escrow.BPS_DENOMINATOR() / 1e12;
+  }
+
+  /// @dev The escrow's ETH minOut for `SWAPPED`, from the live feed read the escrow itself makes.
+  function _ethMinOut() internal view returns (uint256) {
+    SwapEscrow escrow = SwapEscrow(factory.IMPLEMENTATION());
+    (, int256 answer,, uint256 updatedAt,) = ETH_USD_FEED.latestRoundData();
+    assertGt(answer, 0);
+    assertLe(block.timestamp - updatedAt, escrow.MAX_PRICE_AGE());
+    return (SWAPPED * 10 ** ETH_USD_FEED.decimals() * (escrow.BPS_DENOMINATOR() - escrow.ETH_MAX_SLIPPAGE_BPS()))
+      / (uint256(answer) * escrow.BPS_DENOMINATOR());
   }
 
   function _assertTipPaidAndNothingSticks(address _escrow) internal view {

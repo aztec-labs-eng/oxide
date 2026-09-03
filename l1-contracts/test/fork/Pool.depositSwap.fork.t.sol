@@ -125,6 +125,26 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     assertEq(USDC.balanceOf(relayer), 0);
   }
 
+  /// @dev A sandwich (or a depeg) that prices the deposit below the minOut reverts the sweep instead of forwarding a
+  ///      shaved amount: here an attacker drains the 3pool's DAI side first. A cap-size deposit at the normal price
+  ///      is unaffected (see the parity tests above).
+  function test_GivenSwapOutputBelowMinOut_WhenDeposited_ThenReverts() external {
+    address attacker = makeAddr("attacker");
+    uint256 frontRun = 60_000_000e6;
+    deal(address(USDC), attacker, frontRun);
+    vm.startPrank(attacker);
+    USDC.forceApprove(address(pool.THREE_POOL()), frontRun);
+    pool.THREE_POOL().exchange(1, 0, frontRun, 0);
+    vm.stopPrank();
+    // The manipulated pool now pays less than 99 DAI per 100 USDC.
+    assertLt(DAI.balanceOf(attacker), (frontRun * 1e12 * 9900) / 10_000);
+
+    DepositSIPA sipa = _sipa(address(pool), address(feeStore));
+    deal(address(USDC), address(sipa), AMOUNT_6DEC);
+    vm.expectRevert("Exchange resulted in fewer coins than expected");
+    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
+  }
+
   function test_GivenSwapOutputBelowFee_WhenDeposited_ThenReverts() external {
     // 0.2 USDC swaps to ~0.2 DAI, below the 0.25 DAI fee.
     DepositSIPA sipa = _sipa(address(pool), address(feeStore));

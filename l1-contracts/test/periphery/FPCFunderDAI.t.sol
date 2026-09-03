@@ -10,8 +10,10 @@ import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 interface IMintable {
   function mint(address _to, uint256 _amount) external;
@@ -114,10 +116,14 @@ abstract contract FPCFunderBase is Test {
   uint256 internal constant MAX_BOUNTY_BPS = 1000;
   uint256 internal constant BOUNTY_RAMP_DURATION = 24 hours;
 
+  /// @dev 2500 USD/ETH with 8 decimals: 199.98 DAI at 200 bps slippage is 0.0783921600 ETH.
+  int256 internal constant ETH_USD_ANSWER = 2500e8;
+
   MintableToken internal feeAsset;
   MockPullFeeJuicePortal internal feeJuicePortal;
   MockRollup internal rollup;
   MockRegistry internal registry;
+  MockV3Aggregator internal ethUsdFeed;
 
   event Funded(uint256 feeAssetAmount, uint256 bounty, bytes32 key, uint256 index);
 
@@ -131,6 +137,7 @@ abstract contract FPCFunderBase is Test {
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(feeJuicePortal)));
     registry = new MockRegistry();
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
+    ethUsdFeed = new MockV3Aggregator(8, ETH_USD_ANSWER);
   }
 
   /// @dev The v4 leg settles the router's whole `_currencyIn` balance, swaps the open delta, and takes the fee
@@ -186,7 +193,18 @@ contract FPCFunderDAITest is FPCFunderBase {
     vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(DAI, FEE_ASSET)).code);
     universalRouter = MockUniversalRouter(UNIVERSAL_ROUTER);
 
-    funder = new FPCFunderDAI(IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY);
+    funder = _newFunder(BENEFICIARY);
+  }
+
+  function _newFunder(bytes32 _beneficiary) internal returns (FPCFunderDAI) {
+    return new FPCFunderDAI(
+      IRegistry(address(registry)), ROLLUP_VERSION, _beneficiary, AggregatorV3Interface(address(ethUsdFeed))
+    );
+  }
+
+  /// @dev The funder's minOut for `_amountIn` DAI: 98% of its USD value at the feed price, in wei.
+  function _ethMinOut(uint256 _amountIn) internal pure returns (uint256) {
+    return (_amountIn * 1e8 * 9800) / (uint256(ETH_USD_ANSWER) * 10_000);
   }
 
   function test_GivenDaiBalance_WhenSwapAndDepositIsCalled() external {
@@ -215,13 +233,14 @@ contract FPCFunderDAITest is FPCFunderBase {
       abi.decode(universalRouter.inputAt(0), (address, uint256, uint256, bytes, bool));
     assertEq(v3Recipient, address(2)); // maps to the router, so the WETH feeds the unwrap
     assertEq(amountIn, swapped);
-    assertEq(minOut, 0);
+    assertEq(minOut, _ethMinOut(swapped));
+    assertEq(minOut, 78_392_160_000_000_000);
     assertEq(path, abi.encodePacked(DAI, uint24(100), USDC, uint24(500), WETH));
     assertFalse(payerIsUser);
 
     (address unwrapRecipient, uint256 unwrapMin) = abi.decode(universalRouter.inputAt(1), (address, uint256));
     assertEq(unwrapRecipient, address(2)); // ETH stays in the router for the v4 settle
-    assertEq(unwrapMin, 0);
+    assertEq(unwrapMin, _ethMinOut(swapped));
 
     _assertV4Input(
       universalRouter.inputAt(2), address(0), AZTEC_ETH_POOL_FEE, AZTEC_ETH_POOL_TICK_SPACING, AZTEC_ETH_POOL_HOOKS
@@ -235,13 +254,51 @@ contract FPCFunderDAITest is FPCFunderBase {
 
   function test_GivenZeroBeneficiary_WhenConstructed() external {
     vm.expectRevert(Errors.FPCFunder__ZeroBeneficiary.selector);
-    new FPCFunderDAI(IRegistry(address(registry)), ROLLUP_VERSION, bytes32(0));
+    _newFunder(bytes32(0));
+  }
+
+  function test_GivenFeedWithoutCode_WhenConstructed() external {
+    vm.expectRevert(Errors.FPCFunder__FeedWithoutCode.selector);
+    new FPCFunderDAI(
+      IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY, AggregatorV3Interface(makeAddr("no-code"))
+    );
   }
 
   function test_ConstructorResolvesFeeAssetFromRollup() external view {
     assertEq(address(funder.FEE_ASSET()), FEE_ASSET);
     assertEq(address(funder.FEE_JUICE_PORTAL()), address(feeJuicePortal));
     assertEq(funder.L2_BENEFICIARY(), BENEFICIARY);
+    assertEq(address(funder.ETH_USD_FEED()), address(ethUsdFeed));
+  }
+
+  function test_GivenStaleFeed_WhenSwapAndDepositIsCalled() external {
+    MintableToken(DAI).mint(address(funder), 200e18);
+    vm.warp(10 days);
+    uint256 updatedAt = block.timestamp - 1 hours - 1;
+    ethUsdFeed.setUpdatedAt(updatedAt);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.EthUsdMinOut__StalePrice.selector, updatedAt));
+    funder.swapAndDepositAsFeeJuice();
+  }
+
+  function test_GivenNonPositiveAnswer_WhenSwapAndDepositIsCalled() external {
+    MintableToken(DAI).mint(address(funder), 200e18);
+    ethUsdFeed.setAnswer(0);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.EthUsdMinOut__InvalidPrice.selector, int256(0)));
+    funder.swapAndDepositAsFeeJuice();
+  }
+
+  function test_MinOutTracksFeedAnswer() external {
+    uint256 amount = 200e18;
+    uint256 swapped = amount - (amount * MIN_BOUNTY_BPS) / 10_000;
+    MintableToken(DAI).mint(address(funder), amount);
+    ethUsdFeed.setAnswer(ETH_USD_ANSWER * 2);
+
+    funder.swapAndDepositAsFeeJuice();
+
+    (,, uint256 minOut,,) = abi.decode(universalRouter.inputAt(0), (address, uint256, uint256, bytes, bool));
+    assertEq(minOut, _ethMinOut(swapped) / 2);
   }
 
   function test_GivenBalanceBelowMinimum_WhenSwapAndDepositIsCalled() external {
