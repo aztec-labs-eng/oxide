@@ -6,7 +6,7 @@ emitted for relayers.
 
 Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting which run in this process:
 
-- **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the AccountRegistry,
+- **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry through the NameRegistry,
   allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryAddress`, generates
   the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
   `resolveWithProof` consumes to yield the SIPA.
@@ -57,7 +57,7 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | ------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OXIDE_RESOLVER_MODE`                                   | no                | `all` (default) / `gateway` / `watcher`                                                                                                                                                         |
 | `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes               | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain                                                                                                  |
-| `OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS`               | yes               | AccountRegistry contract address — record reads, and the append-only SIPAResolver list the gateway accepts EIP-3668 senders from                                                                |
+| `OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS`                  | yes               | NameRegistry contract address — record reads go through it, and its `resolver` is the only EIP-3668 sender the gateway accepts                                                            |
 | `OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS`                   | yes               | SIPAFactory contract address (SIPA create2 prediction)                                                                                                                                          |
 | `OXIDE_RESOLVER_L1_RPC_URL`                             | yes               | L1 RPC                                                                                                                                                                                          |
 | `OXIDE_RESOLVER_DATA_DIR`                               | except gateway    | data directory (LMDB store plus the ingested-transfers SQLite file)                                                                                                                             |

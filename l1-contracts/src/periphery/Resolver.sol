@@ -6,18 +6,19 @@ import {IResolver} from "./interfaces/IResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {AccountRegistry} from "./AccountRegistry.sol";
+import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
+import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The swappable, stateless CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the
-/// resolver circuit or to resolution policy lives here, reading records off the permanent `AccountRegistry` and
-/// deriving SIPA addresses through the permanent `SIPAFactory`. A circuit change is: deploy a new verifier + a new
-/// `Resolver`, then one `AccountRegistry.updateResolver` call from the owner. This is the on-chain resolver
-/// contract in ENS terms; the registry's `ResolverOperator` record names the entity that operates the off-chain
-/// resolver service (the CCIP gateway).
+/// resolver circuit or to resolution policy lives here, reading names off the permanent `NameRegistry`, records off
+/// the `AccountMetadataRegistry` it points at, and deriving SIPA addresses through the permanent `SIPAFactory`. A
+/// circuit change is: deploy a new verifier + a new `Resolver`, then one `NameRegistry.updateResolver` call from the
+/// owner. This is the on-chain resolver contract in ENS terms; the metadata registry's `ResolverOperator` record names
+/// the entity that operates the off-chain resolver service (the CCIP gateway).
 contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
   // Errors
@@ -48,9 +49,9 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   struct ResolutionPublicInputs {
     bytes32 recipientCommitment;
     bytes32 sharedSecretSalt;
-    AccountRegistry.K1Point userPublicKey;
+    AccountMetadataRegistry.K1Point userPublicKey;
     bytes32 userL2Address;
-    AccountRegistry.K1Point resolverPublicKey;
+    AccountMetadataRegistry.K1Point resolverPublicKey;
     uint32 day;
   }
 
@@ -58,7 +59,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // State
   // ---------------------------------------------------------------------------
 
-  AccountRegistry public immutable REGISTRY;
+  INameRegistry public immutable NAME_REGISTRY;
   SIPAFactory public immutable SIPA_FACTORY;
   IVerifier public immutable VERIFIER;
   /// @dev The deposit-intent implementation a CCIP resolution derives against; pinned from the factory at
@@ -68,8 +69,8 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   ///      alongside deposit clones.
   address public immutable REGISTRATION_SIPA_IMPLEMENTATION;
 
-  constructor(AccountRegistry _registry, SIPAFactory _sipaFactory, IVerifier _verifier) {
-    REGISTRY = _registry;
+  constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory, IVerifier _verifier) {
+    NAME_REGISTRY = _nameRegistry;
     SIPA_FACTORY = _sipaFactory;
     VERIFIER = _verifier;
     DEPOSIT_SIPA_IMPLEMENTATION = _sipaFactory.depositSIPAImplementation();
@@ -87,8 +88,8 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @inheritdoc IResolver
   /// @dev Re-derives the caller's address from its own code and args against the implementations this module
   ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
-  ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, added to the
-  ///      registry's module list and made the default, so the Pool's gate follows without a Pool change. Coupled to
+  ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, made the
+  ///      default in the `NameRegistry`, so the Pool's gate follows without a Pool change. Coupled to
   ///      concrete implementations, which is exactly why it lives here and not in the registry.
   function isSIPA(address caller) external view override returns (bool) {
     uint256 codeLength = caller.code.length;
@@ -108,22 +109,23 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // CCIP resolution (ENSIP-10 + EIP-3668)
   // ---------------------------------------------------------------------------
 
-  /// @dev Loads the user and resolver-operator records backing `nameHash` off the registry, reverting if the name is
-  ///      not registered, the user's resolver operator has no record, or the operator's deposit pool serves a different
-  ///      rollup version than the user. These reverts are resolution policy, so they live here, not in the
-  ///      registry's deliberately dumb getters.
+  /// @dev Loads the user and resolver-operator records backing `nameHash` off the registries, reverting if the name is
+  ///      not registered or the operator's deposit pool serves a different rollup version than the user. The metadata
+  ///      registry getters revert themselves for a missing user record or operator entry.
   function _loadResolutionRecords(bytes32 nameHash)
     internal
     view
-    returns (AccountRegistry.User memory user, AccountRegistry.ResolverOperator memory resolverOperator)
+    returns (
+      AccountMetadataRegistry.UserRecord memory user,
+      AccountMetadataRegistry.ResolverOperator memory resolverOperator
+    )
   {
-    (, user) = REGISTRY.getUserByNameHash(nameHash);
-    if (user.nameHash == bytes32(0)) revert Errors.Resolver__UserNotFound();
+    address userAddress = NAME_REGISTRY.ownerOf(nameHash);
+    if (userAddress == address(0)) revert Errors.Resolver__UserNotFound();
 
-    resolverOperator = REGISTRY.getResolverOperator(user.resolverOperator);
-    if (bytes(resolverOperator.url).length == 0) {
-      revert Errors.Resolver__ResolverOperatorNotFound(user.resolverOperator);
-    }
+    AccountMetadataRegistry registry = AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry());
+    user = registry.getUserRecord(userAddress);
+    resolverOperator = registry.getResolverOperator(user.resolverOperator);
 
     uint256 resolverOperatorVersion = IDepositPool(resolverOperator.oxidePortal).rollupVersion();
     if (resolverOperatorVersion != user.rollupVersion) {
@@ -137,7 +139,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   ///      registry.
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     bytes32 nameHash = _extractNameHash(data);
-    (, AccountRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
+    (, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
@@ -163,7 +165,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   /// @notice EIP-3668 callback: verify the resolver's proof and return the SIPA.
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     bytes32 nameHash = abi.decode(extraData, (bytes32));
-    (AccountRegistry.User memory user, AccountRegistry.ResolverOperator memory resolverOperator) =
+    (AccountMetadataRegistry.UserRecord memory user, AccountMetadataRegistry.ResolverOperator memory resolverOperator) =
       _loadResolutionRecords(nameHash);
 
     (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
@@ -204,7 +206,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
 
     // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
     // resolver isn't watching. This could happen if the oxide portal or deposit fee store were updated in the
-    // AccountRegistry between the resolver's response and this resolution.
+    // metadata registry between the resolver's response and this resolution.
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
     return abi.encode(sipa);
@@ -226,7 +228,11 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
     resolution.day = uint32(uint256(publicInputs[11]));
   }
 
-  function _samePoint(AccountRegistry.K1Point memory a, AccountRegistry.K1Point memory b) internal pure returns (bool) {
+  function _samePoint(AccountMetadataRegistry.K1Point memory a, AccountMetadataRegistry.K1Point memory b)
+    internal
+    pure
+    returns (bool)
+  {
     return a.x == b.x && a.y == b.y;
   }
 
@@ -237,8 +243,12 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   ///      x-coordinate `r` and y-parity given by `v`. Passing `r = s = pk.x` and `v = 27 + (pk.y & 1)` makes
   ///      `R = pk`, and `z = -salt*pk.x mod N` collapses the expression to
   ///      `pk.x^-1 * (pk.x*pk + salt*pk.x*G) = pk + salt*G`. The trick's preconditions (`0 < pk.x < N`, `pk` on
-  ///      curve) are enforced by the registry's `_isValidPublicKey` at record-write time.
-  function _deriveRecoveryAddress(AccountRegistry.K1Point memory pk, uint256 salt) internal pure returns (address) {
+  ///      curve) are enforced by the metadata registry's `_isValidPublicKey` at record-write time.
+  function _deriveRecoveryAddress(AccountMetadataRegistry.K1Point memory pk, uint256 salt)
+    internal
+    pure
+    returns (address)
+  {
     uint8 v = uint8(27 + (pk.y & 1));
     bytes32 r = bytes32(pk.x);
     return ecrecover(bytes32(SECP256K1_N - mulmod(salt, pk.x, SECP256K1_N)), v, r, r);
@@ -249,7 +259,7 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   function _deserializeK1Point(bytes32[] memory publicInputs, uint256 offset)
     internal
     pure
-    returns (AccountRegistry.K1Point memory point)
+    returns (AccountMetadataRegistry.K1Point memory point)
   {
     point.x = (uint256(publicInputs[offset + 1]) << 128) | uint256(publicInputs[offset]);
     point.y = (uint256(publicInputs[offset + 3]) << 128) | uint256(publicInputs[offset + 2]);

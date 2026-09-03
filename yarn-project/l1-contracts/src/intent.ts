@@ -1,6 +1,7 @@
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256, toHex, zeroHash } from 'viem';
 
-import type { DomainAuthArg, UserArg } from './account_registry.js';
+import type { UserRecordArg } from './account_metadata_registry.js';
+import type { DomainAuthArg } from './name_registry.js';
 
 /**
  * The intent codec a SIPA broadcast and sweep share. Each SIPA commits to `intentHash = keccak256(intentData)`; the
@@ -27,17 +28,16 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
 }
 
-/** The `recordData` codec: `abi.encode(address owner, AccountRegistry.User user)` — the identity slice the registry
- *  decodes in `registerUser` and the exact bytes the owner's consent signature covers
- *  (`keccak256(recordData, chainId, registryAddress)`). The record's `resolver` field is ignored by the registry,
- *  which stamps the latest resolution module; leave it zero. */
-const USER_RECORD_ABI = [
+/** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
+ *  slice the controller decodes to claim the name and write the record, and the exact bytes the owner's consent
+ *  signature covers (`keccak256(recordData, chainId, accountMetadataRegistry)`). */
+const REGISTRATION_RECORD_ABI = [
   { name: 'owner', type: 'address' },
+  { name: 'nameHash', type: 'bytes32' },
   {
-    name: 'user',
+    name: 'record',
     type: 'tuple',
     components: [
-      { name: 'nameHash', type: 'bytes32' },
       { name: 'l2Address', type: 'bytes32' },
       { name: 'rollupVersion', type: 'uint256' },
       {
@@ -49,27 +49,27 @@ const USER_RECORD_ABI = [
         ],
       },
       { name: 'resolverOperator', type: 'address' },
-      { name: 'resolver', type: 'address' },
     ],
   },
 ] as const;
 
-export function encodeUserRecord(owner: Address, user: UserArg): Hex {
-  return encodeAbiParameters(USER_RECORD_ABI, [owner, user]);
+export function encodeRegistrationRecord(owner: Address, nameHash: Hex, record: UserRecordArg): Hex {
+  return encodeAbiParameters(REGISTRATION_RECORD_ABI, [owner, nameHash, record]);
 }
 
-export function decodeUserRecord(recordData: Hex): { owner: Address; user: UserArg } {
-  const [owner, user] = decodeAbiParameters(USER_RECORD_ABI, recordData);
-  return { owner, user: user as UserArg };
+export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nameHash: Hex; record: UserRecordArg } {
+  const [owner, nameHash, record] = decodeAbiParameters(REGISTRATION_RECORD_ABI, recordData);
+  return { owner, nameHash, record: record as UserRecordArg };
 }
 
-/** The full registration intent a registration SIPA commits to: the identity record plus the payment routing only
+/** The full registration intent a registration SIPA commits to: the registration record plus the payment routing only
  *  `RegistrationController` reads (`beneficiaryId` selects the allowlisted fee funder, `recipientCommitment` is the
  *  L2 recipient the deposit remainder bridges to, `termsCommitment` pins the operator-signed terms the sweep must
  *  present — `NO_TERMS_COMMITMENT` commits to the default schedule and rejects any presented terms). */
 export interface RegistrationIntent {
   owner: Address;
-  user: UserArg;
+  nameHash: Hex;
+  record: UserRecordArg;
   beneficiaryId: bigint;
   recipientCommitment: Hex;
   termsCommitment: Hex;
@@ -86,7 +86,7 @@ const REGISTRATION_INTENT_ABI = [
  *  recipientCommitment, bytes32 termsCommitment)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
-    encodeUserRecord(intent.owner, intent.user),
+    encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
     intent.beneficiaryId,
     intent.recipientCommitment,
     intent.termsCommitment,
@@ -98,7 +98,7 @@ export function decodeRegistrationIntentData(intentData: Hex): RegistrationInten
     REGISTRATION_INTENT_ABI,
     intentData,
   );
-  return { ...decodeUserRecord(recordData), beneficiaryId, recipientCommitment, termsCommitment };
+  return { ...decodeRegistrationRecord(recordData), beneficiaryId, recipientCommitment, termsCommitment };
 }
 
 /** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration

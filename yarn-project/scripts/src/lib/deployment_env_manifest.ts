@@ -32,7 +32,10 @@ export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
  * populates them. */
 export interface SharedConfig {
   chainId: string;
-  accountRegistry: string;
+  /** Permanent name store and pointer root. */
+  nameRegistry: string;
+  /** Replaceable per-user metadata store the NameRegistry currently points at. */
+  accountMetadataRegistry: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -40,7 +43,7 @@ export interface SharedConfig {
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
-  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  /** Latest CCIP resolution module (`NameRegistry.resolver`). */
   sipaResolver: string;
   /** Linked library the resolver-proof verifier was deployed against (for source verification). */
   zkTranscriptLib: string;
@@ -79,7 +82,8 @@ export interface DeploymentEnvManifest {
 export function zeroShared(): SharedConfig {
   return {
     chainId: '0',
-    accountRegistry: ZERO_ADDRESS,
+    nameRegistry: ZERO_ADDRESS,
+    accountMetadataRegistry: ZERO_ADDRESS,
     paymaster: ZERO_ADDRESS,
     accountFactory: ZERO_ADDRESS,
     resolverProofVerifier: ZERO_ADDRESS,

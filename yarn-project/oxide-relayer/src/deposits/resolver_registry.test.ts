@@ -23,6 +23,8 @@ function entry(oxidePortal: EthAddress, depositFeeStore: EthAddress): ResolverEn
   };
 }
 
+const METADATA_REGISTRY = EthAddress.random().toString();
+
 const EMPTY: ResolverEntry = {
   url: '',
   oxidePortal: EthAddress.ZERO.toString(),
@@ -31,15 +33,18 @@ const EMPTY: ResolverEntry = {
 
 function fakeClient(opts: FakeClientOpts) {
   return {
-    readContract: jest.fn(({ args }: { functionName: string; args?: readonly unknown[] }) => {
-      return Promise.resolve(opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY);
+    readContract: jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      if (functionName === 'accountMetadataRegistry') {
+        return Promise.resolve(METADATA_REGISTRY);
+      }
+      // `resolverOperators` mapping getter: the struct as a tuple.
+      const e = opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY;
+      return Promise.resolve([{ x: 0n, y: 0n }, `0x${'00'.repeat(32)}`, e.url, e.oxidePortal, e.depositFeeStore]);
     }),
     getContractEvents: jest.fn(() => {
       // One ResolverOperatorUpdated log per (re-)registration; duplicates are expected and deduped by the reader.
       const addresses = (opts.resolverList ?? []).map(r => r.toString());
-      return Promise.resolve(
-        [...addresses, ...addresses].map(address => ({ args: { resolverOperatorAddress: address } })),
-      );
+      return Promise.resolve([...addresses, ...addresses].map(address => ({ args: { resolverOperator: address } })));
     }),
   } as any;
 }
@@ -103,8 +108,8 @@ describe('ResolverRegistryReader', () => {
     expect(client.getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'ResolverOperatorUpdated' }),
     );
-    // The fake emits two logs for r1 (re-registration); the record is still read once.
-    expect(client.readContract).toHaveBeenCalledTimes(1);
+    // The fake emits two logs for r1 (re-registration); the entry is still read once (plus the pointer read).
+    expect(client.readContract).toHaveBeenCalledTimes(2);
   });
 
   it('all scope refreshes the resolver list after the in-memory cache expires', async () => {

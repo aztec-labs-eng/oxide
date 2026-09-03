@@ -4,7 +4,7 @@ import type { Address, PublicClient } from 'viem';
 import { type EventStateStore, type L1EventStats, parseEventState, updateEventStats } from './l1_events.js';
 import type { DeploymentManifest } from './l1_stats.js';
 
-const ACCOUNT_REGISTRY = '0x0000000000000000000000000000000000000001' as Address;
+const NAME_REGISTRY = '0x0000000000000000000000000000000000000001' as Address;
 const PORTAL = '0x0000000000000000000000000000000000000002' as Address;
 const CONTROLLER_A = '0x0000000000000000000000000000000000000003' as Address;
 const CONTROLLER_B = '0x0000000000000000000000000000000000000004' as Address;
@@ -185,7 +185,7 @@ function manifest(): DeploymentManifest {
       token: '0x0000000000000000000000000000000000000005',
       sipaFactory: '0x0000000000000000000000000000000000000006',
       accountFactory: '0x0000000000000000000000000000000000000007',
-      accountRegistry: ACCOUNT_REGISTRY,
+      nameRegistry: NAME_REGISTRY,
     },
     versions: {
       v1: { current: { portal: PORTAL }, history: [] },

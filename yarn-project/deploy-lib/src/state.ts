@@ -133,8 +133,9 @@ export const L1_L2_OUTPUT_KEYS = [
  * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest).
  * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 01-l1
  * from the deployment env's ClaimFPC inputs (see {@link CLAIM_FPC_KEYS}), not seeded by hand; `fpcBeneficiarySalt`
- * is the salt that derivation landed on. Keyed by role so callers name an input rather than re-typing its SSM
- * suffix.
+ * is the salt that derivation landed on. `swapEscrowFactory` is the standalone L1 SwapEscrowFactory
+ * (`script/DeploySwapOnWithdraw.s.sol`), seeded after its forge deploy so the manifest can carry it. Keyed by
+ * role so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
@@ -144,6 +145,7 @@ export const SEED_INPUT_KEYS = {
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
   fpcBeneficiary: 'fpc-beneficiary',
   fpcBeneficiarySalt: 'fpc-beneficiary-salt',
+  swapEscrowFactory: 'swap-escrow-factory',
 } as const;
 
 /** Deployment-env-shared inputs the ClaimFPC counterfactual (the FPC beneficiary) is derived from: the contract
@@ -170,9 +172,9 @@ export interface FpcBeneficiaryBurn {
   portal: string;
   fpcFunder: string;
   version: string;
-  /** AccountRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
-  accountRegistry?: string;
-  /** `AccountRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
+  /** NameRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
+  nameRegistry?: string;
+  /** `NameRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
   domainOwner?: string;
 }
 
@@ -223,6 +225,9 @@ export interface VersionDeployment {
   fpcBeneficiary?: string;
   /** ClaimFPC salt `fpcBeneficiary` was derived with; zkmoney deploys ClaimFPC at it. Absent before derivation. */
   fpcBeneficiarySalt?: string;
+  /** The L1 `SwapEscrowFactory` wallets route swap-on-withdraw through. Seeded after the standalone forge
+   *  deploy (`seed --swap-escrow-factory`); absent until then, which the wallet reads as swaps off. */
+  swapEscrowFactory?: string;
 }
 
 /**
@@ -406,9 +411,9 @@ export class VersionState {
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
-  accountRegistry(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('account-registry'));
+  /** The deployment-env-level NameRegistry whose `resolver` authenticates the Pool's SIPA callers. */
+  nameRegistry(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('name-registry'));
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
@@ -423,9 +428,6 @@ export class VersionState {
 
   // ── Shared infra handles (read-only here) ───────────────────────────────────
 
-  deployRoleArn(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('deploy-role-arn'));
-  }
   ecrTeeUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-uri'));
   }
@@ -850,6 +852,13 @@ export class VersionState {
   setFpcFunder(address: string): Promise<void> {
     return this.put(this.versionParam('fpc-funder'), address);
   }
+  /** The L1 SwapEscrowFactory wallets route swap-on-withdraw through; undefined until seeded. */
+  getSwapEscrowFactory(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory));
+  }
+  setSwapEscrowFactory(address: string): Promise<void> {
+    return this.put(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory), address);
+  }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
@@ -973,6 +982,7 @@ export class VersionState {
     const fpcFunder = await this.getFpcFunder();
     const fpcBeneficiary = await this.getFpcBeneficiary();
     const fpcBeneficiarySalt = await this.getFpcBeneficiarySalt();
+    const swapEscrowFactory = await this.getSwapEscrowFactory();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -994,6 +1004,7 @@ export class VersionState {
       ...(fpcFunder ? { fpcFunder } : {}),
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
       ...(fpcBeneficiarySalt ? { fpcBeneficiarySalt } : {}),
+      ...(swapEscrowFactory ? { swapEscrowFactory } : {}),
     };
   }
 }

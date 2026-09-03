@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {RegistrationTestBase} from "@test/periphery/account_registry/RegistrationTestBase.sol";
+import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice The permissionless one-transaction registration helper: it pulls the caller's tokens, deploys the
-///         registration SIPA through the registry, and sweeps it with the caller as relayer. It holds no authority —
-///         the controller re-verifies the SIPA and payment policy and the registry re-verifies consent and claim
-/// —
-///         so these tests confirm the one-tx flow and the caller-as-relayer fee return, and that it adds no bypass.
+/// @notice The permissionless one-transaction registration helper. It holds no authority: the controller re-verifies
+///         the SIPA, consent and payment policy, and the name registry the claim.
 contract RegistrationRouterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -56,7 +52,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     address sipa = router.register(p);
 
     // Name registered to the owner from the signed record.
-    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     // The fee reached the beneficiary; the caller, as relayer, got the deposit fee back; the remainder bridged.
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
     assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + depositFee);

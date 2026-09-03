@@ -9,16 +9,16 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
-  AccountRegistryAbi,
+  AccountMetadataRegistryAbi,
   DepositFeeStoreAbi,
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
   SIPAFactoryAbi,
-  deployAccountRegistryStack,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
+  deployNameRegistryStack,
   deployOxidePortal,
   deployPool,
   encodeDepositIntentData,
@@ -89,7 +89,7 @@ const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
-// The registry only accepts on-curve public keys. This test never resolves a name, so the resolver record just
+// The registry only accepts on-curve public keys. This test never resolves a name, so the operator entry just
 // needs some valid point: the secp256k1 generator.
 const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
@@ -102,7 +102,8 @@ const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96'
 interface DeployedDepositL1 {
   token: Address;
   verifier: Address;
-  registry: Address;
+  nameRegistry: Address;
+  accountMetadataRegistry: Address;
   sipaFactory: Address;
   depositPool: Address;
   depositFeeStore: Address;
@@ -181,7 +182,7 @@ describe('e2e_deposit_relayer_submission', () => {
       portal: l1.portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion,
-      registry: l1.registry,
+      registry: l1.nameRegistry,
       sipaBroadcaster: broadcaster.address.toString(),
     });
 
@@ -193,7 +194,7 @@ describe('e2e_deposit_relayer_submission', () => {
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal: l1.portal,
       rollupVersion,
-      registry: l1.registry,
+      nameRegistry: l1.nameRegistry,
       sipaFactory: l1.sipaFactory,
       sipaBroadcaster: broadcaster.address.toString(),
     });
@@ -476,7 +477,7 @@ async function writeRelayerDeploymentEnvManifest(
   args: {
     portal: Address;
     rollupVersion: bigint;
-    registry: Address;
+    nameRegistry: Address;
     sipaFactory: Address;
     sipaBroadcaster: string;
   },
@@ -487,7 +488,7 @@ async function writeRelayerDeploymentEnvManifest(
       {
         schemaVersion: '3',
         shared: {
-          accountRegistry: args.registry,
+          nameRegistry: args.nameRegistry,
           sipaFactory: args.sipaFactory,
         },
         versions: {
@@ -559,7 +560,7 @@ async function deployDepositL1(
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
   // Deposit-relayer e2e: registration-by-deposit is not exercised, so no RegistrationController is deployed or
   // blessed.
-  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryStack(
+  const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
     verifier,
@@ -570,7 +571,7 @@ async function deployDepositL1(
     l1Client,
     EthAddress.fromString(args.aztec.rollup),
     owner,
-    EthAddress.fromString(registry),
+    EthAddress.fromString(nameRegistry),
   );
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
@@ -614,15 +615,15 @@ async function deployDepositL1(
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
-      address: registry,
-      abi: AccountRegistryAbi,
-      functionName: 'updateResolverOperator',
+      address: accountMetadataRegistry,
+      abi: AccountMetadataRegistryAbi,
+      functionName: 'setResolverOperator',
       args: [
         {
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The record's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
+          // The entry's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
           // relayer's scope check must agree on it.
           oxidePortal: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,
@@ -634,7 +635,8 @@ async function deployDepositL1(
   return {
     token,
     verifier,
-    registry,
+    nameRegistry,
+    accountMetadataRegistry,
     sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,

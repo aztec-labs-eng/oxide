@@ -3,7 +3,7 @@ import { MAX_SIPA_INTENT_PAYLOAD_BYTES, packIntentPayload } from '@oxide/oxide-l
 import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
 
-import type { UserArg } from './account_registry.js';
+import type { UserRecordArg } from './account_metadata_registry.js';
 import {
   NO_TERMS_COMMITMENT,
   type RegistrationIntent,
@@ -11,30 +11,30 @@ import {
   decodeIntentPayload,
   decodeRegistrationIntentData,
   decodeRegistrationProofs,
-  decodeUserRecord,
+  decodeRegistrationRecord,
   encodeDepositIntentData,
   encodeIntentPayload,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
-  encodeUserRecord,
+  encodeRegistrationRecord,
   hashSignedTerms,
 } from './intent.js';
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
-const USER: UserArg = {
-  nameHash: `0x${'11'.repeat(32)}`,
+const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
+const RECORD: UserRecordArg = {
   l2Address: `0x${'22'.repeat(32)}`,
   rollupVersion: 4n,
   publicKey: { x: 123n, y: 456n },
   resolverOperator: '0x2222222222222222222222222222222222222222',
-  resolver: '0x0000000000000000000000000000000000000000',
 };
 
 const INTENT: RegistrationIntent = {
   owner: OWNER,
-  user: USER,
+  nameHash: NAME_HASH,
+  record: RECORD,
   beneficiaryId: 7n,
   recipientCommitment: RECIPIENT_COMMITMENT,
   termsCommitment: NO_TERMS_COMMITMENT,
@@ -55,7 +55,7 @@ const SIGNED_TERMS_PROOFS: RegistrationProofs = {
 /** The intent matching `SIGNED_TERMS_PROOFS`: it commits to the terms the sweep presents. */
 const SIGNED_TERMS_INTENT: RegistrationIntent = {
   ...INTENT,
-  termsCommitment: hashSignedTerms(USER.nameHash, OWNER, SIGNED_TERMS_PROOFS.signedTerms),
+  termsCommitment: hashSignedTerms(NAME_HASH, OWNER, SIGNED_TERMS_PROOFS.signedTerms),
 };
 
 describe('intent codec', () => {
@@ -72,9 +72,9 @@ describe('intent codec', () => {
     expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
   });
 
-  test('user record round-trips', () => {
-    const recordData = encodeUserRecord(OWNER, USER);
-    expect(decodeUserRecord(recordData)).toEqual({ owner: OWNER, user: USER });
+  test('registration record round-trips', () => {
+    const recordData = encodeRegistrationRecord(OWNER, NAME_HASH, RECORD);
+    expect(decodeRegistrationRecord(recordData)).toEqual({ owner: OWNER, nameHash: NAME_HASH, record: RECORD });
   });
 
   test('registration intent round-trips', () => {
@@ -98,14 +98,14 @@ describe('intent codec', () => {
 
   test('hashSignedTerms depends only on the term values, not the signature', () => {
     const terms = SIGNED_TERMS_PROOFS.signedTerms;
-    const commitment = hashSignedTerms(USER.nameHash, OWNER, terms);
-    expect(hashSignedTerms(USER.nameHash, OWNER, { ...terms, signature: `0x${'11'.repeat(65)}` })).toBe(commitment);
-    expect(hashSignedTerms(USER.nameHash, OWNER, { ...terms, fee: terms.fee + 1n })).not.toBe(commitment);
+    const commitment = hashSignedTerms(NAME_HASH, OWNER, terms);
+    expect(hashSignedTerms(NAME_HASH, OWNER, { ...terms, signature: `0x${'11'.repeat(65)}` })).toBe(commitment);
+    expect(hashSignedTerms(NAME_HASH, OWNER, { ...terms, fee: terms.fee + 1n })).not.toBe(commitment);
   });
 
   test('hashSignedTerms rejects unsigned terms', () => {
     const terms = SIGNED_TERMS_PROOFS.signedTerms;
-    expect(() => hashSignedTerms(USER.nameHash, OWNER, { ...terms, signature: '0x' })).toThrow(
+    expect(() => hashSignedTerms(NAME_HASH, OWNER, { ...terms, signature: '0x' })).toThrow(
       'Cannot commit to unsigned terms',
     );
   });

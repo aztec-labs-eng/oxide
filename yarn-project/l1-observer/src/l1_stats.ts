@@ -12,7 +12,7 @@ const FPC_FUNDER_ABI = parseAbi(['function quoteBalanceAndBounty() view returns 
 
 export interface DeploymentManifest {
   schemaVersion: string;
-  shared: { chainId: string; token: string; sipaFactory: string; accountFactory: string; accountRegistry: string };
+  shared: { chainId: string; token: string; sipaFactory: string; accountFactory: string; nameRegistry: string };
   versions: Record<string, { current: PortalDeployment; history: PortalDeployment[] }>;
 }
 

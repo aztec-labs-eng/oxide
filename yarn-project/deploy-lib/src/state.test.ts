@@ -391,6 +391,7 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('first-prover-proof-submitter'), '0xsubmitter');
     ssm.seed(st.versionParam('fpc-funder'), '0xfunder');
     ssm.seed(st.versionParam('fpc-beneficiary'), `0x${'11'.repeat(32)}`);
+    ssm.seed(st.versionParam('swap-escrow-factory'), '0xfactory');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -410,6 +411,7 @@ describe('VersionState.readDeployment', () => {
       firstProverProofSubmitter: '0xsubmitter',
       fpcFunder: '0xfunder',
       fpcBeneficiary: `0x${'11'.repeat(32)}`,
+      swapEscrowFactory: '0xfactory',
     });
   });
 
@@ -427,6 +429,16 @@ describe('VersionState.readDeployment', () => {
     expect('relayerAddress' in tuple).toBe(false);
     expect('operationExecutor' in tuple).toBe(false);
     expect('firstProverProofSubmitter' in tuple).toBe(false);
+    expect('swapEscrowFactory' in tuple).toBe(false);
+  });
+});
+
+describe('VersionState swap escrow factory', () => {
+  it('round-trips the seeded factory address', async () => {
+    const { st } = newState('v9');
+    expect(await st.getSwapEscrowFactory()).toBeUndefined();
+    await st.setSwapEscrowFactory(`0x${'ab'.repeat(20)}`);
+    expect(await st.getSwapEscrowFactory()).toBe(`0x${'ab'.repeat(20)}`);
   });
 });
 
@@ -497,8 +509,8 @@ describe('VersionState FPC beneficiary burn log', () => {
 
   it('round-trips a burn including the eligibility constants', async () => {
     const { st } = newState('v9');
-    await st.recordFpcBeneficiaryBurn({ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' });
-    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' }]);
+    await st.recordFpcBeneficiaryBurn({ ...rec, nameRegistry: '0xreg', domainOwner: '0xowner' });
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, nameRegistry: '0xreg', domainOwner: '0xowner' }]);
   });
 
   it('is env-scoped, so a teardown of the version params cannot clear it', async () => {

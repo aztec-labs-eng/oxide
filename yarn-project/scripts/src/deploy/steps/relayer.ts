@@ -21,9 +21,9 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
  * instance (`oxide-relayer-<deployment-env>-<version>-host`) running oxide-relayer against the version's
  * deployment-env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
- * WithdrawalSubsidyManager), signing with the version-scoped relayer key — so relayers for
- * two versions run side by side during a migration. The version teardown terminates the host; its
- * SQLite state dies with it.
+ * WithdrawalSubsidyManager), signing with the version-scoped relayer key. During a migration, the new relayer
+ * also watches withdrawals for prior deployments on the same rollup version. Relayers run side by side until an
+ * operator stops the old host. The version teardown terminates the host; its SQLite state dies with it.
  *
  * The relayer key is seeded per version (`seed --relayer-key`) and funded by hand; its address is
  * published in the deployment env manifest entry (`relayerAddress`) so operators can look it up. This step
@@ -69,12 +69,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!portal) {
     throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
   }
-  // Bind the relayer's SQLite path to the deployment's portal. An ordinary restage then reuses the existing DB —
-  // preserving in-flight L1 txs, retry counts, and tombstones, none of which are rederivable from chain — while a
-  // genuine binding change (redeployed contracts => new portal) resolves to a fresh path instead of opening
-  // against mismatched contracts and crash-looping. Staging never deletes the store. An explicit
-  // OXIDE_RELAYER_STATE_PATH in the environment wins.
-  const scopedStatePath = `/var/lib/oxide-relayer/oxide-relayer-${portal.toLowerCase()}.sqlite3`;
+  // The relayer expands `{portal}` once per matching deployment. The selected portal resolves to the same path an
+  // earlier deploy used, while historical portals get separate state files in the same durable directory.
+  // Staging never deletes these stores. An explicit OXIDE_RELAYER_STATE_PATH in the environment wins.
+  const scopedStatePath = '/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3';
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
   if (plan) {

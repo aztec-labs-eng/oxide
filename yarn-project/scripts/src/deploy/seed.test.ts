@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import type { SeedArgs } from './cli_args.js';
-import { validateClaimFpcInputs, validateRelayerKey, validateSeedInputs } from './seed.js';
+import { validateClaimFpcInputs, validateRelayerKey, validateSeedInputs, validateSwapEscrowFactory } from './seed.js';
 
 function args(overrides: Partial<SeedArgs>): SeedArgs {
   return { version: 'v4', plan: false, force: false, ...overrides };
@@ -78,5 +78,27 @@ describe('validateClaimFpcInputs', () => {
 
   it('rejects a non-hex value', () => {
     expect(() => validateClaimFpcInputs(args({ ...full, claimFpcSalt: '3' }))).toThrow(/hex/);
+  });
+});
+
+describe('validateSwapEscrowFactory', () => {
+  const factory = `0x${'ab'.repeat(20)}`;
+
+  it('is a no-op without --swap-escrow-factory', () => {
+    expect(validateSwapEscrowFactory(args({}))).toBeUndefined();
+  });
+
+  it('accepts a 20-byte L1 address', () => {
+    expect(validateSwapEscrowFactory(args({ swapEscrowFactory: factory }))).toBe(factory);
+  });
+
+  it('rejects a malformed address', () => {
+    expect(() => validateSwapEscrowFactory(args({ swapEscrowFactory: '0xdead' }))).toThrow(/20-byte/);
+  });
+
+  it('rejects the zero address (the wallet treats it as not deployed)', () => {
+    expect(() => validateSwapEscrowFactory(args({ swapEscrowFactory: `0x${'00'.repeat(20)}` }))).toThrow(
+      /zero address/,
+    );
   });
 });

@@ -270,6 +270,8 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
+The relayer for the selected deployment also watches withdrawals for all manifest deployments that use the same rollup version. Each deployment uses its own portal, pool, operation executor, enclave URL, and persistent state.
+
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 
 ### Step 1: L2 withdrawal

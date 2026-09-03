@@ -4,7 +4,7 @@
 # they are compile-time JSON imports of @oxide/refund-proof).
 #
 # Public operator image: `docker run <image> run --deployment-env-manifest ... --read-l1-rpc ...` (see
-# yarn-project/oxide-relayer/README.md). Relayer state defaults to /data/oxide-relayer.sqlite3;
+# yarn-project/oxide-relayer/README.md). Relayer state defaults to /data/oxide-relayer-{portal}.sqlite3;
 # operators mount /data to persist it.
 
 # ---------- Stage 1: builder ----------
@@ -32,6 +32,7 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
 COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json

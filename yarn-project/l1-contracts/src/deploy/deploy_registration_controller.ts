@@ -4,16 +4,14 @@ import { RegistrationControllerAbi, RegistrationControllerBytecode } from '../ar
 import { deployContract } from './deploy_contract.js';
 
 /**
- * Deploys the RegistrationController contract (payment policy — fee token, floor, fee, beneficiary allowlist, signed
- * terms — plus owner consent verification and the 4337 account deploy through `accountFactory`) and returns its
- * address. Bind it to the registry afterward with `registry.updateRegistrationController(terms)` (owner gated).
- * The terms contract reads the domain owner from the registry, so it takes no owner arg; `initialBeneficiary` is
- * seeded as beneficiary id 0.
+ * Deploys the RegistrationController (payment policy, owner consent verification, name claim + record write, 4337
+ * account deploy). Bless it afterward with `NameRegistry.updateRegistrationController` (owner gated). It reads the
+ * domain owner and the metadata registry from the name registry; `initialBeneficiary` is seeded as beneficiary id 0.
  */
 export function deployRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  accountRegistry: Address,
+  nameRegistry: Address,
   sipaFactory: Address,
   accountFactory: Address,
   feeToken: Address,
@@ -22,7 +20,7 @@ export function deployRegistrationController(
   initialBeneficiary: Address,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationControllerAbi, RegistrationControllerBytecode, [
-    accountRegistry,
+    nameRegistry,
     sipaFactory,
     accountFactory,
     feeToken,

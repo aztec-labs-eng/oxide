@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the L1 contracts and (re)generates the Solidity verifiers under src/generated/
 # (the three refund verifiers + the resolver verifier). ResolverVerifier.sol is untracked build output; what the
-# AccountRegistry deploys is the committed src/pinned/PinnedResolverVerifier.sol, rewritten only by
+# Resolver module deploys is the committed src/pinned/PinnedResolverVerifier.sol, rewritten only by
 # noir-projects/resolver_circuit/repin.sh.
 #
 # Usage:
