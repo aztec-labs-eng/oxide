@@ -5,6 +5,7 @@ import type { Hex } from 'viem';
 
 import type { UserArg } from './account_registry.js';
 import {
+  NO_TERMS_COMMITMENT,
   type RegistrationIntent,
   type RegistrationProofs,
   decodeIntentPayload,
@@ -16,6 +17,7 @@ import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeUserRecord,
+  hashSignedTerms,
 } from './intent.js';
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
@@ -35,6 +37,7 @@ const INTENT: RegistrationIntent = {
   user: USER,
   beneficiaryId: 7n,
   recipientCommitment: RECIPIENT_COMMITMENT,
+  termsCommitment: NO_TERMS_COMMITMENT,
 };
 
 const PROOFS: RegistrationProofs = {
@@ -47,6 +50,12 @@ const PROOFS: RegistrationProofs = {
 const SIGNED_TERMS_PROOFS: RegistrationProofs = {
   ...PROOFS,
   signedTerms: { fee: 1n, minDeposit: 2n, nonce: 3n, deadline: 444n, signature: `0x${'ba'.repeat(65)}` },
+};
+
+/** The intent matching `SIGNED_TERMS_PROOFS`: it commits to the terms the sweep presents. */
+const SIGNED_TERMS_INTENT: RegistrationIntent = {
+  ...INTENT,
+  termsCommitment: hashSignedTerms(USER.nameHash, OWNER, SIGNED_TERMS_PROOFS.signedTerms),
 };
 
 describe('intent codec', () => {
@@ -87,6 +96,20 @@ describe('intent codec', () => {
     expect(decodeRegistrationProofs(decoded.proofs)).toEqual(PROOFS);
   });
 
+  test('hashSignedTerms depends only on the term values, not the signature', () => {
+    const terms = SIGNED_TERMS_PROOFS.signedTerms;
+    const commitment = hashSignedTerms(USER.nameHash, OWNER, terms);
+    expect(hashSignedTerms(USER.nameHash, OWNER, { ...terms, signature: `0x${'11'.repeat(65)}` })).toBe(commitment);
+    expect(hashSignedTerms(USER.nameHash, OWNER, { ...terms, fee: terms.fee + 1n })).not.toBe(commitment);
+  });
+
+  test('hashSignedTerms rejects unsigned terms', () => {
+    const terms = SIGNED_TERMS_PROOFS.signedTerms;
+    expect(() => hashSignedTerms(USER.nameHash, OWNER, { ...terms, signature: '0x' })).toThrow(
+      'Cannot commit to unsigned terms',
+    );
+  });
+
   // Registration is the largest intent, and its worst case is operator-signed terms — the terms
   // signature is present only then, and it is what pushes the payload closest to the cap. The
   // broadcaster's payload array is fixed-size, so a payload that outgrows it makes registration
@@ -94,7 +117,7 @@ describe('intent codec', () => {
   // payload has ~96 bytes more slack and stays under a cap the signed one has already passed.
   test('the largest registration payload fits the broadcaster capacity', () => {
     const payload = encodeIntentPayload(
-      encodeRegistrationIntentData(INTENT),
+      encodeRegistrationIntentData(SIGNED_TERMS_INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
     // `encodeIntentPayload` returns hex; the cap is in bytes, which is what `packIntentPayload` checks.

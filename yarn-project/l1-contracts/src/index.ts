@@ -199,6 +199,8 @@ export type { SweepArgs, SweepEvent } from './sipa.js';
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
+  NO_TERMS_COMMITMENT,
+  hashSignedTerms,
   encodeIntentPayload,
   decodeIntentPayload,
   encodeDepositIntentData,

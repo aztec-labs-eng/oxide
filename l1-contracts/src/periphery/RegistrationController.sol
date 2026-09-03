@@ -51,10 +51,10 @@ contract RegistrationController is IRegistrationController, EIP712 {
   ///         fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
   /// @notice The minimum balance that must remain after the fee to fund the bridge; sized above the pool's deposit fee
-  ///         so the registration fee never eats what `relayedDeposit` must bridge. Applies when no signed terms are
-  ///         presented; signed terms carry their own `minDeposit`.
+  ///         so the registration fee never eats what `relayedDeposit` must bridge. Applies when the intent commits to
+  ///         no terms; committed signed terms carry their own `minDeposit`.
   uint256 public immutable REGISTRATION_MIN;
-  /// @notice The fee a paid registration sends to the selected beneficiary when no signed terms are presented.
+  /// @notice The fee a paid registration sends to the selected beneficiary when the intent commits to no terms.
   uint256 public immutable REGISTRATION_FEE;
 
   /// @notice Operator-curated allowlist of fee beneficiaries (the FPC funders), keyed by an incrementing id. Each
@@ -125,21 +125,26 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
     // The committed intent splits into the identity record the registry stores and the payment routing only this
-    // contract reads: `beneficiaryId` selects the fee's funder, `recipientCommitment` is the L2 remainder recipient.
-    (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment) =
-      abi.decode(registrationData, (bytes, uint256, bytes32));
+    // contract reads: `beneficiaryId` selects the fee's funder, `recipientCommitment` is the L2 remainder recipient,
+    // `termsCommitment` pins the operator-signed terms the sweep must present (zero commits to the immutable
+    // schedule).
+    (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment, bytes32 termsCommitment) =
+      abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
 
-    routing = _register(recordData, beneficiaryId, balance, proofs);
+    routing = _register(recordData, beneficiaryId, termsCommitment, balance, proofs);
 
     // The base bridges the remainder to the owner's L2 recipient the payer committed to in the intent.
     routing.remainderRecipient = recipientCommitment;
   }
 
   /// @dev Steps 3–6 of `register`, split out to keep `register`'s stack shallow.
-  function _register(bytes memory recordData, uint256 beneficiaryId, uint256 balance, bytes calldata proofs)
-    internal
-    returns (SIPABase.Routing memory routing)
-  {
+  function _register(
+    bytes memory recordData,
+    uint256 beneficiaryId,
+    bytes32 termsCommitment,
+    uint256 balance,
+    bytes calldata proofs
+  ) internal returns (SIPABase.Routing memory routing) {
     (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
       abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
     // The identity slice of the registration intent, decoded here for consent verification and to bind the signed
@@ -152,19 +157,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
     address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
     require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
 
-    // 4. Valid signed terms replace the immutable schedule with the signed `(fee, minDeposit)`; invalid present terms
-    //    revert rather than fall back. The fee routes to the allowlisted beneficiary the committed intent selects, so
-    //    a relayer cannot redirect it. The SIPA base performs the transfer from the returned routing; this only
-    //    checks the floor and resolves the recipient.
-    uint256 floor;
-    if (_consumeSignedTermsIfPresent(user.nameHash, owner, terms)) {
-      routing.fee = terms.fee;
-      floor = terms.minDeposit + terms.fee;
-    } else {
-      routing.fee = REGISTRATION_FEE;
-      floor = REGISTRATION_MIN + routing.fee;
-    }
-    require(balance >= floor, Errors.RegistrationController__BalanceBelowFloor(balance, floor));
+    // 4. The intent's `termsCommitment` selects the schedule, so the payer's funded address — not the sweeper —
+    //    decides whether operator-signed terms apply. The fee routes to the allowlisted beneficiary the committed
+    //    intent selects, so a relayer cannot redirect it. The SIPA base performs the transfer from the returned
+    //    routing; this only checks the floor and resolves the recipient.
+    routing.fee = _applySchedule(user.nameHash, owner, termsCommitment, balance, terms);
     if (routing.fee > 0) {
       routing.feeRecipient = beneficiaries[beneficiaryId];
       require(
@@ -210,26 +207,45 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(args.intentHash == keccak256(registrationData), Errors.RegistrationController__RegistrationDataMismatch());
   }
 
-  /// @dev Verifies and consumes operator-signed terms over `(nameHash, owner, fee, minDeposit)` if present; an empty
-  ///      signature means none. Present-but-invalid terms (expired, spent nonce, bad signer) revert — they never fall
-  ///      back to the immutable schedule. Returns whether signed terms apply.
-  function _consumeSignedTermsIfPresent(bytes32 nameHash, address owner, SignedTerms memory terms)
-    internal
-    returns (bool)
-  {
-    if (terms.signature.length == 0) return false;
+  /// @dev Resolves the fee schedule the intent committed to and enforces its floor on `balance`: a zero
+  ///      `termsCommitment` selects the default schedule and rejects any presented terms, a nonzero one requires
+  ///      exactly the committed operator-signed terms.
+  function _applySchedule(
+    bytes32 nameHash,
+    address owner,
+    bytes32 termsCommitment,
+    uint256 balance,
+    SignedTerms memory terms
+  ) internal returns (uint256 fee) {
+    uint256 floor;
+    if (termsCommitment == bytes32(0)) {
+      require(terms.signature.length == 0, Errors.RegistrationController__UnexpectedTerms());
+      (fee, floor) = (REGISTRATION_FEE, REGISTRATION_MIN + REGISTRATION_FEE);
+    } else {
+      bytes32 termsHash = keccak256(
+        abi.encode(SIGNED_TERMS_TYPEHASH, nameHash, owner, terms.fee, terms.minDeposit, terms.nonce, terms.deadline)
+      );
+      require(
+        termsHash == termsCommitment, Errors.RegistrationController__TermsCommitmentMismatch(termsHash, termsCommitment)
+      );
+      _consumeSignedTerms(nameHash, owner, termsHash, terms);
+      (fee, floor) = (terms.fee, terms.minDeposit + terms.fee);
+    }
+    require(balance >= floor, Errors.RegistrationController__BalanceBelowFloor(balance, floor));
+  }
+
+  /// @dev Verifies and consumes operator-signed terms over `(nameHash, owner, fee, minDeposit)`. Invalid terms
+  ///      (expired, spent nonce, bad signer) revert — they never fall back to the default schedule. `termsHash` is
+  ///      the terms' EIP-712 struct hash `_applySchedule` already matched against the intent's commitment.
+  function _consumeSignedTerms(bytes32 nameHash, address owner, bytes32 termsHash, SignedTerms memory terms) internal {
     if (block.timestamp > terms.deadline) revert Errors.RegistrationController__TermsExpired();
     if (usedTermsNonces[terms.nonce]) revert Errors.RegistrationController__TermsNonceAlreadyUsed();
 
-    bytes32 structHash = keccak256(
-      abi.encode(SIGNED_TERMS_TYPEHASH, nameHash, owner, terms.fee, terms.minDeposit, terms.nonce, terms.deadline)
-    );
-    if (ECDSA.recover(_hashTypedDataV4(structHash), terms.signature) != REGISTRY.domainOwner()) {
+    if (ECDSA.recover(_hashTypedDataV4(termsHash), terms.signature) != REGISTRY.domainOwner()) {
       revert Errors.RegistrationController__InvalidTermsSignature();
     }
 
     usedTermsNonces[terms.nonce] = true;
     emit TermsApplied(owner, nameHash, terms.fee, terms.minDeposit, terms.nonce, terms.deadline);
-    return true;
   }
 }

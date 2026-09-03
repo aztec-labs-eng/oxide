@@ -3,11 +3,16 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "../SIPABase.sol";
 
-/// @dev Operator-signed registration terms: a per-registration `(fee, minDeposit)` schedule that overrides the terms
-///      contract's immutable defaults. `signature` is a secp256k1 EIP-712 signature by the domain owner over a
-///      `SignedTerms` bound to `(nameHash, owner)`; an empty `signature` means "no signed terms" and the immutable
-///      schedule applies. Single-use per `nonce`, live until `deadline`. Separate from `DomainAuth` because a terms
-///      override cannot ride the NameClaim, which is verified in ClaimFPC's circuit.
+/// @dev Operator-signed registration terms: a per-registration `(fee, minDeposit)` schedule that overrides the
+///      controller's immutable defaults.
+///      - `signature`: an EIP-712 signature by the domain owner over the terms, bound to `(nameHash, owner)`.
+///      - The intent commits to the terms through its `termsCommitment` (the terms' EIP-712 struct hash, without the
+///        domain), so the sweeper cannot ignore or change them. A zero commitment selects the default schedule and
+///        rejects any presented terms.
+///      - Single-use per `nonce`, live until `deadline`. A deadline that passes before the sweep leaves the funded
+///        SIPA permanently unregisterable (the deposit exits only through the SIPA's recovery key), so the operator
+///        must sign generous deadlines.
+///      - Separate from `DomainAuth`: a terms override cannot ride the NameClaim, which ClaimFPC's circuit verifies.
 struct SignedTerms {
   uint256 fee;
   uint256 minDeposit;

@@ -102,6 +102,8 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+  error RegistrationController__UnexpectedTerms();
+  error RegistrationController__TermsCommitmentMismatch(bytes32 termsHash, bytes32 committedTermsHash);
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

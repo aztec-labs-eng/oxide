@@ -91,9 +91,34 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   }
 
   /// @dev The full registration intent the SIPA commits to: the identity record plus the payment routing only the
-  ///      controller reads.
+  ///      controller reads. Commits to the default schedule (zero terms commitment).
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT);
+    return _encodeIntent(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, bytes32(0));
+  }
+
+  /// @dev A registration intent committing to the given operator-signed terms.
+  function _registrationDataWithTerms(bytes32 nameHash, address owner, SignedTerms memory terms)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return _encodeIntent(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, _termsCommitment(nameHash, owner, terms));
+  }
+
+  function _encodeIntent(bytes memory recordData, uint256 beneficiaryId, bytes32 termsCommitment)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT, termsCommitment);
+  }
+
+  /// @dev Mirrors the commitment `RegistrationController._applySchedule` matches: the intent's commitment to
+  ///      operator-signed terms is the terms' EIP-712 struct hash.
+  function _termsCommitment(bytes32 nameHash, address owner, SignedTerms memory terms) internal pure returns (bytes32) {
+    return keccak256(
+      abi.encode(SIGNED_TERMS_TYPEHASH, nameHash, owner, terms.fee, terms.minDeposit, terms.nonce, terms.deadline)
+    );
   }
 
   function _registrationDataFull(
@@ -104,6 +129,21 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     address resolverOperator,
     uint256 rollupVersion,
     uint256 beneficiaryId
+  ) internal pure returns (bytes memory) {
+    return _registrationDataFullWithTerms(
+      nameHash, owner, publicKey, l2Address, resolverOperator, rollupVersion, beneficiaryId, bytes32(0)
+    );
+  }
+
+  function _registrationDataFullWithTerms(
+    bytes32 nameHash,
+    address owner,
+    AccountRegistry.K1Point memory publicKey,
+    bytes32 l2Address,
+    address resolverOperator,
+    uint256 rollupVersion,
+    uint256 beneficiaryId,
+    bytes32 termsCommitment
   ) internal pure returns (bytes memory) {
     bytes memory recordData = abi.encode(
       owner,
@@ -116,13 +156,13 @@ abstract contract RegistrationTestBase is OxidePortalBase {
         resolver: address(0)
       })
     );
-    return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT);
+    return _encodeIntent(recordData, beneficiaryId, termsCommitment);
   }
 
   /// @dev consentSig: a raw-ECDSA signature by the bootstrap key over keccak256(recordData, chainId, registry) —
   ///      the identity slice of `registrationData`, not the whole intent (the payment routing is the payer's alone).
   function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
-    (bytes memory recordData,,) = abi.decode(registrationData, (bytes, uint256, bytes32));
+    (bytes memory recordData,,,) = abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
     bytes32 digest = keccak256(abi.encode(recordData, block.chainid, address(accountRegistry)));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
     return abi.encodePacked(r, s, v);
@@ -193,7 +233,11 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     uint256 nonce,
     uint256 deadline
   ) internal view returns (SignedTerms memory) {
-    bytes32 structHash = keccak256(abi.encode(SIGNED_TERMS_TYPEHASH, nameHash, owner, fee, minDeposit, nonce, deadline));
+    SignedTerms memory unsigned = SignedTerms({
+      fee: fee, minDeposit: minDeposit, nonce: nonce, deadline: deadline, signature: ""
+    });
+    bytes32 structHash = _termsCommitment(nameHash, owner, unsigned);
+
     bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _termsDomainSeparator(), structHash));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, digest);
     return SignedTerms({
