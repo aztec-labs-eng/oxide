@@ -577,7 +577,6 @@ async function deployDepositL1(
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
     owner,
-    pool: depositPool,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
     certManager: EthAddress.fromString(verifier),
@@ -599,7 +598,13 @@ async function deployDepositL1(
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), args.priceFeed)
+    await deployDepositSubsidyManager(
+      l1Client,
+      owner,
+      EthAddress.fromString(portalAddress),
+      depositPool,
+      args.priceFeed,
+    )
   ).toString() as Address;
   await waitForL1(
     l1Client,

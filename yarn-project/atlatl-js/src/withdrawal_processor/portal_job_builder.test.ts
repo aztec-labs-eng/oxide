@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { PortalJobBuilder } from './portal_job_builder.js';
 import {
   Binding,
-  BuildProcessDataResult,
+  BuildPortalCalldataResult,
   DecodedMessage,
   DiscoveryCursor,
   ObservedTx,
@@ -56,19 +56,17 @@ describe('PortalJobBuilder', () => {
   let context: PortalContext;
   let binding: Binding;
   let decoded: DecodedMessage[];
-  let buildResult: BuildProcessDataResult;
+  let buildResult: BuildPortalCalldataResult;
   let decodeMessages: jest.Mock<(tx: ObservedTx, portal: PortalContext) => DecodedMessage[]>;
-  let buildProcessData: jest.Mock<(...args: any[]) => BuildProcessDataResult>;
+  let buildPortalCalldata: jest.Mock<(...args: any[]) => BuildPortalCalldataResult>;
   let onError: jest.Mock<(error: unknown) => void>;
   let builder: PortalJobBuilder;
 
   const message = (withdrawalIndex: number): DecodedMessage => ({
     content: Fr.random(),
-    operationSelector: '0x12345678',
     l1Recipient: EthAddress.random(),
     processorTip: 100n,
     proverTip: 10n,
-    policyData: '0x',
     withdrawalIndex,
   });
 
@@ -106,20 +104,19 @@ describe('PortalJobBuilder', () => {
       l1Portal: EthAddress.random(),
       l2Portal: await AztecAddress.random(),
       token: EthAddress.random(),
-      subsidyManager: EthAddress.random(),
     };
     binding = { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 };
     decoded = [message(0)];
-    buildResult = { status: 'success', processData: '0xabcd' };
+    buildResult = { status: 'success', portalCalldata: '0xabcd' };
     decodeMessages = jest.fn(() => decoded);
-    buildProcessData = jest.fn(() => buildResult);
+    buildPortalCalldata = jest.fn(() => buildResult);
     onError = jest.fn();
 
     const portal: PortalConfig = {
       context,
       adaptor: {
         decodeMessages: (tx, portalCtx) => decodeMessages(tx, portalCtx),
-        buildProcessData: (tx, msg, portalCtx) => buildProcessData(tx, msg, portalCtx),
+        buildPortalCalldata: (tx, msg, portalCtx) => buildPortalCalldata(tx, msg, portalCtx),
       },
     };
 
@@ -148,7 +145,6 @@ describe('PortalJobBuilder', () => {
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].status).toBe('discovered');
-    expect(jobs[0].message.operationSelector).toBe('0x12345678');
     expect(jobs[0].message.messageHash).toBeDefined();
   });
 
@@ -257,20 +253,19 @@ describe('PortalJobBuilder', () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = {
       status: 'success',
-      processData: '0xabcd',
+      portalCalldata: '0xabcd',
     };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 
     const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
     expect(job.status).toBe('proven');
-    expect(job.processData).toBe('0xabcd');
-    expect(job.message.operationSelector).toBe('0x12345678');
+    expect(job.portalCalldata).toBe('0xabcd');
     expect(job.message.membershipWitness).toBeDefined();
     expect(job.message.leafId).toBeDefined();
   });
 
-  it('tombstones a discovered job when buildProcessData returns an error', async () => {
+  it('tombstones a discovered job when buildPortalCalldata returns an error', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'error', reason: 'non-compliant' };
 
@@ -304,7 +299,7 @@ describe('PortalJobBuilder', () => {
     expect(jobs.find(j => j.tx.blockNumber === 6)?.status).toBe('discovered');
   });
 
-  it('keeps a discovered job for retry when buildProcessData returns retry', async () => {
+  it('keeps a discovered job for retry when buildPortalCalldata returns retry', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     buildResult = { status: 'retry', reason: 'transient' };
 
@@ -324,7 +319,7 @@ describe('PortalJobBuilder', () => {
     expect((await store.getJobs())[0].status).toBe('discovered');
 
     // The transient condition clears; the retry pass (the entry point the periodic loop uses) promotes it.
-    buildResult = { status: 'success', processData: '0xabcd' };
+    buildResult = { status: 'success', portalCalldata: '0xabcd' };
     await builder.processDiscovered();
     expect((await store.getJobs())[0].status).toBe('proven');
   });
@@ -354,22 +349,21 @@ describe('PortalJobBuilder', () => {
     expect((await store.getJobs())[0].status).toBe('failed');
 
     // Even if a build would now succeed, the failed job is excluded from the discovery query and never rebuilt.
-    buildResult = { status: 'success', processData: '0xabcd' };
+    buildResult = { status: 'success', portalCalldata: '0xabcd' };
     await builder.processDiscovered();
     const jobs = await store.getJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].status).toBe('failed');
   });
 
-  it('rebuilds a retrying job from scratch rather than reusing its prior processData', async () => {
-    // Seed a retrying job carrying stale processData from an earlier attempt.
+  it('rebuilds a retrying job from scratch rather than reusing prior Portal calldata', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
     const [discovered] = await store.getJobs();
     await store.updateJobs([
       {
         ...discovered,
         status: 'retrying',
-        processData: '0xstale',
+        portalCalldata: '0xstale',
         message: {
           ...discovered.message,
           leafId: 1n,
@@ -377,14 +371,13 @@ describe('PortalJobBuilder', () => {
         },
       } as any,
     ]);
-    buildResult = { status: 'success', processData: '0xfresh' };
+    buildResult = { status: 'success', portalCalldata: '0xfresh' };
 
     await builder.processProven({ toBlock: BlockNumber(100) });
 
     const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
     expect(job.status).toBe('proven');
-    // The stale processData was not reused — the adaptor rebuilt it.
-    expect(job.processData).toBe('0xfresh');
+    expect(job.portalCalldata).toBe('0xfresh');
   });
 
   it('prunes jobs past the last surviving block and keeps earlier ones', async () => {
@@ -419,7 +412,7 @@ describe('PortalJobBuilder', () => {
       portals: [
         {
           context,
-          adaptor: { decodeMessages: () => [], buildProcessData: () => buildResult },
+          adaptor: { decodeMessages: () => [], buildPortalCalldata: () => buildResult },
         },
       ],
       store,
@@ -461,7 +454,7 @@ describe('PortalJobBuilder', () => {
       portals: [
         {
           context,
-          adaptor: { decodeMessages: () => [], buildProcessData: () => buildResult },
+          adaptor: { decodeMessages: () => [], buildPortalCalldata: () => buildResult },
         },
       ],
       store,

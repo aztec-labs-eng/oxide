@@ -3,20 +3,19 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import type { L1SubmissionBatcher } from '@atlatl/atlatl-js/l1_submission_batcher.js';
 import type { RelayerL1TxUtils } from '@atlatl/atlatl-js/relayer_l1_tx_utils.js';
 import {
-  BatchingPolicy,
-  JobBatchSubmitterOptions,
+  JobSubmitterOptions,
   PortalAdaptor,
   PortalConfig,
   PortalContext,
   TxSourceOptions,
   WithdrawalJobStore,
+  WithdrawalPolicy,
   WithdrawalProcessor,
   type WithdrawalProcessorCreateOptions,
   omitUndefined,
@@ -28,21 +27,16 @@ import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
-  poolAddress: EthAddress;
   portalAddress: EthAddress;
-  subsidyManagerAddress: EthAddress;
-  // OperationExecutor batches are submitted through, so the realized reward is checked against minPayout on-chain.
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
-  batchingPolicy?: Partial<BatchingPolicy>;
-  // Batch withdrawals even when the reward does not cover gas.
+  withdrawalPolicy?: Partial<WithdrawalPolicy>;
   allowUnprofitable: boolean;
   txSourceOptions?: TxSourceOptions;
-  jobBatchSubmitterOptions?: JobBatchSubmitterOptions;
-  // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
+  jobSubmitterOptions?: JobSubmitterOptions;
   sanctionsScreening?: PredicateScreenerConfig;
   // Times a job may be re-queued after a failed build or submission before it is dropped.
   maxRetries?: number;
@@ -51,8 +45,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
   createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
   onError?: (error: unknown) => void | Promise<void>;
-  // Observability hook, invoked once per attempted batch after reconciliation.
-  onBatchReconciled?: WithdrawalProcessorCreateOptions['onBatchReconciled'];
+  onJobReconciled?: WithdrawalProcessorCreateOptions['onJobReconciled'];
 }
 
 export class OxideTippedWithdrawalProcessor {
@@ -64,14 +57,12 @@ export class OxideTippedWithdrawalProcessor {
   static async create(config: OxideTippedWithdrawalProcessorConfig): Promise<OxideTippedWithdrawalProcessor> {
     const client = config.l1TxUtils.client;
     const portalContract = new OxidePortalContract(client, config.portalAddress);
-    const pool = new PoolContract(client, config.poolAddress);
-    const rollup = new RollupContract(client, await pool.rollup());
+    const rollup = new RollupContract(client, await portalContract.getRollup());
     const [l2Portal, token] = await Promise.all([portalContract.getL2Portal(), portalContract.getUnderlying()]);
     const context: PortalContext = {
       l1Portal: config.portalAddress,
       l2Portal,
       token,
-      subsidyManager: config.subsidyManagerAddress,
     };
 
     const withdrawalAdaptor = await WithdrawalAdaptor.create(config.node, portalContract, rollup, config.teeSigner);
@@ -84,12 +75,11 @@ export class OxideTippedWithdrawalProcessor {
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      policy: omitUndefined(config.batchingPolicy ?? {}),
+      policy: omitUndefined(config.withdrawalPolicy ?? {}),
     };
 
     const processor = await WithdrawalProcessor.create({
       node: config.node,
-      poolAddress: config.poolAddress,
       operationExecutor: config.operationExecutor,
       portals: [portalConfig],
       l1TxUtils: config.l1TxUtils,
@@ -97,12 +87,12 @@ export class OxideTippedWithdrawalProcessor {
       priceOracle: config.priceOracle,
       allowUnprofitable: config.allowUnprofitable,
       txSourceOptions: config.txSourceOptions,
-      jobBatchSubmitterOptions: config.jobBatchSubmitterOptions,
+      jobSubmitterOptions: config.jobSubmitterOptions,
       maxRetries: config.maxRetries,
       deferralBackoffMs: config.deferralBackoffMs,
       store: await config.createStore?.(context),
       onError: config.onError,
-      onBatchReconciled: config.onBatchReconciled,
+      onJobReconciled: config.onJobReconciled,
     });
     return new OxideTippedWithdrawalProcessor(processor, withdrawalAdaptor);
   }

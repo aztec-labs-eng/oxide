@@ -17,7 +17,6 @@ import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsid
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -48,7 +47,7 @@ abstract contract OxidePortalBase is Test {
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
   IDepositSubsidyManager internal depositSubsidyManager;
-  /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
+  /// @dev Unconfigured, so every quote is zero; Portal tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
@@ -184,7 +183,6 @@ abstract contract OxidePortalBase is Test {
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
     portal = new OxidePortal(
       OWNER,
-      address(pool),
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,
@@ -201,7 +199,7 @@ abstract contract OxidePortalBase is Test {
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), address(pool), feed);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
 
     vm.prank(OWNER);
@@ -599,120 +597,5 @@ abstract contract OxidePortalBase is Test {
       // A real sibling is a hash, so keep every byte non-zero — calldata gas depends on it.
       path[i] = keccak256(abi.encode("sibling", i));
     }
-  }
-
-  /// @dev Build a `Pool.ProcessWithdrawalRequest` for the default test portal: a `withdraw` `processData` blob
-  ///      the Pool forwards to `OxidePortal.processWithdrawal`, plus the matching `RewardContext` so the Pool's
-  ///      context-match check passes.
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
-    return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _dummyPath());
-  }
-
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed,
-    bytes32[] memory _path
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
-    return _buildWithdrawal(_recipient, _amount, _processorTip, _proverTip, _withdrawalId, _seed, _path, teePk);
-  }
-
-  /// @dev `_teePk` signs the finalisation digest. Passing a key the Portal does not know builds a withdrawal
-  ///      that reverts late, after the Portal did nearly all of its work.
-  function _buildWithdrawal(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    uint256 _proverTip,
-    bytes32 _withdrawalId,
-    uint256 _seed,
-    bytes32[] memory _path,
-    uint256 _teePk
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.recipient = _recipient;
-    p.amount = _amount;
-    p.processorTip = _processorTip;
-    p.proverTip = _proverTip;
-    p.withdrawalId = _withdrawalId;
-    p.randomness = _seed;
-
-    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
-      content: _content(p),
-      epochNumber: p.epochNumber,
-      numCheckpointsInEpoch: 1,
-      leafIndex: p.leafIndex,
-      path: _path,
-      checkpointNumber: p.checkpointNumber,
-      withdrawalId: p.withdrawalId,
-      teeSignature: _signTee(_teePk, _finalDigest(p))
-    });
-
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.withdraw.selector,
-        epochNumber: p.epochNumber,
-        messageLeafIndex: p.leafIndex,
-        pathLength: _path.length,
-        tip: p.processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalWithdrawPolicyData({
-            recipient: p.recipient, recipientAmount: p.amount - p.processorTip - p.proverTip
-          })
-        )
-      })
-    });
-  }
-
-  /// @dev Build a `Pool.ProcessWithdrawalRequest` for a frozen-notes refund, the refund twin of
-  ///      `_buildWithdrawal`. Call only on a frozen portal: the TEE digest signs the freeze archive and the
-  ///      context reports the freeze epoch.
-  function _buildRefundFrozenNotes(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    bytes32[] memory _nullifiers,
-    bytes memory _proof
-  ) internal view returns (Pool.ProcessWithdrawalRequest memory request) {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    p.recipient = _recipient;
-    p.amount = _amount;
-    p.processorTip = _processorTip;
-
-    IOxidePortal.RefundFrozenNotesArgs memory args = IOxidePortal.RefundFrozenNotesArgs({
-      recipient: _recipient,
-      amount: _amount,
-      processorTip: _processorTip,
-      nullifiers: _nullifiers,
-      proof: _proof,
-      teeSignature: _signTee(teePk, _frozenNotesRefundFinalDigest(p, _nullifiers))
-    });
-
-    request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(IOxidePortal.refundFrozenNotes.selector, abi.encode(args)),
-      subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: IOxidePortal.refundFrozenNotes.selector,
-        epochNumber: portal.$freezeEpochNumber(),
-        messageLeafIndex: 0,
-        pathLength: 0,
-        tip: _processorTip,
-        policyData: abi.encode(
-          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: _recipient, recipientAmount: _amount - _processorTip, frozenNoteCount: _nullifiers.length
-          })
-        )
-      })
-    });
   }
 }

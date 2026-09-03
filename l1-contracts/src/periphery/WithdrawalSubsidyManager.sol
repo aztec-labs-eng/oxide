@@ -9,7 +9,7 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Subsidy manager exists to soften the gas cost of withdrawal processing and is incentivizing early epoch
@@ -34,7 +34,6 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   }
 
   address public immutable PORTAL;
-  address public immutable POOL;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
@@ -64,9 +63,8 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidyManager__FeedWithoutCode());
-    ITippedPortal portal = ITippedPortal(_portal);
+    IOxidePortal portal = IOxidePortal(_portal);
     PORTAL = _portal;
-    POOL = portal.POOL();
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
@@ -97,7 +95,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
     uint256 startPriceWei;
     uint256 maxSubsidyPerOperation;
     uint256 perOpBaseGas;
-    if (ITippedPortal(PORTAL).$frozen()) {
+    if (IOxidePortal(PORTAL).$frozen()) {
       // Here can be plain withdrawals that got into the Outbox before the rollup got frozen and they will be priced
       // as refunds - this is a farm vector but we don't care as there shouldn't be many of these withdrawals and
       // threading that info here individually would clutter it all.
@@ -131,7 +129,7 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.WithdrawalSubsidyManager__UnauthorizedPool());
+    require(msg.sender == PORTAL, Errors.WithdrawalSubsidyManager__UnauthorizedPortal());
     require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }

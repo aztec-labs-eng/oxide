@@ -3,7 +3,8 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessWithdrawalRequest, buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { jest } from '@jest/globals';
 
@@ -63,10 +64,10 @@ describe('Refund withdrawal', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
+    'pays L1 recipient the amount minus tips and pays the processor tip to the caller',
     async () => {
-      logger.info('Finalising on L1 through Pool.processWithdrawals against the freeze archive');
-      const request = await buildProcessWithdrawalRequest(
+      logger.info('Finalising on L1 through OxidePortal.withdraw against the freeze archive');
+      await l1Ops.withdrawPublished(
         {
           portal: portal.portal,
           chain: rollupSetup.context.aztecNode,
@@ -74,11 +75,8 @@ describe('Refund withdrawal', () => {
           l2Token: portal.contract.address,
         },
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
+        { waitForReceipt: true },
       );
-
-      await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
-        waitForReceipt: true,
-      });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
       expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
@@ -88,7 +86,7 @@ describe('Refund withdrawal', () => {
   );
 
   it(
-    'releases the escrowed prover tip through Pool',
+    'releases the escrowed prover tip through Portal',
     async () => {
       logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
@@ -104,13 +102,10 @@ describe('Refund withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
-      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
-      await proverPool.processProverClaims(
-        portal.portal.address,
-        portal.withdrawalSubsidyManagerAddress,
-        [proverClaim],
-        { waitForReceipt: true },
-      );
+      const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
+      await proverPortal.claimProverTips(portal.withdrawalSubsidyManagerAddress, [proverClaim], {
+        waitForReceipt: true,
+      });
 
       expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
       expect(await portal.getPortalBalance()).toBe(0n);

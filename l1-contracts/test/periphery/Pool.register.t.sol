@@ -31,7 +31,7 @@ contract PoolRegisterTest is OxidePortalBase {
   function test_GivenOwnerCallsRegister_WhenPortalMatches_ThenRegistersAndEmits() external {
     // Build a Portal pinned to `unregisteredPool`. Reuses the wiring from the base; only the Pool
     // address differs from the default portal.
-    OxidePortal targetPortal = _buildPortal(address(unregisteredPool), address(new TestERC20("Test2", "T2", OWNER)));
+    OxidePortal targetPortal = _buildPortal(address(new TestERC20("Test2", "T2", OWNER)));
 
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(targetPortal)));
@@ -48,20 +48,12 @@ contract PoolRegisterTest is OxidePortalBase {
     unregisteredPool.registerPortal(ITippedPortal(address(portal)));
   }
 
-  function test_GivenPortalPointsAtOtherPool_WhenRegisterPortalIsCalled_ThenWrongRewardPoolReverts() external {
-    // `portal` (built in base) is pinned to `pool`, not `unregisteredPool`. Registration must
-    // reject it.
-    vm.expectRevert(Errors.Pool__WrongRewardPool.selector);
-    vm.prank(OWNER);
-    unregisteredPool.registerPortal(ITippedPortal(address(portal)));
-  }
-
   function test_GivenTokenAlreadyClaimed_WhenRegisterPortalIsCalled_ThenAlreadyRegisteredReverts() external {
-    // Two Portals over the *same* underlying token, both pointing at `unregisteredPool`. Register
-    // the first; the second must be rejected with `PortalAlreadyRegisteredForToken`.
+    // Two Portals over the *same* underlying token. Register the first; the second must be
+    // rejected with `PortalAlreadyRegisteredForToken`.
     TestERC20 sharedToken = new TestERC20("Shared", "SH", OWNER);
-    OxidePortal first = _buildPortal(address(unregisteredPool), address(sharedToken));
-    OxidePortal second = _buildPortal(address(unregisteredPool), address(sharedToken));
+    OxidePortal first = _buildPortal(address(sharedToken));
+    OxidePortal second = _buildPortal(address(sharedToken));
 
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(first)));
@@ -71,10 +63,9 @@ contract PoolRegisterTest is OxidePortalBase {
     unregisteredPool.registerPortal(ITippedPortal(address(second)));
   }
 
-  function _buildPortal(address _pool, address _underlying) internal returns (OxidePortal) {
+  function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
       OWNER,
-      _pool,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
       certManager,
       nitroValidator,

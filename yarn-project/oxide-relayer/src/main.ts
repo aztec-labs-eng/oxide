@@ -249,10 +249,13 @@ async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: E
 
 /**
  * Fill in subsidy-manager addresses the CLI/`OXIDE_RELAYER_*` env didn't set from the deployment env manifest's
- * published defaults. Only resolves (and requires) the withdrawal manager when the withdrawals or epoch-proofs
- * mode is active and submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
+ * published defaults. Only resolves (and requires) the withdrawal manager when epoch-proofs mode is active and
+ * submission isn't disabled, matching `depositSubmission`'s existing deposits-mode gating.
  */
-function withResolvedSubsidyManagers(config: RunConfig, publicConfig: DeploymentEnvManifestPublicConfig): RunConfig {
+export function withResolvedSubsidyManagers(
+  config: RunConfig,
+  publicConfig: DeploymentEnvManifestPublicConfig,
+): RunConfig {
   const depositSubmission = config.depositSubmission && {
     ...config.depositSubmission,
     depositSubsidyManager: resolveSubsidyManager({
@@ -262,8 +265,7 @@ function withResolvedSubsidyManagers(config: RunConfig, publicConfig: Deployment
       envVar: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
     }),
   };
-  const needsWithdrawalSubsidyManager =
-    (config.modes.includes('withdrawals') || config.modes.includes('epoch-proofs')) && !config.disableSubmission;
+  const needsWithdrawalSubsidyManager = config.modes.includes('epoch-proofs') && !config.disableSubmission;
   const withdrawalSubsidyManager = needsWithdrawalSubsidyManager
     ? resolveSubsidyManager({
         cliValue: config.withdrawalSubsidyManager,
