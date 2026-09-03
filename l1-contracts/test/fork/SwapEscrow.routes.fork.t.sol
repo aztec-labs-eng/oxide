@@ -17,7 +17,6 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   // Canonical addresses as pinned in `FPCFunderDAI.sol` (DAI/USDC/USDT come from `Pool.sol`).
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-  /// @dev The Curve 3pool `Pool.sol` pins.
   ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
   uint256 internal constant AMOUNT = 2500e18;

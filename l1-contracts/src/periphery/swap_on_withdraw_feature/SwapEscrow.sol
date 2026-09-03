@@ -17,9 +17,8 @@ import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 ///         Routes: DAI -> USDC and DAI -> USDT are single Curve 3pool hops; ETH is 3pool DAI -> USDC, then Uniswap
 ///         v3 USDC/WETH 0.05% through the UniversalRouter, unwrapped. No leg has a minimum output: at these pools'
 ///         depth a sandwich of a cap-size (`TX_AMOUNT_CAP`, 2583 DAI) swap breaks even only above $10.4k of input
-///         (Sep 2026). This is a point-in-time measurement, not a live check: `test/periphery/SwapRouteDepth.t.sol`
-///         only pins `TX_AMOUNT_CAP` to the value the margin was measured against, so raising the cap fails that
-///         test until someone re-measures the margin against live pool depth.
+///         (Sep 2026). `test/periphery/SwapRouteDepth.t.sol` guarantees that we are notified of this when the deposit
+///         caps change.
 ///
 ///         The ETH route sends ETH to `recipient` with a plain call; a recipient that rejects ETH makes `execute`
 ///         revert and leaves the funds at the escrow.

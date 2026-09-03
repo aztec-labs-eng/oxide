@@ -120,9 +120,9 @@ contract FPCFunderDAI is IFPCFunder {
 
   /// @dev Swaps `_amountIn` DAI along the pinned route into `FEE_ASSET`. No minimum outputs: a sandwich pays only
   ///      above ~$10k of input on the 3pool and USDC/WETH legs (see `SwapEscrow`) and ~$3k on the v4 ETH/AZTEC leg,
-  ///      and the bounty ramp gets this called long before the balance nears either. This is a point-in-time
-  ///      measurement, not a live check: `test/periphery/SwapRouteDepth.t.sol` only pins `TX_AMOUNT_CAP` to the
-  ///      value the 3pool and USDC/WETH margins were measured against.
+  ///      and the bounty ramp gets this called long before the balance nears either.
+  ///      This code is likely to be temporary and the funds swapped are low hence the risk is low and we don't care
+  ///      about a more sophisticated approach of securing this.
   function _swapToFeeAsset(uint256 _amountIn) private {
     DAI.forceApprove(address(THREE_POOL), _amountIn);
     THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDC_IDX, _amountIn, 0);

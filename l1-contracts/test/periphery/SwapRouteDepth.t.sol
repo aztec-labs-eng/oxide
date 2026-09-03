@@ -10,6 +10,12 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///         at any extraction level (3pool DAI/USDC/USDT margins 4x-11x cap; the v3 USDC/WETH 0.05% leg 14x cap at
 ///         a $300M front-run). Raising the cap changes that margin, so this test fails until someone re-measures
 ///         the margin against live pool depth and updates this constant to match.
+///
+/// Relevant PRs: 1) PR that implemented this with measurements in the description
+///                  https://github.com/aztec-labs-eng/oxide/pull/677
+///               2) Alternative implementing protection via Chainlink oracle. Consider merging if this becomes an
+///                  issue again.
+///                  https://github.com/aztec-labs-eng/oxide/pull/661
 contract SwapRouteDepthTest is Test {
   function test_TxAmountCapMatchesMeasuredMargin() external pure {
     assertEq(
