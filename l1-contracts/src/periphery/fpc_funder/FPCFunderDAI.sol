@@ -70,6 +70,7 @@ contract FPCFunderDAI is IFPCFunder {
     $lastFundedAt = block.timestamp;
 
     FEE_ASSET.forceApprove(address(FEE_JUICE_PORTAL), type(uint256).max);
+    DAI.forceApprove(address(THREE_POOL), type(uint256).max);
   }
 
   /**
@@ -124,7 +125,6 @@ contract FPCFunderDAI is IFPCFunder {
   ///      This code is likely to be temporary and the funds swapped are low hence the risk is low and we don't care
   ///      about a more sophisticated approach of securing this.
   function _swapToFeeAsset(uint256 _amountIn) private {
-    DAI.forceApprove(address(THREE_POOL), _amountIn);
     THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDC_IDX, _amountIn, 0);
     uint256 usdcAmount = USDC.balanceOf(address(this));
     // The v3 leg spends from the router's balance (the lib sets payerIsUser to false), so a plain transfer funds it.
