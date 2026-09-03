@@ -8,26 +8,19 @@ import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/I
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
 import {UniversalRouterLib} from "@periphery/fpc_funder/UniversalRouterLib.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
-/// @notice Escrow for the swap-on-withdraw feature: a user withdraws DAI from Oxide to this contract's
-///         counterfactual address and gets USDC, USDT, or ETH on L1 instead. Each escrow is an ERC-1167 clone of a
-///         single implementation with `Args` embedded in the clone's bytecode as immutable args (deployed by
-///         `SwapEscrowFactory`), so the CREATE2 address commits to `(route, recipient, relayerTip, nonce)` and funds at
-///         that address can only move per the user's intent.
+/// @notice Escrow for swap-on-withdraw: a user withdraws DAI to this contract's counterfactual address and gets
+///         USDC, USDT, or ETH on L1. Each escrow is an ERC-1167 clone with `Args` as immutable args, deployed by
+///         `SwapEscrowFactory`, so the CREATE2 address commits to `(route, recipient, relayerTip, nonce)`.
 ///
-///         Routes are hardcoded Uniswap v3 exact-in paths through the UniversalRouter, mirroring
-///         `FPCFunderDAI._swapToFeeAsset` (fund the router with a direct transfer, `payerIsUser = false`). Pool
-///         choices per researched mainnet TVL (Aug 2026): DAI/USDC 0.01% ~ $1.45M, USDC/USDT 0.01% ~ $35.5M,
-///         USDC/WETH 0.05% ~ $97M. There is no direct DAI -> WETH hop because the DAI/WETH 0.05% pool is dead
-///         (~$0.9M TVL); the ETH route goes through USDC instead.
+///         Routes: DAI -> USDC and DAI -> USDT are single Curve 3pool hops; ETH is 3pool DAI -> USDC, then Uniswap
+///         v3 USDC/WETH 0.05% through the UniversalRouter, unwrapped. No leg has a minimum output: at these pools'
+///         depth a sandwich of a cap-size (`TX_AMOUNT_CAP`, 2583 DAI) swap breaks even only above $10.4k of input
+///         (Sep 2026); `test/fork/SwapRouteDepth.live.t.sol` re-measures that margin.
 ///
-///         Every swap runs with `amountOutMinimum = 0` and no oracle guard: withdrawal amounts are capped at
-///         `TX_AMOUNT_CAP` (2583e18, `noir-projects/oxide_lib/src/constants.nr`), which is not sandwich-worthy in
-///         the pinned pools.
-///
-///         The ETH route sends ETH to `recipient` with a plain call, so the recipient must be able to receive ETH.
-///         A rejecting contract recipient makes `execute` revert until the withdrawal is self-executed — funds then
-///         stay at the escrow; there is no better route for them.
+///         The ETH route sends ETH to `recipient` with a plain call; a recipient that rejects ETH makes `execute`
+///         revert and leaves the funds at the escrow.
 contract SwapEscrow {
   using SafeERC20 for IERC20;
 
@@ -47,9 +40,12 @@ contract SwapEscrow {
   uint8 public constant ROUTE_USDT = 1;
   uint8 public constant ROUTE_ETH = 2;
 
-  uint24 internal constant DAI_USDC_POOL_FEE = 100;
-  uint24 internal constant USDC_USDT_POOL_FEE = 100;
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
+
+  // Coin indices of the Curve 3pool, as `Pool.sol` pins them.
+  int128 internal constant POOL3_DAI_IDX = 0;
+  int128 internal constant POOL3_USDC_IDX = 1;
+  int128 internal constant POOL3_USDT_IDX = 2;
 
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
@@ -62,14 +58,23 @@ contract SwapEscrow {
   address public immutable USDT;
   address public immutable WETH;
   IUniversalRouter public immutable UNISWAP_UNIVERSAL_ROUTER;
+  ICurve3Pool public immutable THREE_POOL;
 
-  constructor(IERC20 _dai, address _usdc, address _usdt, address _weth, IUniversalRouter _router) {
+  constructor(
+    IERC20 _dai,
+    address _usdc,
+    address _usdt,
+    address _weth,
+    IUniversalRouter _router,
+    ICurve3Pool _threePool
+  ) {
     FACTORY = msg.sender;
     DAI = _dai;
     USDC = _usdc;
     USDT = _usdt;
     WETH = _weth;
     UNISWAP_UNIVERSAL_ROUTER = _router;
+    THREE_POOL = _threePool;
   }
 
   function route() external view returns (uint8) {
@@ -104,36 +109,32 @@ contract SwapEscrow {
   }
 
   function _swap(uint8 _route, address _recipient, uint256 _amountIn) private {
-    DAI.safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), _amountIn);
-
-    bytes memory commands;
-    bytes[] memory inputs;
     if (_route == ROUTE_USDC) {
-      commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN));
-      inputs = new bytes[](1);
-      inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-        _recipient, _amountIn, abi.encodePacked(address(DAI), DAI_USDC_POOL_FEE, USDC)
-      );
+      IERC20(USDC).safeTransfer(_recipient, _exchangeDai(POOL3_USDC_IDX, USDC, _amountIn));
     } else if (_route == ROUTE_USDT) {
-      commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN));
-      inputs = new bytes[](1);
-      inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-        _recipient, _amountIn, abi.encodePacked(address(DAI), DAI_USDC_POOL_FEE, USDC, USDC_USDT_POOL_FEE, USDT)
-      );
+      IERC20(USDT).safeTransfer(_recipient, _exchangeDai(POOL3_USDT_IDX, USDT, _amountIn));
     } else if (_route == ROUTE_ETH) {
-      commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH));
-      inputs = new bytes[](2);
+      uint256 usdcAmount = _exchangeDai(POOL3_USDC_IDX, USDC, _amountIn);
+      // The v3 leg spends from the router's balance (`payerIsUser = false`), so a plain transfer funds it.
+      IERC20(USDC).safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), usdcAmount);
+      bytes memory commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH));
+      bytes[] memory inputs = new bytes[](2);
       inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-        ActionConstants.ADDRESS_THIS,
-        _amountIn,
-        abi.encodePacked(address(DAI), DAI_USDC_POOL_FEE, USDC, USDC_WETH_POOL_FEE, WETH)
+        ActionConstants.ADDRESS_THIS, usdcAmount, abi.encodePacked(USDC, USDC_WETH_POOL_FEE, WETH)
       );
       inputs[1] = UniversalRouterLib.unwrapWethInput(_recipient);
+      UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);
     } else {
       revert SwapEscrow__UnknownRoute(_route);
     }
+  }
 
-    UNISWAP_UNIVERSAL_ROUTER.execute(commands, inputs, block.timestamp);
+  /// @dev Swap `_amountIn` DAI into 3pool coin `_idxOut`; returns the whole `_tokenOut` balance (the 3pool returns
+  ///      nothing, and stray `_tokenOut` here belongs to the recipient too).
+  function _exchangeDai(int128 _idxOut, address _tokenOut, uint256 _amountIn) private returns (uint256) {
+    DAI.forceApprove(address(THREE_POOL), _amountIn);
+    THREE_POOL.exchange(POOL3_DAI_IDX, _idxOut, _amountIn, 0);
+    return IERC20(_tokenOut).balanceOf(address(this));
   }
 
   /// @dev Decode the clone's immutable args from its own bytecode. The bare implementation has none (and never

@@ -12,6 +12,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 
 interface IMintable {
   function mint(address _to, uint256 _amount) external;
@@ -168,14 +169,17 @@ contract FPCFunderDAITest is FPCFunderBase {
   // Mirrors of FPCFunderDAI's pinned route constants; mocks are `vm.etch`ed at these addresses.
   address internal constant DAI = 0x6B175474E89094C44Da98b954EedeAC495271d0F;
   address internal constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
+  address internal constant USDT = 0xdAC17F958D2ee523a2206206994597C13D831ec7;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
+  address internal constant THREE_POOL = 0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7;
 
   // The pinned ETH/AZTEC pool key.
   uint24 internal constant AZTEC_ETH_POOL_FEE = 500;
   int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
   address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
 
+  MockCurve3Pool internal threePool;
   MockUniversalRouter internal universalRouter;
   FPCFunderDAI internal funder;
 
@@ -183,7 +187,14 @@ contract FPCFunderDAITest is FPCFunderBase {
     super.setUp();
 
     vm.etch(DAI, address(new MintableToken()).code);
-    vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(DAI, FEE_ASSET)).code);
+    vm.etch(USDC, address(new MintableToken()).code);
+    // The 3pool mock pays USDC 1:1 for DAI, so the amounts stay readable down the route.
+    vm.etch(THREE_POOL, address(new MockCurve3Pool()).code);
+    threePool = MockCurve3Pool(THREE_POOL);
+    threePool.setCoins(DAI, USDC, USDT);
+    threePool.setRate(USDC, 1e18);
+    MintableToken(USDC).mint(THREE_POOL, 1_000_000e18);
+    vm.etch(UNIVERSAL_ROUTER, address(new MockUniversalRouter(USDC, FEE_ASSET)).code);
     universalRouter = MockUniversalRouter(UNIVERSAL_ROUTER);
 
     funder = new FPCFunderDAI(IRegistry(address(registry)), ROLLUP_VERSION, BENEFICIARY);
@@ -206,8 +217,15 @@ contract FPCFunderDAITest is FPCFunderBase {
     assertEq(feeJuicePortal.lastSecretHash(), OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
     assertEq(MintableToken(DAI).balanceOf(address(funder)), 0);
     assertEq(MintableToken(DAI).balanceOf(address(this)), bounty);
-    // The DAI is pre-transferred to the router; the whole v3 -> unwrap -> v4 chain is one execute call.
-    assertEq(MintableToken(DAI).balanceOf(address(universalRouter)), swapped);
+    // The DAI goes to the 3pool for USDC, which is pre-transferred to the router; the v3 -> unwrap -> v4 chain is
+    // one execute call.
+    assertEq(threePool.callCount(), 1);
+    assertEq(threePool.lastI(), 0); // DAI
+    assertEq(threePool.lastJ(), 1); // USDC
+    assertEq(threePool.lastDx(), swapped);
+    assertEq(threePool.lastMinDy(), 0);
+    assertEq(MintableToken(DAI).balanceOf(THREE_POOL), swapped);
+    assertEq(MintableToken(USDC).balanceOf(address(universalRouter)), swapped);
     assertEq(universalRouter.lastValue(), 0);
     assertEq(universalRouter.lastCommands(), abi.encodePacked(uint8(0x00), uint8(0x0c), uint8(0x10)));
 
@@ -216,7 +234,7 @@ contract FPCFunderDAITest is FPCFunderBase {
     assertEq(v3Recipient, address(2)); // maps to the router, so the WETH feeds the unwrap
     assertEq(amountIn, swapped);
     assertEq(minOut, 0);
-    assertEq(path, abi.encodePacked(DAI, uint24(100), USDC, uint24(500), WETH));
+    assertEq(path, abi.encodePacked(USDC, uint24(500), WETH));
     assertFalse(payerIsUser);
 
     (address unwrapRecipient, uint256 unwrapMin) = abi.decode(universalRouter.inputAt(1), (address, uint256));

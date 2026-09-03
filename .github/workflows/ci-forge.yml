@@ -84,6 +84,10 @@ jobs:
 
       - name: forge test
         working-directory: l1-contracts
+        env:
+          # `test/fork/*.live.t.sol` forks mainnet at the latest block through Infura and reverts
+          # when the key is unset, so a missing secret fails this step instead of skipping the suite.
+          INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
         # Plain `forge test` — no coverage instrumentation, gas guards in
         # OxidePortal.registerTee.t.sol still enforce their bounds.
         run: forge test -vvv
@@ -100,7 +104,8 @@ jobs:
         # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
         # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
         # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads.
-        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
+        # The live mainnet suites ran in the step above; they need an RPC key and measure nothing core.
+        run: forge coverage --no-match-test "Bench" --no-match-path 'test/fork/*.live.t.sol' --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts

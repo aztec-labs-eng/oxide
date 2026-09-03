@@ -5,18 +5,20 @@ import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 
 import {DAI, USDC, USDT} from "@periphery/Pool.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 
-/// @notice The three `SwapEscrow` routes through the real UniversalRouter and v3 pools at the pinned block: a
-///         withdrawal-sized DAI balance lands at the predicted escrow, a relayer-shaped `deploy` runs the swap, and
-///         the output reaches the recipient at near-spot execution with the tip paid in DAI.
+/// @notice The three `SwapEscrow` routes through the real 3pool, UniversalRouter and USDC/WETH pool at the pinned
+///         block: fund the predicted escrow, `deploy` as a relayer, near-spot output to the recipient, tip in DAI.
 contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   // Canonical addresses as pinned in `FPCFunderDAI.sol` (DAI/USDC/USDT come from `Pool.sol`).
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+  /// @dev The Curve 3pool `Pool.sol` pins.
+  ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 5e18;
@@ -35,14 +37,14 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
     _selectMainnetFork();
     // No `super.setUp()`: the escrow swaps against the real Uniswap deployment, not the base's mock stack.
     factory = new SwapEscrowFactory(
-      OzIERC20(address(DAI)), address(USDC), address(USDT), WETH, IUniversalRouter(UNIVERSAL_ROUTER)
+      OzIERC20(address(DAI)), address(USDC), address(USDT), WETH, IUniversalRouter(UNIVERSAL_ROUTER), THREE_POOL
     );
   }
 
   function test_GivenUsdcRoute_WhenDeployed_ThenNearParityUsdcToRecipient() external {
     address escrow = _fundAndDeploy(0);
 
-    // Single 0.01% hop: within 0.5% of parity (USDC is 6 decimals).
+    // Single 3pool hop (0.015%): within 0.5% of parity (USDC is 6 decimals).
     uint256 usdcOut = USDC.balanceOf(recipient);
     assertGt(usdcOut, 2482e6);
     assertLt(usdcOut, 2508e6);
@@ -52,7 +54,7 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   function test_GivenUsdtRoute_WhenDeployed_ThenNearParityUsdtToRecipient() external {
     address escrow = _fundAndDeploy(1);
 
-    // Two 0.01% hops: within 1% of parity (USDT is 6 decimals).
+    // Single 3pool hop (0.015%): within 1% of parity (USDT is 6 decimals).
     uint256 usdtOut = USDT.balanceOf(recipient);
     assertGt(usdtOut, 2470e6);
     assertLt(usdtOut, 2520e6);
@@ -80,6 +82,8 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   function _assertTipPaidAndNothingSticks(address _escrow) internal view {
     assertEq(DAI.balanceOf(relayer), TIP);
     assertEq(DAI.balanceOf(_escrow), 0);
+    assertEq(USDC.balanceOf(_escrow), 0);
+    assertEq(USDT.balanceOf(_escrow), 0);
     assertEq(DAI.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(OzIERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);

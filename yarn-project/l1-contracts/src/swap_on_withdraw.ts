@@ -21,6 +21,7 @@ import { deployContract } from './deploy/deploy_contract.js';
 // Re-exported here (not from index.ts) so purging the feature stays a single-line index revert.
 export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
 export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
+export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './artifacts.js';
 
 /** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {
@@ -80,7 +81,7 @@ export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
 export async function deploySwapEscrowFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  tokens: { dai: Address; usdc: Address; usdt: Address; weth: Address; router: Address },
+  tokens: { dai: Address; usdc: Address; usdt: Address; weth: Address; router: Address; threePool: Address },
 ): Promise<Address> {
   return await deployContract(walletClient, publicClient, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, [
     tokens.dai,
@@ -88,5 +89,6 @@ export async function deploySwapEscrowFactory(
     tokens.usdt,
     tokens.weth,
     tokens.router,
+    tokens.threePool,
   ]);
 }

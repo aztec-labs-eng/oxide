@@ -213,15 +213,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /**
    * @notice Swap this contract's `_amountIn` of USDC/USDT into DAI through the pinned Curve 3pool.
    *
-   * @dev    The swap carries no min-out: sandwiching is not much of a concern here as we have low deposit caps and
-   *         when the deposit caps are to be removed it is expected that the swap here will be dropped as we will
-   *         support more than 1 underlying asset.
-   *         The 3pool returns nothing so the output is read as a balance delta. Reading the whole balance instead
-   *         would let anyone brick the route by donating DAI: the donation would ride along into every swap and push
-   *         the deposit over the cap.
+   * @dev    No min-out: at the 3pool's depth a sandwich of a cap-size (`TX_AMOUNT_CAP`, 2583 DAI) deposit breaks even
+   *         only above ~$10k of input (Sep 2026). This code is temporary; `test/fork/SwapRouteDepth.live.t.sol`
+   *         re-measures that margin and fails if the cap changes, so the margin gets re-evaluated with it.
    */
   function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
     int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
+    // We measure balance before and after as opposed to just after such that an attacker cannot brick the contract by
+    // sending here funds that would push it over the deposit cap.
     uint256 daiBefore = DAI.balanceOf(address(this));
     THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
     return DAI.balanceOf(address(this)) - daiBefore;

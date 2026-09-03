@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
+import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 
 /**
@@ -27,10 +28,11 @@ contract DeploySwapOnWithdraw is Script {
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =
     IUniversalRouter(0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af);
+  ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
   function run() external returns (SwapEscrowFactory factory) {
     vm.startBroadcast();
-    factory = new SwapEscrowFactory(DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER);
+    factory = new SwapEscrowFactory(DAI, USDC, USDT, WETH, UNISWAP_UNIVERSAL_ROUTER, THREE_POOL);
     vm.stopBroadcast();
 
     console.log("SwapEscrowFactory        ", address(factory));

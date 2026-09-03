@@ -109,7 +109,7 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     address escrow = _fundAndDeploy(_args(2), AMOUNT);
 
     assertEq(dai.balanceOf(relayer), TIP);
-    assertEq(alice.balance, ((AMOUNT - TIP) * WETH_RATE) / 1e18);
+    assertEq(alice.balance, _ethOut(AMOUNT - TIP));
     assertEq(dai.balanceOf(escrow), 0);
   }
 

@@ -12,13 +12,14 @@ import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/I
 import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstants.sol";
 import {UniversalRouterLib} from "./UniversalRouterLib.sol";
 import {IFPCFunder} from "../interfaces/IFPCFunder.sol";
+import {ICurve3Pool} from "../interfaces/ICurve3Pool.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Receives the Portal's FPC funding cuts, converts them into fee juice and deposits the fee juice into the
 ///         FPC that all the users share.
-///         Mainnet route, DAI to AZTEC via: DAI -> USDC -> WETH as one multihop swap on Uniswap v3, eth unwrap,
-///         and native ETH -> AZTEC
+///         Mainnet route, DAI to AZTEC via: DAI -> USDC on the Curve 3pool, USDC -> WETH on Uniswap v3, eth unwrap,
+///         and native ETH -> AZTEC on v4.
 contract FPCFunderDAI is IFPCFunder {
   using SafeERC20 for IERC20;
 
@@ -38,13 +39,15 @@ contract FPCFunderDAI is IFPCFunder {
   IERC20 internal constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
 
-  // DAI/USDC pool
-  uint24 internal constant DAI_USDC_POOL_FEE = 100;
+  // DAI/USDC hop: the Curve 3pool `Pool.sol` pins, coin indices as there.
+  ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
+  int128 internal constant POOL3_DAI_IDX = 0;
+  int128 internal constant POOL3_USDC_IDX = 1;
 
-  // USDC/WETH pool
+  // Uniswap USDC/WETH pool
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
 
-  // ETH/AZTEC pool
+  // Uniswap ETH/AZTEC pool
   uint24 internal constant AZTEC_ETH_POOL_FEE = 500;
   int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
   address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
@@ -115,20 +118,23 @@ contract FPCFunderDAI is IFPCFunder {
     return MIN_BOUNTY_BPS + ((MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) * elapsed) / BOUNTY_RAMP_DURATION;
   }
 
-  /// @dev Swaps `_amountIn` DAI along the pinned route into `FEE_ASSET`.
-  ///      We do not care about pool manipulation as the amounts swapped are not sandwich-worthy.
+  /// @dev Swaps `_amountIn` DAI along the pinned route into `FEE_ASSET`. No minimum outputs: a sandwich pays only
+  ///      above ~$10k of input on the 3pool and USDC/WETH legs (see `SwapEscrow`) and ~$3k on the v4 ETH/AZTEC leg,
+  ///      and the bounty ramp gets this called long before the balance nears either.
+  ///      `test/fork/SwapRouteDepth.live.t.sol` re-measures the 3pool and USDC/WETH margins.
   function _swapToFeeAsset(uint256 _amountIn) private {
+    DAI.forceApprove(address(THREE_POOL), _amountIn);
+    THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDC_IDX, _amountIn, 0);
+    uint256 usdcAmount = USDC.balanceOf(address(this));
     // The v3 leg spends from the router's balance (the lib sets payerIsUser to false), so a plain transfer funds it.
-    DAI.safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), _amountIn);
+    USDC.safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), usdcAmount);
 
     bytes memory commands =
       abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH), uint8(Commands.V4_SWAP));
     bytes[] memory inputs = new bytes[](3);
     // The WETH out stays in the router; the unwrap then leaves its ETH there for the v4 settle.
     inputs[0] = UniversalRouterLib.v3SwapExactInInput(
-      ActionConstants.ADDRESS_THIS,
-      _amountIn,
-      abi.encodePacked(address(DAI), DAI_USDC_POOL_FEE, address(USDC), USDC_WETH_POOL_FEE, WETH)
+      ActionConstants.ADDRESS_THIS, usdcAmount, abi.encodePacked(address(USDC), USDC_WETH_POOL_FEE, WETH)
     );
     inputs[1] = UniversalRouterLib.unwrapWethInput(ActionConstants.ADDRESS_THIS);
     inputs[2] = UniversalRouterLib.v4SwapAllInput(
