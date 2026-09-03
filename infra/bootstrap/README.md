@@ -256,7 +256,7 @@ from SSM.
 With the shared L1 handles in place and the deployment env signing keys seeded + funded
 (deployer, resolver-record-owner, and bundler on the deployment env's L1; the Paymaster
 staked in the EntryPoint), stand up the version-independent layer — the deployment env
-contracts (AccountRegistry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
+contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
 verifier), the ENS resolver wiring, the resolver record, and the off-chain
 services:
 

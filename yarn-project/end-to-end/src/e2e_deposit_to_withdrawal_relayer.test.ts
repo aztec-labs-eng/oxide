@@ -78,7 +78,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
       });
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const depositPeriphery = await deployDepositPeriphery(l1Client, {
-        accountRegistry: rollupSetup.accountRegistry,
+        nameRegistry: rollupSetup.nameRegistry,
         depositPool: portal.pool.address,
         resolverUrl: RESOLVER_URL,
       });
@@ -101,7 +101,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             portal: portal.portal.address.toString(),
             l2Token: portal.contract.address.toString(),
             rollupVersion: BigInt(rollupVersion),
-            accountRegistry: rollupSetup.accountRegistry.toString(),
+            nameRegistry: rollupSetup.nameRegistry.toString(),
             sipaFactory: rollupSetup.sipaFactory.toString(),
             sipaBroadcaster: broadcaster.address.toString(),
             enclaveUrl: ENCLAVE_URL,

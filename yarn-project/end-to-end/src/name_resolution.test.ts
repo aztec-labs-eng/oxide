@@ -6,7 +6,7 @@ import {
   readDepositSIPAImplementation,
   readResolverOperator,
   resolveWithProof,
-  updateResolverOperator,
+  setResolverOperator,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
@@ -70,20 +70,27 @@ describe('name resolution', () => {
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
-    const { depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
-      await deployResolverStack({
-        deployerWallet,
-        publicClient,
-        deployer,
-        domainOwner,
-      });
+    const {
+      depositPoolAddress,
+      depositFeeStoreAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress,
+    } = await deployResolverStack({
+      deployerWallet,
+      publicClient,
+      deployer,
+      domainOwner,
+    });
     await registerResolverOperatorAndUser({
       deployerWallet,
       publicClient,
       deployer,
       domainOwner,
       user,
-      registryAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
       depositPoolAddress,
       depositFeeStoreAddress,
       resolverUrl: RESOLVER_URL,
@@ -147,8 +154,8 @@ describe('name resolution', () => {
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
     const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
-    const operatorRecord = await readResolverOperator(publicClient, registryAddress, deployer.address);
-    await updateResolverOperator(deployerWallet, publicClient, registryAddress, {
+    const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
+    await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
       oxidePortal: rotatedPool,
     });

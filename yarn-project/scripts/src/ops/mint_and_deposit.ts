@@ -4,13 +4,13 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
-import { type SweepEvent, TestERC20Abi, getSipaSweeps, readLatestResolver, resolveName } from '@oxide/l1-contracts';
+import { type SweepEvent, TestERC20Abi, getSipaSweeps, readResolver, resolveName } from '@oxide/l1-contracts';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
 /**
  * Deposit to a registered name end-to-end (the stealth/SIPA path):
- *   1. CCIP-read-resolve the name on the AccountRegistry → a stealth deposit address (SIPA).
+ *   1. CCIP-read-resolve the name on the current SIPAResolver → a stealth deposit address (SIPA).
  *   2. Mint ERC20 and transfer it to the SIPA.
  *   3. Wait for a relayer to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
  *
@@ -51,12 +51,13 @@ async function main() {
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
   const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
-  const registry = env.accountRegistryAddress();
+  const nameRegistry = env.nameRegistryAddress();
   const token = env.tokenAddress();
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
-  console.log(`Resolving ${name} via CCIP-Read on AccountRegistry ${registry}...`);
-  const sipa = await resolveName(l1Public, await readLatestResolver(l1Public, registry), name);
+  const sipaResolver = await readResolver(l1Public, nameRegistry);
+  console.log(`Resolving ${name} via CCIP-Read on SIPAResolver ${sipaResolver}...`);
+  const sipa = await resolveName(l1Public, sipaResolver, name);
   console.log(`  → deposit address (SIPA): ${sipa}`);
 
   // Snapshot the L1 tip so we only match the Sweep this deposit causes.

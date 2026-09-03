@@ -9,7 +9,7 @@
 #   deploy/deploy --deployment-env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
 #   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
 #     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
-#     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…]
+#     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…] [--swap-escrow-factory 0x…]
 #   deploy/deploy import --deployment-env <name> --version v4 --from-deployment-env <name> [--from-profile <p>] [--plan] [--force]
 #   deploy/deploy teardown --deployment-env <name> --version v4 [--complete] [--yes]
 #
@@ -17,8 +17,8 @@
 # 04-register (approve PCR0, renounce, bring the fleet to its floor), 05-registry, 06-relayer
 # (per-version relayer host), 07-resolver-cutover, 08-fund-subsidies (mint TestERC20 to the subsidy
 # managers), 09-smoke.
-# The deployment env profile (@oxide/deploy-lib deployment_env_profile.ts) trims the sequence; prod skips the subsidy-funding,
-# relayer and cutover steps. Every deployment env pays L2 txs with fee juice bridged from L1, so the deployer key
+# The deployment env profile (@oxide/deploy-lib deployment_env_profile.ts) trims the sequence; prod skips the subsidy-funding
+# and relayer steps. Every deployment env pays L2 txs with fee juice bridged from L1, so the deployer key
 # must hold the L1 fee asset before 02-l2.
 
 set -euo pipefail

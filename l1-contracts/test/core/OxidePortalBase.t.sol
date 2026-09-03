@@ -4,9 +4,10 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {NameRegistry} from "@periphery/NameRegistry.sol";
+import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
@@ -42,7 +43,8 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
-  AccountRegistry internal accountRegistry;
+  NameRegistry internal nameRegistry;
+  AccountMetadataRegistry internal metadataRegistry;
   RegistrationController internal registrationController;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
@@ -75,7 +77,7 @@ abstract contract OxidePortalBase is Test {
   address internal constant USER = address(0xA11CE);
   address internal constant FPC_FUNDER = address(0xF9C);
 
-  // Registration parameters wired into `accountRegistry`. The fee token is the portal underlying so registration
+  // Registration parameters wired into `registrationController`. The fee token is the portal underlying so registration
   // deposits flow through the real pool; the floor and fee sit above the pool's deposit fee. `FEE_BENEFICIARY` is the
   // registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its fee to.
   address internal constant FEE_BENEFICIARY = address(0xD819);
@@ -158,20 +160,15 @@ abstract contract OxidePortalBase is Test {
 
     accountFactory = _deployAccountFactory();
     sipaFactory = new SIPAFactory();
-    // A default resolution module exists from construction — new records are stamped with it, and the Pool asks it
-    // to authenticate SIPA callers. These suites never resolve, so the verifier is a mock. The registry ctor takes
-    // the resolver and the resolver ctor takes the registry, so the resolver is built against the registry's
-    // precomputed CREATE address.
+    // These suites never resolve, so the resolver verifier is a mock.
     IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
-    AccountRegistry predictedRegistry =
-      AccountRegistry(vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1));
-    resolver = new Resolver(predictedRegistry, sipaFactory, mockResolverVerifier);
-    accountRegistry = new AccountRegistry(OWNER, OWNER, address(resolver));
-    assertEq(address(accountRegistry), address(predictedRegistry));
-    // Payment policy lives in a separate controller the registry's owner (OWNER) blesses. The controller
-    // holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
+    nameRegistry = new NameRegistry(OWNER, OWNER);
+    metadataRegistry = new AccountMetadataRegistry(nameRegistry);
+    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
+    // Payment policy lives in the controller: FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY is id
+    // 0).
     registrationController = new RegistrationController(
-      IAccountRegistry(address(accountRegistry)),
+      INameRegistry(address(nameRegistry)),
       sipaFactory,
       accountFactory,
       IERC20OZ(address(underlying)),
@@ -179,9 +176,12 @@ abstract contract OxidePortalBase is Test {
       REGISTRATION_FEE,
       FEE_BENEFICIARY
     );
-    vm.prank(OWNER);
-    accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    vm.startPrank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
+    nameRegistry.updateResolver(address(resolver));
+    nameRegistry.updateRegistrationController(address(registrationController));
+    vm.stopPrank();
+    pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
     portal = new OxidePortal(
       OWNER,
       address(pool),

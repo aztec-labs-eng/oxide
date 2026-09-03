@@ -78,7 +78,7 @@ export async function stageServices(
     // resolver watcher env (version-independent half). Its resolution state lives in the shared SQL store, which
     // the CCIP gateway fleet reads too — hence the store URL on both halves.
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
-    OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
+    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: contracts.nameRegistry,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: contracts.sipaFactory,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
@@ -95,7 +95,7 @@ export async function stageServices(
     env.ACCOUNT_SERVICE_URI = accountUri;
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
-    env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
+    env.OXIDE_ACCOUNT_NAME_REGISTRY = contracts.nameRegistry;
     env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = domainOwnerKey;
     env.OXIDE_ACCOUNT_FACTORY = contracts.accountFactory;
     if (pimlicoApiKey) {
