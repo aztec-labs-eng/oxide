@@ -3,14 +3,10 @@ pragma solidity >=0.8.27;
 
 /**
  * @title ITeeRegistry
- * @notice A central registry for the rollup: it records Nitro PCR0 measurements and links signers to them. Portals
- *         use it to verify the signatures they receive.
+ * @notice A central registry for the rollup: it holds a set of Nitro PCR0 measurements, fixed at construction, and
+ *         links signers to them. Portals use it to verify the signatures they receive.
  */
 interface ITeeRegistry {
-  /// @notice Add a PCR0 measurement to the allow-list. Owner only. Approval is permanent: no function removes a
-  ///         measurement, so a TEE that registers under it stays active forever.
-  function approveTeePcr0(bytes32 _pcr0Hash) external;
-
   /// @notice Stage Nitro CA certificate verification in a separate transaction. Call once per cabundle
   ///         intermediate, in root-to-leaf order, so the eventual `registerTee` stays below the block gas limit.
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
@@ -42,5 +38,5 @@ interface ITeeRegistry {
   ) external returns (bytes32 key, uint256 index);
 
   /// @notice Return true when `_tee` is registered under an approved PCR0.
-  function isTeeActive(address _tee) external view returns (bool);
+  function isRegisteredTee(address _tee) external view returns (bool);
 }

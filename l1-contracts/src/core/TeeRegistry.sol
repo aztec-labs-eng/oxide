@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {Ownable} from "@oz/access/Ownable.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
@@ -13,10 +12,11 @@ import {Errors} from "@core/lib/Errors.sol";
 
 /**
  * @title TeeRegistry
- * @notice A central registry for the rollup: it records Nitro PCR0 measurements and links signers to them. Portals
- *         use it to verify the signatures they receive. It has a mirror on L2, `L2_MIRROR`, fed by L1→L2 messages.
+ * @notice A central registry for the rollup: it holds an allow-list of Nitro PCR0 measurements, fixed at
+ *         construction, and links signers to them. Portals use it to verify the signatures they receive. It has
+ *         a mirror on L2, `L2_MIRROR`, fed by L1→L2 messages.
  */
-contract TeeRegistry is Ownable, ITeeRegistry {
+contract TeeRegistry is ITeeRegistry {
   /// @notice Oldest attestation timestamp `registerTee` accepts, relative to `block.timestamp`.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
 
@@ -31,19 +31,20 @@ contract TeeRegistry is Ownable, ITeeRegistry {
   /// @notice The L2 `TeeRegistryMirror` that consumes this registry's messages.
   bytes32 public immutable L2_MIRROR;
 
-  /// @notice `keccak256(PCR0)` → approved. Append-only, written by `approveTeePcr0`.
+  /// @notice `keccak256(PCR0)` → approved. Written only by the constructor; never changes afterwards.
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
   /// @notice Signer eth address → binding. Insert-only, written by `registerTee`.
   mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
   constructor(
-    address _owner,
+    bytes32[] memory _pcr0Hashes,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IRegistry _registry,
     uint256 _rollupVersion,
     bytes32 _l2Mirror
-  ) Ownable(_owner) {
+  ) {
+    require(_pcr0Hashes.length > 0, Errors.TeeRegistry__EmptyPcr0List());
     require(address(_certManager) != address(0), Errors.TeeRegistry__ZeroCertManager());
     require(address(_nitroValidator) != address(0), Errors.TeeRegistry__ZeroNitroValidator());
     require(address(_nitroValidator.certManager()) == address(_certManager), Errors.TeeRegistry__CertManagerMismatch());
@@ -54,11 +55,9 @@ contract TeeRegistry is Ownable, ITeeRegistry {
     INBOX = IRollup(address(_registry.getRollup(_rollupVersion))).getInbox();
     require(address(INBOX) != address(0), Errors.TeeRegistry__ZeroInbox());
     L2_MIRROR = _l2Mirror;
-  }
-
-  /// @inheritdoc ITeeRegistry
-  function approveTeePcr0(bytes32 _pcr0Hash) external override(ITeeRegistry) onlyOwner {
-    TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
+    for (uint256 i = 0; i < _pcr0Hashes.length; i++) {
+      TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hashes[i]);
+    }
   }
 
   /// @inheritdoc ITeeRegistry
@@ -113,7 +112,7 @@ contract TeeRegistry is Ownable, ITeeRegistry {
   }
 
   /// @inheritdoc ITeeRegistry
-  function isTeeActive(address _tee) external view override(ITeeRegistry) returns (bool) {
+  function isRegisteredTee(address _tee) external view override(ITeeRegistry) returns (bool) {
     return $teeBindings[_tee].pcr0Hash != bytes32(0);
   }
 

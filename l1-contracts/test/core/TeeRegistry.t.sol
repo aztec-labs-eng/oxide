@@ -8,11 +8,11 @@ import {TestCertManager} from "@test/fixtures/TestCertManager.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {Ownable} from "@oz/access/Ownable.sol";
 import {Test, stdJson} from "forge-std/Test.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
+import {Array} from "@test/helpers/Array.sol";
 import {NitroValidator as OxideNitroValidator} from "@core/lib/NitroValidator.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -32,7 +32,6 @@ contract TeeRegistryTest is Test {
   string internal constant LEAF_CERT_PATH = "test/fixtures/test_attestation/leaf.der";
   bytes32 internal constant L2_MIRROR = bytes32(uint256(0x4a12));
   uint256 internal constant ROLLUP_VERSION = 7;
-  address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
   bytes32 internal constant MSG_KEY = bytes32(uint256(0xAB));
   uint256 internal constant MSG_INDEX = 42;
@@ -122,36 +121,38 @@ contract TeeRegistryTest is Test {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // approveTeePcr0
+  // constructor allow-list
   // ──────────────────────────────────────────────────────────────────────────
 
-  function test_GivenOwner_WhenApproveTeePcr0IsCalled_ThenPcr0IsApproved() external {
-    assertFalse(registry.$approvedTeePcr0(pcr0Hash));
+  function test_GivenPcr0List_WhenDeployed_ThenEveryEntryIsApproved() external {
+    bytes32 otherPcr0Hash = keccak256("another-measurement");
+    bytes32[] memory pcr0Hashes = Array.from(pcr0Hash, otherPcr0Hash);
 
-    vm.expectEmit(true, false, false, false, address(registry));
+    vm.expectEmit(true, false, false, false);
     emit TEERegistrationLib.TEEPcr0Approved(pcr0Hash);
+    vm.expectEmit(true, false, false, false);
+    emit TEERegistrationLib.TEEPcr0Approved(otherPcr0Hash);
 
-    _approvePcr0();
+    TeeRegistry listRegistry = _newRegistry(pcr0Hashes, testCertManager, nitroValidator, L2_MIRROR);
 
-    assertTrue(registry.$approvedTeePcr0(pcr0Hash));
+    assertTrue(listRegistry.$approvedTeePcr0(pcr0Hash));
+    assertTrue(listRegistry.$approvedTeePcr0(otherPcr0Hash));
+    assertFalse(listRegistry.$approvedTeePcr0(keccak256("never-listed")));
   }
 
-  function test_GivenNonOwner_WhenApproveTeePcr0IsCalled_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, USER));
-    vm.prank(USER);
-    registry.approveTeePcr0(pcr0Hash);
+  function test_GivenEmptyPcr0List_WhenDeployed_ThenReverts() external {
+    vm.expectRevert(Errors.TeeRegistry__EmptyPcr0List.selector);
+    _newRegistry(new bytes32[](0), testCertManager, nitroValidator, L2_MIRROR);
   }
 
-  function test_GivenZeroPcr0Hash_WhenApproveTeePcr0IsCalled_ThenReverts() external {
+  function test_GivenZeroPcr0HashInList_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TEERegistration__ZeroTEEPcr0Hash.selector);
-    vm.prank(OWNER);
-    registry.approveTeePcr0(bytes32(0));
+    _newRegistry(Array.from(bytes32(0)), testCertManager, nitroValidator, L2_MIRROR);
   }
 
-  function test_GivenDebugModePcr0Hash_WhenApproveTeePcr0IsCalled_ThenReverts() external {
+  function test_GivenDebugModePcr0HashInList_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TEERegistration__DebugModeTEEPcr0Hash.selector);
-    vm.prank(OWNER);
-    registry.approveTeePcr0(keccak256(new bytes(48)));
+    _newRegistry(Array.from(keccak256(new bytes(48))), testCertManager, nitroValidator, L2_MIRROR);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -254,13 +255,12 @@ contract TeeRegistryTest is Test {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // registerTee / isTeeActive
+  // registerTee / isRegisteredTee
   // ──────────────────────────────────────────────────────────────────────────
 
   function test_GivenApprovedPcr0_WhenRegisterTeeIsCalled_ThenTeeIsBoundAndMessageIsSent() external {
-    assertFalse(registry.isTeeActive(teeEthAddress));
+    assertFalse(registry.isRegisteredTee(teeEthAddress));
 
-    _approvePcr0();
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     inbox.primeNext(MSG_KEY, MSG_INDEX);
@@ -273,8 +273,8 @@ contract TeeRegistryTest is Test {
 
     assertEq(key, MSG_KEY);
     assertEq(index, MSG_INDEX);
-    assertTrue(registry.isTeeActive(teeEthAddress));
-    assertFalse(registry.isTeeActive(address(0xB12)));
+    assertTrue(registry.isRegisteredTee(teeEthAddress));
+    assertFalse(registry.isRegisteredTee(address(0xB12)));
     (bytes32 boundPcr0, TEERegistrationLib.TEEKeys memory keys) = registry.$teeBindings(teeEthAddress);
     assertEq(boundPcr0, pcr0Hash);
     assertEq(keys.pubKeyX, teePubKeyX);
@@ -291,9 +291,8 @@ contract TeeRegistryTest is Test {
     // signature. This is the only path that keeps every tx below the ~16.78M per-tx gas limit. Without
     // `verifyTeeAttestationSig`, `registerTee` is ~18M (SHA-384 + 1 P-384 verify for the COSE-Sign1, even with
     // Jacobian).
-    assertFalse(registry.isTeeActive(teeEthAddress));
+    assertFalse(registry.isRegisteredTee(teeEthAddress));
 
-    _approvePcr0();
     bytes32 leafParentHash = _stageCabundle();
     bytes32 leafCertHash = _stageLeaf(leafParentHash);
     _stageAttestation(leafCertHash);
@@ -311,7 +310,7 @@ contract TeeRegistryTest is Test {
       assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
     }
 
-    assertTrue(registry.isTeeActive(teeEthAddress));
+    assertTrue(registry.isRegisteredTee(teeEthAddress));
   }
 
   function test_GivenCabundleIsNotStaged_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {
@@ -319,18 +318,19 @@ contract TeeRegistryTest is Test {
     // — `NitroValidator.verifyCertBundle` calls `CertManager.verifyCACert` for each entry and `verifyClientCert`
     // for the leaf in the same transaction. The single-tx path is more gas-heavy but functionally equivalent;
     // staging is purely a gas-amortization optimisation, not a precondition.
-    assertFalse(registry.isTeeActive(teeEthAddress));
+    assertFalse(registry.isRegisteredTee(teeEthAddress));
 
-    _approvePcr0();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
-    assertTrue(registry.isTeeActive(teeEthAddress));
+    assertTrue(registry.isRegisteredTee(teeEthAddress));
     (bytes32 boundPcr0,) = registry.$teeBindings(teeEthAddress);
     assertEq(boundPcr0, pcr0Hash);
   }
 
-  function test_GivenPcr0IsNotApproved_WhenRegisterTeeIsCalled_ThenReverts() external {
+  function test_GivenPcr0IsNotAllowListed_WhenRegisterTeeIsCalled_ThenReverts() external {
+    // A registry whose constructor list does not contain the fixture's PCR0 must reject its attestation.
+    registry = _newRegistry(Array.from(keccak256("some-other-measurement")), testCertManager, nitroValidator, L2_MIRROR);
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
@@ -339,7 +339,6 @@ contract TeeRegistryTest is Test {
   }
 
   function test_GivenAttestationIsStale_WhenRegisterTeeIsCalled_ThenReverts() external {
-    _approvePcr0();
     _stageCabundle();
 
     // Warp past `attestationTimestamp + TEE_ATTESTATION_MAX_AGE` so the attestation is older than the registry
@@ -352,7 +351,6 @@ contract TeeRegistryTest is Test {
   }
 
   function test_GivenTeeIsAlreadyRegistered_WhenRegisterTeeIsCalled_ThenReverts() external {
-    _approvePcr0();
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
@@ -365,7 +363,6 @@ contract TeeRegistryTest is Test {
     // Flipping a bit of an on-curve X almost always produces a coordinate that is not on the secp256k1 curve, so
     // registration rejects it at the on-curve gate before reaching user_data validation. Either failure mode
     // rejects the registration; the on-curve check is the earlier line of defence and is what this test pins.
-    _approvePcr0();
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
@@ -381,7 +378,6 @@ contract TeeRegistryTest is Test {
     bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
     bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
 
-    _approvePcr0();
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
@@ -397,7 +393,6 @@ contract TeeRegistryTest is Test {
     // Under the binding check in `validateAttestation`, the mismatch forces fallback to the inline
     // `_verifySignature(parent.pubKey, sha384(tbs), sig)` — and `parent.pubKey` is the embedded leaf's pubkey, so
     // a forged signature is caught.
-    _approvePcr0();
     bytes32 leafCertHash = _stageLeaf(_stageCabundle());
     _stageAttestation(leafCertHash);
 
@@ -428,14 +423,18 @@ contract TeeRegistryTest is Test {
     internal
     returns (TeeRegistry)
   {
-    return new TeeRegistry(
-      OWNER, _certManager, _validator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, _l2Mirror
-    );
+    return _newRegistry(Array.from(pcr0Hash), _certManager, _validator, _l2Mirror);
   }
 
-  function _approvePcr0() internal {
-    vm.prank(OWNER);
-    registry.approveTeePcr0(pcr0Hash);
+  function _newRegistry(
+    bytes32[] memory _pcr0Hashes,
+    ICertManager _certManager,
+    INitroValidator _validator,
+    bytes32 _l2Mirror
+  ) internal returns (TeeRegistry) {
+    return new TeeRegistry(
+      _pcr0Hashes, _certManager, _validator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, _l2Mirror
+    );
   }
 
   /// @dev Pre-cache each cabundle entry via `verifyTeeCACert` so the eventual `registerTee` call doesn't redo
