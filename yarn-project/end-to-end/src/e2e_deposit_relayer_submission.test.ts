@@ -279,24 +279,22 @@ describe('e2e_deposit_relayer_submission', () => {
     // The intent hash rides the broadcast as two big-endian u128 limbs, and the opaque payload rides it for the
     // sweep.
     const intentHashBig = BigInt(prepared.intentHash);
-    const { bytesLen, fields } = packIntentPayload(
+    const { tier, bytesLen, fields } = packIntentPayload(
       Buffer.from(encodeIntentPayload(prepared.intentData, '0x').slice(2), 'hex'),
     );
-    await broadcaster.methods
-      .broadcast_sipa(
-        recipient,
-        prepared.sharedSecretSalt,
-        intentHashBig >> 128n,
-        intentHashBig & ((1n << 128n) - 1n),
-        implementation,
-        recoveryAddress,
-        EthAddress.fromString(l1.depositPool),
-        EthAddress.fromString(l1.depositFeeStore),
-        prepared.resweepable,
-        bytesLen,
-        fields,
-      )
-      .send({ from: recipient });
+    await broadcaster.methods[tier.method](
+      recipient,
+      prepared.sharedSecretSalt,
+      intentHashBig >> 128n,
+      intentHashBig & ((1n << 128n) - 1n),
+      implementation,
+      recoveryAddress,
+      EthAddress.fromString(l1.depositPool),
+      EthAddress.fromString(l1.depositFeeStore),
+      prepared.resweepable,
+      bytesLen,
+      fields,
+    ).send({ from: recipient });
 
     const known = await retryUntil(
       async () => {
