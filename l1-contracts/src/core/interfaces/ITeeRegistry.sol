@@ -7,6 +7,9 @@ pragma solidity >=0.8.27;
  *         links signers to them. Portals use it to verify the signatures they receive.
  */
 interface ITeeRegistry {
+  /// @notice The rollup version this registry serves.
+  function ROLLUP_VERSION() external view returns (uint256);
+
   /// @notice Stage Nitro CA certificate verification in a separate transaction. Call once per cabundle
   ///         intermediate, in root-to-leaf order, so the eventual `registerTee` stays below the block gas limit.
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);

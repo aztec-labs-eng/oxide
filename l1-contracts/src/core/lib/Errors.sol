@@ -11,9 +11,8 @@ library Errors {
   error Caps__GlobalLimitSurpassed();
 
   // ── OxidePortal ──
-  error OxidePortal__AlreadyInitialized();
-  error OxidePortal__Uninitialized();
-  error OxidePortal__ZeroL2Portal();
+  error OxidePortal__ZeroL2Token();
+  error OxidePortal__TeeRegistryVersionMismatch(uint256 expected, uint256 actual);
   error OxidePortal__ZeroRecipientCommitment();
   error OxidePortal__AmountNotAboveFpcFundingCut();
   error OxidePortal__WithdrawalAlreadyClaimed();

@@ -17,6 +17,9 @@ import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsid
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {TeeRegistry} from "@core/TeeRegistry.sol";
+import {ICertManager} from "@nitro-validator/ICertManager.sol";
+import {Array} from "@test/helpers/Array.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -61,8 +64,10 @@ abstract contract OxidePortalBase is Test {
   MockProofVerifier internal unprocessedDepositRefundVerifier;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
+  TeeRegistry internal teeRegistry;
 
-  bytes32 internal constant L2_PORTAL = bytes32(uint256(0xB12D6E));
+  bytes32 internal constant L2_TOKEN = bytes32(uint256(0xB12D6E));
+  bytes32 internal constant L2_TEE_MIRROR = bytes32(uint256(0x3E4a12));
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
@@ -101,24 +106,12 @@ abstract contract OxidePortalBase is Test {
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
-  event Initialized(bytes32 l2Portal);
   event Frozen(
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event TipReleased(address indexed to, uint256 amount);
-  event TEEAdded(
-    address indexed tee,
-    bytes32 pubKeyX,
-    bytes32 pubKeyY,
-    bytes32 encPubKeyX,
-    bytes32 encPubKeyY,
-    bytes32 messageKey,
-    uint256 index
-  );
-  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
-  event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
   uint256 internal teePk;
@@ -181,11 +174,19 @@ abstract contract OxidePortalBase is Test {
     vm.prank(OWNER);
     accountRegistry.updateRegistrationController(address(registrationController));
     pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
-    portal = new OxidePortal(
-      OWNER,
-      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
+    nitroValidator.setCertManager(ICertManager(address(certManager)));
+    teeRegistry = new TeeRegistry(
+      Array.from(keccak256(TEST_TEE_PCR0)),
+      ICertManager(address(certManager)),
       nitroValidator,
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      L2_TEE_MIRROR
+    );
+    portal = new OxidePortal(
+      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
+      teeRegistry,
+      L2_TOKEN,
       IERC20(address(underlying)),
       IRegistry(address(registry)),
       ROLLUP_VERSION,
@@ -228,13 +229,8 @@ abstract contract OxidePortalBase is Test {
     wiredInbox = IInbox(address(inbox));
   }
 
-  modifier givenPortalIsInitialized() {
-    _initialize();
-    _;
-  }
-
   modifier givenPortalIsFrozen() {
-    _freezeAsOwner();
+    _freeze();
     _;
   }
 
@@ -250,13 +246,9 @@ abstract contract OxidePortalBase is Test {
     _;
   }
 
-  function _initialize() internal {
-    vm.prank(OWNER);
-    portal.initialize(L2_PORTAL);
-  }
-
-  function _freezeAsOwner() internal {
-    vm.prank(OWNER);
+  /// @dev The portal has no owner, so freezing requires the rollup to no longer be canonical.
+  function _freeze() internal {
+    registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
     portal.freeze();
   }
 
@@ -267,10 +259,8 @@ abstract contract OxidePortalBase is Test {
     // encryption pubkey live in `user_data` and are passed to `registerTee` directly, not embedded.
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
-    vm.prank(OWNER);
-    portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    portal.registerTee(
+    teeRegistry.registerTee(
       attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
     );
   }
@@ -321,7 +311,7 @@ abstract contract OxidePortalBase is Test {
 
   function _messageHash(WithdrawParams memory p) internal view returns (bytes32) {
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
       content: _contentHash(p)
     });
@@ -507,7 +497,7 @@ abstract contract OxidePortalBase is Test {
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
-    publicInputs[3] = portal.$l2Portal();
+    publicInputs[3] = portal.L2_TOKEN();
     publicInputs[4] = portal.$freezeArchive();
     publicInputs[5] = bytes32(_amount);
     publicInputs[6] = bytes32(_processorTip);

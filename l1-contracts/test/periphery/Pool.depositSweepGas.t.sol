@@ -35,7 +35,6 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
 
     feeStore = new DepositFeeStore();
     sipa = DepositSIPA(

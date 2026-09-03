@@ -37,7 +37,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     );
     return Hash.sha256ToField(
       DataStructures.L2ToL1Msg({
-        sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
+        sender: DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}),
         recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
         content: contentHash
       })
@@ -60,7 +60,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     internal
     returns (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim)
   {
-    _initialize();
     _registerSigner();
     rollup.setCheckpoint(CHECKPOINT - PROOF_LENGTH + 1, bytes32(0), CLAIM_EPOCH);
     rollup.setCheckpoint(CHECKPOINT - PROOF_LENGTH, bytes32(0), CLAIM_EPOCH - 1);
@@ -293,8 +292,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     underlying.mint(address(portal), 1 ether);
     IOxidePortal.ProverTipClaim[] memory claims = new IOxidePortal.ProverTipClaim[](1);
     claims[0] = IOxidePortal.ProverTipClaim({args: args, proof: claim});
-    vm.prank(OWNER);
-    portal.freeze();
+    _freeze();
     vm.prank(PROVER);
     portal.claimProverTips(withdrawalSubsidyManager, claims);
     assertEq(underlying.balanceOf(PROVER), 1 ether);
@@ -411,8 +409,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   function testClaimRejectsFreezeDepth() external {
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(uint256(1)));
-    vm.prank(OWNER);
-    portal.freeze();
+    _freeze();
     claim.proofLength = PROOF_LENGTH + 1;
     IOxidePortal.ProverTipClaim[] memory claims = _lists(args, claim);
     vm.prank(PROVER);
@@ -427,7 +424,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     // the message's own position, tries to claim with `proofLength = PROOF_LENGTH`. The scan over
     // [messageCheckpoint, proofCheckpoint] = [CHECKPOINT, CHECKPOINT] sees no capture, so the
     // claim reverts even though a capture exists further along in the epoch.
-    _initialize();
     _registerSigner();
     _captureProverBeyondMessageCheckpoint();
 
@@ -449,7 +445,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     // capture sits beyond it — so the claim reverts even though the claimant matches the
     // registered prover. PROVER would have to claim with the longer proofLength to bring the
     // capture into range.
-    _initialize();
     _registerSigner();
     _captureProverBeyondMessageCheckpoint();
 
@@ -469,7 +464,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     // checkpoint sits in a *different* epoch (`CLAIM_EPOCH + 1`) and the message's proof range
     // stays within `CLAIM_EPOCH`. The next-epoch capture is not honoured, and with no capture in
     // range the claim reverts.
-    _initialize();
     _registerSigner();
     _captureOtherProverInNextEpoch();
 
@@ -492,7 +486,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     // checkpoint. The epoch-membership check on the proof checkpoint must fire before the scan
     // gets a chance to honour that capture, so the claim reverts with
     // `ProverClaim__ProofCheckpointNotInEpoch`, not by paying out to the next-epoch capture.
-    _initialize();
     _registerSigner();
     uint256 nextEpochCheckpoint = _captureOtherProverInNextEpoch();
     uint256 crossingProofLength = PROOF_LENGTH + 1;

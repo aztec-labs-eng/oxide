@@ -65,10 +65,9 @@ contract PoolRegisterTest is OxidePortalBase {
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
-      OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
+      teeRegistry,
+      L2_TOKEN,
       IERC20(_underlying),
       IRegistry(address(registry)),
       ROLLUP_VERSION,

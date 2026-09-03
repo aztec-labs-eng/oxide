@@ -58,7 +58,6 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     daiPortal = _buildPortal(address(DAI));
     vm.startPrank(OWNER);
     pool.registerPortal(ITippedPortal(address(daiPortal)));
-    daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
     zeroSubsidy = new ZeroSubsidyManager();
@@ -156,7 +155,6 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
     vm.startPrank(OWNER);
     pool.registerPortal(ITippedPortal(address(usdcPortal)));
-    usdcPortal.initialize(L2_PORTAL);
     vm.stopPrank();
     ZeroFeeStore zeroFee = new ZeroFeeStore();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
@@ -212,10 +210,9 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
     return new OxidePortal(
-      OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
-      certManager,
-      nitroValidator,
+      teeRegistry,
+      L2_TOKEN,
       IERC20(_underlying),
       IRegistry(address(registry)),
       ROLLUP_VERSION,

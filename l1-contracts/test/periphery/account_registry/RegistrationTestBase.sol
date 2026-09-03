@@ -52,7 +52,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    _initialize();
     feeStore = new DepositFeeStore();
 
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");

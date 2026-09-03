@@ -33,7 +33,7 @@ interface INitroValidator {
   function verifyAttestationHash(bytes calldata attestationTbs) external returns (bytes32 attestationTbsKeccak);
 
   /// @notice Pre-stage the COSE-Sign1 signature verify, using the SHA-384 hash that was staged in
-  ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on OxidePortal.
+  ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on TeeRegistry.
   function verifyAttestationSignature(bytes32 attestationTbsKeccak, bytes calldata signature, bytes32 leafCertHash)
     external;
 }
@@ -122,9 +122,9 @@ library TEERegistrationLib {
   event TEEAttestationSigVerified(bytes32 indexed attestationTbsKeccak, bytes32 indexed leafCertHash);
 
   /**
-   * @notice Add a Nitro PCR0 measurement to the portal's allow-list and emit the corresponding
-   *         event from the portal address. The allow-list is append-only: once a PCR0 is approved,
-   *         every TEE bound under it remains active for the lifetime of the portal.
+   * @notice Add a Nitro PCR0 measurement to the `TeeRegistry`'s allow-list and emit the corresponding event from
+   *         the registry address. Nothing removes an entry: once a PCR0 is approved, every TEE bound under it
+   *         remains active for the lifetime of the registry.
    */
   function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
     require(_pcr0Hash != bytes32(0), Errors.TEERegistration__ZeroTEEPcr0Hash());
@@ -166,7 +166,7 @@ library TEERegistrationLib {
     emit TEEClientCertVerified(certHash, _parentCertHash);
   }
 
-  /// @notice Stage 1 of the attestation pre-verify: SHA-384(TBS). See OxidePortal.
+  /// @notice Stage 1 of the attestation pre-verify: SHA-384(TBS). See TeeRegistry.
   function verifyAttestationHash(INitroValidator _validator, bytes calldata _attestationTbs)
     internal
     returns (bytes32 attestationTbsKeccak)
@@ -175,7 +175,7 @@ library TEERegistrationLib {
     emit TEEAttestationHashStaged(attestationTbsKeccak);
   }
 
-  /// @notice Stage 2 of the attestation pre-verify: ECDSA against the staged hash. See OxidePortal.
+  /// @notice Stage 2 of the attestation pre-verify: ECDSA against the staged hash. See TeeRegistry.
   function verifyAttestationSig(
     INitroValidator _validator,
     bytes32 _attestationTbsKeccak,
@@ -188,7 +188,7 @@ library TEERegistrationLib {
 
   /**
    * @notice Run the full attestation pipeline + record the TEE binding + send the L2 mirror
-   *         message + emit `TEEAdded`. The portal's `registerTee` is a thin wrapper around this.
+   *         message + emit `TEEAdded`. The registry's `registerTee` is a thin wrapper around this.
    * @dev The L1 storage key for the binding is derived from `_keys.pubKeyX/Y` via keccak, so the
    *      caller does NOT supply an eth address. This keeps the attestation user_data preimage
    *      smaller and matches the secp256k1-recover identity used by L1 withdrawal signatures.

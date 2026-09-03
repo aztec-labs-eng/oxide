@@ -50,19 +50,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     inbox.setInProgress(uint64(checkpointNumber + 1));
   }
 
-  function test_revertsWhenPortalIsNotInitialized() external {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-    bytes memory sig;
-    bytes32[] memory path = _defaultInboxSiblingPath();
-
-    vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
-    _refundUnprocessedDeposit(
-      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig
-    );
-  }
-
-  function test_revertsWhenPortalIsNotFrozen() external givenPortalIsInitialized {
+  function test_revertsWhenPortalIsNotFrozen() external {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = "";
@@ -74,7 +62,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
   }
 
-  function test_revertsWhenGivenZeroNullifier() external givenPortalIsInitialized givenPortalIsFrozen {
+  function test_revertsWhenGivenZeroNullifier() external givenPortalIsFrozen {
     // The zero nullifier is the padding sentinel; it must never count as a real refund.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
@@ -85,12 +73,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     _refundUnprocessedDeposit(p, bytes32(0), DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig);
   }
 
-  function test_revertsOnDoubleSpend()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed-replay")
-    givenPortalIsFrozen
-  {
+  function test_revertsOnDoubleSpend() external givenTeeIsRegistered("tee-unprocessed-replay") givenPortalIsFrozen {
     // it should revert on the second call against the same siloed nullifier
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
@@ -122,7 +105,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsWhenAmountExceedsTxLimit()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-over-cap")
     givenPortalIsFrozen
   {
@@ -145,7 +127,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_revertsOnDoubleSpendViaFrozenDepositPath()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-cross-path-replay")
     givenPortalIsFrozen
   {
@@ -182,7 +163,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
   }
 
-  function test_revertsOnSignatureFromUnregisteredTEE() external givenPortalIsInitialized givenPortalIsFrozen {
+  function test_revertsOnSignatureFromUnregisteredTEE() external givenPortalIsFrozen {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unprocessed-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
@@ -206,7 +187,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_cannotReplayAuthSignatureFromFrozenDepositPath()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-wrong-domain")
     givenPortalIsFrozen
   {
@@ -237,7 +217,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_refundUnprocessedDepositHappyPath()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed")
     givenPortalIsFrozen
   {
@@ -287,7 +266,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   function test_GivenProcessorTip_WhenRefundUnprocessedDepositIsCalled_ThenCallerReceivesTip()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-tip")
     givenPortalIsFrozen
   {

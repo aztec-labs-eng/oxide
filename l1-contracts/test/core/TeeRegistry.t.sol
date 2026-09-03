@@ -313,6 +313,42 @@ contract TeeRegistryTest is Test {
     assertTrue(registry.isRegisteredTee(teeEthAddress));
   }
 
+  function test_GivenCabundleAndLeafStaged_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {
+    // Half-staged flow: stage cabundle + leaf cert, but NOT the attestation signature. Under
+    // EIP-7883 (osaka) this still leaves `registerTee` doing SHA-384(TBS) + COSE-Sign1 ECDSA
+    // inline, which puts it at ~18M — over the ~16.78M osaka per-tx limit. The fully-staged
+    // path (`test_GivenFullyStagedAttestation_*`) is the production recommendation;
+    // this test exists to document the partially-staged delta vs the no-stage baseline (~30M
+    // under Jacobian+osaka).
+    bytes32 leafParentHash = _stageCabundle();
+    _stageLeaf(leafParentHash);
+
+    (bytes memory tbs, bytes memory signature) = _readAttestation();
+
+    vm.expectEmit(true, false, false, false, address(registry));
+    emit TEERegistrationLib.TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, bytes32(0), 0);
+
+    vm.prank(USER);
+    uint256 gasBefore = gasleft();
+    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    uint256 gasUsed = gasBefore - gasleft();
+    // Under Jacobian+osaka: cabundle-only baseline ~30M; cabundle + leaf staged ~18M. Leaf
+    // staging is still effective (~12M cheaper) even though the absolute number is over the
+    // ~16.78M osaka limit — that's what `verifyTeeAttestationHash`/`verifyTeeAttestationSig`
+    // address. The 20M ceiling is a regression guard for leaf staging itself.
+    // `forge coverage` inflates gas ~3-4× via its instrumentation; CI sets
+    // FORGE_COVERAGE=1 during coverage runs so this guard skips and the rest of
+    // the test still verifies the registerTee flow. The guard still fires under
+    // plain `forge test` (no instrumentation).
+    if (!vm.envOr("FORGE_COVERAGE", false)) {
+      assertLt(gasUsed, 20_000_000, "registerTee gas regressed past 20M with leaf staging");
+    }
+
+    assertTrue(registry.isRegisteredTee(teeEthAddress));
+    (bytes32 boundPcr0,) = registry.$teeBindings(teeEthAddress);
+    assertEq(boundPcr0, pcr0Hash);
+  }
+
   function test_GivenCabundleIsNotStaged_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {
     // Without pre-staging via `verifyTeeCACert`, `registerTee` must still succeed by walking the cabundle inline
     // — `NitroValidator.verifyCertBundle` calls `CertManager.verifyCACert` for each entry and `verifyClientCert`

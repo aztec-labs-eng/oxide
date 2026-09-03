@@ -24,8 +24,8 @@ contract DeployOxideTest is OxidePortalBase {
     // Owner must match the broadcast sender (forge's default here) for the owner-only calls the script makes.
     vm.setEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
     vm.setEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
-    vm.setEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
-    vm.setEnv("OXIDE_NITRO_VALIDATOR", vm.toString(address(nitroValidator)));
+    vm.setEnv("OXIDE_TEE_REGISTRY", vm.toString(address(teeRegistry)));
+    vm.setEnv("OXIDE_L2_TOKEN", vm.toString(bytes32(uint256(0x12CE))));
     vm.setEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     vm.setEnv("OXIDE_ACCOUNT_REGISTRY", vm.toString(address(accountRegistry)));

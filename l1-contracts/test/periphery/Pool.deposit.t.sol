@@ -74,7 +74,6 @@ contract PoolDepositTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    _initialize();
     feeStore = new DepositFeeStore();
     fee = feeStore.depositFee(IERC20(address(underlying)));
   }

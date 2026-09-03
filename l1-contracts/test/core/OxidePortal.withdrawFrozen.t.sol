@@ -16,14 +16,10 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     if (_count > 0) {
       outbox.setRoot(4, _count, bytes32(uint256(0xC0FFEE)));
     }
-    _freezeAsOwner();
+    _freeze();
   }
 
-  function test_GivenFreezeEpochWithdrawal_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen")
-  {
+  function test_GivenFreezeEpochWithdrawal_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-frozen") {
     // it should consume the outbox at a depth capped by the freeze checkpoint count
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
@@ -50,7 +46,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenConsumeDepthPastFreezeCount_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-deep")
   {
     // it should revert before consuming: a depth past the freeze count could reach post-freeze messages
@@ -65,11 +60,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _withdrawFrozen(p, 3, 0, path, sig);
   }
 
-  function test_GivenEpochAfterFreezeEpoch_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen-epoch")
-  {
+  function test_GivenEpochAfterFreezeEpoch_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-frozen-epoch") {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 5;
@@ -84,7 +75,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenCheckpointAfterFreeze_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-checkpoint")
   {
     // it should revert even for a pre-freeze epoch: the checkpoint gate is independent of the epoch gate
@@ -102,7 +92,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenEpochBeforeFreezeEpoch_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-previous-epoch")
   {
     // it should honour the caller-supplied consume depth: pre-freeze epochs commit only to pre-freeze checkpoints
@@ -124,11 +113,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     assertEq(numCheckpointsInEpoch, 7);
   }
 
-  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-frozen-over-cap")
-  {
+  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-frozen-over-cap") {
     // it should revert before consuming the outbox so a freeze-epoch withdrawal cannot exceed the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
@@ -144,7 +129,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-replaced-rollup")
     givenRollupIsNonCanonical
   {
@@ -171,7 +155,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenMessageOnlyUnderPostFreezeRoot_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-root")
   {
     // it should bubble the outbox revert: consuming at the freeze checkpoint count rejects a message that
@@ -193,7 +176,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
   function test_GivenFreezeEpochWithdrawalAlreadyClaimed_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-replay")
   {
     // it should revert on replay

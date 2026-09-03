@@ -9,32 +9,7 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortalWithdrawTest is OxidePortalBase {
-  function test_GivenPortalIsUninitialized_WhenWithdrawIsCalled() external {
-    // it should revert
-    bytes32[] memory path = new bytes32[](0);
-
-    vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
-    portal.withdraw(
-      IOxidePortal.WithdrawArgs({
-        content: IOxidePortal.WithdrawContent({
-          recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
-        }),
-        epochNumber: 0,
-        numCheckpointsInEpoch: 1,
-        leafIndex: 0,
-        path: path,
-        checkpointNumber: 0,
-        withdrawalId: bytes32(0),
-        teeSignature: ""
-      })
-    );
-  }
-
-  function test_GivenValidWithdrawal_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-happy")
-  {
+  function test_GivenValidWithdrawal_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-happy") {
     // it should consume the outbox message
     // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -64,7 +39,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
       uint256 calledLeafIndex,
       uint256 pathLength
     ) = outbox.calls(0);
-    assertEq(senderActor, L2_PORTAL);
+    assertEq(senderActor, L2_TOKEN);
     assertEq(senderVersion, ROLLUP_VERSION);
     assertEq(recipientActor, address(portal));
     assertEq(recipientChainId, block.chainid);
@@ -75,11 +50,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertEq(pathLength, path.length);
   }
 
-  function test_GivenWithdrawalDigestIsAlreadySpent_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-replay")
-  {
+  function test_GivenWithdrawalDigestIsAlreadySpent_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-replay") {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -92,7 +63,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenSignerIsUnregistered_WhenWithdrawIsCalled() external givenPortalIsInitialized {
+  function test_GivenSignerIsUnregistered_WhenWithdrawIsCalled() external {
     // it should revert
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unreg");
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -104,11 +75,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenRecipientWasTampered_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-tamper-recipient")
-  {
+  function test_GivenRecipientWasTampered_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-tamper-recipient") {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -136,11 +103,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     );
   }
 
-  function test_GivenAmountWasTampered_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-tamper-amount")
-  {
+  function test_GivenAmountWasTampered_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-tamper-amount") {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -168,11 +131,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     );
   }
 
-  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-over-cap")
-  {
+  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-over-cap") {
     // it should revert before consuming the outbox so no L1 release exceeds the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
@@ -185,7 +144,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
   function test_GivenWithdrawalDigestWasTampered_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-digest")
   {
     // it should revert
@@ -217,7 +175,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
   function test_GivenCheckpointNumberWasTampered_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-anchor")
   {
     // it should revert
@@ -236,7 +193,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
   function test_GivenCheckpointIsUnknown_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unknown-checkpoint")
   {
     // it should revert
@@ -251,7 +207,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
   function test_GivenCheckpointIsUnproven_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-unproven-checkpoint")
   {
     // it should revert: the anchor is on the pending chain but above the proven tip, so it could still be pruned
@@ -267,11 +222,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdrawWithCheckpoint(p, path, unprovenCheckpointNumber, sig);
   }
 
-  function test_GivenOutboxReverts_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-outbox-revert")
-  {
+  function test_GivenOutboxReverts_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-outbox-revert") {
     // it should bubble the outbox revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -284,11 +235,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenPortalIsFrozenAndEpochAfterFreeze_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenPortalIsFrozen
-  {
+  function test_GivenPortalIsFrozenAndEpochAfterFreeze_WhenWithdrawIsCalled() external givenPortalIsFrozen {
     // it should revert: epochs past the freeze epoch are not trusted after freeze
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -299,14 +246,13 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
   function test_GivenPortalIsFrozenAndEpochBeforeFreeze_WhenWithdrawIsCalled()
     external
-    givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-earlier-epoch")
   {
     // it should release escrowed tokens: pre-freeze epochs stay claimable through the normal outbox
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
-    _freezeAsOwner();
+    _freeze();
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -331,11 +277,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     super.setUp();
   }
 
-  function test_GivenValidWithdrawal_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-cut-happy")
-  {
+  function test_GivenValidWithdrawal_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-cut-happy") {
     // it should skim the cut to the funder and pay the recipient the remainder
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -353,11 +295,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), 0);
   }
 
-  function test_GivenProverTip_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-cut-tip")
-  {
+  function test_GivenProverTip_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-cut-tip") {
     // it should take the cut on top of the tips and keep the tip in escrow
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 2 ether;
@@ -373,11 +311,7 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), p.proverTip);
   }
 
-  function test_GivenNetBelowCut_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-cut-dust")
-  {
+  function test_GivenNetBelowCut_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-cut-dust") {
     // it should cap the cut at the net amount so the withdrawal clears instead of reverting
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = CUT / 2;
@@ -396,16 +330,12 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 
-  function test_GivenPortalIsFrozen_WhenWithdrawIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-cut-frozen")
-  {
+  function test_GivenPortalIsFrozen_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-cut-frozen") {
     // it should waive the cut on post-freeze finalization of a pre-freeze withdrawal
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
-    _freezeAsOwner();
+    _freeze();
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);

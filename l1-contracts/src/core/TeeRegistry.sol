@@ -27,7 +27,7 @@ contract TeeRegistry is ITeeRegistry {
   /// @notice Inbox of the rollup at `ROLLUP_VERSION`, where registration messages to `L2_MIRROR` go.
   IInbox public immutable INBOX;
   /// @notice The rollup version this registry serves. One registry per rollup.
-  uint256 public immutable ROLLUP_VERSION;
+  uint256 public immutable override(ITeeRegistry) ROLLUP_VERSION;
   /// @notice The L2 `TeeRegistryMirror` that consumes this registry's messages.
   bytes32 public immutable L2_MIRROR;
 

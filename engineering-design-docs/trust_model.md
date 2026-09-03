@@ -11,8 +11,8 @@
 - Allow-listed PCR0 enclaves are trusted to run honestly.
 - Fund theft needs both private Aztec and TEE failure.
 - Enclave hosts and network proxies are untrusted.
-- Portal owners are trusted during PCR0 bootstrap.
-- The portal owner can force a permanent freeze.
+- The registry deployer is trusted to set the final PCR0 set.
+- A freeze can only happen after a canonical-rollup switch.
 
 ## Authorization
 

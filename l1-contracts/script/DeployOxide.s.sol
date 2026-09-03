@@ -18,7 +18,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
@@ -62,8 +62,8 @@ contract DeployOxide is Script {
     address owner;
     address postDeployOwner;
     IERC20 token;
-    ICertManager certManager;
-    INitroValidator nitroValidator;
+    ITeeRegistry teeRegistry;
+    bytes32 l2Token;
     IRegistry registry;
     uint256 rollupVersion;
     address accountRegistry;
@@ -82,8 +82,8 @@ contract DeployOxide is Script {
     // deploy left it.
     i.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
-    i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
-    i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
+    i.teeRegistry = ITeeRegistry(vm.envAddress("OXIDE_TEE_REGISTRY"));
+    i.l2Token = vm.envBytes32("OXIDE_L2_TOKEN");
     // No placeholders: the registry must resolve this exact version at construction.
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
@@ -131,10 +131,9 @@ contract DeployOxide is Script {
 
     d.portal = address(
       new OxidePortal(
-        i.owner,
         OxidePortal.FpcFunding({funder: d.fpcFunder, cut: i.fpcFundingCut}),
-        i.certManager,
-        i.nitroValidator,
+        i.teeRegistry,
+        i.l2Token,
         i.token,
         i.registry,
         i.rollupVersion,
