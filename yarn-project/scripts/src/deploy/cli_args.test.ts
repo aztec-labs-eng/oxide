@@ -206,6 +206,11 @@ describe('parseSeedArgs', () => {
       ]),
     ).toMatchObject({ claimFpcClassId: '0x01', claimFpcPasswordHash: '0x02', claimFpcSalt: '0x03' });
   });
+  it('parses --swap-escrow-factory', () => {
+    expect(parseSeedArgs(['--version', 'v4', '--swap-escrow-factory', `0x${'ab'.repeat(20)}`])).toMatchObject({
+      swapEscrowFactory: `0x${'ab'.repeat(20)}`,
+    });
+  });
   it('requires --version', () => {
     expect(() => parseSeedArgs(['--aztec-node-url', 'https://n/'])).toThrow(/--version is required/);
   });
