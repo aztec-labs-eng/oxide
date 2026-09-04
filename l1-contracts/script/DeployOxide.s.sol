@@ -153,7 +153,12 @@ contract DeployOxide is Script {
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.25e18))),
+        // Sized on the dearest sweep the deposit path runs, a registration: some 543,000 gas after the manager's
+        // refund allowance, which at 1 gwei and ETH at 3,000 USD prices at 1.63 USD and pays out 1.48 USD once the
+        // profit target is added and the fee taken off. Doubling the basefee assumption to 2 gwei puts that at
+        // 3.11 USD, and 3.50 leaves a little over it. The ceiling can sit this high because the quote is priced on
+        // gas the sweep measurably burnt, so a cheap sweep cannot reach up to it.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(3.5e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))

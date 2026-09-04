@@ -18,6 +18,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
+import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @dev Quotes nothing so swap tests against a Portal the base subsidy manager is not pinned to stay independent
@@ -38,6 +39,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   using SafeERC20 for IERC20;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
+  uint256 internal constant AMOUNT_18DEC = 2500e18;
 
   address internal relayer = makeAddr("relayer");
 
@@ -108,20 +110,22 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     assertEq(DAI.balanceOf(address(pool)), donation);
   }
 
-  function test_GivenUsdc_WhenDeposited_ThenGasPricedSubsidyPaidInDai() external {
-    // Same pricing setup as the direct-path gas test; USDC draws the manager's hardcoded swap-route gas.
+  function test_GivenUsdc_WhenDeposited_ThenTheSwapRoutePricesItself() external {
+    // The 3pool hop runs inside the Pool's own frame, so a USDC sweep measures dearer than a direct DAI one and
+    // draws a larger subsidy for it — no per-token gas figure anywhere.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = 224_000 * 1e12;
-    deal(address(DAI), address(sm), subsidy);
+    deal(address(DAI), address(sm), 100e18);
 
-    _sweep(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));
+    uint256 direct = _sweepForSubsidy(_sipa(address(pool), address(feeStore)), DAI, AMOUNT_18DEC, address(sm));
+    uint256 viaUsdc = _sweepForSubsidy(_sipa(address(pool), address(feeStore)), USDC, AMOUNT_6DEC, address(sm));
 
-    assertEq(DAI.balanceOf(relayer), fee + subsidy);
-    assertEq(DAI.balanceOf(address(sm)), 0);
+    assertGt(direct, 0, "a direct sweep must draw a subsidy to compare against");
+    assertGt(viaUsdc, direct, "the swap route must draw more than the direct route");
+    assertEq(DAI.balanceOf(relayer), 2 * fee + direct + viaUsdc);
     assertEq(USDC.balanceOf(relayer), 0);
   }
 
@@ -228,6 +232,16 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   function _sweep(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount, address _subsidyManager) internal {
     deal(address(_token), address(_sipaContract), _amount);
     _sipaContract.sweep(address(_token), relayer, _subsidyManager, _depositIntent(), "");
+  }
+
+  /// @dev The subsidised route: the Pool drives the sweep, so it can time it and pay for what it measured.
+  function _sweepForSubsidy(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount, address _subsidyManager)
+    internal
+    returns (uint256)
+  {
+    deal(address(_token), address(_sipaContract), _amount);
+    return DepositSubsidyManager(_subsidyManager)
+      .sweepForSubsidy(ISIPA(address(_sipaContract)), address(_token), relayer, _depositIntent(), "");
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

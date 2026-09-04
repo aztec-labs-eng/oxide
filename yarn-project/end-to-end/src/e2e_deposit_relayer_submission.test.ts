@@ -27,7 +27,6 @@ import {
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
-import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -361,55 +360,52 @@ describe('e2e_deposit_relayer_submission', () => {
         abi: DepositFeeStoreAbi,
         client: l1Client,
       }).read.depositFee([l1.token]);
-      // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
-      const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
-        if (depositFee < SUBSIDY_MIN_PROFIT) {
-          return 0n;
-        }
-        const gasCost =
-          (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
-          (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
-        const minRelayerPayout = gasCost + SUBSIDY_MIN_PROFIT;
-        if (minRelayerPayout <= depositFee) {
-          return 0n;
-        }
-        const subsidy = bigIntMin(minRelayerPayout - depositFee, SUBSIDY_MAX);
-        return bigIntMin(subsidy, managerBalance);
-      };
+      // The subsidy is priced on the gas the sweep measured itself burning, so it is read back off the balances
+      // rather than predicted, and checked against the sweep's own receipt.
       const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
-      const s1 = expectedSubsidy(await basefeeOf(receipt.blockNumber), SUBSIDY_BUDGET);
+      /** What the transaction's gas is worth in the (USD-pegged) token, at the basefee the manager quoted at. */
+      const gasCostOf = (gasUsed: bigint, basefee: bigint): bigint =>
+        (gasUsed * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
+      /**
+       * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
+       * exceed what the transaction cost it. `receipt.gasUsed` is net of refunds and priced at the basefee alone,
+       * both of which understate the relayer's real outlay, so this is the strict form.
+       */
+      const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, basefee: bigint) => {
+        expect(subsidy + depositFee - SUBSIDY_MIN_PROFIT).toBeLessThanOrEqual(gasCostOf(gasUsed, basefee));
+      };
+
+      const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
+      expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
+      expectNotOverPaid(s1, receipt.gasUsed, await basefeeOf(receipt.blockNumber));
       expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
-      expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
       expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
       // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
-      // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
-      // prices.
+      // nonzero steady state, so this re-sweep (through the manager, without the Multicall3 deploy leg) is the
+      // cheapest regime there is — the one a farmer would operate in, and the one the invariant has to hold in.
       await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
       const receipt2 = await retryUntil(
-        () => findSweepReceipt(known.sipa, known.sipa.toString()),
+        () => findSweepReceipt(known.sipa, l1.depositSubsidyManager),
         'warm SIPA re-sweep confirmation',
         120,
         1,
       );
 
-      const s2 = expectedSubsidy(await basefeeOf(receipt2.blockNumber), SUBSIDY_BUDGET - s1);
+      const s2 = (await token.read.balanceOf([relayerAddress])) - 2n * depositFee - s1;
       expect(s2).toBeGreaterThan(0n);
       expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
       expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
-      expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
       expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
-      // Drift guard: the single-tx re-sweep marginal (intrinsic excluded) is the batched amortized cost the
-      // constant tracks plus this measurement's cold-SLOAD premiums, so it lands at or above
-      // CHEAPEST_SIPA_SWEEP_GAS and within 6% of it. Below → lower the constant; above → raise it.
-      const marginal = receipt2.gasUsed - 21_000n;
+      const basefee2 = await basefeeOf(receipt2.blockNumber);
       logger.info(
-        `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, CHEAPEST_SIPA_SWEEP_GAS=${CHEAPEST_SIPA_SWEEP_GAS}`,
+        `Warm re-sweep gasUsed=${receipt2.gasUsed}, subsidy=${s2}, cost=${gasCostOf(receipt2.gasUsed, basefee2)}`,
       );
-      expect(marginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_SIPA_SWEEP_GAS));
-      expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 106n) / 100n);
+      expectNotOverPaid(s2, receipt2.gasUsed, basefee2);
+      // A warm re-sweep skips the clone deployment the first one paid for, so it draws less than the first.
+      expect(s2).toBeLessThan(s1);
 
       await retryUntil(
         async () => {
@@ -471,10 +467,6 @@ describe('e2e_deposit_relayer_submission', () => {
 
 function depositToken(l1Client: ExtendedViemWalletClient, address: Address) {
   return getContract({ address, abi: TestERC20Abi, client: l1Client });
-}
-
-function bigIntMin(a: bigint, b: bigint): bigint {
-  return a < b ? a : b;
 }
 
 function assertRelayerHealthy(error: unknown): void {

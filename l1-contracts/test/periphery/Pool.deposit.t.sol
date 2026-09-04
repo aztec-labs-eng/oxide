@@ -15,7 +15,6 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @dev Deposit subsidy manager that grants a fixed top-up and actually pays it out, so the subsidy path can
@@ -127,25 +126,24 @@ contract PoolDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(funded)), 0);
   }
 
-  function test_realSubsidyManagerPaysGasPricedSubsidy() external {
+  function test_bareSweepPaysTheFeeAndDrawsNoSubsidy() external {
+    // Nothing inside `relayedDeposit` can measure what the sweep cost, so the manager grants nothing there and the
+    // Pool's release leg is never reached. The subsidy is earned by sweeping through the manager's own entrypoint.
     DepositSIPA sipa = _sipa(address(feeStore));
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
-    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 18-dec token makes the gas leg exactly
-    // CHEAPEST_SIPA_SWEEP_GAS * 1e12; +approximateMinProfit − fee cancels at equal values.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
-    uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
-    underlying.mint(address(sm), subsidy);
+    underlying.mint(address(sm), 100 ether);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     sipa.sweep(address(underlying), relayer, address(sm), _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(relayer), fee + subsidy);
-    assertEq(underlying.balanceOf(address(sm)), 0);
+    assertEq(underlying.balanceOf(relayer), fee, "a bare sweep pays the fee and nothing more");
+    assertEq(underlying.balanceOf(address(sm)), 100 ether, "the budget is untouched");
     assertEq(underlying.balanceOf(address(pool)), 0);
   }
 

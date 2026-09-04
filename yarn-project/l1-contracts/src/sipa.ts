@@ -1,6 +1,6 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
-import { SIPAAbi } from './artifacts.js';
+import { DepositSubsidyManagerAbi, SIPAAbi } from './artifacts.js';
 
 /** Inputs for `SIPA.sweep(token, relayer, subsidyManager, intentData, proofs)`. */
 export interface SweepArgs {
@@ -20,6 +20,19 @@ export function encodeSweep(args: SweepArgs): Hex {
     abi: SIPAAbi,
     functionName: 'sweep',
     args: [args.token, args.relayer, args.subsidyManager, args.intentData, args.proofs],
+  });
+}
+
+/**
+ * `DepositSubsidyManager.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the manager so it is
+ * measured and earns the subsidy. A bare `encodeSweep` still bridges the deposit; it just earns nothing on top of
+ * the fee. The manager is the call's target, so `subsidyManager` is not passed again.
+ */
+export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
+  return encodeFunctionData({
+    abi: DepositSubsidyManagerAbi,
+    functionName: 'sweepForSubsidy',
+    args: [sipa, args.token, args.relayer, args.intentData, args.proofs],
   });
 }
 

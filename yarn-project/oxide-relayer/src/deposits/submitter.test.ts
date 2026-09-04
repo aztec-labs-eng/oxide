@@ -12,7 +12,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Hex, TransactionReceipt } from 'viem';
+import { type Hex, type TransactionReceipt, encodeAbiParameters, encodeFunctionResult, multicall3Abi } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -25,7 +25,6 @@ import { DepositSweepSubmitter } from './submitter.js';
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
-const PORTAL = EthAddress.random();
 const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
@@ -106,15 +105,26 @@ function fakeClient(opts: FakeClientOpts = {}) {
       if (args.functionName === 'depositFee') {
         return Promise.resolve(opts.depositFee ?? 0n);
       }
-      if (args.functionName === 'depositSubsidy') {
-        return Promise.resolve(opts.depositSubsidy ?? 0n);
-      }
       if (args.functionName === 'swept') {
         return Promise.resolve(opts.swept ?? false);
       }
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
     getCode: jest.fn(() => Promise.resolve(opts.deployed ? '0x6001' : '0x')),
+    // The subsidy is only knowable by running the sweep, so the submitter simulates it. An undeployed SIPA is
+    // swept through Multicall3, which is what these targets are, so the sweep's word rides in `aggregate3`'s result.
+    call: jest.fn(() =>
+      Promise.resolve({
+        data: encodeFunctionResult({
+          abi: multicall3Abi,
+          functionName: 'aggregate3',
+          result: [
+            { success: true, returnData: '0x' as Hex },
+            { success: true, returnData: encodeAbiParameters([{ type: 'uint256' }], [opts.depositSubsidy ?? 0n]) },
+          ],
+        }),
+      }),
+    ),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
   } as any;
@@ -266,7 +276,6 @@ function makeSubmitter(
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
     sipaFactory: SIPA_FACTORY,
-    portal: PORTAL,
     portalToken: TOKEN,
     depositSubsidyManager: SUBSIDY_MANAGER,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
@@ -307,7 +316,9 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('sweeps a deployed SIPA directly without Multicall3', async () => {
+  // A sweep only earns its subsidy when the subsidy manager drives it, so even a deployed SIPA is swept through
+  // the manager — just without the Multicall3 wrapper the deploy leg needs.
+  it('sweeps a deployed SIPA through the subsidy manager without Multicall3', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ deployed: true });
@@ -316,7 +327,7 @@ describe('DepositSweepSubmitter', () => {
       await makeSubmitter(store, { client, l1 }).runOnce();
 
       expect(l1.sendTransaction).toHaveBeenCalledWith(
-        expect.objectContaining({ to: SIPA.toString() }),
+        expect.objectContaining({ to: SUBSIDY_MANAGER.toString() }),
         expect.anything(),
         { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );

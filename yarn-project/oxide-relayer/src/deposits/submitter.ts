@@ -57,7 +57,6 @@ export interface DepositSweepSubmitterDeps {
   resolverReader: ResolverRegistryReader;
   /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
   sipaFactory: EthAddress;
-  portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
   /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
@@ -299,13 +298,13 @@ export class DepositSweepSubmitter {
         profit = { ok: true };
       } else {
         const reward = await estimateDepositReward(
+          { publicClient: this.deps.publicClient },
           {
-            publicClient: this.deps.publicClient,
-            portal: this.deps.portal,
-            depositSubsidyManager: this.deps.depositSubsidyManager,
+            portalToken: this.deps.portalToken,
+            depositFeeStore: known.depositFeeStore,
+            sweep: call,
+            sender,
           },
-          { sentToken: target.token, portalToken: this.deps.portalToken },
-          known.depositFeeStore,
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;
@@ -522,6 +521,7 @@ export class DepositSweepSubmitter {
       deployed,
       sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
+      depositSubsidyManager: this.deps.depositSubsidyManager,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
         implementation: known.implementation.toString(),

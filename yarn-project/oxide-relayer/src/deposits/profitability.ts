@@ -1,46 +1,79 @@
 // Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// deposit subsidy manager's gas-priced top-up, both quoted on-chain immediately before submission.
+// subsidy the Pool would pay, both quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
+import { DepositFeeStoreAbi } from '@oxide/l1-contracts';
+
+import { type Hex, decodeAbiParameters, decodeFunctionResult, multicall3Abi } from 'viem';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
+import type { SweepCall } from './sweep_calldata.js';
 
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
-  portal: EthAddress;
-  depositSubsidyManager: EthAddress;
 }
 
-export interface DepositRewardTokens {
-  /** Token sent to the SIPA. The subsidy is quoted on it so the manager can price the swap gas its route carries. */
-  sentToken: EthAddress;
+export interface DepositRewardParams {
   /** The Portal underlying. The fee is charged on the post-swap amount, and the whole reward is paid in it. */
   portalToken: EthAddress;
+  /** The SIPA's own fee store; third-party stores can serve a different value than the canonical constant. */
+  depositFeeStore: EthAddress;
+  /** The exact call the sweep will be submitted as, simulated here to read the subsidy out of it. */
+  sweep: SweepCall;
+  /** Account the simulation runs as, so it matches the transaction that will be sent. */
+  sender: EthAddress;
 }
 
+/** Index of the sweep inside the deploy+sweep batch a not-yet-deployed SIPA is submitted through. */
+const BATCHED_SWEEP_INDEX = 1;
+
 /**
- * Reward a sweep would pay the relayer, denominated in the Portal underlying. The fee comes from the SIPA's own store
- * — third-party stores can serve a different value than the canonical constant — and the subsidy from the configured
- * manager.
+ * Reward a sweep would pay the relayer, denominated in the Portal underlying: the fee plus the subsidy.
+ *
+ * The subsidy is priced on the gas the sweep burns, so it is only knowable by running the sweep. Simulating the
+ * exact call that will be submitted and reading the subsidy `SIPA.sweep` returns is what makes the quote agree
+ * with what the Pool goes on to pay.
  */
-export async function estimateDepositReward(
-  deps: DepositRewardDeps,
-  tokens: DepositRewardTokens,
-  depositFeeStore: EthAddress,
-): Promise<bigint> {
+export async function estimateDepositReward(deps: DepositRewardDeps, params: DepositRewardParams): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
-    address: depositFeeStore.toString(),
+    address: params.depositFeeStore.toString(),
     abi: DepositFeeStoreAbi,
     functionName: 'depositFee',
-    args: [tokens.portalToken.toString()],
+    args: [params.portalToken.toString()],
   });
 
-  const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
+  return fee + (await simulateSweepSubsidy(deps.publicClient, params.sweep, params.sender));
+}
 
-  return fee + subsidy;
+/** Run `_sweep` as `_sender` would and return the subsidy it draws. */
+export async function simulateSweepSubsidy(
+  publicClient: ViemPublicClient,
+  sweep: SweepCall,
+  sender: EthAddress,
+): Promise<bigint> {
+  const { data } = await publicClient.call({
+    account: sender.toString(),
+    to: sweep.to,
+    data: sweep.data,
+  });
+  if (data === undefined) {
+    throw new Error('sweep simulation returned no data');
+  }
+  return decodeSweepSubsidy(data, sweep.batched);
+}
+
+/** The subsidy word out of a simulated sweep, unwrapping the Multicall3 batch an undeployed SIPA is swept through. */
+export function decodeSweepSubsidy(data: Hex, batched: boolean): bigint {
+  if (!batched) {
+    return decodeAbiParameters([{ type: 'uint256' }], data)[0];
+  }
+  const results = decodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', data });
+  const swept = results[BATCHED_SWEEP_INDEX];
+  if (swept === undefined || !swept.success) {
+    throw new Error('sweep leg of the deploy+sweep batch did not succeed in simulation');
+  }
+  return decodeAbiParameters([{ type: 'uint256' }], swept.returnData)[0];
 }
 
 export interface EvaluateProfitParams {

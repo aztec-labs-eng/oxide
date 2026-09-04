@@ -171,7 +171,6 @@ export class DepositRelayer {
         store: config.store,
         resolverReader,
         sipaFactory: config.sipaFactory,
-        portal: config.portal,
         portalToken,
         depositSubsidyManager: config.depositSubsidyManager,
         priceOracle: config.priceOracle,

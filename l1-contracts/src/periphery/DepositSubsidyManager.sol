@@ -3,44 +3,53 @@
 pragma solidity >=0.8.27;
 
 import {Ownable} from "@oz/access/Ownable.sol";
+import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
+import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {INameRegistry} from "./interfaces/INameRegistry.sol";
+import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {IResolver} from "./interfaces/IResolver.sol";
+import {ISIPA} from "./interfaces/ISIPA.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {USDC, USDT} from "./Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 /// @notice Subsidy manager exists to ensure that deposit relaying stays profitable even in expensive network
-/// conditions (within limits).
+/// conditions (within limits). A relayer earns the subsidy by sweeping through `sweepForSubsidy`, which is the
+/// only thing that measures what a sweep costs; sweeping a SIPA directly still bridges the deposit and still pays
+/// the sender-funded fee, it just earns nothing on top.
 ///
-/// @dev Deposit-subsidy security model — why the gas model prices the CHEAPEST sweep and why `approximateMinProfit`
+/// @dev Deposit-subsidy security model — why the quote is priced on measured gas and why `approximateMinProfit`
 ///      must stay below the deposit fee:
 ///
 ///      Anyone can farm the subsidy by being both depositor and relayer: deposit your own funds into your own SIPA
 ///      and sweep them yourself. The fee is a wash (paid out of the deposit, received back as the relayer), so the
-///      farmer nets `subsidy - actual gas` per sweep, repeatable until the budget drains. A farmer engineers the
-///      cheapest possible sweep: SIPA already deployed, every balance slot warm, sweeps batched so the intrinsic tx
-///      gas amortizes away. When the subsidy pays out it equals `modeled cheapest cost + approximateMinProfit - fee`,
-///      so the farmer's net is `approximateMinProfit - fee`. Two conditions keep that non-positive:
-///        1. the gas model must not exceed the farmer's real cost — `_sweepGasFor` prices the cheapest achievable
-///           sweep of each input token, since pricing any dearer regime would gift the farmer the difference;
+///      farmer nets `subsidy - actual gas` per sweep, repeatable until the budget drains. The subsidy pays
+///      `modeled cost + approximateMinProfit - fee`, so two conditions keep the farmer's net non-positive:
+///        1. the modeled gas must not exceed the gas the sweep really burnt;
 ///        2. `approximateMinProfit <= fee` — otherwise every self-sweep nets the difference.
 ///
-///      The tension: honest sweeps are often NOT the cheapest case — the first sweep of a SIPA also deploys it and
-///      may run unbatched, costing roughly 1.8x the modeled gas. The subsidy cannot price that regime instead without
-///      reopening the farm (the farmer always operates in the cheapest one, and the manager cannot tell the two
-///      apart), so the shortfall on expensive sweeps is deliberately left to the fee. The fee is sized to cover a
-///      deploy+sweep at typical basefees; when basefee spikes past what the fee covers, expensive sweeps go
-///      unprofitable and relayers defer them until fees calm down.
-contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
+///      Condition 1 rests on the measurement plus the refund allowance below. The figure is not a claim: this
+///      contract drives the sweep itself and clocks it with `gasleft()` deltas over code that has already run.
+///      Because the window encloses the whole sweep rather than sitting inside it, an intent that costs more than a
+///      plain bridge — a registration writes two registries and deploys a 4337 account, all of it before the Pool
+///      is reached — prices itself, and so does the 3pool hop a USDC or USDT deposit takes on its way into DAI.
+///
+///      The measurement is gross, and the relayer pays net: a sweep sets and clears storage inside one transaction,
+///      which EIP-3529 pays part of back at the end of it, long after `gasleft()` has stopped looking. So the model
+///      hands that refund back too — see `REFUND_ALLOWANCE`. The intrinsic 21,000 and the calldata run the other way
+///      and are deliberately not added: a farmer batches sweeps through Multicall3 until they amortize to nothing,
+///      and a model that charged for them anyway would pay the farmer the difference. Pricing at `block.basefee`
+///      while the relayer pays basefee plus a priority tip leaves a further margin in the same direction.
+contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   struct Config {
-    /// @notice Min profit guaranteed to a relayer sweeping in the cheapest regime, in underlying token units.
+    /// @notice Min profit guaranteed to a relayer on top of the gas the sweep burnt, in underlying token units.
     ///         Approximate: priority fee is not modeled.
     uint128 approximateMinProfit;
     /// @notice Maximum subsidy denominated in the underlying token units.
@@ -56,16 +65,25 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
+  /// @notice The registry whose latest resolution module blesses SIPA clones, read off the Pool this manager serves
+  ///         so the two can never disagree about which registry is authoritative. The module itself is read live
+  ///         per sweep, since the registry can re-point it.
+  address public immutable NAME_REGISTRY;
+
   /// @notice Chainlink ETH/USD feed.
   AggregatorV3Interface public immutable PRICE_FEED;
 
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
-  /// @dev Cheapest sweep gas of the USDC/USDT routes: `CHEAPEST_SIPA_SWEEP_GAS` plus the marginal of the single
-  ///      3pool hop into DAI, measured in `test/fork/DepositSubsidyManager.sweepGas.fork.t.sol`.
-  uint256 internal constant SWEEP_GAS_USDC = 224_000;
-  uint256 internal constant SWEEP_GAS_USDT = 223_000;
+  /// @notice The EIP-3529 refund a sweep earns, which the measurement counts as spent and the relayer never pays.
+  ///
+  /// @dev    A sweep sets storage from zero and clears it again inside one transaction — the SIPA's allowance to the
+  ///         Pool, and the Pool's holding of the deposit on its way through — each worth 19,900, and it clears the
+  ///         SIPA's own balance on top of that. The `/5` mirrors the EVM's own cap of a fifth of the gas used, so a
+  ///         small sweep is discounted by what it can actually reclaim rather than by the whole allowance. Erring
+  ///         high is the safe direction here: it under-subsidizes, where erring low pays a farmer the difference.
+  uint256 public constant REFUND_ALLOWANCE = 60_000;
 
   Config public $depositConfig;
 
@@ -74,7 +92,9 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
-    POOL = portal.POOL();
+    address pool = portal.POOL();
+    POOL = pool;
+    NAME_REGISTRY = IPoolRegistry(pool).NAME_REGISTRY();
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
@@ -85,25 +105,68 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
   }
 
-  /// @inheritdoc IDepositSubsidyManager
-  function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view override returns (uint256) {
+  /**
+   * @notice Sweep `_sipa` and pay `_relayer` the subsidy the sweep earns. Permissionless: anyone may drive a sweep,
+   *         and the relayer they name is paid.
+   *
+   * @dev    The window encloses the whole sweep, which is the only place it can: an intent's own work runs in
+   *         `SIPABase._execute`, before the deposit pool is reached, so a registration and a plain bridge look
+   *         identical from anywhere further in. Everything before the window is this contract's own gate and is
+   *         deliberately left out of the quote.
+   *
+   *         Both requires are load-bearing. Without the first, any contract could be handed gas to burn; without
+   *         the second, a clone of a blessed implementation bound to some other deposit pool would sweep into that
+   *         pool and bill this budget.
+   *
+   *         `nonReentrant` covers the one case the pricing cannot survive: a sweep nested inside a sweep would be
+   *         paid for on its own window and again as part of the enclosing one.
+   */
+  function sweepForSubsidy(
+    ISIPA _sipa,
+    address _token,
+    address _relayer,
+    bytes calldata _intentData,
+    bytes calldata _proofs
+  ) external nonReentrant returns (uint256 subsidy) {
+    require(
+      IResolver(INameRegistry(NAME_REGISTRY).resolver()).isSIPA(address(_sipa)),
+      Errors.DepositSubsidyManager__NotASIPA(address(_sipa))
+    );
+    require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
+
+    uint256 fee = IDepositFeeStore(_sipa.depositFeeStore()).depositFee(TOKEN);
+
+    // A SIPA that has no code yet is deployed by a sibling call in the relayer's batch, not from in here, so the
+    // clone deployment falls outside this window and a first sweep is paid less than it cost. That is deliberate:
+    // under-paying is the safe direction, and topping it up with a constant is what a farmer would collect on
+    // every warm re-sweep, where no deployment happens at all.
+    uint256 startGas = gasleft();
+    _sipa.sweep(_token, _relayer, address(this), _intentData, _proofs);
+    subsidy = quoteSubsidy(PORTAL, fee, startGas - gasleft());
+
+    if (subsidy > 0) {
+      TOKEN.safeTransfer(_relayer, subsidy);
+    }
+  }
+
+  /// @notice The subsidy a sweep of `_portal` earns, given the `_fee` it paid and the `_measuredGasUsed` it burnt.
+  ///         `sweepForSubsidy` is what supplies a real measurement; an off-chain caller can quote its own figure.
+  function quoteSubsidy(address _portal, uint256 _fee, uint256 _measuredGasUsed) public view returns (uint256) {
     require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
     Config memory cfg = $depositConfig;
-    uint256 sweepGas = _sweepGasFor(_token);
 
-    // A sent token without a gas model draws no subsidy rather than blocking the deposit. The fee floor avoids
-    // farming; farm-safe while minFee >= _approximateMinProfit.
-    if (sweepGas == 0 || _fee < cfg.minFee) {
+    // The fee floor avoids farming; farm-safe while minFee >= _approximateMinProfit.
+    if (_fee < cfg.minFee) {
       return 0;
     }
 
-    // 1. Cost in USD of the cheapest achievable sweep of `_token` (the contract docs explain why the cheapest case
-    // is the reference).
+    // 1. Cost in USD of the gas this sweep burnt.
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
     // Bad reading (negative/stale): set subsidy to 0.
     if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
       return 0;
     }
+    uint256 sweepGas = _measuredGasUsed - Math.min(REFUND_ALLOWANCE, _measuredGasUsed / 5);
     uint256 depositGasCostUsd =
       (sweepGas * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
 
@@ -118,21 +181,12 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
 
-  /// @dev Modeled gas of the cheapest sweep per sent token; zero means the token draws no subsidy. The USDC/USDT
-  ///      addresses are from mainnet so on non-prod environments we simply get zero subsidy here.
-  function _sweepGasFor(IERC20 _token) internal view returns (uint256) {
-    if (address(_token) == address(TOKEN)) {
-      return OxideConstants.CHEAPEST_SIPA_SWEEP_GAS;
-    }
-    if (address(_token) == address(USDC)) {
-      return SWEEP_GAS_USDC;
-    }
-    if (address(_token) == address(USDT)) {
-      return SWEEP_GAS_USDT;
-    }
+  /// @inheritdoc IDepositSubsidyManager
+  function depositSubsidy(address, IERC20, uint256) external pure override returns (uint256) {
     return 0;
   }
 
+  /// @inheritdoc IDepositSubsidyManager
   function release(IERC20 _token, uint256 _amount, address _to) external override {
     require(msg.sender == POOL, Errors.DepositSubsidyManager__UnauthorizedPool());
     require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
