@@ -36,7 +36,7 @@ export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKe
  * The user's secp256k1 key recorded in the AccountMetadataRegistry.
  *
  * One key per master secret, with no index. The scripts never read the recorded key: they assume it is this one
- * and derive every SIPA address from it. A record that holds any other key, for example after a rotation through
+ * and derive every SIPA from it. A record that holds any other key, for example after a rotation through
  * `AccountMetadataRegistry.updatePublicKey`, breaks that assumption.
  */
 export function deriveUserKey(masterSecret: Fr): { scalar: bigint; publicKey: K1PointArg } {
