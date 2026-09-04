@@ -86,11 +86,17 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
 
   /// @inheritdoc IResolver
-  /// @dev Re-derives the caller's address from its own code and args against the implementations this module
-  ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
-  ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, made the
-  ///      default in the `NameRegistry`, so the Pool's gate follows without a Pool change. Coupled to
-  ///      concrete implementations, which is exactly why it lives here and not in the registry.
+  /// @dev This proves provenance and nothing else: that `caller` is a factory clone of an implementation this module
+  ///      blesses, carrying the args baked into its own address. It is not a statement about what those args say —
+  ///      the args no longer name any address a caller could choose, which is what makes provenance enough. Read it
+  ///      as "the factory deployed this, over one of these implementations", never as "this SIPA is safe to trust
+  ///      with a value it reports".
+  ///
+  ///      Re-derives the caller's address from its own code and args: a byte-identical clone from another deployer
+  ///      lands elsewhere, so the caller cannot fake it. The blessed set is immutable here — a new intent
+  ///      implementation ships in a new resolver module, made the default in the `NameRegistry`, so the Pool's gate
+  ///      follows without a Pool change. Coupled to concrete implementations, which is exactly why it lives here and
+  ///      not in the registry.
   function isSIPA(address caller) external view override returns (bool) {
     uint256 codeLength = caller.code.length;
     if (codeLength < 45 || codeLength > 24_576) return false;
@@ -197,16 +203,13 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
       keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
-      resolverOperator.oxidePortal,
-      address(resolverOperator.depositFeeStore),
       // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
       // links, whose contract consumes exactly one.
       true
     );
 
-    // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the oxide portal or deposit fee store were updated in the
-    // metadata registry between the resolver's response and this resolution.
+    // Assert the SIPA derived here matches the one returned by the resolver, so a resolution never returns a SIPA
+    // the resolver is not watching.
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
     return abi.encode(sipa);

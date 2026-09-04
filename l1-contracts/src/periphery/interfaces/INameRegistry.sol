@@ -15,6 +15,13 @@ interface INameRegistry {
   function resolver() external view returns (address);
   function domainOwner() external view returns (address);
 
+  /// @notice The one fee store every SIPA is charged by. One per deployment, shared across portal rolls.
+  function depositFeeStore() external view returns (address);
+
+  /// @notice The deposit pool serving `rollupVersion`, or zero where no pool is registered for it. A SIPA names a
+  ///         rollup version and the pool follows from it, so no SIPA carries a pool address of its own.
+  function depositPoolFor(uint256 rollupVersion) external view returns (address);
+
   function ownerOf(bytes32 nameHash) external view returns (address);
   function nameOf(address owner) external view returns (bytes32);
 

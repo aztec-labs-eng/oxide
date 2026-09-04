@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -16,7 +17,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
   function setUp() public override {
     super.setUp();
-    router = new RegistrationRouter();
+    router = new RegistrationRouter(INameRegistry(address(nameRegistry)));
     underlying.mint(caller, DEPOSIT * 10);
     vm.prank(caller);
     underlying.approve(address(router), type(uint256).max);
@@ -28,8 +29,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
   {
     p.recoveryAddress = makeAddr("recovery");
     p.rollupVersion = ROLLUP_VERSION;
-    p.depositPool = address(pool);
-    p.depositFeeStore = address(feeStore);
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;

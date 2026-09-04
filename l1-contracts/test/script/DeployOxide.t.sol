@@ -36,6 +36,9 @@ contract DeployOxideTest is OxidePortalBase {
     feeAsset = new TestERC20("Fee", "FEE", address(this));
     rollup.setFeeAsset(IERC20(address(feeAsset)));
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
+    // The script registers the pool it deploys as the one serving this rollup version, which is registry-owner only.
+    vm.prank(OWNER);
+    nameRegistry.transferOwnership(DEFAULT_SENDER);
   }
 
   function test_runSetsDepositConfig() public {

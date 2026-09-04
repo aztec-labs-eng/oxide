@@ -56,6 +56,7 @@ library Errors {
 
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
+  error RegistrationRouter__ZeroNameRegistry();
 
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
@@ -80,6 +81,9 @@ library Errors {
   error NameRegistry__CallerNotRegistrationController(address caller);
   error NameRegistry__ZeroRegistrationController();
   error NameRegistry__ZeroResolver();
+  error NameRegistry__ZeroDepositFeeStore();
+  error NameRegistry__ZeroDepositPool();
+  error NameRegistry__DepositPoolVersionMismatch(uint256 poolVersion, uint256 requestedVersion);
   error NameRegistry__ZeroAccountMetadataRegistry();
 
   // ── AccountMetadataRegistry ──
@@ -119,7 +123,8 @@ library Errors {
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
-  error SIPA__RollupVersionMismatch();
+  error SIPA__ZeroNameRegistry();
+  error SIPA__NoPoolForRollupVersion(uint256 rollupVersion);
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();

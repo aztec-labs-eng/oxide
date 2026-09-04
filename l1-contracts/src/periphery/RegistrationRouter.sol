@@ -5,7 +5,6 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -19,15 +18,22 @@ import {Errors} from "@periphery/Errors.sol";
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
-  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
-  ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
+  /// @notice The registry that names the blessed controller and, through the SIPA implementations, the deposit
+  ///         plumbing. Pinned so this helper cannot be pointed at another one.
+  INameRegistry public immutable NAME_REGISTRY;
+
+  constructor(INameRegistry nameRegistry) {
+    require(address(nameRegistry) != address(0), Errors.RegistrationRouter__ZeroNameRegistry());
+    NAME_REGISTRY = nameRegistry;
+  }
+
+  /// @dev The SIPA plumbing (`recoveryAddress` + rollup version + resweepable), the funding token and amount, and
+  ///      the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
   ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
   ///      revealed proofs.
   struct RegisterParams {
     address recoveryAddress;
     uint256 rollupVersion;
-    address depositPool;
-    address depositFeeStore;
     bool resweepable;
     address token;
     uint256 amount;
@@ -44,16 +50,13 @@ contract RegistrationRouter {
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
-    INameRegistry nameRegistry = INameRegistry(IPoolRegistry(p.depositPool).NAME_REGISTRY());
-    IRegistrationController controller = IRegistrationController(nameRegistry.registrationController());
+    IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     sipa = SIPAFactory(controller.SIPA_FACTORY())
       .deploySIPA(
         controller.REGISTRATION_SIPA_IMPLEMENTATION(),
         keccak256(p.registrationData),
         p.recoveryAddress,
         p.rollupVersion,
-        p.depositPool,
-        p.depositFeeStore,
         p.resweepable
       );
 

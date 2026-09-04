@@ -3,15 +3,15 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'v
 import { SIPAFactoryAbi } from './artifacts.js';
 
 /** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
- *  plus the pool/version plumbing; `implementation` is the intent type (deposit, registration, ...). */
+ *  plus the recovery address, the rollup version, and the single-sweep flag; `implementation` is the intent type
+ *  (deposit, registration, ...). The deposit pool and fee store are deliberately absent: they are deployment
+ *  constants the SIPA reads from the name registry, so no address here is anyone's to choose. */
 export interface SipaDeployArgs {
   implementation: Address;
   /** `keccak256(intentData)` — the single word the clone commits to. */
   intentHash: Hex;
   recoveryAddress: Address;
   rollupVersion: bigint;
-  depositPool: Address;
-  depositFeeStore: Address;
   resweepable: boolean;
 }
 
@@ -19,15 +19,7 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
     abi: SIPAFactoryAbi,
     functionName: 'deploySIPA',
-    args: [
-      args.implementation,
-      args.intentHash,
-      args.recoveryAddress,
-      args.rollupVersion,
-      args.depositPool,
-      args.depositFeeStore,
-      args.resweepable,
-    ],
+    args: [args.implementation, args.intentHash, args.recoveryAddress, args.rollupVersion, args.resweepable],
   });
 }
 
@@ -62,14 +54,12 @@ export async function predictSIPA(
   intentHash: Hex,
   recoveryAddress: Address,
   rollupVersion: bigint,
-  depositPool: Address,
-  depositFeeStore: Address,
   resweepable: boolean,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable],
+    args: [implementation, intentHash, recoveryAddress, rollupVersion, resweepable],
   } as any)) as Address;
 }

@@ -258,8 +258,6 @@ describe('resolver service e2e', () => {
           keccak256(broadcast.intentData),
           broadcast.recoveryAddress.toString(),
           ROLLUP_VERSION,
-          broadcast.depositPool.toString(),
-          broadcast.depositFeeStore.toString(),
           broadcast.resweepable,
         );
         sipas.push(sipa.toLowerCase());
@@ -320,8 +318,6 @@ describe('resolver service e2e', () => {
         keccak256(broadcast.intentData),
         broadcast.recoveryAddress.toString(),
         ROLLUP_VERSION,
-        broadcast.depositPool.toString(),
-        broadcast.depositFeeStore.toString(),
         broadcast.resweepable,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());

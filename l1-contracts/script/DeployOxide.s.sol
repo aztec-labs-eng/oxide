@@ -12,6 +12,7 @@ import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -179,6 +180,10 @@ contract DeployOxide is Script {
       }
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
+
+    // The pool is the version's, so the registry learns it here. Every SIPA bound to this rollup version resolves
+    // its pool through this entry rather than carrying one in its own address.
+    NameRegistry(i.nameRegistry).updateDepositPool(i.rollupVersion, d.pool);
 
     poolContract.registerPortal(ITippedPortal(d.portal));
     // We currently only support one portal, so we can renounce ownership after setting it up.

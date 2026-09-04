@@ -108,6 +108,20 @@ export function readRegistrationController(publicClient: PublicClient, nameRegis
   return read<Address>(publicClient, nameRegistry, 'registrationController', []);
 }
 
+/// The one fee store every SIPA is charged by. One per deployment, shared across portal rolls.
+export function readDepositFeeStore(publicClient: PublicClient, nameRegistry: Address): Promise<Address> {
+  return read<Address>(publicClient, nameRegistry, 'depositFeeStore', []);
+}
+
+/// The deposit pool serving `rollupVersion`. Zero where no pool is registered for it.
+export function readDepositPoolFor(
+  publicClient: PublicClient,
+  nameRegistry: Address,
+  rollupVersion: bigint,
+): Promise<Address> {
+  return read<Address>(publicClient, nameRegistry, 'depositPoolFor', [rollupVersion]);
+}
+
 // Owner-gated pointer and role updates; `walletClient` must sign as the registry's `Ownable` owner.
 export function updateDomainOwner(
   walletClient: WalletClient,
@@ -143,6 +157,25 @@ export function updateRegistrationController(
   controller: Address,
 ): Promise<void> {
   return write(walletClient, publicClient, nameRegistry, 'updateRegistrationController', [controller]);
+}
+
+export function updateDepositFeeStore(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  nameRegistry: Address,
+  feeStore: Address,
+): Promise<void> {
+  return write(walletClient, publicClient, nameRegistry, 'updateDepositFeeStore', [feeStore]);
+}
+
+export function updateDepositPool(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  nameRegistry: Address,
+  rollupVersion: bigint,
+  pool: Address,
+): Promise<void> {
+  return write(walletClient, publicClient, nameRegistry, 'updateDepositPool', [rollupVersion, pool]);
 }
 
 // Controller-gated name writes. Production claims are driven by the RegistrationController on a funded registration

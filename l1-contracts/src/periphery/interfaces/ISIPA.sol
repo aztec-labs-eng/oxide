@@ -3,9 +3,9 @@ pragma solidity >=0.8.27;
 
 import {IDepositPool} from "./IDepositPool.sol";
 
-/// @notice The slice of a SIPA the Pool drives when it sweeps one for a relayer: the sweep itself, and the pool the
-///         clone's immutable args bind it to. Deliberately narrow — the Pool has no business with a SIPA's custody
-///         or recovery surface.
+/// @notice The slice of a SIPA a subsidy manager drives when it sweeps one for a relayer: the sweep itself, plus the
+///         pool and fee store the clone resolves from the name registry. Deliberately narrow — nothing here has
+///         business with a SIPA's custody or recovery surface.
 interface ISIPA {
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external;
 

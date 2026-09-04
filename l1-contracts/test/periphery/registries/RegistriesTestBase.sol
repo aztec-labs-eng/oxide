@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {NameRegistry} from "@periphery/NameRegistry.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -80,8 +81,8 @@ abstract contract RegistriesTestBase is Test {
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
-    sipaFactory = new SIPAFactory();
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
+    sipaFactory = new SIPAFactory(INameRegistry(address(nameRegistry)));
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     resolver = new Resolver(nameRegistry, sipaFactory, verifier);
 
@@ -89,6 +90,8 @@ abstract contract RegistriesTestBase is Test {
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(registrationControllerAddr);
+    nameRegistry.updateDepositFeeStore(address(depositFeeStore));
+    nameRegistry.updateDepositPool(ROLLUP_VERSION, address(depositPool));
     vm.stopPrank();
   }
 

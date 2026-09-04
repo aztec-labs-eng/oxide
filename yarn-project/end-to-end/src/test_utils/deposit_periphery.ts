@@ -1,9 +1,14 @@
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { AccountMetadataRegistryAbi, NameRegistryAbi, deployDepositFeeStore } from '@oxide/l1-contracts';
+import {
+  AccountMetadataRegistryAbi,
+  NameRegistryAbi,
+  deployDepositFeeStore,
+  updateDepositFeeStore,
+} from '@oxide/l1-contracts';
 
-import type { Address } from 'viem';
+import type { Address, PublicClient } from 'viem';
 
 import { waitForL1 } from './l1.js';
 
@@ -29,6 +34,13 @@ export async function deployDepositPeriphery(
   },
 ): Promise<DepositPeriphery> {
   const depositFeeStore = await deployDepositFeeStore(l1Client);
+  // Every SIPA reads its fee store off the registry, so pointing the registry at it is what puts it in the path.
+  await updateDepositFeeStore(
+    l1Client,
+    l1Client as unknown as PublicClient,
+    args.nameRegistry.toString() as Address,
+    depositFeeStore.toString() as Address,
+  );
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
 
   const accountMetadataRegistry = await l1Client.readContract({

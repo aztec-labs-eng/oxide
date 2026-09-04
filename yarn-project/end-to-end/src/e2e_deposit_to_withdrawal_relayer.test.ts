@@ -157,8 +157,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           intentHash,
           recoveryAddress.toString() as Address,
           BigInt(rollupVersion),
-          portal.pool.address.toString() as Address,
-          depositPeriphery.depositFeeStore.toString() as Address,
           false,
         );
 

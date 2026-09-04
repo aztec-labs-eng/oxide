@@ -24,6 +24,8 @@ import {
   encodeDepositIntentData,
   encodeIntentPayload,
   predictSIPA,
+  updateDepositFeeStore,
+  updateDepositPool,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
@@ -269,8 +271,6 @@ describe('e2e_deposit_relayer_submission', () => {
       intentHash,
       recoveryAddress.toString() as Address,
       rollupVersion,
-      l1.depositPool,
-      l1.depositFeeStore,
       resweepable,
     );
     return { sharedSecretSalt, intentData, intentHash, sipa, resweepable };
@@ -530,6 +530,9 @@ async function deployDepositL1(
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
+  // Every SIPA reads both off the registry rather than carrying them, so this is what puts them in the sweep path.
+  await updateDepositFeeStore(l1Client, publicClient, nameRegistry, depositFeeStoreAddress);
+  await updateDepositPool(l1Client, publicClient, nameRegistry, args.aztec.rollupVersion, depositPoolAddress);
   const portal = await deployOxidePortal(l1Client, {
     owner,
     pool: depositPool,

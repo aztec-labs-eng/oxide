@@ -11,6 +11,7 @@ import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
@@ -49,6 +50,8 @@ abstract contract OxidePortalBase is Test {
   NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
+  /// @dev The one fee store the registry names; every SIPA in the fixture is charged by it.
+  DepositFeeStore internal feeStore;
   Resolver internal resolver;
   DepositSubsidyManager internal depositSubsidyManager;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
@@ -160,10 +163,11 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    sipaFactory = new SIPAFactory();
     // These suites never resolve, so the resolver verifier is a mock.
     IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
     nameRegistry = new NameRegistry(OWNER, OWNER);
+    // The SIPA implementations pin the registry, so the registry is deployed first and the factory built over it.
+    sipaFactory = new SIPAFactory(INameRegistry(address(nameRegistry)));
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
     resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
@@ -185,6 +189,11 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
     pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
+    feeStore = new DepositFeeStore();
+    vm.startPrank(OWNER);
+    nameRegistry.updateDepositPool(ROLLUP_VERSION, address(pool));
+    nameRegistry.updateDepositFeeStore(address(feeStore));
+    vm.stopPrank();
     portal = new OxidePortal(
       OWNER,
       address(pool),

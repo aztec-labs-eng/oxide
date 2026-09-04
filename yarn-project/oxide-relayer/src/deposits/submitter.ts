@@ -529,8 +529,6 @@ export class DepositSweepSubmitter {
         intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool.toString(),
-        depositFeeStore: known.depositFeeStore.toString(),
         resweepable: known.resweepable,
       },
       sweepArgs: {

@@ -147,16 +147,15 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /// @inheritdoc IDepositPool
-  function relayedDeposit(
-    address sentToken,
-    address relayer,
-    uint256 amount,
-    bytes32 recipientCommitment,
-    address depositFeeStore
-  ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
+  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 creditedAmount)
+  {
     // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
     // for more details).
     _requireSIPACaller();
+    address depositFeeStore = INameRegistry(NAME_REGISTRY).depositFeeStore();
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
     IERC20 depositToken;

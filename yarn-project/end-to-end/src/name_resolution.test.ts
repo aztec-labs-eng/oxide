@@ -137,8 +137,6 @@ describe('name resolution', () => {
       intentHash,
       recoveryAddress,
       ROLLUP_VERSION,
-      depositPoolAddress,
-      depositFeeStoreAddress,
       true,
     );
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [

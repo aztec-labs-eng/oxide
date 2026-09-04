@@ -14,6 +14,7 @@ import {
   deployOxidePaymaster,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
+  updateDepositFeeStore,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 
@@ -130,6 +131,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
 
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
+  // Every SIPA reads its fee store here rather than carrying one, so the registry has to name it. The per-version
+  // deposit pool is registered the same way, by the `01-l1` step that deploys it.
+  await updateDepositFeeStore(wallet, publicClient, nameRegistry, depositFeeStore as Address);
 
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
@@ -301,7 +305,10 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
 
   // The SIPA resolution stack: factory, registries, and the current resolution module.
-  forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory');
+  forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory', {
+    // SIPAFactory ctor: (nameRegistry), which it passes to both SIPA implementations it builds.
+    ctorArgs: oneAddr(contracts.nameRegistry as Address),
+  });
   forgeVerify(forgeEnv, chainId, contracts.nameRegistry, 'src/periphery/NameRegistry.sol:NameRegistry', {
     // NameRegistry ctor: (owner, domainOwner), with the deployer as the owner.
     ctorArgs: twoAddr(deployer, domainOwner),

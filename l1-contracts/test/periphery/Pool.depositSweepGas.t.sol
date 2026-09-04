@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
 
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -24,7 +23,6 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   uint256 internal constant STEADY_SWEEP_GAS = 122_818;
   uint256 internal constant TOLERANCE = 1500;
 
-  DepositFeeStore internal feeStore;
   DepositSIPA internal sipa;
   address internal relayer = makeAddr("relayer");
 
@@ -37,16 +35,9 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
     super.setUp();
     _initialize();
 
-    feeStore = new DepositFeeStore();
     sipa = DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
-        keccak256(_depositIntent()),
-        makeAddr("recovery"),
-        ROLLUP_VERSION,
-        address(pool),
-        address(feeStore),
-        true
+        sipaFactory.depositSIPAImplementation(), keccak256(_depositIntent()), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
     // Funded here, in a separate tx, so the SIPA's balance slot is already non-zero when a measured sweep starts —

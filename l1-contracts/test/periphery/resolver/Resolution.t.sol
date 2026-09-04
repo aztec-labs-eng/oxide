@@ -73,14 +73,12 @@ contract ResolutionTest is RegistriesTestBase {
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
   }
 
-  function _sipaWith(uint256 rollupVersion, address pool, address feeStore) internal view returns (address) {
+  function _sipaWith(uint256 rollupVersion) internal view returns (address) {
     return sipaFactory.predictSIPA(
       sipaFactory.depositSIPAImplementation(),
       keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
       FIXTURE_RECOVERY_ADDRESS,
       rollupVersion,
-      pool,
-      feeStore,
       true
     );
   }
@@ -94,7 +92,7 @@ contract ResolutionTest is RegistriesTestBase {
   }
 
   function _response(Resolver.ResolutionPublicInputs memory resolution) internal view returns (bytes memory) {
-    return _response(resolution, _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
+    return _response(resolution, _sipaWith(ROLLUP_VERSION));
   }
 
   // ---------------------------------------------------------------------------
@@ -179,7 +177,7 @@ contract ResolutionTest is RegistriesTestBase {
     bytes memory result = resolver.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
     address sipa = abi.decode(result, (address));
 
-    assertEq(sipa, _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore)));
+    assertEq(sipa, _sipaWith(ROLLUP_VERSION));
 
     assertEq(
       sipaFactory.deploySIPA(
@@ -187,8 +185,6 @@ contract ResolutionTest is RegistriesTestBase {
         keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
         FIXTURE_RECOVERY_ADDRESS,
         ROLLUP_VERSION,
-        address(depositPool),
-        address(depositFeeStore),
         true
       ),
       sipa
@@ -319,8 +315,6 @@ contract ResolutionTest is RegistriesTestBase {
       keccak256(abi.encode(resolution.recipientCommitment)),
       twoG,
       ROLLUP_VERSION,
-      address(depositPool),
-      address(depositFeeStore),
       true
     );
     bytes memory result =
@@ -332,36 +326,21 @@ contract ResolutionTest is RegistriesTestBase {
   // Expected-SIPA binding: registry state moving between prediction and callback must revert.
   // ---------------------------------------------------------------------------
 
-  function test_resolveWithProof_revertsWhenDepositPoolRotatedAfterPrediction() public {
+  /// @dev Operator records are written by their own operator, with nothing vetting what they name. Neither the pool
+  ///      nor the fee store they carry reaches a SIPA's address any more, so an operator rewriting either does not
+  ///      move a resolution — and cannot point a payer's funds anywhere.
+  function test_resolveWithProof_operatorRotatingItsPlumbingDoesNotMoveTheSIPA() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
+    address before = abi.decode(resolver.resolveWithProof(response, abi.encode(NAME_HASH)), (address));
 
-    MockDepositPool newPool = new MockDepositPool(ROLLUP_VERSION);
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.oxidePortal = address(newPool);
+    updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION));
+    updated.depositFeeStore = new DepositFeeStore();
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(updated);
 
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(ROLLUP_VERSION, address(newPool), address(depositFeeStore));
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
-  }
-
-  function test_resolveWithProof_revertsWhenDepositFeeStoreRotatedAfterPrediction() public {
-    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-
-    DepositFeeStore newFeeStore = new DepositFeeStore();
-    AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.depositFeeStore = newFeeStore;
-    vm.prank(resolverOperatorAddr);
-    metadataRegistry.setResolverOperator(updated);
-
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(newFeeStore));
-    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
-    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+    assertEq(abi.decode(resolver.resolveWithProof(response, abi.encode(NAME_HASH)), (address)), before);
   }
 
   function test_resolveWithProof_revertsWhenRollupVersionChangedAfterPrediction() public {
@@ -373,8 +352,8 @@ contract ResolutionTest is RegistriesTestBase {
     vm.prank(userAddr);
     metadataRegistry.updateL2Address(userAddr, USER_L2_ADDRESS, ROLLUP_VERSION + 1);
 
-    address predicted = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
-    address live = _sipaWith(ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore));
+    address predicted = _sipaWith(ROLLUP_VERSION);
+    address live = _sipaWith(ROLLUP_VERSION + 1);
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
@@ -382,7 +361,7 @@ contract ResolutionTest is RegistriesTestBase {
   // A tampered expected SIPA can only force a revert, never redirect the returned address.
   function test_resolveWithProof_revertsOnTamperedExpectedSIPA() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    address live = _sipaWith(ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    address live = _sipaWith(ROLLUP_VERSION);
     address tampered = makeAddr("tampered");
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, tampered, live));

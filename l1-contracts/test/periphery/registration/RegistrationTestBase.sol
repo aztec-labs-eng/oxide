@@ -6,7 +6,6 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
@@ -34,7 +33,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   // The controller's initial allowlisted funder (`FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
   uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
-  DepositFeeStore internal feeStore;
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
 
@@ -51,7 +49,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     _initialize();
-    feeStore = new DepositFeeStore();
 
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);
@@ -214,8 +211,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
         keccak256(registrationData),
         makeAddr("recovery"),
         ROLLUP_VERSION,
-        address(pool),
-        address(feeStore),
         true
       )
     );

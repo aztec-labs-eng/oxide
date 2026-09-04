@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
@@ -15,6 +16,8 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
   event AccountMetadataRegistryUpdated(address oldRegistry, address newRegistry);
   event ResolverUpdated(address oldResolver, address newResolver);
   event RegistrationControllerUpdated(address indexed oldController, address indexed newController);
+  event DepositFeeStoreUpdated(address oldFeeStore, address newFeeStore);
+  event DepositPoolUpdated(uint256 indexed rollupVersion, address oldPool, address newPool);
 
   bytes32 private constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
@@ -28,6 +31,14 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
   address public override accountMetadataRegistry;
   address public override resolver;
   address public override registrationController;
+
+  /// @notice The deposit plumbing every SIPA settles through. These are deployment constants, so they live here
+  ///         rather than in each SIPA's immutable args: an address a payer's SIPA commits to is an address the payer
+  ///         has no way to check, and every contract downstream then has to remember to validate it. Reading them
+  ///         from the registry the whole system already trusts removes that obligation instead of adding a check for
+  ///         it. `depositPoolFor` is keyed by rollup version because a pool serves exactly one.
+  address public override depositFeeStore;
+  mapping(uint256 rollupVersion => address pool) public override depositPoolFor;
 
   constructor(address _owner, address _domainOwner) EIP712("Oxide NameRegistry", "1") Ownable(_owner) {
     domainOwner = _domainOwner;
@@ -57,6 +68,24 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
     require(newResolver != address(0), Errors.NameRegistry__ZeroResolver());
     emit ResolverUpdated(resolver, newResolver);
     resolver = newResolver;
+  }
+
+  /// @notice Point every SIPA at `feeStore` for the sender-funded deposit fee.
+  function updateDepositFeeStore(address feeStore) external onlyOwner {
+    require(feeStore != address(0), Errors.NameRegistry__ZeroDepositFeeStore());
+    emit DepositFeeStoreUpdated(depositFeeStore, feeStore);
+    depositFeeStore = feeStore;
+  }
+
+  /// @notice Register the deposit pool serving `rollupVersion`. The pool is asked its own version only to catch an
+  ///         operator registering it under the wrong key; the authority is the owner's choice of address, not the
+  ///         pool's account of itself.
+  function updateDepositPool(uint256 rollupVersion, address pool) external onlyOwner {
+    require(pool != address(0), Errors.NameRegistry__ZeroDepositPool());
+    uint256 poolVersion = IDepositPool(pool).rollupVersion();
+    require(poolVersion == rollupVersion, Errors.NameRegistry__DepositPoolVersionMismatch(poolVersion, rollupVersion));
+    emit DepositPoolUpdated(rollupVersion, depositPoolFor[rollupVersion], pool);
+    depositPoolFor[rollupVersion] = pool;
   }
 
   function updateRegistrationController(address controller) external onlyOwner {

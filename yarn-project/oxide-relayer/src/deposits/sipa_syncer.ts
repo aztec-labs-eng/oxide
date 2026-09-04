@@ -166,15 +166,15 @@ export class SIPASyncer {
     }
 
     // The SIPA address commits to `intentHash`, so a swapped intent lands at a different address the payer never
-    // funded. The sweep re-checks `keccak256(intentData) == intentHash`, so a wrong recompute only reverts.
+    // funded. The sweep re-checks `keccak256(intentData) == intentHash`, so a wrong recompute only reverts. The
+    // broadcast's pool and fee store scope which SIPAs this relayer serves; neither reaches the address, because a
+    // SIPA reads both from the name registry rather than carrying them.
     const intentHash = keccak256(intentData) as Hex;
     const sipa = await predictSIPA(this.deps.publicClient, this.deps.sipaFactory, {
       implementation,
       intentHash: Buffer32.fromString(intentHash),
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
-      depositPool,
-      depositFeeStore,
       resweepable,
     });
 
