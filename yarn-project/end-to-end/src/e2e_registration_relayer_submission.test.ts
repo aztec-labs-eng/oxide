@@ -7,7 +7,9 @@ import { retryUntil } from '@aztec/foundation/retry';
 
 import {
   EMPTY_SIGNED_TERMS,
+  ErrorsAbi,
   SIPAAbi,
+  SIPAFactoryAbi,
   type UserRecordArg,
   buildNameClaimTypedData,
   deployDepositSubsidyManager,
@@ -41,6 +43,7 @@ import {
   bytesToHex,
   createPublicClient,
   encodeAbiParameters,
+  getAddress,
   getContract,
   http,
   keccak256,
@@ -63,7 +66,8 @@ const TOKEN_MINT_AMOUNT = 10n ** 21n;
 const REGISTRATION_DEPOSIT = 100n * 10n ** 18n;
 const REGISTRATION_MIN = 10n * 10n ** 18n;
 const REGISTRATION_FEE = 10n ** 18n;
-/// Beneficiary id 0 on the controller's allowlist; a plain EOA stands in for the FPC funder.
+/// The controller's allowlisted funder (seeded as id 0), and the beneficiary every intent here commits; a plain EOA
+/// stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -73,6 +77,9 @@ const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
   y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
 };
+
+/// `SIPA.sweep` plus the periphery's error library, so a reverting simulation names the error it reverted with.
+const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 
 interface RegistrationFixture {
   bootstrap: PrivateKeyAccount;
@@ -106,6 +113,7 @@ describe('e2e_registration_relayer_submission', () => {
   let relayer: RelayerHarness;
   let accountFactory: Address;
   let registrationController: Address;
+  let namePortal: Address;
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
   let sipaFactory: Address;
@@ -161,7 +169,7 @@ describe('e2e_registration_relayer_submission', () => {
     accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     // The controller binds a name portal immutably, so one exists even though no registration here asks to be
     // relayed to L2.
-    const namePortal = await deployNamePortal(
+    namePortal = await deployNamePortal(
       l1Client,
       publicClient,
       nameRegistry,
@@ -257,7 +265,8 @@ describe('e2e_registration_relayer_submission', () => {
       owner,
       nameHash,
       record,
-      beneficiaryId: 0n,
+      fee: REGISTRATION_FEE,
+      beneficiary: FEE_BENEFICIARY,
       recipientCommitment,
       // No L2 name relay: this suite asserts the L1 sweep.
       namePortalRecipient: zeroHash,
@@ -394,6 +403,94 @@ describe('e2e_registration_relayer_submission', () => {
 
       // (c) the funds moved as the committed routing said: fee to the allowlisted beneficiary, remainder bridged.
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FEE);
+      expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
+      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE - depositFee);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'settles at the committed fee even after the registry swaps the controller',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      const fixture = await prepareRegistration({ name: 'namehash(carol.oxide.eth)' });
+      const feeBefore = await portal.token.read.balanceOf([FEE_BENEFICIARY]);
+      const setController = async (registrationFee: bigint) => {
+        const controller = await deployRegistrationController(
+          l1Client,
+          publicClient,
+          nameRegistry,
+          sipaFactory,
+          accountFactory,
+          namePortal,
+          portal.token.address,
+          REGISTRATION_MIN,
+          registrationFee,
+          FEE_BENEFICIARY,
+        );
+        await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
+        return getAddress(controller);
+      };
+
+      // The registry swaps in a controller that asks three times the fee after the payer computed the address. The
+      // intent committed the fee the payer was quoted, and the base pays only that, so the new controller can refuse
+      // the sweep but cannot take the higher fee out of the funded deposit.
+      await setController(REGISTRATION_FEE * 3n);
+      await fundAndBroadcast(fixture);
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: sipaFactory,
+          abi: SIPAFactoryAbi,
+          functionName: 'deploySIPA',
+          args: [
+            registrationImplementation.toString() as Address,
+            fixture.intentHash,
+            recoveryAddress.toString() as Address,
+            rollupVersion,
+            false,
+          ],
+        }),
+      );
+      await expect(
+        publicClient.simulateContract({
+          account: l1Client.account,
+          address: fixture.sipa,
+          abi: SWEEP_ABI,
+          functionName: 'sweep',
+          args: [portal.token.address, l1Client.account.address, fixture.intentData, fixture.proofs],
+        }),
+      ).rejects.toThrow(/RegistrationController__FeeMismatch/);
+      await retryUntil(
+        async () => {
+          relayer.assertHealthy();
+          const target = EthAddress.fromString(fixture.sipa);
+          const pending = (await relayer.store.listPendingSIPASweeps()).find(row => row.sipa.equals(target));
+          return pending?.lastCheckedAt?.getTime();
+        },
+        'relayer evaluated the registration under the re-priced controller',
+        120,
+        1,
+      );
+      expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
+      expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
+
+      // A controller back on the quoted schedule accepts the same intent: the relayer's deferred re-attempt settles
+      // it, and the funder receives exactly the committed fee.
+      await setController(REGISTRATION_FEE);
+      const sweep = await retryUntil(
+        async () => {
+          relayer.assertHealthy();
+          const sweeps = await getSipaSweeps(publicClient, fixture.sipa);
+          return sweeps.length === 1 ? sweeps[0] : undefined;
+        },
+        'registration SIPA sweep after the controller swap',
+        180,
+        1,
+      );
+
+      expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(fixture.owner);
+      expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(feeBefore + REGISTRATION_FEE);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
       expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE - depositFee);
     },

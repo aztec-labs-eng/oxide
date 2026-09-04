@@ -5,6 +5,9 @@ import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -36,8 +39,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   // The L2 address the name portal notifies at registration; zero skips the notification.
   bytes32 internal constant NAME_PORTAL_RECIPIENT =
     bytes32(uint256(keccak256("namePortalRecipient")) % Constants.MAX_FIELD_VALUE);
-  // The controller's initial allowlisted funder (`FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
-  uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
@@ -95,9 +96,19 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
-  /// @dev The full registration intent the SIPA commits to: the record plus the payment routing.
+  /// @dev The full registration intent the SIPA commits to: the record plus the payment — the schedule's fee to the
+  ///      controller's seeded beneficiary (`FEE_BENEFICIARY` in `OxidePortalBase`), remainder to the L2 recipient.
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
+    return _registrationDataFor(REGISTRATION_FEE, FEE_BENEFICIARY, nameHash, owner);
+  }
+
+  /// @dev A registration intent committing to an explicit payment: `fee` to `beneficiary`.
+  function _registrationDataFor(uint256 fee, address beneficiary, bytes32 nameHash, address owner)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encode(_recordData(nameHash, owner), fee, beneficiary, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
   }
 
   function _registrationDataFull(
@@ -107,13 +118,14 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     bytes32 l2Address,
     address resolverOperator,
     uint256 rollupVersion,
-    uint256 beneficiaryId,
+    uint256 fee,
+    address beneficiary,
     bytes32 namePortalRecipient
   ) internal pure returns (bytes memory) {
     bytes memory recordData = abi.encode(
       owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
     );
-    return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT, namePortalRecipient);
+    return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
 
   /// @dev consentSig: raw ECDSA by the bootstrap key over keccak256(recordData, chainId, currentMetadataRegistry).
@@ -126,7 +138,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     view
     returns (bytes memory)
   {
-    (bytes memory recordData,,,) = abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
+    (bytes memory recordData,,,,) = abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
     bytes32 digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
     return abi.encodePacked(r, s, v);
@@ -206,6 +218,31 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   function _noTerms() internal pure returns (SignedTerms memory t) {
     t.signature = "";
+  }
+
+  // ── controller swaps ──
+
+  /// @dev A second controller with the fixture's wiring and its own schedule and seeded beneficiary.
+  function _deployController(uint256 registrationMin, uint256 registrationFee, address initialBeneficiary)
+    internal
+    returns (RegistrationController)
+  {
+    return new RegistrationController(
+      INameRegistry(address(nameRegistry)),
+      sipaFactory,
+      accountFactory,
+      namePortal,
+      IERC20(address(underlying)),
+      registrationMin,
+      registrationFee,
+      initialBeneficiary
+    );
+  }
+
+  /// @dev The registry owner points the registry at another controller; every later sweep goes through it.
+  function _setController(address controller) internal {
+    vm.prank(OWNER);
+    nameRegistry.updateRegistrationController(controller);
   }
 
   // ── SIPA deployment + funding ──

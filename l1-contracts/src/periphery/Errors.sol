@@ -111,7 +111,8 @@ library Errors {
   error RegistrationController__RegistrationDataMismatch();
   error RegistrationController__FeeTokenMismatch(address token, address feeToken);
   error RegistrationController__BalanceBelowFloor(uint256 balance, uint256 required);
-  error RegistrationController__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
+  error RegistrationController__FeeMismatch(uint256 fee, uint256 expected);
+  error RegistrationController__BeneficiaryNotAllowlisted(address beneficiary);
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();

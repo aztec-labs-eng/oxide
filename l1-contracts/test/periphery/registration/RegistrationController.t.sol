@@ -109,6 +109,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
   function test_seedsInitialBeneficiaryAsIdZero() external view {
     assertEq(registrationController.beneficiaries(0), FEE_BENEFICIARY);
     assertEq(registrationController.nextBeneficiaryId(), 1);
+    assertTrue(registrationController.isBeneficiary(FEE_BENEFICIARY));
   }
 
   function test_addBeneficiaryAssignsSequentialIds() external {
@@ -118,6 +119,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     assertEq(id, 1);
     assertEq(registrationController.beneficiaries(1), funder2);
     assertEq(registrationController.nextBeneficiaryId(), 2);
+    assertTrue(registrationController.isBeneficiary(funder2));
   }
 
   function test_addBeneficiaryRejectsZeroAddress() external {
@@ -127,7 +129,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
   }
 
   function test_unallowlistedBeneficiaryReverts() external {
-    uint256 badId = 999;
+    address stranger = makeAddr("stranger");
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
@@ -135,21 +137,22 @@ contract RegistrationControllerTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      badId,
+      REGISTRATION_FEE,
+      stranger,
       NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, badId));
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, stranger));
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   function test_feeRoutesToAllowlistedBeneficiary() external {
     address funder2 = makeAddr("funder2");
     vm.prank(regDomainOwner);
-    uint256 id = registrationController.addBeneficiary(funder2);
+    registrationController.addBeneficiary(funder2);
 
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
@@ -158,7 +161,8 @@ contract RegistrationControllerTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      id,
+      REGISTRATION_FEE,
+      funder2,
       NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);

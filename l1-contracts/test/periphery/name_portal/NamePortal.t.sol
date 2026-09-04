@@ -69,7 +69,8 @@ contract NamePortalTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       otherVersion,
-      DEFAULT_BENEFICIARY_ID,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
     );
 
@@ -86,7 +87,8 @@ contract NamePortalTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY,
       bytes32(0)
     );
 
@@ -104,7 +106,8 @@ contract NamePortalTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION + 99, // unknown to the Aztec registry
-      DEFAULT_BENEFICIARY_ID,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -128,7 +131,8 @@ contract NamePortalTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY,
       keccak256("attacker-recipient")
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);

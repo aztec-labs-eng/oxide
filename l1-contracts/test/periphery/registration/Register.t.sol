@@ -133,7 +133,8 @@ contract RegisterTest is RegistrationTestBase {
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -151,7 +152,8 @@ contract RegisterTest is RegistrationTestBase {
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
     );
     SIPABase attackerSipa = _deployAndFund(swapped, DEPOSIT);
@@ -279,8 +281,9 @@ contract RegisterTest is RegistrationTestBase {
 
   // ── operator-signed terms ──
 
+  // A zero fee commits no beneficiary: nothing is paid, so nothing has to be allowlisted.
   function test_signedZeroFeeTermsSkipFee() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory registrationData = _registrationDataFor(0, address(0), NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -296,7 +299,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_signedReducedTermsRegisterBelowImmutableFloor() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory registrationData = _registrationDataFor(0, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     // Still under the immutable floor, but over the sweep fee the Pool takes out of it.
     uint256 amount = 4 ether;
     SIPABase sipa = _deployAndFund(registrationData, amount);
@@ -319,7 +322,7 @@ contract RegisterTest is RegistrationTestBase {
     uint256 amount = 8 ether;
     assertLt(amount, REGISTRATION_MIN + REGISTRATION_FEE);
 
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory registrationData = _registrationDataFor(signedFee, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -336,7 +339,7 @@ contract RegisterTest is RegistrationTestBase {
     uint256 signedMin = 2 * REGISTRATION_MIN;
     uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE;
 
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory registrationData = _registrationDataFor(signedFee, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -351,7 +354,7 @@ contract RegisterTest is RegistrationTestBase {
   function test_signedHigherFeeIsPaid() external {
     uint256 signedFee = 2 * REGISTRATION_FEE;
 
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory registrationData = _registrationDataFor(signedFee, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -367,7 +370,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_signedTermsStillEnforceSignedMinDeposit() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory registrationData = _registrationDataFor(0, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     uint256 amount = REGISTRATION_MIN - 1;
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -425,7 +428,7 @@ contract RegisterTest is RegistrationTestBase {
     uint256 termsNonce = nextNonce++;
 
     {
-      bytes memory data1 = _registrationData(NAME_HASH, defaultOwner);
+      bytes memory data1 = _registrationDataFor(0, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
       SIPABase sipa1 = _deployAndFund(data1, DEPOSIT);
       _sweepRegistration(
         sipa1,
@@ -439,7 +442,7 @@ contract RegisterTest is RegistrationTestBase {
     (, uint256 bootstrapKey2) = makeAddrAndKey("bootstrap2");
     address owner2 = _ownerOf(bootstrapKey2);
     bytes32 name2 = keccak256("bob.oxide.eth");
-    bytes memory data2 = _registrationData(name2, owner2);
+    bytes memory data2 = _registrationDataFor(0, FEE_BENEFICIARY, name2, owner2);
     SIPABase sipa2 = _deployAndFund(data2, DEPOSIT);
     SignedTerms memory replayTerms = _signedTerms(name2, owner2, 0, 0, termsNonce, _deadline());
     bytes memory consent2 = _consentSig(bootstrapKey2, data2);
@@ -452,18 +455,9 @@ contract RegisterTest is RegistrationTestBase {
   function test_signedTermsFeeRoutesToSelectedBeneficiary() external {
     address funder2 = makeAddr("funder2");
     vm.prank(regDomainOwner);
-    uint256 id = registrationController.addBeneficiary(funder2);
+    registrationController.addBeneficiary(funder2);
 
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH,
-      defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      id,
-      NAME_PORTAL_RECIPIENT
-    );
+    bytes memory registrationData = _registrationDataFor(REGISTRATION_FEE, funder2, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -515,18 +509,9 @@ contract RegisterTest is RegistrationTestBase {
   function test_feeRoutesToSelectedBeneficiary() external {
     address funder2 = makeAddr("funder2");
     vm.prank(regDomainOwner);
-    uint256 id = registrationController.addBeneficiary(funder2);
+    registrationController.addBeneficiary(funder2);
 
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH,
-      defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      id,
-      NAME_PORTAL_RECIPIENT
-    );
+    bytes memory registrationData = _registrationDataFor(REGISTRATION_FEE, funder2, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -538,46 +523,140 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_unallowlistedBeneficiaryReverts() external {
-    uint256 badId = 999;
-    bytes memory registrationData = _registrationDataFull(
-      NAME_HASH,
-      defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      badId,
-      NAME_PORTAL_RECIPIENT
-    );
+    address stranger = makeAddr("stranger");
+    bytes memory registrationData = _registrationDataFor(REGISTRATION_FEE, stranger, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, badId));
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, stranger));
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  function test_swappedBeneficiaryIdOnFundedSIPAReverts() external {
+  function test_swappedBeneficiaryOnFundedSIPAReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
 
+    address funder2 = makeAddr("funder2");
     vm.prank(regDomainOwner);
-    uint256 id2 = registrationController.addBeneficiary(makeAddr("funder2"));
-    bytes memory swapped = _registrationDataFull(
-      NAME_HASH,
-      defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
-      L2_ADDRESS,
-      resolverOperatorAddr,
-      ROLLUP_VERSION,
-      id2,
-      NAME_PORTAL_RECIPIENT
-    );
+    registrationController.addBeneficiary(funder2);
+    bytes memory swapped = _registrationDataFor(REGISTRATION_FEE, funder2, NAME_HASH, defaultOwner);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
     _sweepRegistration(sipa, swapped, consent, auth, _noTerms());
+  }
+
+  // ── the committed payment is the payment ──
+
+  /// @dev The base pays exactly what the intent commits, so the controller can only accept or refuse it: a fee
+  ///      below the schedule is refused rather than topped up.
+  function test_committedFeeBelowScheduleReverts() external {
+    uint256 committed = REGISTRATION_FEE - 1;
+    bytes memory registrationData = _registrationDataFor(committed, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, committed, REGISTRATION_FEE)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
+  /// @dev And a fee above it is refused rather than pocketed: the schedule is exact in both directions.
+  function test_committedFeeAboveScheduleReverts() external {
+    uint256 committed = REGISTRATION_FEE + 1;
+    bytes memory registrationData = _registrationDataFor(committed, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, committed, REGISTRATION_FEE)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
+  /// @dev Signed terms define the fee, and the committed fee has to be that one: terms cannot re-price a funded
+  ///      registration either.
+  function test_committedFeeMustMatchSignedTerms() external {
+    uint256 termsFee = 2 * REGISTRATION_FEE;
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, termsFee, REGISTRATION_MIN, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, REGISTRATION_FEE, termsFee)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  /// @dev The registry may swap the controller at any time. A controller with a higher fee refuses a registration
+  ///      funded under the previous one; it cannot take the difference, because the fee paid is the committed one.
+  function test_swappedControllerCannotRaiseTheFee() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    uint256 higher = 3 * REGISTRATION_FEE;
+    _setController(address(_deployController(REGISTRATION_MIN, higher, FEE_BENEFICIARY)));
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, REGISTRATION_FEE, higher)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(underlying.balanceOf(address(sipa)), DEPOSIT, "the deposit stays put");
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+    assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
+  }
+
+  /// @dev Nor can a swapped controller redirect the fee: the beneficiary is committed, so a controller that does not
+  ///      allowlist it can only refuse. The funder it would prefer receives nothing.
+  function test_swappedControllerCannotRedirectTheFee() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    address funder2 = makeAddr("funder2");
+    _setController(address(_deployController(REGISTRATION_MIN, REGISTRATION_FEE, funder2)));
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__BeneficiaryNotAllowlisted.selector, FEE_BENEFICIARY)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(underlying.balanceOf(address(sipa)), DEPOSIT, "the deposit stays put");
+    assertEq(underlying.balanceOf(funder2), 0);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+  }
+
+  /// @dev A swap that keeps the schedule (a plain redeploy) settles a funded registration exactly as it was quoted.
+  function test_swappedControllerWithSameScheduleSettlesAtTheCommittedFee() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    RegistrationController next = _deployController(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY);
+    _setController(address(next));
+    assertEq(nameRegistry.registrationController(), address(next));
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
+    assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
   function test_addBeneficiaryOnlyDomainOwner() external {

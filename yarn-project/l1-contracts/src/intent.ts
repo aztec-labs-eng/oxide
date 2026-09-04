@@ -62,15 +62,20 @@ export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nam
   return { owner, nameHash, record: record as UserRecordArg };
 }
 
-/** The full registration intent a registration SIPA commits to: the registration record plus the routing only
- *  `RegistrationController` reads (`beneficiaryId` selects the allowlisted fee funder, `recipientCommitment` is the
- *  L2 recipient the deposit remainder bridges to, `namePortalRecipient` is the L2 address the name portal notifies
- *  of the claimed name — zero for none). */
+/** The full registration intent a registration SIPA commits to: the registration record plus the payment the SIPA
+ *  base performs. `fee` and `beneficiary` are the exact fee and funder the payer was quoted; `recipientCommitment` is
+ *  the L2 recipient the deposit remainder bridges to; `namePortalRecipient` is the L2 address the name portal
+ *  notifies of the claimed name — zero for none. All of it is committed in the SIPA address, the base pays exactly
+ *  those values, and the controller only checks them against its schedule, so a swapped controller can refuse the
+ *  sweep but cannot re-price or redirect it. */
 export interface RegistrationIntent {
   owner: Address;
   nameHash: Hex;
   record: UserRecordArg;
-  beneficiaryId: bigint;
+  /** The fee the sweep pays, in the fee token. Must equal the controller's schedule (or the signed terms' fee). */
+  fee: bigint;
+  /** The allowlisted funder the fee goes to. Irrelevant when `fee` is zero. */
+  beneficiary: Address;
   recipientCommitment: Hex;
   namePortalRecipient: Hex;
 }
@@ -78,27 +83,29 @@ export interface RegistrationIntent {
 const REGISTRATION_INTENT_ABI = [
   { type: 'bytes' },
   { type: 'uint256' },
+  { type: 'address' },
   { type: 'bytes32' },
   { type: 'bytes32' },
 ] as const;
 
-/** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 beneficiaryId, bytes32
+/** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 fee, address beneficiary, bytes32
  *  recipientCommitment, bytes32 namePortalRecipient)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
     encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
-    intent.beneficiaryId,
+    intent.fee,
+    intent.beneficiary,
     intent.recipientCommitment,
     intent.namePortalRecipient,
   ]);
 }
 
 export function decodeRegistrationIntentData(intentData: Hex): RegistrationIntent {
-  const [recordData, beneficiaryId, recipientCommitment, namePortalRecipient] = decodeAbiParameters(
+  const [recordData, fee, beneficiary, recipientCommitment, namePortalRecipient] = decodeAbiParameters(
     REGISTRATION_INTENT_ABI,
     intentData,
   );
-  return { ...decodeRegistrationRecord(recordData), beneficiaryId, recipientCommitment, namePortalRecipient };
+  return { ...decodeRegistrationRecord(recordData), fee, beneficiary, recipientCommitment, namePortalRecipient };
 }
 
 /** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration

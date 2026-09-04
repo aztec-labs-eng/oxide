@@ -29,6 +29,7 @@ const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
+const BENEFICIARY = '0x3333333333333333333333333333333333333333' as const;
 const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
 const RECORD: UserRecordArg = {
   l2Address: `0x${'22'.repeat(32)}`,
@@ -41,7 +42,8 @@ const INTENT: RegistrationIntent = {
   owner: OWNER,
   nameHash: NAME_HASH,
   record: RECORD,
-  beneficiaryId: 7n,
+  fee: 1n,
+  beneficiary: BENEFICIARY,
   recipientCommitment: RECIPIENT_COMMITMENT,
   namePortalRecipient: NAME_PORTAL_RECIPIENT,
 };
@@ -88,6 +90,20 @@ describe('intent codec', () => {
     expect(decodeRegistrationIntentData(intentData)).toEqual(INTENT);
   });
 
+  // The payment is committed next to the record: the SIPA base pays exactly these values, so a different fee or a
+  // different funder is a different SIPA address the payer never funded, and no controller can re-price the one
+  // they did.
+  test('the fee and the beneficiary change the intent bytes the SIPA address commits to', () => {
+    const base = encodeRegistrationIntentData(INTENT);
+    expect(encodeRegistrationIntentData({ ...INTENT, fee: 2n })).not.toBe(base);
+    const other = '0x4444444444444444444444444444444444444444' as const;
+    expect(encodeRegistrationIntentData({ ...INTENT, beneficiary: other })).not.toBe(base);
+    expect(decodeRegistrationIntentData(encodeRegistrationIntentData({ ...INTENT, beneficiary: other }))).toEqual({
+      ...INTENT,
+      beneficiary: other,
+    });
+  });
+
   test('registration proofs round-trip', () => {
     const proofs = encodeRegistrationProofs(PROOFS);
     expect(decodeRegistrationProofs(proofs)).toEqual(PROOFS);
@@ -121,10 +137,10 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the payload shows up here rather than as an unbroadcastable registration.
-  test('the largest registration payload measures 1248 bytes, 41 of the large tier 80 fields', () => {
+  test('the largest registration payload measures 1280 bytes, 42 of the large tier 80 fields', () => {
     const payload = registrationPayload(INTENT, SIGNED_TERMS_PROOFS);
-    expect(payload.length).toBe(1248);
-    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(41);
+    expect(payload.length).toBe(1280);
+    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(42);
     expect(LARGE_TIER.fields).toBe(80);
   });
 });

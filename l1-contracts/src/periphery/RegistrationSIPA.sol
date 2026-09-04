@@ -24,17 +24,20 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 // -time check reads `RegistrationController.REGISTRATION_FEE` back and refuses a deploy where it sits below this.
 uint256 constant REGISTRATION_SWEEP_FEE = 5e17;
 
-/// @notice The registration intent: settle the name committed in `intentData` (the `registrationData` payload)
-///         against the registry's payment terms, then route the fee to the beneficiary and the remainder to the
-///         owner's L2 recipient.
+/// @notice The registration intent: register the name committed in `intentData` (the `registrationData` payload)
+///         with the current controller, then pay exactly the fee the payload commits to exactly the beneficiary it
+///         commits, and bridge the remainder to the owner's L2 recipient.
 ///
-///         `intentData` is the full registration payload — the identity record plus the payment routing — and MUST
-///         hash to this SIPA's `intentHash` (checked in the base), so the routing keys the payer funded cannot be
-///         swapped. `proofs` carries the authorizations the controller and registry verify but that are not
-///         committed: `(consentSig, DomainAuth, SignedTerms)`, forwarded opaquely. The controller address is read
-///         through this implementation's own pinned deposit pool, so `register` only ever reaches the controller the
-///         registry that pool serves blesses. The base moves every token; the controller writes the record and
-///         returns the routing but never transfers.
+///         `intentData` is the full registration payload — the identity record plus the payment: `fee`,
+///         `beneficiary`, `recipientCommitment` and `namePortalRecipient` — and MUST hash to this SIPA's
+///         `intentHash` (checked in the base), so nothing the payer funded can be swapped. `proofs` carries the
+///         authorizations the controller and registry verify but that are not committed: `(consentSig, DomainAuth,
+///         SignedTerms)`, forwarded opaquely. The controller address is read through this implementation's own pinned
+///         deposit pool, so `register` only ever reaches the controller the registry that pool serves blesses — but
+///         the routing the base applies is decoded from the committed payload, never taken from the controller. The
+///         controller verifies the committed payment and writes the name and record; it can refuse the sweep, and it
+///         cannot re-price or redirect it, so the registry swapping the controller after the payer funded cannot take
+///         more than the fee they committed. The base moves every token; the controller never transfers.
 contract RegistrationSIPA is SIPABase {
   constructor(IDepositPool pool, uint256 fee) SIPABase(pool, fee) {}
 
@@ -47,8 +50,11 @@ contract RegistrationSIPA is SIPABase {
     override
     returns (Routing memory)
   {
+    (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
+      abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
     address nameRegistry = IPoolRegistry(address(DEPOSIT_POOL)).NAME_REGISTRY();
     IRegistrationController controller = IRegistrationController(INameRegistry(nameRegistry).registrationController());
-    return controller.register(token, IERC20(token).balanceOf(address(this)), intentData, proofs);
+    controller.register(token, IERC20(token).balanceOf(address(this)), intentData, proofs);
+    return Routing({feeRecipient: beneficiary, fee: fee, remainderRecipient: recipientCommitment});
   }
 }
