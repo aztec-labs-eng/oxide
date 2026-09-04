@@ -57,6 +57,14 @@ function createRunCommand(): Command {
  * This is where cross-field rules live: state backend support, resolver allowlist requirements,
  * signer defaulting, and submission disable flag.
  */
+/**
+ * The node API key arrives only through the environment. It has no command-line option, so the
+ * value cannot reach argv, where any other process on the host could read it.
+ */
+function aztecNodeApiKeyFromEnv(): string | undefined {
+  return process.env.AZTEC_NODE_API_KEY?.trim() || process.env.OXIDE_AZTEC_NODE_API_KEY?.trim() || undefined;
+}
+
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
   const privateKeyEnvVar = opts.privateKeyEnv!;
@@ -94,6 +102,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
+    aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
     proverNodeUrl: opts.proverNodeUrl,
     earlyProofPolicy: toEarlyProofPolicy(opts),
     modes,

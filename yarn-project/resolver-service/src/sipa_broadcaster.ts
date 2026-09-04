@@ -37,7 +37,7 @@ export class SipaBroadcaster {
   ) {}
 
   private async init(): Promise<void> {
-    const node = createNodeClient({ url: this.config.aztecNodeUrl });
+    const node = createNodeClient({ url: this.config.aztecNodeUrl, apiKey: this.config.aztecNodeApiKey });
     await waitForNode(node);
     const info = await node.getNodeInfo();
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });

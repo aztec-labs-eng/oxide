@@ -58,7 +58,7 @@ export class ResolverService {
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositSIPAImplementation);
-    const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl });
+    const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
     const cursorStore: CursorStore = {
       get: () => store.getLastScannedBlock(),

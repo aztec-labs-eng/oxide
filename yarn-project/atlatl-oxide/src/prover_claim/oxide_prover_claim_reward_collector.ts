@@ -33,6 +33,7 @@ export interface OxideProverClaimRewardCollectorConfig {
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   nodeUrl: string;
+  nodeApiKey?: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
   priceOracle: ChainlinkPriceOracle;
@@ -54,7 +55,7 @@ export class OxideProverClaimRewardCollector {
       throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
     const l1Client = config.l1TxUtils.client;
-    const node = createNodeClient({ url: config.nodeUrl });
+    const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     const pool = new PoolContract(l1Client, config.poolAddress);
     const rollup = new RollupContract(l1Client, await pool.rollup());
 

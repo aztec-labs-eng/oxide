@@ -70,7 +70,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     statePath: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, deploymentCount),
   }));
 
-  const node = createNodeClient({ url: config.aztecNodeUrl });
+  const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: config.aztecNodeApiKey });
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
 
   let signer: LoadedSigner | undefined;
@@ -128,6 +128,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
         `rollupVersion=${currentPublicConfig.rollupVersion}`,
         `historicalWithdrawals=${historicalDeployments.length}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
+        `aztecNodeApiKey=${config.aztecNodeApiKey ? '(configured)' : '(none)'}`,
         `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
         `enclaveUrl=${currentPublicConfig.enclaveUrl || '(none)'}`,
         `state=${currentStatePath}`,

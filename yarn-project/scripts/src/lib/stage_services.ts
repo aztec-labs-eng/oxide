@@ -17,6 +17,7 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  */
 export interface ResolverSipaBroadcasterBlock {
   aztecNodeUrl: string;
+  aztecNodeApiKey?: string;
   sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
@@ -113,6 +114,9 @@ export async function stageServices(
   if (opts.resolver) {
     env.RESOLVER_START = 'true';
     env.OXIDE_RESOLVER_AZTEC_NODE_URL = opts.resolver.aztecNodeUrl;
+    if (opts.resolver.aztecNodeApiKey) {
+      env.OXIDE_RESOLVER_AZTEC_NODE_API_KEY = opts.resolver.aztecNodeApiKey;
+    }
     env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;

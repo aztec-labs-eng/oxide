@@ -16,6 +16,7 @@
 #
 # relayer env (written into /etc/default/oxide-relayer):
 #   OXIDE_DEPLOYMENT_ENV_MANIFEST_URL OXIDE_VERSION READ_L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY
+#   [AZTEC_NODE_API_KEY] — sent as the x-api-key header; without it the node is called anonymously
 #   OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER
 #   [OXIDE_RELAYER_STATE_PATH] [OXIDE_RELAYER_PROVER_NODE_URL]
 #   plus the optional OXIDE_RELAYER_* tuning passthroughs below.
@@ -188,6 +189,7 @@ OXIDE_HOST_LOG_STREAM=${VERSION}
 EOF
 )"
 for optional in \
+  AZTEC_NODE_API_KEY \
   OXIDE_RELAYER_MODES \
   OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE \
   OXIDE_RELAYER_PROVER_NODE_URL \

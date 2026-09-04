@@ -19,6 +19,7 @@ import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochProofStarterConfig {
   nodeUrl: string;
+  nodeApiKey?: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
   poolAddress: EthAddress;
@@ -49,7 +50,7 @@ export class ProfitablePartialEpochProofStarter {
     if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
       throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
-    const node = createNodeClient({ url: config.nodeUrl });
+    const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
     // node's `node_*`.
     const proverNode = createSafeJsonRpcClient(

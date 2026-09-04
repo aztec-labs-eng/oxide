@@ -46,6 +46,7 @@ export async function startProverClaimCollector(
     l1TxUtils,
     l1SubmissionBatcher,
     nodeUrl: config.aztecNodeUrl,
+    nodeApiKey: config.aztecNodeApiKey,
     signer: teeSigner,
     priceOracle,
     log: undefined,
