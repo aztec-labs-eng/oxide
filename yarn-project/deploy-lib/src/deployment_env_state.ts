@@ -303,9 +303,10 @@ export class DeploymentEnvState {
     }
     return value;
   }
-  /** Optional multisig `NameRegistry.domainOwner` is handed to after the resolver signup. Seeded
-   *  manually on deployment envs whose domain ownership must not stay on the hot signing EOA. */
-  getDomainOwnerMultisig(): Promise<string | undefined> {
+  /** Optional external EOA `NameRegistry.domainOwner` is set to by the resolver signup step (on prod, the
+   *  wallet account-service KMS signer). Seeded by hand under the persisted name `domain-owner-multisig` on
+   *  deployment envs whose terms signer is not the hot key. */
+  getConfiguredExternalDomainOwner(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));
   }
 

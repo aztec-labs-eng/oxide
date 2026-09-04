@@ -18,11 +18,20 @@ import {
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import { type Address, type Hex, createPublicClient, createWalletClient, hexToBytes, http } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  createPublicClient,
+  createWalletClient,
+  hexToBytes,
+  http,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { planDomainOwnerHandover } from './domain_owner_handover.js';
 
 /**
  * Creates the deployment env's single resolver-operator entry in the AccountMetadataRegistry the NameRegistry points
@@ -34,9 +43,11 @@ import type { StepOpts } from '../cli_args.js';
  * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
  * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once an entry exists for the owner.
  *
- * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared `domain-owner-multisig`
- * SSM param), the step then sets `NameRegistry.domainOwner` to it as the NameRegistry owner (the deployer key).
- * Idempotent on the current domainOwner.
+ * When an external domain owner is configured (`--domain-owner 0x…` or the shared `domain-owner-multisig` SSM param),
+ * the step sets `NameRegistry.domainOwner` to it, signed by the registry owner (the deployer). The registry verifies
+ * ECDSA signatures from `domainOwner`, so the address must be an EOA: on prod, the wallet account-service KMS signer
+ * that signs registration terms. Idempotent on the current domainOwner. An on-chain owner that is neither the hot
+ * signing key nor the configured one is never moved; the step refuses and names all three.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -60,6 +71,22 @@ export async function run(opts?: StepOpts): Promise<void> {
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
 
+  if (process.argv.includes('--domain-owner-multisig')) {
+    throw new Error('--domain-owner-multisig is gone; pass --domain-owner <EOA> (the SSM param keeps its name).');
+  }
+  const configuredOwner =
+    parseStringFlag(process.argv, 'domain-owner') ?? (await state.getConfiguredExternalDomainOwner());
+  const currentOwner = await readDomainOwner(publicClient, nameRegistry as Address);
+  console.error(`NameRegistry.domainOwner is ${currentOwner}.`);
+  const handover = configuredOwner
+    ? planDomainOwnerHandover({
+        configured: configuredOwner,
+        current: currentOwner,
+        hotOwnerAddress: privateKeyToAccount((await state.domainOwnerKey()) as Hex).address,
+        configuredHasCode: await hasCode(publicClient, configuredOwner as Address),
+      })
+    : 'noop';
+
   const registry = await readAccountMetadataRegistry(publicClient, nameRegistry as Address);
   const existing = await readResolverOperator(publicClient, registry, owner.address);
   if (existing.url && existing.url.length > 0) {
@@ -81,29 +108,27 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('Resolver signup confirmed.');
   }
 
-  const multisig = parseStringFlag(process.argv, 'domain-owner-multisig') ?? (await state.getDomainOwnerMultisig());
-  if (multisig) {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(multisig)) {
-      throw new Error(`domain-owner-multisig '${multisig}' is not a 20-byte 0x address.`);
-    }
-    const currentOwner = await readDomainOwner(publicClient, nameRegistry as Address);
-    const hotOwner = privateKeyToAccount((await state.domainOwnerKey()) as Hex);
-    if (currentOwner.toLowerCase() === multisig.toLowerCase()) {
-      console.log(`NameRegistry.domainOwner already at the multisig (${multisig}); skipping transfer.`);
-    } else if (currentOwner.toLowerCase() !== hotOwner.address.toLowerCase()) {
-      throw new Error(
-        `NameRegistry.domainOwner is ${currentOwner}, neither the hot signing EOA (${hotOwner.address}) nor the ` +
-          `configured multisig (${multisig}) — refusing to guess; set it by hand.`,
-      );
-    } else {
-      // `updateDomainOwner` is NameRegistry-owner gated; the deployer owns the NameRegistry.
-      const deployer = privateKeyToAccount((await state.deployerKey()) as Hex);
-      const deployerWallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
-      console.error(`Setting NameRegistry.domainOwner ${hotOwner.address} → ${multisig}...`);
-      await updateDomainOwner(deployerWallet, publicClient, nameRegistry as Address, multisig as Address);
-      console.error('Domain owner updated.');
-    }
+  if (!configuredOwner) {
+    console.error(
+      'No external domain owner configured (--domain-owner or the domain-owner-multisig param); the hot signing key stays domainOwner.',
+    );
+  } else if (handover === 'noop') {
+    console.log(`NameRegistry.domainOwner already at the configured external EOA (${configuredOwner}).`);
+  } else {
+    // `updateDomainOwner` is NameRegistry-owner gated; the deployer owns the NameRegistry.
+    const deployer = privateKeyToAccount((await state.deployerKey()) as Hex);
+    const deployerWallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrl) });
+    console.error(
+      `Setting NameRegistry.domainOwner ${currentOwner} → ${configuredOwner} as the registry owner ${deployer.address}...`,
+    );
+    await updateDomainOwner(deployerWallet, publicClient, nameRegistry as Address, configuredOwner as Address);
+    console.error('Domain owner updated.');
   }
+}
+
+async function hasCode(publicClient: PublicClient, address: Address): Promise<boolean> {
+  const code = await publicClient.getCode({ address });
+  return code !== undefined && code !== '0x';
 }
 
 runAsScript(import.meta.url, run);
