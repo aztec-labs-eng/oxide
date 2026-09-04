@@ -15,7 +15,7 @@ name: ci-required
 
 on:
   pull_request:
-    # Label changes can flip the deployment-env guard or opt a draft into CI.
+    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main]
@@ -132,7 +132,9 @@ jobs:
                   return { ...req, present: false };
                 }
                 matches.sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-                const latest = matches[0];
+                // A skipped run carries no result: a workflow re-fired by an unrelated event skips its
+                // job and must not overwrite the real conclusion already recorded on this SHA.
+                const latest = matches.find((c) => c.conclusion !== 'skipped') ?? matches[0];
                 return {
                   ...req,
                   present: true,

@@ -139,7 +139,8 @@ contract RegisterTest is RegistrationTestBase {
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID
+      DEFAULT_BENEFICIARY_ID,
+      NAME_PORTAL_RECIPIENT
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
@@ -156,7 +157,8 @@ contract RegisterTest is RegistrationTestBase {
       keccak256("attacker-l2"),
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      DEFAULT_BENEFICIARY_ID
+      DEFAULT_BENEFICIARY_ID,
+      NAME_PORTAL_RECIPIENT
     );
     SIPABase attackerSipa = _deployAndFund(swapped, DEPOSIT);
 
@@ -466,7 +468,8 @@ contract RegisterTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      id
+      id,
+      NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -528,7 +531,8 @@ contract RegisterTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      id
+      id,
+      NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -549,7 +553,8 @@ contract RegisterTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      badId
+      badId,
+      NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -572,7 +577,8 @@ contract RegisterTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      id2
+      id2,
+      NAME_PORTAL_RECIPIENT
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());

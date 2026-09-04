@@ -7,6 +7,7 @@ import {Pool} from "@periphery/Pool.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -46,6 +47,7 @@ abstract contract OxidePortalBase is Test {
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
   RegistrationController internal registrationController;
+  NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
   Resolver internal resolver;
@@ -164,6 +166,7 @@ abstract contract OxidePortalBase is Test {
     IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
     nameRegistry = new NameRegistry(OWNER, OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
+    namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
     resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
     // Payment policy lives in the controller: FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY is id
     // 0).
@@ -171,6 +174,7 @@ abstract contract OxidePortalBase is Test {
       INameRegistry(address(nameRegistry)),
       sipaFactory,
       accountFactory,
+      namePortal,
       IERC20OZ(address(underlying)),
       REGISTRATION_MIN,
       REGISTRATION_FEE,

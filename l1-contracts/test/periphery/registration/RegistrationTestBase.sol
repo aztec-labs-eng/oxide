@@ -29,6 +29,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
   // The L2 recipient the deposit remainder bridges to; distinct from the persistent account `L2_ADDRESS`.
   bytes32 internal constant RECIPIENT_COMMITMENT = keccak256("recipientCommitment");
+  // The L2 address the name portal notifies at registration; zero skips the notification.
+  bytes32 internal constant NAME_PORTAL_RECIPIENT = keccak256("namePortalRecipient");
   // The controller's initial allowlisted funder (`FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
   uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
@@ -92,7 +94,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   /// @dev The full registration intent the SIPA commits to: the record plus the payment routing.
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT);
+    return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
   }
 
   function _registrationDataFull(
@@ -102,12 +104,13 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     bytes32 l2Address,
     address resolverOperator,
     uint256 rollupVersion,
-    uint256 beneficiaryId
+    uint256 beneficiaryId,
+    bytes32 namePortalRecipient
   ) internal pure returns (bytes memory) {
     bytes memory recordData = abi.encode(
       owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
     );
-    return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT);
+    return abi.encode(recordData, beneficiaryId, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
 
   /// @dev consentSig: raw ECDSA by the bootstrap key over keccak256(recordData, chainId, currentMetadataRegistry).
@@ -120,7 +123,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     view
     returns (bytes memory)
   {
-    (bytes memory recordData,,) = abi.decode(registrationData, (bytes, uint256, bytes32));
+    (bytes memory recordData,,,) = abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
     bytes32 digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
     return abi.encodePacked(r, s, v);

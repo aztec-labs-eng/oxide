@@ -66,6 +66,14 @@ The registration controller is where all the registration policy lives, and it's
 
 The registration controller is permissioned in both the NameRegistry and the AccountMetadataRegistry, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
 
+The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
+
+## NamePortal
+
+The name portal sends an L1 -> L2 message that reports the name a user holds. `notify(user, l2Recipient, rollupVersion)` reads `nameOf(user)` from the `NameRegistry`, resolves the inbox of `rollupVersion` through the Aztec Registry, and sends `sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash))` to `l2Recipient` with the constant public secret. It reverts when the user holds no name. Anyone can call it, because it only reports registry state.
+
+The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
+
 ## Other contracts
 
 Other contracts in the system that need to read contract addresses that are subject to change, as for example, the Pool/DepositRouter needing to read what the current Resolver is, should do it through the NameRegistry.

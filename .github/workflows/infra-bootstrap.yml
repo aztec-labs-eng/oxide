@@ -10,7 +10,7 @@ name: infra-bootstrap-plan
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "infra/bootstrap/**"
       - "infra/modules/**"
@@ -30,7 +30,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}infra-bootstrap-plan-${{ github.event.inputs.deployment_env || 'dev' }}-${{ github.ref }}
+  group: infra-bootstrap-plan-${{ github.event.inputs.deployment_env || 'dev' }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -44,10 +44,8 @@ jobs:
   plan:
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     defaults:
       run:

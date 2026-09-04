@@ -40,6 +40,9 @@ export interface DeploymentEnvContracts {
   /** The registration policy contract blessed by the NameRegistry via `updateRegistrationController`. Optional:
    *  deployment envs deployed before the payment-policy split won't have it until re-deployed. */
   registrationController?: string;
+  /** The name portal the RegistrationController notifies through. Optional: deployment envs deployed before it
+   *  existed won't have it until re-deployed. */
+  namePortal?: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
@@ -155,6 +158,17 @@ export class DeploymentEnvState {
   }
   nitroValidator(): Promise<string> {
     return this.getRequiredShared(this.l1Param('nitro-validator'));
+  }
+  /** The Aztec Registry the NamePortal resolves rollup versions through. */
+  async aztecRegistry(): Promise<string> {
+    const value = await this.getOptional(this.l1Param('aztec-registry'));
+    if (!value) {
+      throw new Error(
+        `missing shared handle ${this.l1Param('aztec-registry')} — run the shared L1 deploy (infra/scripts/shared-l1.sh) ` +
+          'first (or write the SSM parameter directly for an already-deployed deployment env).',
+      );
+    }
+    return value;
   }
   ecrAccountServiceUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-account-service-uri'));
@@ -347,6 +361,7 @@ export class DeploymentEnvState {
       sipaResolver,
       zkTranscriptLib,
       registrationController,
+      namePortal,
     ] = await Promise.all([
       this.getOptional(this.sharedParam('name-registry')),
       this.getOptional(this.sharedParam('account-metadata-registry')),
@@ -359,6 +374,7 @@ export class DeploymentEnvState {
       this.getOptional(this.sharedParam('sipa-resolver')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
       this.getOptional(this.sharedParam('registration-terms')),
+      this.getOptional(this.sharedParam('name-portal')),
     ]);
     // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
     // contract topology and must re-run this step.
@@ -387,6 +403,7 @@ export class DeploymentEnvState {
       sipaResolver,
       zkTranscriptLib,
       registrationController,
+      namePortal,
     };
   }
 
@@ -405,6 +422,9 @@ export class DeploymentEnvState {
     }
     if (c.registrationController) {
       await this.put(this.sharedParam('registration-terms'), c.registrationController);
+    }
+    if (c.namePortal) {
+      await this.put(this.sharedParam('name-portal'), c.namePortal);
     }
   }
 

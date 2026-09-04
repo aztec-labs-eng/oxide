@@ -6,6 +6,7 @@ import {SIPABase} from "./SIPABase.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
+import {INamePortal} from "./interfaces/INamePortal.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -48,6 +49,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
   ///         account address. Typed as the leaf `IOxideAccountFactory` so this contract does not pull the factory's
   ///         WebAuthn dependency into the coverage compile (see the interface).
   IOxideAccountFactory public immutable ACCOUNT_FACTORY;
+  /// @notice Reports a new name to the L2 recipient the intent names. Rolled together with this contract.
+  INamePortal public immutable NAME_PORTAL;
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so the
   ///         fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
@@ -76,6 +79,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     INameRegistry nameRegistry,
     SIPAFactory sipaFactory,
     IOxideAccountFactory accountFactory,
+    INamePortal namePortal,
     IERC20 feeToken,
     uint256 registrationMin,
     uint256 registrationFee,
@@ -84,11 +88,13 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(address(nameRegistry) != address(0), Errors.RegistrationController__ZeroNameRegistry());
     require(address(sipaFactory) != address(0), Errors.RegistrationController__ZeroSIPAFactory());
     require(address(accountFactory) != address(0), Errors.RegistrationController__ZeroAccountFactory());
+    require(address(namePortal) != address(0), Errors.RegistrationController__ZeroNamePortal());
     require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
     NAME_REGISTRY = nameRegistry;
     SIPA_FACTORY = address(sipaFactory);
     REGISTRATION_SIPA_IMPLEMENTATION = sipaFactory.registrationSIPAImplementation();
     ACCOUNT_FACTORY = accountFactory;
+    NAME_PORTAL = namePortal;
     FEE_TOKEN = feeToken;
     REGISTRATION_MIN = registrationMin;
     REGISTRATION_FEE = registrationFee;
@@ -125,40 +131,88 @@ contract RegistrationController is IRegistrationController, EIP712 {
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
-    // The committed intent splits into the identity record the registries store and the payment routing only this
-    // contract reads: `beneficiaryId` selects the fee's funder, `recipientCommitment` is the L2 remainder recipient.
-    (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment) =
-      abi.decode(registrationData, (bytes, uint256, bytes32));
+    // The committed intent splits into the identity record the registries store and the routing only this contract
+    // reads: `beneficiaryId` selects the fee's funder, `recipientCommitment` is the L2 remainder recipient, and
+    // `namePortalRecipient` is the L2 address the name portal notifies (zero for none).
+    (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment, bytes32 namePortalRecipient) =
+      abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
 
-    routing = _register(recordData, beneficiaryId, balance, proofs);
+    routing = _register(
+      RegisterArgs({
+        recordData: recordData, beneficiaryId: beneficiaryId, namePortalRecipient: namePortalRecipient, balance: balance
+      }),
+      proofs
+    );
 
     // The base bridges the remainder to the owner's L2 recipient the payer committed to in the intent.
     routing.remainderRecipient = recipientCommitment;
   }
 
-  /// @dev Steps 3–6 of `register`, split out to keep `register`'s stack shallow.
-  function _register(bytes memory recordData, uint256 beneficiaryId, uint256 balance, bytes calldata proofs)
-    internal
-    returns (SIPABase.Routing memory routing)
-  {
+  /// @dev The decoded intent plus the swept balance, bundled so `_register` stays under the stack limit.
+  struct RegisterArgs {
+    bytes recordData;
+    uint256 beneficiaryId;
+    bytes32 namePortalRecipient;
+    uint256 balance;
+  }
+
+  /// @dev Steps 3–7 of `register`, split out to keep `register`'s stack shallow.
+  function _register(RegisterArgs memory a, bytes calldata proofs) internal returns (SIPABase.Routing memory routing) {
     (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
       abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
     // The identity slice of the registration intent, decoded here for consent verification, to bind the signed
     // terms to `(nameHash, owner)`, and for the name claim and record write in step 5.
     (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
-      abi.decode(recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
+      abi.decode(a.recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
     // 3. consentSig binds the identity record, the domain name, the chain, and the metadata registry, and recovers to a
     // bootstrap key whose predicted account is the record's owner. The recovered key is reused to deploy that account
-    // in step 6.
-    address bootstrapKey = ECDSA.recover(_consentDigest(recordData), consentSig);
+    // in step 7.
+    address bootstrapKey = _verifyConsent(a.recordData, consentSig, owner);
+
+    // 4. Resolve the fee schedule, the floor, and the beneficiary. The SIPA base performs the transfer from the
+    //    returned routing.
+    routing = _resolveRouting(nameHash, owner, terms, a.balance, a.beneficiaryId);
+
+    // 5. Persist the name and the record. The name registry consumes the NameClaim (binding nameHash to owner under
+    //    the domain owner's signature); the metadata registry writes the record. Both authenticate this call by
+    //    `msg.sender == registrationController`.
+    NAME_REGISTRY.claimName(nameHash, owner, domainAuth);
+    AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry()).setUserRecord(owner, record);
+
+    // 6. Report the claimed name to the L2 recipient the intent names, on the rollup version the record points at.
+    if (a.namePortalRecipient != bytes32(0)) {
+      NAME_PORTAL.notify(owner, a.namePortalRecipient, record.rollupVersion);
+    }
+
+    // 7. Deploy the owner's 4337 account if it has none yet, so it is live for its XMTP binding and later ops. The
+    //    factory is idempotent, but the code check skips the external call for an already-deployed account.
+    if (owner.code.length == 0) {
+      ACCOUNT_FACTORY.deploy(bootstrapKey);
+    }
+  }
+
+  /// @dev Step 3 of `register`: `consentSig` recovers to the bootstrap key whose predicted account is `owner`.
+  function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner)
+    internal
+    view
+    returns (address bootstrapKey)
+  {
+    bootstrapKey = ECDSA.recover(_consentDigest(recordData), consentSig);
     address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
     require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
+  }
 
-    // 4. Valid signed terms replace the immutable schedule with the signed `(fee, minDeposit)`; invalid present terms
-    //    revert rather than fall back. The fee routes to the allowlisted beneficiary the committed intent selects, so
-    //    a relayer cannot redirect it. The SIPA base performs the transfer from the returned routing; this only
-    //    checks the floor and resolves the recipient.
+  /// @dev Step 4 of `register`. Valid signed terms replace the immutable schedule with the signed `(fee, minDeposit)`;
+  ///      invalid present terms revert rather than fall back. The fee routes to the allowlisted beneficiary the
+  ///      committed intent selects, so a relayer cannot redirect it.
+  function _resolveRouting(
+    bytes32 nameHash,
+    address owner,
+    SignedTerms memory terms,
+    uint256 balance,
+    uint256 beneficiaryId
+  ) internal returns (SIPABase.Routing memory routing) {
     uint256 floor;
     if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
       routing.fee = terms.fee;
@@ -173,18 +227,6 @@ contract RegistrationController is IRegistrationController, EIP712 {
       require(
         routing.feeRecipient != address(0), Errors.RegistrationController__BeneficiaryNotAllowlisted(beneficiaryId)
       );
-    }
-
-    // 5. Persist the name and the record. The name registry consumes the NameClaim (binding nameHash to owner under
-    //    the domain owner's signature); the metadata registry writes the record. Both authenticate this call by
-    //    `msg.sender == registrationController`.
-    NAME_REGISTRY.claimName(nameHash, owner, domainAuth);
-    AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry()).setUserRecord(owner, record);
-
-    // 6. Deploy the owner's 4337 account if it has none yet, so it is live for its XMTP binding and later ops. The
-    //    factory is idempotent, but the code check skips the external call for an already-deployed account.
-    if (owner.code.length == 0) {
-      ACCOUNT_FACTORY.deploy(bootstrapKey);
     }
   }
 

@@ -98,6 +98,7 @@ library Errors {
   error RegistrationController__ZeroSIPAFactory();
   error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
+  error RegistrationController__ZeroNamePortal();
   error RegistrationController__InvalidConsent(address recovered, address owner);
   error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotDomainOwner();
@@ -109,6 +110,12 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+
+  // ── NamePortal ──
+  error NamePortal__ZeroNameRegistry();
+  error NamePortal__ZeroAztecRegistry();
+  error NamePortal__ZeroRecipient();
+  error NamePortal__NameNotFound(address user);
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

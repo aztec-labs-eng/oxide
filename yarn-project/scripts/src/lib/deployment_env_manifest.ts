@@ -45,6 +45,8 @@ export interface SharedConfig {
   sipaFactory: string;
   /** Latest CCIP resolution module (`NameRegistry.resolver`). */
   sipaResolver: string;
+  /** L1 -> L2 relay of registered names (`RegistrationController.NAME_PORTAL`). */
+  namePortal: string;
   /** Linked library the resolver-proof verifier was deployed against (for source verification). */
   zkTranscriptLib: string;
   /** Shared L1 handles every version's portal binds to. */
@@ -91,6 +93,7 @@ export function zeroShared(): SharedConfig {
     entryPoint: ZERO_ADDRESS,
     sipaFactory: ZERO_ADDRESS,
     sipaResolver: ZERO_ADDRESS,
+    namePortal: ZERO_ADDRESS,
     zkTranscriptLib: ZERO_ADDRESS,
     token: ZERO_ADDRESS,
     certManager: ZERO_ADDRESS,

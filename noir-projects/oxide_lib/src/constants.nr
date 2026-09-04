@@ -91,8 +91,9 @@ pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 // payload byte length: [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,
 // intent_payload_bytes_len]. The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with,
 // packed into 31-byte field chunks. The largest current intent is registration: a 384-byte intentData
-// (`abi.encode(bytes recordData, uint256 beneficiaryId, bytes32 recipientCommitment)`, where recordData is
-// the 256-byte `abi.encode(address owner, AccountRegistry.User)`) plus 736 bytes of proofs when the operator
-// signs terms, giving a 1248-byte payload. 44 fields (1364 bytes) covers that with headroom.
+// (`abi.encode(bytes recordData, uint256 beneficiaryId, bytes32 recipientCommitment, bytes32 namePortalRecipient)`,
+// where recordData is the 224-byte `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord)`)
+// plus 736 bytes of proofs when the operator signs terms, giving a 1248-byte payload. 44 fields (1364 bytes) covers
+// that with headroom.
 pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 6;
 pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 44;

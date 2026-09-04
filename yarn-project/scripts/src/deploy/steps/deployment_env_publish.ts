@@ -39,6 +39,7 @@ async function buildSharedConfig(state: DeploymentEnvState): Promise<SharedConfi
     entryPoint: contracts.entryPoint,
     sipaFactory: contracts.sipaFactory,
     sipaResolver: contracts.sipaResolver,
+    namePortal: contracts.namePortal ?? ZERO_ADDRESS,
     zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
     token,
     certManager,

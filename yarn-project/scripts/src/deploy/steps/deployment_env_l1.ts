@@ -8,6 +8,7 @@ import {
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
   deployContract,
+  deployNamePortal,
   deployNameRegistryStack,
   deployOxideAccountFactory,
   deployOxidePaymaster,
@@ -33,7 +34,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
  * ZKTranscriptLib, SIPAFactory + NameRegistry + AccountMetadataRegistry + SIPAResolver, with the NameRegistry
- * pointing at the last two, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
+ * pointing at the last two, NamePortal + RegistrationController, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
  * version-scoped and deployed by the per-version `01-l1` step, not here.
@@ -99,6 +100,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     domainOwner,
   );
 
+  // The NamePortal relays a claimed name to the L2 address a registration names. It resolves the target rollup
+  // version through the Aztec Registry the shared L1 deploy recorded, and the controller binds it immutably, so a
+  // portal roll is a controller roll.
+  const aztecRegistry = (await state.aztecRegistry()) as Address;
+  const namePortal = await deployNamePortal(wallet, publicClient, nameRegistry, aztecRegistry);
+
   // Registration policy lives in the RegistrationController the NameRegistry blesses, so the fee schedule can roll
   // without redeploying the registries or re-pinning names. The fee is paid in the shared bridge underlying (the
   // funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and the operator adds the
@@ -113,6 +120,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     nameRegistry,
     sipaFactory,
     accountFactory,
+    namePortal,
     feeToken,
     registrationMin,
     registrationFee,
@@ -153,6 +161,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     nameRegistry,
     accountMetadataRegistry,
     registrationController,
+    namePortal,
     paymaster,
     accountFactory,
     resolverProofVerifier,
@@ -165,7 +174,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `\nEnv contracts deployed: nameRegistry=${nameRegistry} accountMetadataRegistry=${accountMetadataRegistry} ` +
-      `registrationController=${registrationController} ` +
+      `registrationController=${registrationController} namePortal=${namePortal} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
       `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
       `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
@@ -209,12 +218,13 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
-  // RegistrationController ctor: (nameRegistry, sipaFactory, accountFactory, feeToken, registrationMin,
+  // RegistrationController ctor: (nameRegistry, sipaFactory, accountFactory, namePortal, feeToken, registrationMin,
   // registrationFee, initialBeneficiary).
   const registrationControllerCtorArgs = (
     nameRegistry: Address,
     sipaFactory: Address,
     accountFactory: Address,
+    namePortal: Address,
     token: Address,
     min: bigint,
     fee: bigint,
@@ -226,11 +236,12 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
         { type: 'address' },
         { type: 'address' },
         { type: 'address' },
+        { type: 'address' },
         { type: 'uint256' },
         { type: 'uint256' },
         { type: 'address' },
       ],
-      [nameRegistry, sipaFactory, accountFactory, token, min, fee, beneficiary],
+      [nameRegistry, sipaFactory, accountFactory, namePortal, token, min, fee, beneficiary],
     );
   const deployer = privateKeyToAccount(deployerKey as Hex).address;
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
@@ -260,8 +271,15 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
+  // NamePortal: bound to the NameRegistry and the Aztec Registry recorded by the shared L1 deploy.
+  if (contracts.namePortal) {
+    forgeVerify(forgeEnv, chainId, contracts.namePortal, 'src/periphery/NamePortal.sol:NamePortal', {
+      ctorArgs: twoAddr(contracts.nameRegistry as Address, (await state.aztecRegistry()) as Address),
+    });
+  }
+
   // RegistrationController: a plain (un-linked) contract holding the registration payment policy.
-  if (contracts.registrationController) {
+  if (contracts.registrationController && contracts.namePortal) {
     forgeVerify(
       forgeEnv,
       chainId,
@@ -272,6 +290,7 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
           contracts.nameRegistry as Address,
           contracts.sipaFactory as Address,
           contracts.accountFactory as Address,
+          contracts.namePortal as Address,
           feeToken,
           registrationMin,
           registrationFee,

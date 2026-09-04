@@ -19,6 +19,7 @@ import {
 } from './intent.js';
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
+const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
 const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
@@ -35,6 +36,7 @@ const INTENT: RegistrationIntent = {
   record: RECORD,
   beneficiaryId: 7n,
   recipientCommitment: RECIPIENT_COMMITMENT,
+  namePortalRecipient: NAME_PORTAL_RECIPIENT,
 };
 
 const PROOFS: RegistrationProofs = {

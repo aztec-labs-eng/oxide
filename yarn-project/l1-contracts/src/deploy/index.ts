@@ -18,6 +18,7 @@ export { deployAccountMetadataRegistry } from './deploy_account_metadata_registr
 export { deployNameRegistry } from './deploy_name_registry.js';
 export { deployNameRegistryStack } from './deploy_name_registry_stack.js';
 export { deployRegistrationController } from './deploy_registration_controller.js';
+export { deployNamePortal } from './deploy_name_portal.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';

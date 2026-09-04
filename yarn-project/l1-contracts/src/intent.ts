@@ -62,32 +62,43 @@ export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nam
   return { owner, nameHash, record: record as UserRecordArg };
 }
 
-/** The full registration intent a registration SIPA commits to: the registration record plus the payment routing only
+/** The full registration intent a registration SIPA commits to: the registration record plus the routing only
  *  `RegistrationController` reads (`beneficiaryId` selects the allowlisted fee funder, `recipientCommitment` is the
- *  L2 recipient the deposit remainder bridges to). */
+ *  L2 recipient the deposit remainder bridges to, `namePortalRecipient` is the L2 address the name portal notifies
+ *  of the claimed name — zero for none). */
 export interface RegistrationIntent {
   owner: Address;
   nameHash: Hex;
   record: UserRecordArg;
   beneficiaryId: bigint;
   recipientCommitment: Hex;
+  namePortalRecipient: Hex;
 }
 
-const REGISTRATION_INTENT_ABI = [{ type: 'bytes' }, { type: 'uint256' }, { type: 'bytes32' }] as const;
+const REGISTRATION_INTENT_ABI = [
+  { type: 'bytes' },
+  { type: 'uint256' },
+  { type: 'bytes32' },
+  { type: 'bytes32' },
+] as const;
 
 /** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 beneficiaryId, bytes32
- *  recipientCommitment)`. */
+ *  recipientCommitment, bytes32 namePortalRecipient)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
     encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
     intent.beneficiaryId,
     intent.recipientCommitment,
+    intent.namePortalRecipient,
   ]);
 }
 
 export function decodeRegistrationIntentData(intentData: Hex): RegistrationIntent {
-  const [recordData, beneficiaryId, recipientCommitment] = decodeAbiParameters(REGISTRATION_INTENT_ABI, intentData);
-  return { ...decodeRegistrationRecord(recordData), beneficiaryId, recipientCommitment };
+  const [recordData, beneficiaryId, recipientCommitment, namePortalRecipient] = decodeAbiParameters(
+    REGISTRATION_INTENT_ABI,
+    intentData,
+  );
+  return { ...decodeRegistrationRecord(recordData), beneficiaryId, recipientCommitment, namePortalRecipient };
 }
 
 /** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration
