@@ -112,6 +112,9 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  'deposit-gateway',
+  // Legacy key of versions deployed before the DepositGateway rename; cleared so a stale Pool
+  // address cannot resolve as the gateway on a later deploy of the same version.
   'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
@@ -197,7 +200,7 @@ export interface CachedL2Account {
  *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
 export interface VersionDeployment {
   portal: string;
-  pool: string;
+  depositGateway: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   l2Token: string;
@@ -215,7 +218,7 @@ export interface VersionDeployment {
    *  versions that predate it. */
   operationExecutor?: string;
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
-   *  status in the Pool. Absent on versions that predate it. */
+   *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
@@ -402,11 +405,11 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory that acts as the sole issuer of depositing SIPAs. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Pool's SIPA callers. */
+  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Gateway's SIPA callers. */
   accountRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('account-registry'));
   }
@@ -807,12 +810,25 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
-  /** The version's Atlatl Pool — the resolver record is re-pointed at this once the version exists. */
-  getPool(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('pool'));
+  /** The version's DepositGateway. Falls back to the legacy `pool` parameter for versions
+   *  deployed before the rename, so old deployments still publish and resolve. */
+  async getDepositGatewayOrLegacyPool(): Promise<string> {
+    const gateway = await this.getOptional(this.versionParam('deposit-gateway'));
+    if (gateway) {
+      return gateway;
+    }
+    const legacyPool = await this.getOptional(this.versionParam('pool'));
+    if (legacyPool) {
+      return legacyPool;
+    }
+    throw new Error(`missing required parameter ${this.versionParam('deposit-gateway')} (no legacy 'pool' either)`);
   }
-  setPool(address: string): Promise<void> {
-    return this.put(this.versionParam('pool'), address);
+
+  getDepositGateway(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-gateway'));
+  }
+  setDepositGateway(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-gateway'), address);
   }
   /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getDepositSubsidyManager(): Promise<string | undefined> {
@@ -836,7 +852,7 @@ export class VersionState {
     return this.put(this.versionParam('operation-executor'), address);
   }
   /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
-   * so a proof captures first-prover status in the Pool atomically with its submission. */
+   * so a proof captures first-prover status in the Portal atomically with its submission. */
   getFirstProverProofSubmitter(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('first-prover-proof-submitter'));
   }
@@ -940,7 +956,7 @@ export class VersionState {
     const requireRelayer = opts.requireRelayer ?? true;
     const [
       portal,
-      pool,
+      depositGateway,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,
@@ -951,7 +967,7 @@ export class VersionState {
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
-      this.getRequired(this.versionParam('pool')),
+      this.getDepositGatewayOrLegacyPool(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getRequired(this.versionParam('l2-token')),
@@ -977,7 +993,7 @@ export class VersionState {
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
-      pool,
+      depositGateway,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,

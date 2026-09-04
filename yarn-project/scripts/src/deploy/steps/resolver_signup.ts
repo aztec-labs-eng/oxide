@@ -72,7 +72,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const url = ccipGatewayUrl(serviceBase);
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
-    console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
+    console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder gateway)`);
     await updateResolverOperator(wallet, publicClient, registry as Address, {
       publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,

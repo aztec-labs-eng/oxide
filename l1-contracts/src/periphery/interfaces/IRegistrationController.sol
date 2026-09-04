@@ -18,8 +18,8 @@ struct SignedTerms {
 
 /// @notice The payment policy a registration SIPA settles against during its sweep. Declared as a standalone interface
 ///         so `RegistrationSIPA` reaches `RegistrationController` without importing the concrete contract. The SIPA
-///         reads the controller address from the registry its pool trusts, so `register` only ever reaches the
-///         controller the pool blesses.
+///         reads the controller address from the registry its gateway trusts, so `register` only ever reaches the
+///         controller the gateway blesses.
 interface IRegistrationController {
   /// @notice The permanent `SIPAFactory` this controller authenticates clones against. `RegistrationRouter` deploys
   ///         its registration SIPA through it so the clone passes `register`'s caller check by construction.

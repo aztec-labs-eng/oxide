@@ -79,14 +79,13 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const depositPeriphery = await deployDepositPeriphery(l1Client, {
         accountRegistry: rollupSetup.accountRegistry,
-        depositPool: portal.pool.address,
+        depositPool: portal.depositGateway.address,
         resolverUrl: RESOLVER_URL,
       });
       const depositSubsidyManager = await deployDepositSubsidyManager(
         l1Client,
         EthAddress.fromString(l1Client.account.address),
-        portal.portal.address,
-        portal.pool.address,
+        portal.depositGateway.address,
         rollupSetup.priceFeed,
       );
       const operationExecutor = await deployOperationExecutor(l1Client);
@@ -157,7 +156,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           intentHash,
           recoveryAddress.toString() as Address,
           BigInt(rollupVersion),
-          portal.pool.address.toString() as Address,
+          portal.depositGateway.address.toString() as Address,
           depositPeriphery.depositFeeStore.toString() as Address,
           false,
         );
@@ -174,7 +173,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             intentHashBig & ((1n << 128n) - 1n),
             implementation,
             recoveryAddress,
-            portal.pool.address,
+            portal.depositGateway.address,
             depositPeriphery.depositFeeStore,
             false,
             bytesLen,
@@ -197,7 +196,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         expect(known.implementation.equals(implementation)).toBe(true);
         expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
-        expect(known.depositPool.equals(portal.pool.address)).toBe(true);
+        expect(known.depositPool.equals(portal.depositGateway.address)).toBe(true);
         expect(known.depositFeeStore.equals(depositPeriphery.depositFeeStore)).toBe(true);
 
         const sweep = await retryUntil(

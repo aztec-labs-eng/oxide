@@ -9,8 +9,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
-import {USDC, USDT} from "./Pool.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {DepositGateway} from "./DepositGateway.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
@@ -39,6 +38,9 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
+  IERC20 internal constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
+  IERC20 internal constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
+
   struct Config {
     /// @notice Min profit guaranteed to a relayer sweeping in the cheapest regime, in underlying token units.
     ///         Approximate: priority fee is not modeled.
@@ -49,10 +51,10 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     uint128 minFee;
   }
 
-  // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
+  // TODO(benesjan): We trust the gateway to behave (it has full power over subsidy balance) so there is not much reason
   // to clutter this contract with PORTAL address check. Drop this immutable var.
   address public immutable PORTAL;
-  address public immutable POOL;
+  address public immutable GATEWAY;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
@@ -69,15 +71,13 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
 
   Config public $depositConfig;
 
-  /// @dev `_pool` is passed in because the Portal no longer pins its Pool: the Portal releases prover tips itself,
-  ///      so the only remaining Portal to Pool link is the deposit registry. It disappears with the Pool.
-  constructor(address _owner, address _portal, address _pool, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+  constructor(address _owner, address _gateway, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
-    ITippedPortal portal = ITippedPortal(_portal);
-    PORTAL = _portal;
-    POOL = _pool;
-    IERC20 token = portal.UNDERLYING();
+    DepositGateway gateway = DepositGateway(_gateway);
+    GATEWAY = _gateway;
+    PORTAL = address(gateway.PORTAL());
+    IERC20 token = gateway.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     PRICE_FEED = _priceFeed;
@@ -136,7 +136,7 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.DepositSubsidyManager__UnauthorizedPool());
+    require(msg.sender == GATEWAY, Errors.DepositSubsidyManager__UnauthorizedGateway());
     require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }

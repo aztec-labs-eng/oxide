@@ -8,11 +8,10 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {Pool} from "@periphery/Pool.sol";
+import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -104,7 +103,7 @@ contract DeployOxide is Script {
    */
   struct Deployment {
     address portal;
-    address pool;
+    address depositGateway;
     address depositSubsidyManager;
     address frozenNotes;
     address frozenDeposit;
@@ -121,8 +120,6 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner, i.accountRegistry);
-    d.pool = address(poolContract);
     d.operationExecutor = address(new OperationExecutor());
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
     d.frozenDeposit = address(new FrozenDepositRefundVerifier());
@@ -147,10 +144,11 @@ contract DeployOxide is Script {
         i.globalLimit
       )
     );
-    d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
     {
+      d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry));
+      d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
       DepositSubsidyManager depositSubsidyManagerContract =
-        new DepositSubsidyManager(i.owner, d.portal, d.pool, i.priceFeed);
+        new DepositSubsidyManager(i.owner, d.depositGateway, i.priceFeed);
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
@@ -166,15 +164,11 @@ contract DeployOxide is Script {
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
 
-    poolContract.registerPortal(ITippedPortal(d.portal));
-    // We currently only support one portal, so we can renounce ownership after setting it up.
-    poolContract.renounceOwnership();
-
     vm.stopBroadcast();
 
     console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
     console.log("  owner                          ", i.postDeployOwner);
-    console.log("Pool                             ", d.pool);
+    console.log("DepositGateway                   ", d.depositGateway);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
@@ -200,7 +194,7 @@ contract DeployOxide is Script {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
-    vm.serializeAddress(obj, "pool", d.pool);
+    vm.serializeAddress(obj, "depositGateway", d.depositGateway);
     vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);

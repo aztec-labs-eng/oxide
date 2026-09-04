@@ -19,7 +19,7 @@ const SIPA = EthAddress.random();
 const OTHER = EthAddress.random();
 const BLOCKED_SIPA = EthAddress.random();
 const TOKEN = EthAddress.random();
-/** A second watched token, standing in for a swap input the Pool accepts alongside the portal underlying. */
+/** A second watched token, standing in for a swap input the Gateway accepts alongside the portal underlying. */
 const TOKEN_B = EthAddress.random();
 
 const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
