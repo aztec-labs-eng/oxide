@@ -50,10 +50,11 @@ pub contract OxideToken {
             note_getter_options::{NoteGetterOptions, NoteStatus, SortOrder},
             note_interface::NoteProperties,
         },
+        oracle::capsules,
         protocol::{
             address::{AztecAddress, EthAddress},
             constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
-            hash::poseidon2_hash,
+            hash::{poseidon2_hash, sha256_to_field},
             traits::Serialize,
         },
         state_vars::{Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
@@ -89,11 +90,17 @@ pub contract OxideToken {
     /// address-derived secret instead, or an address that is not on the curve). It is how a wallet rebuilt from its
     /// keys alone finds the transfers it sent: the event's own transaction is one, and where the registry does hold a
     /// handshake with `to`, the wallet can ask for the pair's secret (see `handshake_secret`) and find the later
-    /// transfers to `to` by tag.
+    /// transfers to `to` by tag. What each of those transfers carried is a second question, answered by the
+    /// transfer-key nonce below.
     #[event]
     pub struct FirstContact {
         pub to: AztecAddress,
     }
+
+    /// Where the wallet puts the transfer-key nonce for `transfer` to publish. See the emission in `transfer` for
+    /// what the nonce is for.
+    pub global OXIDE_TOKEN_TRANSFER_KEY_NONCE_SLOT: Field =
+        sha256_to_field("OXIDE_TOKEN::TRANSFER_KEY_NONCE".as_bytes());
 
     #[storage]
     struct Storage<Context> {
@@ -159,6 +166,36 @@ pub contract OxideToken {
 
         // Emit an onchain event to the recipient for discovery
         self.emit(Transfer { from, to, amount, meta }).deliver_to(to, MessageDelivery::onchain_unconstrained());
+
+        // The key escrow that lets a sender reopen what it sent. The recipient's `Transfer` log is sealed under an
+        // ephemeral ECDH secret the framework draws and discards, so the sender could otherwise never read its own
+        // transfer back (its notes carry the amounts, never the `meta`). The wallet derives that draw from its own
+        // master key and this nonce, so the nonce alone regenerates the ephemeral secret for whoever holds those
+        // keys, and is meaningless to everyone else. That makes it one plain field rather than an encrypted message:
+        // a published nonce needs no envelope, where a sealed one would cost a whole padded log. A self-transfer
+        // needs no escrow, since the event above already reached this account.
+        if from != to {
+            // Safety: the nonce only lets the sender reopen a log it wrote itself, so a sender that supplies a bad
+            // one loses nothing but its own record.
+            let nonce = unsafe {
+                capsules::load(
+                    self.context.this_address(),
+                    OXIDE_TOKEN_TRANSFER_KEY_NONCE_SLOT,
+                    AztecAddress::zero(),
+                )
+            }
+                .unwrap_or(0);
+            if nonce != 0 {
+                // One field element: the nonce rides in the tag, the single field every private log has, with no
+                // payload beneath it. The protocol publishes that field siloed with the contract address, so what
+                // lands on chain is a hash of this nonce rather than the nonce; the wallet derives the seed from
+                // that siloed value, which it can compute in advance, so nothing needs to invert the hash. A tag is
+                // only an address for discovery, and nothing discovers this log by tag, so the slot is free to carry
+                // the escrow. It is random per transfer, where a constant would have marked every transfer of this
+                // token on chain.
+                self.context.emit_private_log_unsafe(nonce, BoundedVec::new());
+            }
+        }
 
         // The sender's own notes (the spent ones and the change) never name `to`, so the sender keeps one record per
         // counterparty, on first contact only; see `FirstContact`.
