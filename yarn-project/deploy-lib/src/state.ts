@@ -747,6 +747,11 @@ export class VersionState {
     return value;
   }
 
+  /** Optional Aztec node API key. When it is absent the node clients call the anonymous endpoint. */
+  async aztecNodeApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('aztec-node-api-key')))?.trim() || undefined;
+  }
+
   async etherscanApiKey(): Promise<string | undefined> {
     return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }

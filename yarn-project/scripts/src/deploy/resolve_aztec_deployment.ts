@@ -1,6 +1,6 @@
 import { waitForNode } from '@aztec/aztec.js/node';
 
-import { requireEnv } from '@oxide/deploy-lib/env.js';
+import { nodeApiKey, requireEnv } from '@oxide/deploy-lib/env.js';
 import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
@@ -11,9 +11,9 @@ import { runAsScript } from '../lib/entrypoint.js';
  *
  * Throws if `pin` doesn't match the resolved version.
  */
-export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Promise<AztecDeployment> {
+export async function resolveAztecDeployment(nodeUrl: string, pin?: string, apiKey?: string): Promise<AztecDeployment> {
   console.error(`Resolving Aztec deployment from ${nodeUrl}`);
-  const node = createNodeClient({ url: nodeUrl });
+  const node = createNodeClient({ url: nodeUrl, apiKey });
   await waitForNode(node);
   const info = await node.getNodeInfo();
 
@@ -39,7 +39,11 @@ export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Pro
 
 /** Standalone: print the deployment as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
 async function main(): Promise<void> {
-  const d = await resolveAztecDeployment(requireEnv('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
+  const d = await resolveAztecDeployment(
+    requireEnv('AZTEC_NODE_URL'),
+    process.env.OXIDE_ROLLUP_VERSION_PIN,
+    nodeApiKey(),
+  );
   process.stdout.write([`OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join('\n'));
 }
 

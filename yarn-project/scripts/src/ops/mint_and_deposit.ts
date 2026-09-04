@@ -46,7 +46,7 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const node = withResilientReads(createNodeClient({ url: env.nodeUrl() }));
+  const node = withResilientReads(createNodeClient({ url: env.nodeUrl(), apiKey: env.nodeApiKey() }));
   const info = await node.getNodeInfo();
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);

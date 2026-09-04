@@ -126,6 +126,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     nameRegistry,
     chainId,
     aztecNodeUrl,
+    aztecNodeApiKey,
     pin,
     l1RpcUrl,
     etherscanKey,
@@ -139,6 +140,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.nameRegistry(),
     state.chainId(),
     state.aztecNodeUrl(),
+    state.aztecNodeApiKey(),
     state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
@@ -147,7 +149,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
-  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
+  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined, aztecNodeApiKey);
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
@@ -303,7 +305,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
     // Skip while nothing is proven.
-    const provenCheckpoint = Number(await createNodeClient({ url: aztecNodeUrl }).getCheckpointNumber('proven'));
+    const provenCheckpoint = Number(
+      await createNodeClient({ url: aztecNodeUrl, apiKey: aztecNodeApiKey }).getCheckpointNumber('proven'),
+    );
     if (provenCheckpoint >= 1) {
       await state.setDeploymentStartCheckpoint(provenCheckpoint);
     }

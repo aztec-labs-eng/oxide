@@ -8,7 +8,7 @@ import { createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { readDevL2AccountAddress } from './deployment_env.js';
-import { ethereumHost, l1PrivateKey, nodeUrl } from './env.js';
+import { ethereumHost, l1PrivateKey, nodeApiKey, nodeUrl } from './env.js';
 import type { DeploymentEnv } from './state.js';
 
 /**
@@ -29,7 +29,7 @@ export async function publishFleetBalanceMetrics(deploymentEnv: DeploymentEnv, v
   const operator = await readDevL2AccountAddress(deploymentEnv, version, 'operator');
   const feePayer = operator && AztecAddress.fromStringUnsafe(operator);
   if (feePayer) {
-    const balance = await getFeeJuiceBalance(feePayer, createNodeClient({ url: nodeUrl() }));
+    const balance = await getFeeJuiceBalance(feePayer, createNodeClient({ url: nodeUrl(), apiKey: nodeApiKey() }));
     meter.createGauge(Metrics.TEE_REGISTRAR_FEE_JUICE_BALANCE).record(Number(balance) / 1e18);
   }
 

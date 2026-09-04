@@ -342,6 +342,17 @@ describe('VersionState secrets', () => {
     await expect(st.deployerKey()).rejects.toThrow(/private key/);
   });
 
+  it('returns undefined for an absent Aztec node API key', async () => {
+    const { st } = newState();
+    expect(await st.aztecNodeApiKey()).toBeUndefined();
+  });
+
+  it('reads the Aztec node API key from the deployment-env secret scope', async () => {
+    const { st, secrets } = newState();
+    secrets.seed('oxide/dev/aztec-node-api-key', ' a-key-value ');
+    expect(await st.aztecNodeApiKey()).toBe('a-key-value');
+  });
+
   it('returns undefined for an absent optional etherscan key', async () => {
     const { st } = newState();
     expect(await st.etherscanApiKey()).toBeUndefined();

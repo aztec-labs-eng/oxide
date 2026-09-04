@@ -53,7 +53,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   console.log(`Aztec node: ${nodeUrl}`);
   // Wrap the node so every downstream wait (the wallet's internal waitForTx,
   // waitForL1ToL2MessageReady) tolerates transient RPC blips against the public testnet.
-  const node = withResilientReads(createNodeClient({ url: nodeUrl }));
+  const node = withResilientReads(createNodeClient({ url: nodeUrl, apiKey: env.nodeApiKey() }));
   await waitForNode(node);
   const info = await node.getNodeInfo();
   console.log(`  version=${info.nodeVersion} l1ChainId=${info.l1ChainId} rollupVersion=${info.rollupVersion}`);
