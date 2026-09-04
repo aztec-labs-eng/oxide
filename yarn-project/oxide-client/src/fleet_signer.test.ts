@@ -4,7 +4,7 @@
  */
 import { Buffer32 } from '@aztec/foundation/buffer';
 
-import type { OxidePortalContract, TEEBinding } from '@oxide/l1-contracts/oxide_portal.js';
+import type { TEEBinding, TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import {
   decodeRequest,
@@ -110,17 +110,18 @@ let attestationReply: string;
 let binding: TEEBinding;
 let fleet: FakeFleet;
 
-/** Serves the one enclave this suite's portal stub knows about. */
+/** Serves the one enclave this suite's registry stub knows about. */
 const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { json: attestationReply } : {});
 
-function stubPortal(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): OxidePortalContract {
+function stubTeeRegistry(overrides: Partial<TEEBinding> = {}, pcr0Approved = true): TeeRegistryContract {
   return {
     getTeeBinding: () => Promise.resolve({ ...binding, ...overrides }),
     isPcr0Approved: () => Promise.resolve(pcr0Approved),
-  } as unknown as OxidePortalContract;
+  } as unknown as TeeRegistryContract;
 }
 
-const connect = (portal = stubPortal()) => FleetSigner.connect(fleet.url, portal, { timeouts: TIMEOUTS });
+const connect = (teeRegistry = stubTeeRegistry()) =>
+  FleetSigner.connect(fleet.url, teeRegistry, { timeouts: TIMEOUTS });
 
 beforeAll(async () => {
   const encryption = await generateEncryptionKeypair();
@@ -166,16 +167,16 @@ describe('FleetSigner.connect', () => {
   });
 
   it('refuses an enclave with no registration binding', async () => {
-    await expect(connect(stubPortal({ pcr0Hash: Buffer32.ZERO }))).rejects.toThrow(/not registered/);
+    await expect(connect(stubTeeRegistry({ pcr0Hash: Buffer32.ZERO }))).rejects.toThrow(/not registered/);
   });
 
   it('refuses an enclave whose PCR0 is not approved', async () => {
-    await expect(connect(stubPortal({}, false))).rejects.toThrow(/PCR0 not approved/);
+    await expect(connect(stubTeeRegistry({}, false))).rejects.toThrow(/PCR0 not approved/);
   });
 
   it('refuses an enclave whose attested keys differ from the registered ones', async () => {
     const keys = { ...binding.keys, encPubKeyX: Buffer32.fromString(`0x${'99'.repeat(32)}`) };
-    await expect(connect(stubPortal({ keys }))).rejects.toThrow(/does not match/);
+    await expect(connect(stubTeeRegistry({ keys }))).rejects.toThrow(/does not match/);
   });
 });
 

@@ -12,7 +12,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
+import {
+  type OxidePortalContract,
+  type PoolContract,
+  type TeeRegistryContract,
+  TestERC20Abi,
+} from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -71,6 +76,7 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
+  readonly teeRegistry: TeeRegistryContract;
   readonly pool: PoolContract;
   readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -101,6 +107,7 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
+    this.teeRegistry = l1Contracts.teeRegistry;
     this.pool = l1Contracts.pool;
     this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
     this.token = l1Contracts.token;
@@ -219,7 +226,7 @@ export class Portal {
   async registerPeerSigner(): Promise<LocalTeeSigner> {
     const peer = LocalTeeSigner.random(this.portalContext);
     await registerTeeSigner({
-      portal: this.portal,
+      teeRegistry: this.teeRegistry,
       l2Token: this.contract,
       rollupSetup: this.rollupSetup,
       deployer: this.deployer,

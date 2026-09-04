@@ -1,5 +1,6 @@
 import { OxideProverClaimRewardCollector } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -34,7 +35,8 @@ export async function startProverClaimCollector(
   const proverId = l1TxUtils.getSenderAddress();
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
-  const teeSigner = await FleetSigner.connect(enclaveUrl, portalContract);
+  const teeRegistryContract = new TeeRegistryContract(l1TxUtils.client, await portalContract.getTeeRegistry());
+  const teeSigner = await FleetSigner.connect(enclaveUrl, teeRegistryContract);
 
   const collector = await OxideProverClaimRewardCollector.create({
     proverId,

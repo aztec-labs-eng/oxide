@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 
-// The adaptor derives its siloed tag from `getL2Portal()`, so mock portals return this and logs carry the
+// The adaptor derives its siloed tag from `getL2Token()`, so mock portals return this and logs carry the
 // matching siloed tag as their first field.
 let l2Portal: AztecAddress;
 let siloedTag: Fr;
@@ -66,7 +66,7 @@ const liveAdaptor = () =>
     {
       isFrozen: () => Promise.resolve(false),
       listenToFrozen: () => () => {},
-      getL2Portal: () => Promise.resolve(l2Portal),
+      getL2Token: () => Promise.resolve(l2Portal),
     } as any,
     {} as any,
     {} as any,
@@ -90,7 +90,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
     const portal = {
       isFrozen: () => Promise.resolve(false),
       listenToFrozen: () => () => {},
-      getL2Portal: () => Promise.resolve(l2Portal),
+      getL2Token: () => Promise.resolve(l2Portal),
     } as any;
     const archiveRoot = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(archiveRoot)) } as any;
@@ -112,7 +112,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
       listenToFrozen: () => () => {},
-      getL2Portal: () => Promise.resolve(l2Portal),
+      getL2Token: () => Promise.resolve(l2Portal),
     } as any;
     // Resolves the burn checkpoint's archive; report no block for it yet so it defers with 'retry'.
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
@@ -138,7 +138,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
         onFrozen = cb;
         return () => {};
       },
-      getL2Portal: () => Promise.resolve(l2Portal),
+      getL2Token: () => Promise.resolve(l2Portal),
     } as any;
     const ordinaryArchive = Fr.random();
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(ordinaryArchive)) } as any;
@@ -188,7 +188,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata operation routing', () => {
       },
       getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(5)),
       getFreezeEpochNumber: () => Promise.resolve(EpochNumber(2)),
-      getL2Portal: () => Promise.resolve(l2Portal),
+      getL2Token: () => Promise.resolve(l2Portal),
     } as any;
     const rollup = { archiveAt: jest.fn(() => Promise.resolve(Fr.random())) } as any;
     const node = { getBlockData: jest.fn(() => Promise.resolve(undefined)) } as any;
@@ -232,7 +232,7 @@ describe('WithdrawalAdaptor.buildPortalCalldata error classification', () => {
     const portal = {
       isFrozen: () => Promise.resolve(false),
       listenToFrozen: () => () => {},
-      getL2Portal: () => Promise.resolve(l2Portal),
+      getL2Token: () => Promise.resolve(l2Portal),
     } as any;
     const adaptor = await WithdrawalAdaptor.create(node, portal, rollup, {} as any);
     return adaptor.buildPortalCalldata(txRef(1, 3), message(), await makePortalContext());

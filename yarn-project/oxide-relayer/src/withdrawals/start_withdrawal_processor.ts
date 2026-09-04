@@ -4,6 +4,7 @@ import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -32,7 +33,8 @@ export async function startWithdrawalProcessor(
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
-  const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, portalContract));
+  const teeRegistryContract = new TeeRegistryContract(l1TxUtils.client, await portalContract.getTeeRegistry());
+  const signer = teeSigner ?? (await FleetSigner.connect(enclaveUrl, teeRegistryContract));
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
   // it exists, so this only applies on a brand-new state database.

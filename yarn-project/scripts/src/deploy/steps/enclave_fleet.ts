@@ -1,5 +1,3 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-
 import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
@@ -247,10 +245,10 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 /**
- * Refuse to point a live version at an enclave image its portal can never accept.
+ * Refuse to point a live version at an enclave image its TeeRegistry can never accept.
  *
- * A portal renounces ownership at 04-register, freezing its allow-listed PCR0 set for good, so an
- * enclave change needs a new version (new portal). Without this gate the step would happily rewrite
+ * The registry's allow-listed PCR0 set is fixed when it is deployed, so an enclave change needs a
+ * new version (new registry). Without this gate the step would happily rewrite
  * the launch template and the version's expected PCR0: running instances keep serving, but every
  * replacement boots the unapprovable image and churns — a fleet that looks healthy right up until a
  * host dies. Checked before anything is mutated; the rebuilt artifacts are immutable and harmless.
@@ -265,17 +263,13 @@ async function assertPcr0Registrable(
     return;
   }
   await hydrateProcessEnvFor(deploymentEnv, version);
-  const { l1Client, portal } = await setupContext({ l1: true, portal: true });
-  if (await portal.isPcr0Approved(hashPcr0(Buffer.from(pcr0.replace(/^0x/, ''), 'hex')))) {
-    return;
-  }
-  const owner = await portal.getOwner();
-  if (owner.equals(EthAddress.fromString(l1Client.account.address))) {
+  const { teeRegistry } = await setupContext({ l1: true, portal: true });
+  if (await teeRegistry.isPcr0Approved(hashPcr0(Buffer.from(pcr0.replace(/^0x/, ''), 'hex')))) {
     return;
   }
   throw new Error(
-    `enclave image changed (pcr0 ${pcr0}) but portal ${process.env.PORTAL_ADDRESS} has renounced ownership ` +
-      `(owner=${owner}), so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
+    `enclave image changed (pcr0 ${pcr0}) but the TeeRegistry allow-list is fixed at deployment, ` +
+      `so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
       `  deploy/deploy seed --deployment-env ${deploymentEnv} --version <next> …  &&  deploy/deploy --deployment-env ${deploymentEnv} --version <next>\n` +
       `Nothing was changed; '${version}' still runs its registered image.`,
   );

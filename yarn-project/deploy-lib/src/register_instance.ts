@@ -19,10 +19,10 @@ import { type ScriptContext, setupContext } from './setup.js';
 import type { VersionState } from './state.js';
 
 /**
- * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1, `registerTee`,
- * then consume the resulting L1→L2 message into the L2 token's `approved_signers` map. This is the
- * permissionless per-instance half of registration — the owner-only half (PCR0 approval, renounce)
- * runs once in 04-register before any instance comes up.
+ * Register one fleet enclave: fetch its boot attestation, stage + verify it on L1 against the
+ * `TeeRegistry`, `registerTee`, then consume the resulting L1→L2 message into the L2 token's
+ * `approved_signers` map. All of it is permissionless — the PCR0 allow-list is fixed when the
+ * registry is deployed.
  *
  * Caller: the per-version registrar Lambda (one call per launch lifecycle event), which hydrates
  * process.env for the version first.
@@ -52,7 +52,7 @@ export interface RegisteredInstance {
 export async function registerTeeInstance(url: string, opts: RegisterInstanceOpts): Promise<RegisteredInstance> {
   const { version, state } = opts;
   const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
-  const { node, portal, l2Token, l1Client } = ctx;
+  const { node, teeRegistry, l2Token, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
   const { attestation, userData } = await fetchUnverifiedAttestation(url);
@@ -74,14 +74,14 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
         `measurement ${expectedPcr0Hex} for '${version}'.`,
     );
   }
-  if (!(await portal.isPcr0Approved(pcr0Hash))) {
+  if (!(await teeRegistry.isPcr0Approved(pcr0Hash))) {
     throw new Error(
-      'register_instance: PCR0 not in the portal allow-list. Run 04-register first — it approves the ' +
-        'locally-measured PCR0 (owner op) before raising fleet capacity.',
+      'register_instance: PCR0 not in the TeeRegistry allow-list. The registry must be deployed with the ' +
+        'locally-measured PCR0 before raising fleet capacity.',
     );
   }
 
-  const existingBinding = await portal.getTeeBinding(ethAddress);
+  const existingBinding = await teeRegistry.getTeeBinding(ethAddress);
   let messageKey: Fr;
   let leafIndex: bigint;
 
@@ -93,7 +93,7 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
           'the address collided with a stale binding, which should be impossible. Refusing to consume it.',
       );
     }
-    const prior = await portal.getTeeAddedEventOnChain(ethAddress);
+    const prior = await teeRegistry.getTeeAddedEventOnChain(ethAddress);
     if (!prior) {
       throw new Error(`Enclave ${ethAddress} is registered on L1 but no TEEAdded log was found in the scan lookback.`);
     }
@@ -112,61 +112,61 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       console.log(`Staging Nitro certs (${caStagingEntries.length} CA intermediates + 1 leaf)...`);
       for (let i = 0; i < caStagingEntries.length; i++) {
         const { cert, parentCertHash, certHash } = caStagingEntries[i];
-        if (await portal.isTeeCertStaged(certHash)) {
+        if (await teeRegistry.isTeeCertStaged(certHash)) {
           console.log(`  intermediate[${i}] already staged; skipping`);
           continue;
         }
         const { txHash } = await expectL1Success(
           `verifyTeeCACert[${i}]`,
-          portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
+          teeRegistry.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
         );
         console.log(`  intermediate[${i}] staged (tx=${txHash})`);
       }
-      if (await portal.isTeeCertStaged(leafCertHash)) {
+      if (await teeRegistry.isTeeCertStaged(leafCertHash)) {
         console.log(`  leaf already staged (leafHash=${leafCertHash.toString()}); skipping`);
       } else {
         const { cert, parentCertHash } = leafStagingEntry;
         const { txHash } = await expectL1Success(
           'verifyTeeClientCert',
-          portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
+          teeRegistry.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
         );
         console.log(`  leaf staged (tx=${txHash}, leafHash=${leafCertHash.toString()})`);
       }
 
       const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
       console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
-      if (await portal.isTeeAttestationHashStaged(attestationTbsKeccak)) {
+      if (await teeRegistry.isTeeAttestationHashStaged(attestationTbsKeccak)) {
         console.log('  attestation hash already staged; skipping');
       } else {
         await expectL1Success(
           'verifyTeeAttestationHash',
-          portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
+          teeRegistry.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
         );
       }
-      if (await portal.isTeeAttestationSigStaged(attestationTbsKeccak)) {
+      if (await teeRegistry.isTeeAttestationSigStaged(attestationTbsKeccak)) {
         console.log('  attestation sig already staged; skipping');
       } else {
         await expectL1Success(
           'verifyTeeAttestationSig',
-          portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
+          teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
         );
       }
 
-      console.log('Calling portal.registerTee on L1...');
+      console.log('Calling teeRegistry.registerTee on L1...');
       const {
         txHash,
         receipt,
         event: teeAddedEvent,
       } = await expectL1Success(
         'registerTee',
-        portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
+        teeRegistry.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
           waitForReceipt: true,
         }),
       );
       console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
       if (receipt!.status !== 'success') {
         // Mined but reverted: re-simulate at the landing block so viem decodes the custom error name.
-        const writeContract = portal.getWriteContract();
+        const writeContract = teeRegistry.getWriteContract();
         try {
           await writeContract.simulate.registerTee(
             [

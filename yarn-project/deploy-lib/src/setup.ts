@@ -10,6 +10,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -29,6 +30,8 @@ export interface ScriptContext {
   teeSigner: TeeSigner;
   /** OxidePortal handle (set when `portal: true`). */
   portal: OxidePortalContract;
+  /** TeeRegistry handle, resolved from the portal's `TEE_REGISTRY` immutable (set when `portal: true`). */
+  teeRegistry: TeeRegistryContract;
   /** Oxide-token L2 contract registered with the wallet (set when `l2Token: true`). */
   l2Token: Contract;
 }
@@ -96,15 +99,17 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   }
 
   let portal: OxidePortalContract | undefined;
+  let teeRegistry: TeeRegistryContract | undefined;
   if (opts.portal || opts.tee) {
     const portalAddr = env.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
+    teeRegistry = new TeeRegistryContract(l1Client!, await portal.getTeeRegistry());
     console.log(`L1 portal: ${portalAddr}`);
   }
 
   let teeSigner: TeeSigner | undefined;
   if (opts.tee) {
-    teeSigner = await loadTeeSigner(portal!);
+    teeSigner = await loadTeeSigner(teeRegistry!);
     console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
   }
 
@@ -132,6 +137,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     accounts,
     teeSigner: teeSigner!,
     portal: portal!,
+    teeRegistry: teeRegistry!,
     l2Token: l2Token!,
   };
 }

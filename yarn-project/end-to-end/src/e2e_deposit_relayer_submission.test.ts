@@ -3,6 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
@@ -12,6 +13,10 @@ import {
   AccountRegistryAbi,
   DepositFeeStoreAbi,
   DepositSubsidyManagerAbi,
+  MockCertManagerAbi,
+  MockCertManagerBytecode,
+  MockNitroValidatorAbi,
+  MockNitroValidatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
@@ -21,6 +26,7 @@ import {
   deployDepositSubsidyManager,
   deployOxidePortal,
   deployPool,
+  deployTeeRegistry,
   encodeDepositIntentData,
   encodeIntentPayload,
   predictSIPA,
@@ -575,12 +581,26 @@ async function deployDepositL1(
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
+  // This suite only exercises deposits, so the TEE plumbing is mocks: a MockCertManager +
+  // MockNitroValidator pair satisfies the TeeRegistry's construction cross-check, and the portal
+  // just needs a registry whose ROLLUP_VERSION matches.
+  const certManager = await deploy(l1Client, MockCertManagerAbi, MockCertManagerBytecode);
+  const nitroValidator = await deploy(l1Client, MockNitroValidatorAbi, MockNitroValidatorBytecode);
+  const nitroValidatorContract = getContract({ address: nitroValidator, abi: MockNitroValidatorAbi, client: l1Client });
+  await waitForL1(l1Client, await nitroValidatorContract.write.setCertManager([certManager]));
+  const teeRegistry = await deployTeeRegistry(l1Client, {
+    pcr0Hashes: [Buffer32.fromString(`0x${'01'.repeat(32)}`)],
+    certManager: EthAddress.fromString(certManager),
+    nitroValidator: EthAddress.fromString(nitroValidator),
+    registry: EthAddress.fromString(args.aztec.registry),
+    rollupVersion: args.aztec.rollupVersion,
+    l2Mirror: AztecAddress.fromStringUnsafe(args.sipaBroadcaster.toString()),
+  });
   const portal = await deployOxidePortal(l1Client, {
-    owner,
     fpcFunder: EthAddress.random(),
     fpcFundingCut: 0n,
-    certManager: EthAddress.fromString(verifier),
-    nitroValidator: EthAddress.fromString(verifier),
+    teeRegistry: teeRegistry.address,
+    l2Token: args.sipaBroadcaster,
     underlying: EthAddress.fromString(token),
     registry: EthAddress.fromString(args.aztec.registry),
     rollupVersion: args.aztec.rollupVersion,
@@ -592,8 +612,6 @@ async function deployDepositL1(
     rate: 0n,
     globalLimit: MAX_UINT256,
   });
-
-  await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });

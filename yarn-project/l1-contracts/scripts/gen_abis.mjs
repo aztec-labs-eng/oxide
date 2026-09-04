@@ -22,6 +22,7 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
+  TeeRegistry: { root: FOUNDRY_OUT, rel: 'TeeRegistry.sol/TeeRegistry.json' },
   Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,

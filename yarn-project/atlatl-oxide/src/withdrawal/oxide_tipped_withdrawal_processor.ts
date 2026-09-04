@@ -58,7 +58,7 @@ export class OxideTippedWithdrawalProcessor {
     const client = config.l1TxUtils.client;
     const portalContract = new OxidePortalContract(client, config.portalAddress);
     const rollup = new RollupContract(client, await portalContract.getRollup());
-    const [l2Portal, token] = await Promise.all([portalContract.getL2Portal(), portalContract.getUnderlying()]);
+    const [l2Portal, token] = await Promise.all([portalContract.getL2Token(), portalContract.getUnderlying()]);
     const context: PortalContext = {
       l1Portal: config.portalAddress,
       l2Portal,

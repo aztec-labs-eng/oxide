@@ -57,7 +57,7 @@ export async function buildUnprocessedDepositRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.frozenArchive.root}`);
   }
 
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
+  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Token(), portal.getRollupVersion()]);
   const portalContext = {
     l1Portal: portal.address,
     l1ChainId: portal.getChainId(),

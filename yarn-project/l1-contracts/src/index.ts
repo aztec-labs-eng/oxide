@@ -30,6 +30,8 @@ export {
   WithdrawalSubsidyManagerBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
+  TeeRegistryAbi,
+  TeeRegistryBytecode,
   TestCertManagerAbi,
   TestCertManagerBytecode,
 } from './artifacts.js';
@@ -46,17 +48,12 @@ export {
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   deployOxidePortal,
+  type DeployTeeRegistryArgs,
+  deployTeeRegistry,
 } from './deploy/index.js';
-export { OxidePortalEventsAbi } from './events.js';
-export {
-  type DepositEvent,
-  type TEEAddedEvent,
-  type TEEBinding,
-  type TEEKeys,
-  type ProverClaim,
-  type ProverClaimArgs,
-  OxidePortalContract,
-} from './oxide_portal.js';
+export { OxidePortalEventsAbi, TeeRegistryEventsAbi } from './events.js';
+export { type DepositEvent, type ProverClaim, type ProverClaimArgs, OxidePortalContract } from './oxide_portal.js';
+export { type TEEAddedEvent, type TEEBinding, type TEEKeys, TeeRegistryContract } from './tee_registry.js';
 export { PoolContract } from './pool.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 

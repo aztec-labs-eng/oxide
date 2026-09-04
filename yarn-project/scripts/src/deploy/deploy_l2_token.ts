@@ -2,7 +2,6 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { tokenAddress } from '@oxide/deploy-lib/env.js';
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
@@ -15,14 +14,13 @@ import type { StepOpts } from './cli_args.js';
 
 /**
  * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
- * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and runs
- * `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster` the resolver-service
+ * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and verifies the
+ * portal is bound to it, then deploys the L2 `SIPABroadcaster` the resolver-service
  * broadcasts funded SIPAs through. Every L2 tx here is paid from the sender's own bridged fee-juice
  * balance. The L1 tuple is deployed in forge by the 01-l1 step.
  *
  * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
- * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
- * re-run once done.
+ * re-run only deploys what's missing.
  *
  *   --deployment-env dev --version v4 [--force] [--plan]
  *       portal address comes from /oxide/<deployment-env>/versions/v4/portal via hydrate.
@@ -50,7 +48,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     console.log(
       '--plan: would deploy the L2 OxideToken bound to the step-1 portal, run ' +
-        'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
+        'verify the portal is bound to it, and deploy the L2 SIPABroadcaster, then record the addresses. ' +
         'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
     );
     return;
@@ -69,8 +67,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
   const expectedRollupVersion = config.l2RollupVersion || undefined;
 
-  // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
-  // deploy needs neither the portal nor the token.
+  // `portal: true` only when deploying the token (the binding check needs the portal handle); the
+  // SIPABroadcaster deploy needs neither the portal nor the token.
   const ctx = await setupContext({ l1: true, portal: needToken });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
@@ -82,8 +80,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deployer = await getOrCreateAccount(senderAlias, ctx);
 
   if (needToken) {
-    // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
-    // separator, so a portal bound to a stale rollup can't talk to its own L2 token. Refuse to
+    // The L2 token deploy + the portal both bake `rollupVersion` into their domain separator, so a
+    // portal bound to a stale rollup can't talk to its own L2 token. Refuse to
     // proceed when a pinned version has drifted from what the live node reports.
     if (expectedRollupVersion !== undefined && String(ctx.info.rollupVersion) !== expectedRollupVersion) {
       throw new Error(
@@ -114,15 +112,18 @@ export async function run(opts?: StepOpts): Promise<void> {
     ).send({ from: deployer.address });
     console.log(`  L2 OxideTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
 
-    console.log('Initializing L1 portal with the L2 token address...');
-    // `initialize` is one-shot (reverts `AlreadyInitialized` on a re-run). Assert the receipt so a
-    // revert fails the step here rather than silently recording a fresh L2 token against a portal
-    // still bound to an earlier one.
-    const { txHash: initTxHash } = await expectL1Success(
-      'portal.initialize',
-      ctx.portal.initialize(l2Token.address.toField(), { waitForReceipt: true }),
-    );
-    console.log(`  initialize tx: ${initTxHash}`);
+    console.log('Verifying the L1 portal is bound to this L2 token...');
+    // The portal has no `initialize` any more — it is born bound to its L2 token, so the token
+    // address must be known before the 01-l1 step deploys the portal. Until the pipeline
+    // precomputes the token address ahead of the L1 deploy (OX-1561), assert the pair matches so a
+    // mismatched deploy fails here instead of silently recording a token the portal ignores.
+    const boundL2Token = await ctx.portal.getL2Token();
+    if (!boundL2Token.equals(l2Token.address)) {
+      throw new Error(
+        `portal ${ctx.portal.address} is bound to L2 token ${boundL2Token.toString()} but this step deployed ` +
+          `${l2Token.address.toString()} — the portal must be deployed with the precomputed token address (OX-1561).`,
+      );
+    }
 
     const l2TokenAddress = l2Token.address.toString();
     await state.setL2Token(l2TokenAddress);

@@ -43,7 +43,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     rollup: RollupContract,
     signer: TeeSigner,
   ): Promise<WithdrawalAdaptor> {
-    const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Portal());
+    const siloedWithdrawalTag = await computeSiloedWithdrawalTag(await portal.getL2Token());
     const adaptor = new WithdrawalAdaptor(node, portal, rollup, signer, siloedWithdrawalTag, undefined);
     // Subscribes to the one-shot `Frozen` event so withdrawals are gated against the freeze boundary.
     adaptor.unwatch = portal.listenToFrozen(event => {

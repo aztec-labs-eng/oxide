@@ -1,5 +1,6 @@
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalAbi, OxidePortalBytecode } from '../abis/OxidePortal.js';
@@ -16,12 +17,12 @@ export interface PortalRefundVerifiers {
 }
 
 export interface DeployOxidePortalArgs {
-  /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
-  owner: EthAddress;
   fpcFunder: EthAddress;
   fpcFundingCut: bigint;
-  certManager: EthAddress;
-  nitroValidator: EthAddress;
+  /** The `TeeRegistry` the portal asks whether a withdrawal signer is a registered TEE. Its `ROLLUP_VERSION` must match `rollupVersion`. */
+  teeRegistry: EthAddress;
+  /** The L2 token this portal is bound to, fixed at construction. */
+  l2Token: Fr;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
   /** Aztec registry; the portal resolves the rollup (and its inbox/outbox) from it by version. */
@@ -34,18 +35,17 @@ export interface DeployOxidePortalArgs {
 
 /**
  * Deploys the `OxidePortal` and returns a ready-to-use `OxidePortalContract` wrapper bound to the
- * deployed address. Does **not** call `initialize` — callers do that once the L2 portal address
- * is known. Does **not** register a TEE.
+ * deployed address. The portal is immutable from birth — the L2 token and the `TeeRegistry` are
+ * constructor arguments, so there is no `initialize` step and no TEE registration here.
  */
 export async function deployOxidePortal(
   client: ExtendedViemWalletClient,
   args: DeployOxidePortalArgs,
 ): Promise<OxidePortalContract> {
   const { address } = await deployL1Contract(client, OxidePortalAbi, OxidePortalBytecode, [
-    args.owner.toString(),
     { funder: args.fpcFunder.toString(), cut: args.fpcFundingCut },
-    args.certManager.toString(),
-    args.nitroValidator.toString(),
+    args.teeRegistry.toString(),
+    args.l2Token.toString(),
     args.underlying.toString(),
     args.registry.toString(),
     args.rollupVersion,

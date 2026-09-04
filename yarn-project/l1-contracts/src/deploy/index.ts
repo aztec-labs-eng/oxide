@@ -8,6 +8,7 @@ export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
 export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js';
 export { deployWithdrawalSubsidyManager } from './deploy_withdrawal_subsidy_manager.js';
 export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
+export { type DeployTeeRegistryArgs, deployTeeRegistry } from './deploy_tee_registry.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export { deployContract } from './deploy_contract.js';

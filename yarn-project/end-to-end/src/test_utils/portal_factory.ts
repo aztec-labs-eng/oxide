@@ -7,6 +7,7 @@ import type { Logger } from '@aztec/foundation/log';
 import {
   OxidePortalContract,
   PoolContract,
+  TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
@@ -14,14 +15,16 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import { type GetContractReturnType, type Hex, getContract } from 'viem';
+import { type GetContractReturnType, type Hex, getContract, getContractAddress } from 'viem';
 
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
 import { LOCAL_DEV_PCR0, generateTestCertChain } from './gen_test_attestation.js';
@@ -117,6 +120,8 @@ async function configureWithdrawalSubsidyManager(
 export interface DeployedPortalL1Contracts {
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
+  /** High-level wrapper around the deployed `TeeRegistry` the portal trusts. */
+  teeRegistry: TeeRegistryContract;
   frozenNotesRefundVerifierAddress: EthAddress;
   frozenDepositRefundVerifierAddress: EthAddress;
   unprocessedDepositRefundVerifierAddress: EthAddress;
@@ -161,12 +166,13 @@ export class PortalFactory {
 
   /**
    * Deploys a fresh, fully-initialised portal against the shared environment:
-   *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
-   *   2. Deploys the L2 `OxideTokenContract` bound to the freshly-deployed portal.
-   *   3. Calls `portal.initialize` with the L2 portal address.
-   *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
+   *   1. Deploys the L1 dependencies (TestERC20, real Refund HonkVerifiers, TestCertManager, NitroValidator).
+   *   2. Predicts the portal's L1 CREATE address from the deployer nonce, deploys the L2 `OxideTokenContract`
+   *      bound to it, then deploys the `TeeRegistry` (allow-listing the local PCR0, mirror = the L2 token) and
+   *      the `OxidePortal` bound to both — the portal is immutable from birth, so there is no `initialize`.
+   *   3. Constructs a fresh TEE signer, registers it on L1 (`teeRegistry.registerTee`), waits for the L1 -> L2
    *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
-   *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
+   *   4. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
    * After this returns the test can call `portal.deposit(...)` straight away. The returned `Portal` is
    * also appended to `factory.portals`.
@@ -271,12 +277,36 @@ export class PortalFactory {
     const pool = existingPool ?? this.rollupSetup.pool;
     // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
     const fpcFunderAddress = EthAddress.random();
-    const portal = await deployOxidePortal(l1Client, {
-      owner,
-      fpcFunder: fpcFunderAddress,
-      fpcFundingCut,
+
+    // The portal and the L2 token are born pointing at each other, so one address must be known
+    // before its contract exists. The L2 side is deployed against the portal's *predicted* L1
+    // CREATE address: the TeeRegistry deploy consumes the next nonce and the portal the one after.
+    const deployerNonce = await l1Client.getTransactionCount({ address: l1Client.account.address });
+    const predictedPortal = EthAddress.fromString(
+      getContractAddress({ from: l1Client.account.address, nonce: BigInt(deployerNonce) + 1n }),
+    );
+
+    logger.info(`Deploying L2 OxideTokenContract bound to the predicted portal ${predictedPortal}`);
+    const { contract } = await OxideTokenContract.deploy(context.wallet, predictedPortal, 'OxideToken', 'ATK', 18).send(
+      { from: deployer },
+    );
+    logger.info(`OxideTokenContract deployed at ${contract.address}`);
+
+    const teeRegistry = await deployTeeRegistry(l1Client, {
+      pcr0Hashes: [hashPcr0(LOCAL_DEV_PCR0)],
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+      l2Mirror: contract.address,
+    });
+    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
+
+    const portal = await deployOxidePortal(l1Client, {
+      fpcFunder: fpcFunderAddress,
+      fpcFundingCut,
+      teeRegistry: teeRegistry.address,
+      l2Token: contract.address.toField(),
       underlying: EthAddress.fromString(token.address),
       registry: registryAddress,
       rollupVersion: BigInt(rollupVersion),
@@ -288,6 +318,12 @@ export class PortalFactory {
       rate,
       globalLimit,
     });
+    if (!portal.address.equals(predictedPortal)) {
+      throw new Error(
+        `portal deployed at ${portal.address} but the L2 token was bound to the predicted ${predictedPortal} — ` +
+          'an extra L1 tx from the deployer landed between the prediction and the deploy.',
+      );
+    }
     logger.info(`Deployed portal: ${portal.address}`);
 
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
@@ -313,15 +349,6 @@ export class PortalFactory {
 
     await this.rollupSetup.startProverForPortal(portal);
 
-    logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
-    const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({
-      from: deployer,
-    });
-    logger.info(`OxideTokenContract deployed at ${contract.address}`);
-
-    logger.info('Initializing portal with the L2 portal address');
-    await portal.initialize(contract.address.toField(), { waitForReceipt: true });
-
     // Reify the signer with the real portal context now that we know the portal + l2Portal.
     const portalContext: PortalContext = {
       l1Portal: portal.address,
@@ -332,7 +359,7 @@ export class PortalFactory {
     const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalContext(portalContext) : draftSigner;
 
     await registerTeeSigner({
-      portal,
+      teeRegistry,
       l2Token: contract,
       rollupSetup: this.rollupSetup,
       deployer,
@@ -351,6 +378,7 @@ export class PortalFactory {
     const l1Contracts: DeployedPortalL1Contracts = {
       certManagerAddress,
       nitroValidatorAddress,
+      teeRegistry,
       frozenNotesRefundVerifierAddress,
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,

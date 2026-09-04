@@ -39,6 +39,7 @@ export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
 export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
+export { TeeRegistryAbi, TeeRegistryBytecode } from './abis/TeeRegistry.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

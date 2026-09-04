@@ -1,9 +1,6 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-
 import { routableInstanceCount } from '@oxide/deploy-lib/cloudmap.js';
 import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -23,11 +20,11 @@ import { runAsScript } from '../lib/entrypoint.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
- * 04-register: the owner half of fleet registration, then bring the fleet up.
+ * 04-register: verify the version's PCR0 is allow-listed, then bring the fleet up.
  *
- *   1. Approve the version's locally-measured PCR0 on the portal (owner-only, from SSM — no live
- *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
- *      fleet instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
+ *   1. Check the version's locally-measured PCR0 (from SSM — no live enclave involved) is in the
+ *      `TeeRegistry` allow-list, which is fixed when the registry is deployed. Everything a fleet
+ *      instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
  *   2. Check the registrar EOA is funded — it pays every per-instance registration.
  *   3. Raise the ASG minimum to the deployment env profile's floor. New instances freeze in Pending:Wait until
  *      the per-version registrar Lambda registers them and releases the launch hook.
@@ -54,41 +51,27 @@ export async function run(opts?: StepOpts): Promise<void> {
   const profile = profileFor(deploymentEnv);
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
   const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
-  const { l1Client, portal } = ctx;
-  console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
+  const { l1Client, teeRegistry } = ctx;
+  console.log(`L1 sender: ${l1Client.account.address}`);
 
   const fleet = await state.getFleet();
   if (!fleet) {
     throw new Error(`no fleet for '${version}' — run the 03-enclave-fleet step first.`);
   }
 
-  // ── Owner half: approve the locally-measured PCR0, then renounce ────────────
+  // ── Allow-list gate: the registry's PCR0 set is fixed at deployment ──────────
   const pcr0Hex = await state.getPcr0();
   if (!pcr0Hex) {
     throw new Error(`no pcr0 in SSM for '${version}' — run the 03-enclave-fleet step first.`);
   }
   const pcr0Hash = hashPcr0(Buffer.from(pcr0Hex.replace(/^0x/, ''), 'hex'));
-  if (await portal.isPcr0Approved(pcr0Hash)) {
-    console.log(`PCR0 ${pcr0Hex} already approved.`);
-  } else {
-    const owner = await portal.getOwner();
-    if (!owner.equals(EthAddress.fromString(l1Client.account.address))) {
-      throw new Error(
-        `PCR0 ${pcr0Hex} is not approved and the portal owner is ${owner} (renounced or foreign). ` +
-          'A new PCR0 on a renounced portal requires a fresh portal — deploy a new version.',
-      );
-    }
-    console.log(`Approving locally-measured PCR0 ${pcr0Hex}...`);
-    await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
+  if (!(await teeRegistry.isPcr0Approved(pcr0Hash))) {
+    throw new Error(
+      `PCR0 ${pcr0Hex} is not in the TeeRegistry allow-list. The allow-list is fixed when the registry is ` +
+        'deployed, so this version needs a registry deployed with this PCR0 — deploy a new version.',
+    );
   }
-
-  const currentOwner = await portal.getOwner();
-  if (currentOwner.equals(EthAddress.fromString(l1Client.account.address))) {
-    console.log('Renouncing portal ownership (finalizes the approved-PCR0 set)...');
-    await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
-  } else {
-    console.log(`Portal ownership already renounced / not held by us (owner=${currentOwner}); skipping.`);
-  }
+  console.log(`PCR0 ${pcr0Hex} is allow-listed.`);
 
   // ── Registrar funding gate ───────────────────────────────────────────────────
   const registrarAddress = privateKeyToAccount((await state.registrarKey()) as `0x${string}`).address;

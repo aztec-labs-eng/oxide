@@ -80,7 +80,7 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
+  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Token(), portal.getRollupVersion()]);
   const messageHash = await computeDepositMessageHash(
     {
       l1Portal: portal.address,

@@ -14,7 +14,7 @@ export interface CreatePortalConfigOptions {
 }
 
 async function buildContext(options: CreatePortalConfigOptions): Promise<ProverClaimPortalContext> {
-  const [l2Portal, token] = await Promise.all([options.portal.getL2Portal(), options.portal.getUnderlying()]);
+  const [l2Portal, token] = await Promise.all([options.portal.getL2Token(), options.portal.getUnderlying()]);
   return { l1Portal: options.portal.address, l2Portal, token, subsidyManager: options.subsidyManager };
 }
 
