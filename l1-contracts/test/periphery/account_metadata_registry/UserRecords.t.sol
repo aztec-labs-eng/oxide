@@ -96,6 +96,35 @@ contract SetRecordTest is RegistriesTestBase {
     metadataRegistry.setUserRecord(userAddr, record);
   }
 
+  // ── the XMTP messaging key ──
+
+  function test_storesXmtpPublicKey() public {
+    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    record.xmtpPublicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, record);
+    AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(userAddr);
+    assertEq(stored.xmtpPublicKey.x, G_X);
+    assertEq(stored.xmtpPublicKey.y, G_Y);
+  }
+
+  // The zero point is "no messaging key": a record without one is still valid.
+  function test_acceptsRecordWithoutXmtpPublicKey() public {
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, _recordFixture());
+    AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(userAddr);
+    assertEq(stored.xmtpPublicKey.x, 0);
+    assertEq(stored.xmtpPublicKey.y, 0);
+  }
+
+  function test_revertsOnOffCurveXmtpPublicKey() public {
+    AccountMetadataRegistry.UserRecord memory record = _recordFixture();
+    record.xmtpPublicKey = AccountMetadataRegistry.K1Point(5, G_Y);
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, record);
+  }
+
   // The controller is read from the NameRegistry at call time.
   function test_controllerFollowsNameRegistryPointer() public {
     address next = makeAddr("nextController");
@@ -213,6 +242,57 @@ contract RecordUpdatesTest is RegistriesTestBase {
 
   function test_updatePublicKey_revertsOnMismatchedY() public {
     _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
+  }
+
+  // ── updateXmtpPublicKey ──
+
+  function test_updateXmtpPublicKey_byUser() public {
+    AccountMetadataRegistry.K1Point memory key = AccountMetadataRegistry.K1Point(G_X, G_Y);
+    AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
+    expected.xmtpPublicKey = key;
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.UserRecordUpdated(userAddr, expected);
+    vm.prank(userAddr);
+    metadataRegistry.updateXmtpPublicKey(userAddr, key);
+
+    assertEq(metadataRegistry.getUserRecord(userAddr).xmtpPublicKey.x, G_X);
+    assertEq(metadataRegistry.getUserRecord(userAddr).xmtpPublicKey.y, G_Y);
+  }
+
+  function test_updateXmtpPublicKey_byController() public {
+    vm.prank(registrationControllerAddr);
+    metadataRegistry.updateXmtpPublicKey(userAddr, AccountMetadataRegistry.K1Point(G_X, G_Y));
+    assertEq(metadataRegistry.getUserRecord(userAddr).xmtpPublicKey.x, G_X);
+  }
+
+  // The zero point clears the key; the rest of the record is untouched.
+  function test_updateXmtpPublicKey_clearsWithZeroPoint() public {
+    vm.startPrank(userAddr);
+    metadataRegistry.updateXmtpPublicKey(userAddr, AccountMetadataRegistry.K1Point(G_X, G_Y));
+    metadataRegistry.updateXmtpPublicKey(userAddr, AccountMetadataRegistry.K1Point(0, 0));
+    vm.stopPrank();
+    AccountMetadataRegistry.UserRecord memory stored = metadataRegistry.getUserRecord(userAddr);
+    assertEq(stored.xmtpPublicKey.x, 0);
+    assertEq(stored.publicKey.x, USER_PUBLIC_KEY_X);
+  }
+
+  function test_updateXmtpPublicKey_revertsForStranger() public {
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__Unauthorized.selector, userAddr2, userAddr));
+    vm.prank(userAddr2);
+    metadataRegistry.updateXmtpPublicKey(userAddr, AccountMetadataRegistry.K1Point(G_X, G_Y));
+  }
+
+  function test_updateXmtpPublicKey_revertsWithoutRecord() public {
+    vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
+    vm.prank(userAddr2);
+    metadataRegistry.updateXmtpPublicKey(userAddr2, AccountMetadataRegistry.K1Point(G_X, G_Y));
+  }
+
+  function test_updateXmtpPublicKey_revertsOnInvalidKey() public {
+    vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
+    vm.prank(userAddr);
+    metadataRegistry.updateXmtpPublicKey(userAddr, AccountMetadataRegistry.K1Point(5, G_Y));
   }
 
   // ── updateUserResolverOperator ──

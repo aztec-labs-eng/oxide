@@ -9,6 +9,10 @@ export type UserRecordArg = {
   publicKey: K1PointArg;
   /** Which gateway operator serves this user (keys the ResolverOperator entry). */
   resolverOperator: Address;
+  /** The user's XMTP messaging key, so a contact who resolves the name can reach their inbox. The zero point
+   *  (`{ x: 0n, y: 0n }`) means the user has none. Registration commits it in the SIPA address and the owner's
+   *  consent signature, like every other record field. */
+  xmtpPublicKey: K1PointArg;
 };
 export type ResolverOperatorArg = {
   publicKey: K1PointArg;
@@ -41,6 +45,14 @@ export function encodeUpdatePublicKey(user: Address, publicKey: K1PointArg): Hex
     abi: AccountMetadataRegistryAbi as any,
     functionName: 'updatePublicKey',
     args: [user, publicKey],
+  });
+}
+
+export function encodeUpdateXmtpPublicKey(user: Address, xmtpPublicKey: K1PointArg): Hex {
+  return encodeFunctionData({
+    abi: AccountMetadataRegistryAbi as any,
+    functionName: 'updateXmtpPublicKey',
+    args: [user, xmtpPublicKey],
   });
 }
 

@@ -37,6 +37,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `l2Address` and `rollupVersion`, updated in tandem.
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find and recover older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
+- `xmtpPublicKey`, the user's XMTP messaging key, so a contact who resolves the name can reach their inbox. The zero point means the user has none. It plays no part in SIPA derivation. A registration by deposit commits it in the SIPA address and in the owner's consent signature with the rest of the record.
 
 It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 
 
@@ -45,7 +46,7 @@ This contract is replaceable, in the case that we need to change what metadata i
 Write methods for users:
 
 - `setUserRecord(user, record)`, which writes the whole record.
-- Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, ...), for partial updates.
+- Granular updaters (`updateL2Address(user, ...)`, `updatePublicKey(user, ...)`, `updateXmtpPublicKey(user, ...)`, ...), for partial updates.
 
 They are authorized as: `msg.sender` must be either the `user` itself or the current `registrationController`. That way our registration contract can set up accounts or update them, or the users individually can on migration using the 4337 account.
 

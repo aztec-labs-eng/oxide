@@ -140,6 +140,7 @@ export {
   encodeSetUserRecord,
   encodeUpdateL2Address,
   encodeUpdatePublicKey,
+  encodeUpdateXmtpPublicKey,
   encodeUpdateUserResolverOperator,
   getUserRecord,
   hasUserRecord,

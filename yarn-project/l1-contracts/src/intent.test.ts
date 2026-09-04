@@ -28,6 +28,7 @@ const RECORD: UserRecordArg = {
   rollupVersion: 4n,
   publicKey: { x: 123n, y: 456n },
   resolverOperator: '0x2222222222222222222222222222222222222222',
+  xmtpPublicKey: { x: 789n, y: 1011n },
 };
 
 const INTENT: RegistrationIntent = {

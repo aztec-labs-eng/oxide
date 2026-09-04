@@ -49,6 +49,14 @@ const REGISTRATION_RECORD_ABI = [
         ],
       },
       { name: 'resolverOperator', type: 'address' },
+      {
+        name: 'xmtpPublicKey',
+        type: 'tuple',
+        components: [
+          { name: 'x', type: 'uint256' },
+          { name: 'y', type: 'uint256' },
+        ],
+      },
     ],
   },
 ] as const;

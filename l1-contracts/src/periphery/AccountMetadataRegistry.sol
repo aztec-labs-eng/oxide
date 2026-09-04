@@ -23,6 +23,7 @@ contract AccountMetadataRegistry {
     uint256 rollupVersion; // updated in tandem with l2Address
     K1Point publicKey;
     address resolverOperator; // which gateway operator serves this user
+    K1Point xmtpPublicKey; // the user's XMTP messaging key; the zero point when the user has none
   }
 
   struct ResolverOperator {
@@ -50,6 +51,7 @@ contract AccountMetadataRegistry {
   function setUserRecord(address user, UserRecord calldata record) external {
     _checkMsgSenderAuthorizedToUpdate(user);
     _isValidPublicKey(record.publicKey);
+    _isValidOptionalPublicKey(record.xmtpPublicKey);
     userRecords[user] = record;
     emit UserRecordUpdated(user, record);
   }
@@ -73,6 +75,16 @@ contract AccountMetadataRegistry {
     _isValidPublicKey(publicKey);
     UserRecord storage record = _getUserRecordStorage(user);
     record.publicKey = publicKey;
+    emit UserRecordUpdated(user, record);
+  }
+
+  /// @notice Updates the user's XMTP messaging key. The zero point clears it. A contact that resolves the user's
+  ///         name reads this key to reach their inbox; it plays no part in SIPA derivation.
+  function updateXmtpPublicKey(address user, K1Point calldata xmtpPublicKey) external {
+    _checkMsgSenderAuthorizedToUpdate(user);
+    _isValidOptionalPublicKey(xmtpPublicKey);
+    UserRecord storage record = _getUserRecordStorage(user);
+    record.xmtpPublicKey = xmtpPublicKey;
     emit UserRecordUpdated(user, record);
   }
 
@@ -128,6 +140,12 @@ contract AccountMetadataRegistry {
       revert Errors.AccountMetadataRegistry__ResolverOperatorNotFound(resolverOperator);
     }
     return entry;
+  }
+
+  /// @dev A key that may be absent: the zero point means none, anything else must be a valid curve point.
+  function _isValidOptionalPublicKey(K1Point memory pk) internal pure {
+    if (pk.x == 0 && pk.y == 0) return;
+    _isValidPublicKey(pk);
   }
 
   function _isValidPublicKey(K1Point memory pk) internal pure {

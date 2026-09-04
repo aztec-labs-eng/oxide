@@ -172,6 +172,49 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(attackerSipa, swapped, victimConsent, auth, _noTerms());
   }
 
+  // ── the XMTP messaging key rides the committed record ──
+
+  /// @dev The key is part of `recordData`, so the SIPA address and the owner's consent both commit to it, and the
+  ///      sweep writes it into the metadata registry with the rest of the record.
+  function test_registrationWritesXmtpPublicKey() external {
+    bytes memory registrationData =
+      _registrationDataWithXmtp(NAME_HASH, defaultOwner, AccountMetadataRegistry.K1Point(G_X, G_Y));
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    AccountMetadataRegistry.UserRecord memory r = metadataRegistry.getUserRecord(defaultOwner);
+    assertEq(r.xmtpPublicKey.x, G_X);
+    assertEq(r.xmtpPublicKey.y, G_Y);
+  }
+
+  /// @dev A different key is a different intent: the funded SIPA rejects data that names another one.
+  function test_swappedXmtpPublicKeyOnFundedSIPAReverts() external {
+    bytes memory registrationData =
+      _registrationDataWithXmtp(NAME_HASH, defaultOwner, AccountMetadataRegistry.K1Point(G_X, G_Y));
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory swapped = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory consent = _consentSig(bootstrapKey, swapped);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
+    _sweepRegistration(sipa, swapped, consent, auth, _noTerms());
+  }
+
+  /// @dev The consent covers it too: a consent signed over a record without the key does not authorize one with it.
+  function test_consentOverOtherXmtpPublicKeyReverts() external {
+    bytes memory registrationData =
+      _registrationDataWithXmtp(NAME_HASH, defaultOwner, AccountMetadataRegistry.K1Point(G_X, G_Y));
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, _registrationData(NAME_HASH, defaultOwner));
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+  }
+
   // ── consent ──
 
   function test_consentByWrongKeyReverts() external {

@@ -78,23 +78,59 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     address resolverOperator,
     uint256 rollupVersion
   ) internal pure returns (AccountMetadataRegistry.UserRecord memory) {
+    return _record(publicKey, l2Address, resolverOperator, rollupVersion, AccountMetadataRegistry.K1Point(0, 0));
+  }
+
+  function _record(
+    AccountMetadataRegistry.K1Point memory publicKey,
+    bytes32 l2Address,
+    address resolverOperator,
+    uint256 rollupVersion,
+    AccountMetadataRegistry.K1Point memory xmtpPublicKey
+  ) internal pure returns (AccountMetadataRegistry.UserRecord memory) {
     return AccountMetadataRegistry.UserRecord({
-      l2Address: l2Address, rollupVersion: rollupVersion, publicKey: publicKey, resolverOperator: resolverOperator
+      l2Address: l2Address,
+      rollupVersion: rollupVersion,
+      publicKey: publicKey,
+      resolverOperator: resolverOperator,
+      xmtpPublicKey: xmtpPublicKey
     });
   }
 
   /// @dev The registration record — `abi.encode(owner, nameHash, Record)` — the slice the consent signature covers.
+  ///      The no-key overload registers without an XMTP key, which is what the policy tests use.
   function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
+    return _recordData(nameHash, owner, AccountMetadataRegistry.K1Point(0, 0));
+  }
+
+  function _recordData(bytes32 nameHash, address owner, AccountMetadataRegistry.K1Point memory xmtpPublicKey)
+    internal
+    view
+    returns (bytes memory)
+  {
     return abi.encode(
       owner,
       nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION)
+      _record(
+        AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION, xmtpPublicKey
+      )
     );
   }
 
   /// @dev The full registration intent the SIPA commits to: the record plus the payment routing.
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
     return abi.encode(_recordData(nameHash, owner), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
+  }
+
+  /// @dev The default intent with an XMTP messaging key in its record.
+  function _registrationDataWithXmtp(bytes32 nameHash, address owner, AccountMetadataRegistry.K1Point memory xmtpKey)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encode(
+      _recordData(nameHash, owner, xmtpKey), DEFAULT_BENEFICIARY_ID, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT
+    );
   }
 
   function _registrationDataFull(

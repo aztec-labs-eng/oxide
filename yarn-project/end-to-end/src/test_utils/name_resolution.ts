@@ -140,6 +140,7 @@ export async function registerResolverOperatorAndUser(params: {
     rollupVersion: ROLLUP_VERSION,
     publicKey: USER_PUBLIC_KEY.toCoordinates(),
     resolverOperator: deployer.address,
+    xmtpPublicKey: { x: 0n, y: 0n },
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
   const domainNonce = 1n;
