@@ -8,7 +8,6 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
-import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
@@ -50,7 +49,7 @@ import {Errors} from "@periphery/Errors.sol";
 ///      and are deliberately not added: a farmer batches sweeps through Multicall3 until they amortize to nothing,
 ///      and a model that charged for them anyway would pay the farmer the difference. Pricing at `block.basefee`
 ///      while the relayer pays basefee plus a priority tip leaves a further margin in the same direction.
-contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGuardTransient {
+contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
   struct Config {
@@ -204,18 +203,6 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
 
     uint256 subsidy = Math.min(minRelayerPayout - _fee, cfg.max);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
-  }
-
-  /// @inheritdoc IDepositSubsidyManager
-  function depositSubsidy(address, IERC20, uint256) external pure override returns (uint256) {
-    return 0;
-  }
-
-  /// @inheritdoc IDepositSubsidyManager
-  function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.DepositSubsidyManager__UnauthorizedPool());
-    require(address(_token) == address(TOKEN), Errors.DepositSubsidyManager__WrongToken());
-    _token.safeTransfer(_to, _amount);
   }
 
   function defund() external onlyOwner {

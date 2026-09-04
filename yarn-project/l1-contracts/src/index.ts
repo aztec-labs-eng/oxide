@@ -23,7 +23,6 @@ export {
   DepositFeeStoreBytecode,
   DepositSubsidyManagerAbi,
   DepositSubsidyManagerBytecode,
-  IDepositSubsidyManagerAbi,
   IFPCFunderAbi,
   ErrorsAbi,
   WithdrawalSubsidyManagerAbi,

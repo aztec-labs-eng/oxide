@@ -31,10 +31,6 @@ const TARGETS = {
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
-  IDepositSubsidyManager: {
-    root: FOUNDRY_OUT,
-    rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',
-  },
   DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
   WithdrawalSubsidyManager: {
     root: FOUNDRY_OUT,

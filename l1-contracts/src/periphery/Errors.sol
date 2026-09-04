@@ -128,11 +128,9 @@ library Errors {
   error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
-  error DepositSubsidyManager__UnauthorizedPool();
   error DepositSubsidyManager__WrongPortal();
   error DepositSubsidyManager__NotASIPA(address sipa);
   error DepositSubsidyManager__SIPABoundToAnotherPool(address sipa);
-  error DepositSubsidyManager__WrongToken();
   error DepositSubsidyManager__FeedWithoutCode();
 
   // ── WithdrawalSubsidyManager ──

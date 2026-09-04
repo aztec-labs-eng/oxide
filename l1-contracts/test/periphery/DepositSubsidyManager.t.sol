@@ -88,33 +88,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0)));
   }
 
-  // ─── release ───
-
-  function test_GivenPoolCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
-    _fund(1000);
-
-    vm.prank(address(pool));
-    sm.release(IERC20(address(underlying)), 250, RECIPIENT);
-
-    assertEq(underlying.balanceOf(RECIPIENT), 250);
-    assertEq(underlying.balanceOf(address(sm)), 750);
-  }
-
-  function test_GivenNonPoolCaller_WhenReleaseCalled_ThenUnauthorizedPoolReverts() external {
-    _fund(1000);
-
-    vm.expectRevert(Errors.DepositSubsidyManager__UnauthorizedPool.selector);
-    sm.release(IERC20(address(underlying)), 100, RECIPIENT);
-  }
-
-  function test_GivenWrongToken_WhenReleaseCalled_ThenWrongTokenReverts() external {
-    TestERC20 other = new TestERC20("Other", "OT", address(this));
-
-    vm.prank(address(pool));
-    vm.expectRevert(Errors.DepositSubsidyManager__WrongToken.selector);
-    sm.release(IERC20(address(other)), 100, RECIPIENT);
-  }
-
   // ─── setDepositConfig ───
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStores() external {
@@ -348,18 +321,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   // ─── depositSubsidy: gates ───
-
-  function test_GivenThePoolsVestigialQuote_ThenItAlwaysAnswersZero() external {
-    // The deployed Pool calls this from inside `relayedDeposit`, where nothing can measure the sweep. Answering
-    // zero is what keeps the Pool's release leg unreachable.
-    vm.fee(GAS_LEG_UNIT_FEE);
-    vm.txGasPrice(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(GAS_LEG + 10e18);
-
-    assertEq(sm.depositSubsidy(address(portal), IERC20(address(underlying)), FEE), 0);
-  }
 
   function test_GivenWrongPortal_WhenDepositSubsidyQueried_ThenReverts() external {
     vm.expectRevert(Errors.DepositSubsidyManager__WrongPortal.selector);

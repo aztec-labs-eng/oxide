@@ -8,7 +8,6 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
@@ -153,13 +152,12 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address relayer,
     uint256 amount,
     bytes32 recipientCommitment,
-    address subsidyManager,
+    address, /* subsidyManager */
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
     // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
     // for more details).
     _requireSIPACaller();
-    require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
     IERC20 depositToken;
@@ -175,7 +173,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
     }
 
-    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
+    _rewardRelayer(depositToken, fee, relayer);
   }
 
   /**
@@ -232,23 +230,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * @notice Pay the relayer the sender-funded fee plus the manager's subsidy, both in the portal token. The subsidy
-   *         is quoted on the sent token so the manager can price the swap gas a route carries.
+   * @notice Pay the relayer the sender-funded fee, in the portal token. That is the whole of what a deposit pays;
+   *         a sweep earns a subsidy on top by going through `DepositSubsidyManager.sweepForSubsidy`, which is the
+   *         only thing that can measure what the sweep cost.
    */
-  function _rewardRelayer(
-    address _subsidyManager,
-    IERC20 _sentToken,
-    IERC20 _depositToken,
-    uint256 _fee,
-    address _relayer
-  ) internal {
-    uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
-      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
+  function _rewardRelayer(IERC20 _depositToken, uint256 _fee, address _relayer) internal {
     if (_fee > 0) {
       _depositToken.safeTransfer(_relayer, _fee);
-    }
-    if (subsidy > 0) {
-      IDepositSubsidyManager(_subsidyManager).release(_depositToken, subsidy, _relayer);
     }
   }
 
