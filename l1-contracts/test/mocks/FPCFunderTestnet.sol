@@ -111,7 +111,13 @@ contract FPCFunderTestnet is IFPCFunder {
     TESTNET_TOKEN.safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), _amountIn);
     bytes[] memory inputs = new bytes[](1);
     inputs[0] = UniversalRouterLib.v4SwapAllInput(
-      address(TESTNET_TOKEN), address(FEE_ASSET), POOL_FEE, POOL_TICK_SPACING, POOL_HOOKS
+      address(TESTNET_TOKEN),
+      address(FEE_ASSET),
+      /* amountOutMinimum */
+      0,
+      POOL_FEE,
+      POOL_TICK_SPACING,
+      POOL_HOOKS
     );
     UNISWAP_UNIVERSAL_ROUTER.execute(abi.encodePacked(uint8(Commands.V4_SWAP)), inputs, block.timestamp);
   }

@@ -190,7 +190,7 @@ contract DeployOxide is Script {
   ///      in the contract.
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
     if (block.chainid == 1) {
-      return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary));
+      return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary, i.priceFeed));
     }
     return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
   }

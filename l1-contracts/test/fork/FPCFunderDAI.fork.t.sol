@@ -9,6 +9,7 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 
 import {DAI} from "@periphery/Pool.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 
@@ -23,6 +24,9 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
   address internal constant AZTEC_FEE_ASSET = 0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2;
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+  /// @dev Chainlink ETH/USD, as `DeployOxide.s.sol` passes on mainnet (`OXIDE_PRICE_FEED`).
+  AggregatorV3Interface internal constant ETH_USD_FEED =
+    AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
   bytes32 internal constant BENEFICIARY = bytes32(uint256(0xFBC));
   uint256 internal constant FUNDED_BALANCE = 1000e18;
@@ -39,7 +43,7 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
   function setUp() public override {
     _selectMainnetFork();
     // No `super.setUp()`: the funder runs against the live Aztec deployment, not the base's mock stack.
-    funder = new FPCFunderDAI(AZTEC_REGISTRY, AZTEC_ROLLUP_VERSION, BENEFICIARY);
+    funder = new FPCFunderDAI(AZTEC_REGISTRY, AZTEC_ROLLUP_VERSION, BENEFICIARY, ETH_USD_FEED);
     executor = new OperationExecutor();
     // Fund in setUp (a separate tx) so the measured calls start with cold slots, as a real funding tx does.
     deal(address(DAI), address(funder), FUNDED_BALANCE);

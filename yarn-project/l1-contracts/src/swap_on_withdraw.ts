@@ -21,6 +21,7 @@ import { deployContract } from './deploy/deploy_contract.js';
 // Re-exported here (not from index.ts) so purging the feature stays a single-line index revert.
 export { SwapEscrowAbi, SwapEscrowBytecode, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
 export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './artifacts.js';
+export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './artifacts.js';
 
 /** The hardcoded `SwapEscrow` routes: what the withdrawn DAI converts into on L1. */
 export enum SwapRoute {
@@ -29,19 +30,22 @@ export enum SwapRoute {
   ETH = 2,
 }
 
-/** Mirror of `SwapEscrow.Args` — the values a swap escrow's CREATE2 address commits to. */
+/** Mirror of `SwapEscrow.Args` — the values a swap escrow's CREATE2 address commits to, in struct order. */
 export interface SwapEscrowArgs {
   route: SwapRoute;
   recipient: Address;
+  /** Signs `recoverERC20` / `recoverETH` for funds the route cannot deliver. */
+  recoveryAddress: Address;
   relayerTip: bigint;
   /** Wallet randomness for per-withdrawal uniqueness/privacy. */
   nonce: Hex;
 }
 
+/** Must match `abi.encode(_args)` in `SwapEscrowFactory` exactly: it is the CREATE2 commitment. */
 export function encodeSwapEscrowArgs(args: SwapEscrowArgs): Hex {
   return encodeAbiParameters(
-    [{ type: 'uint8' }, { type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }],
-    [args.route, args.recipient, args.relayerTip, args.nonce],
+    [{ type: 'uint8' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }],
+    [args.route, args.recipient, args.recoveryAddress, args.relayerTip, args.nonce],
   );
 }
 
@@ -74,13 +78,21 @@ export function predictSwapEscrowAddressLocally(factory: Address, args: SwapEscr
 }
 
 export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
-  return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deploy', args: [args] });
+  return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
 }
 
 export async function deploySwapEscrowFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  tokens: { dai: Address; usdc: Address; usdt: Address; weth: Address; router: Address },
+  tokens: {
+    dai: Address;
+    usdc: Address;
+    usdt: Address;
+    weth: Address;
+    router: Address;
+    threePool: Address;
+    ethUsdFeed: Address;
+  },
 ): Promise<Address> {
   return await deployContract(walletClient, publicClient, SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode, [
     tokens.dai,
@@ -88,5 +100,7 @@ export async function deploySwapEscrowFactory(
     tokens.usdt,
     tokens.weth,
     tokens.router,
+    tokens.threePool,
+    tokens.ethUsdFeed,
   ]);
 }
