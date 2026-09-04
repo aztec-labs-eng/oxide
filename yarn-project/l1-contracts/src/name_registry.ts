@@ -75,7 +75,10 @@ async function write(
     functionName,
     args,
   } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') {
+    throw new Error(`NameRegistry.${functionName} tx ${hash} reverted in block ${receipt.blockNumber}`);
+  }
 }
 
 /** `nameHash → account address`. Zero when the name is unregistered. */
