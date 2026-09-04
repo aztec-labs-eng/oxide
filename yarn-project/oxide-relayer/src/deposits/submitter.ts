@@ -304,6 +304,7 @@ export class DepositSweepSubmitter {
             depositFeeStore: known.depositFeeStore,
             sweep: call,
             sender,
+            gasPriceWei: gasPrice.maxFeePerGas,
           },
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.

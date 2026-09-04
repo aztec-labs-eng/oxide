@@ -114,10 +114,11 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     // The 3pool hop runs inside the Pool's own frame, so a USDC sweep measures dearer than a direct DAI one and
     // draws a larger subsidy for it — no per-token gas figure anywhere.
     vm.fee(4e8);
+    vm.txGasPrice(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 0);
     deal(address(DAI), address(sm), 100e18);
 
     uint256 direct = _sweepForSubsidy(_sipa(address(pool), address(feeStore)), DAI, AMOUNT_18DEC, address(sm));

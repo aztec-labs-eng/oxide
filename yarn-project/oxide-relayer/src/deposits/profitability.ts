@@ -5,7 +5,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { DepositFeeStoreAbi } from '@oxide/l1-contracts';
 
-import { type Hex, decodeAbiParameters, decodeFunctionResult, multicall3Abi } from 'viem';
+import { type Hex, decodeAbiParameters, decodeFunctionResult, maxUint256, multicall3Abi } from 'viem';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 import type { SweepCall } from './sweep_calldata.js';
@@ -23,6 +23,8 @@ export interface DepositRewardParams {
   sweep: SweepCall;
   /** Account the simulation runs as, so it matches the transaction that will be sent. */
   sender: EthAddress;
+  /** Price the simulation runs at. The quote pays for gas above a floor, so an unpriced call quotes zero. */
+  gasPriceWei: bigint;
 }
 
 /** Index of the sweep inside the deploy+sweep batch a not-yet-deployed SIPA is submitted through. */
@@ -43,19 +45,28 @@ export async function estimateDepositReward(deps: DepositRewardDeps, params: Dep
     args: [params.portalToken.toString()],
   });
 
-  return fee + (await simulateSweepSubsidy(deps.publicClient, params.sweep, params.sender));
+  return fee + (await simulateSweepSubsidy(deps.publicClient, params.sweep, params.sender, params.gasPriceWei));
 }
 
-/** Run `_sweep` as `_sender` would and return the subsidy it draws. */
+/**
+ * Run `sweep` as `sender` would and return the subsidy it draws.
+ *
+ * Priced, because the quote pays for gas at the transaction's price less a floor: at a zero gas price it quotes
+ * zero and the payout branch is never taken. The balance override keeps the priced call from being capped by what
+ * the sender happens to hold.
+ */
 export async function simulateSweepSubsidy(
   publicClient: ViemPublicClient,
   sweep: SweepCall,
   sender: EthAddress,
+  gasPriceWei: bigint,
 ): Promise<bigint> {
   const { data } = await publicClient.call({
     account: sender.toString(),
     to: sweep.to,
     data: sweep.data,
+    gasPrice: gasPriceWei,
+    stateOverride: [{ address: sender.toString(), balance: maxUint256 }],
   });
   if (data === undefined) {
     throw new Error('sweep simulation returned no data');

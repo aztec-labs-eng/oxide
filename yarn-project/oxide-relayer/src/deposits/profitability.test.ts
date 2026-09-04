@@ -17,6 +17,7 @@ const SENDER = EthAddress.random();
 const SIPA = EthAddress.random();
 
 const DIRECT_SWEEP: SweepCall = { to: SIPA.toString(), data: '0xdeadbeef', batched: false };
+const GAS_PRICE = 3_000_000_000n;
 
 function subsidyWord(subsidy: bigint): Hex {
   return encodeAbiParameters([{ type: 'uint256' }], [subsidy]);
@@ -27,7 +28,7 @@ function batchedResult(results: { success: boolean; returnData: Hex }[]): Hex {
 }
 
 function fakeClient(opts: { fee?: bigint; simulated?: Hex } = {}) {
-  const calls: { to: string; account: string }[] = [];
+  const calls: { to: string; account: string; gasPrice: bigint }[] = [];
   return {
     calls,
     readContract: jest.fn((call: { functionName: string; args: unknown[] }) => {
@@ -36,7 +37,7 @@ function fakeClient(opts: { fee?: bigint; simulated?: Hex } = {}) {
       }
       throw new Error(`unexpected readContract ${call.functionName}`);
     }),
-    call: jest.fn((req: { to: string; account: string }) => {
+    call: jest.fn((req: { to: string; account: string; gasPrice: bigint }) => {
       calls.push(req);
       return Promise.resolve({ data: opts.simulated ?? subsidyWord(0n) });
     }),
@@ -49,23 +50,37 @@ describe('estimateDepositReward', () => {
 
     const reward = await estimateDepositReward(
       { publicClient: client },
-      { portalToken: PORTAL_TOKEN, depositFeeStore: FEE_STORE, sweep: DIRECT_SWEEP, sender: SENDER },
+      {
+        portalToken: PORTAL_TOKEN,
+        depositFeeStore: FEE_STORE,
+        sweep: DIRECT_SWEEP,
+        sender: SENDER,
+        gasPriceWei: GAS_PRICE,
+      },
     );
 
     expect(reward).toBe(500_000n);
   });
 
-  // The subsidy is priced on the gas the sweep burns, so the simulation has to be the call that will be sent, run
-  // as the account that will send it.
-  it('simulates the exact sweep call as the sender', async () => {
+  // The subsidy is priced on the gas the sweep burns and paid at the transaction's price less a floor, so the
+  // simulation has to be the call that will be sent, run as the account that will send it, at the price it pays.
+  it('simulates the exact sweep call as the sender, at the price it will pay', async () => {
     const client = fakeClient({ fee: 100_000n, simulated: subsidyWord(1n) });
 
     await estimateDepositReward(
       { publicClient: client },
-      { portalToken: PORTAL_TOKEN, depositFeeStore: FEE_STORE, sweep: DIRECT_SWEEP, sender: SENDER },
+      {
+        portalToken: PORTAL_TOKEN,
+        depositFeeStore: FEE_STORE,
+        sweep: DIRECT_SWEEP,
+        sender: SENDER,
+        gasPriceWei: GAS_PRICE,
+      },
     );
 
-    expect(client.calls).toEqual([{ to: SIPA.toString(), data: '0xdeadbeef', account: SENDER.toString() }]);
+    expect(client.calls).toEqual([
+      expect.objectContaining({ to: SIPA.toString(), account: SENDER.toString(), gasPrice: GAS_PRICE }),
+    ]);
   });
 
   it('quotes the fee on the portal token', async () => {
@@ -73,7 +88,13 @@ describe('estimateDepositReward', () => {
 
     await estimateDepositReward(
       { publicClient: client },
-      { portalToken: PORTAL_TOKEN, depositFeeStore: FEE_STORE, sweep: DIRECT_SWEEP, sender: SENDER },
+      {
+        portalToken: PORTAL_TOKEN,
+        depositFeeStore: FEE_STORE,
+        sweep: DIRECT_SWEEP,
+        sender: SENDER,
+        gasPriceWei: GAS_PRICE,
+      },
     );
 
     expect(client.readContract.mock.calls[0][0].args).toEqual([PORTAL_TOKEN.toString()]);

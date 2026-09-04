@@ -85,6 +85,8 @@ const DEPOSIT_AMOUNT = 10n ** 18n;
 // are generous so neither binds across the two sweeps.
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
+/** The quote pays for gas at this much under what the relayer pays, so padding it is always loss-making. */
+const SUBSIDY_START_PRICE_WEI = 10_000_000n; // 0.01 gwei
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -363,7 +365,7 @@ describe('e2e_deposit_relayer_submission', () => {
       // The subsidy is priced on the gas the sweep measured itself burning, so it is read back off the balances
       // rather than predicted, and checked against the sweep's own receipt.
       const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
-      /** What the transaction's gas is worth in the (USD-pegged) token, at the basefee the manager quoted at. */
+      /** What the transaction's gas is worth in the (USD-pegged) token, at the basefee the sweep was mined at. */
       const gasCostOf = (gasUsed: bigint, basefee: bigint): bigint =>
         (gasUsed * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
       /**
@@ -560,7 +562,7 @@ async function deployDepositL1(
       address: depositSubsidyManager,
       abi: DepositSubsidyManagerAbi,
       functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT, SUBSIDY_START_PRICE_WEI],
     }),
   );
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));

@@ -74,8 +74,10 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
 
     uint128 fee = uint128(feeStore.depositFee(underlying));
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee);
+    sm.setDepositConfig(fee, type(uint128).max, fee, 0);
     vm.fee(1);
+    // The quote is capped by `tx.gasprice`, so the harness has to charge one.
+    vm.txGasPrice(1);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {

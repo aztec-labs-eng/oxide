@@ -39,6 +39,11 @@ import {Errors} from "@periphery/Errors.sol";
 ///      plain bridge — a registration writes two registries and deploys a 4337 account, all of it before the Pool
 ///      is reached — prices itself, and so does the 3pool hop a USDC or USDT deposit takes on its way into DAI.
 ///
+///      Padding is loss-making on top of that, and deterministically so: the quote pays for gas at
+///      `gasPrice - startPriceWei` while the relayer pays the full `gasPrice`, so every unit burnt to inflate the
+///      measurement earns less than it costs. Without the floor that margin would be the relayer's own priority
+///      tip, which a relayer can set to a single wei.
+///
 ///      The measurement is gross, and the relayer pays net: a sweep sets and clears storage inside one transaction,
 ///      which EIP-3529 pays part of back at the end of it, long after `gasleft()` has stopped looking. So the model
 ///      hands that refund back too — see `REFUND_ALLOWANCE`. The intrinsic 21,000 and the calldata run the other way
@@ -56,6 +61,9 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
     uint128 max;
     /// @notice Fee floor below which a deposit gets no subsidy.
     uint128 minFee;
+    /// @notice Gas price at which the subsidy starts, and the per-gas margin the quote keeps above it. Sized well
+    ///         under a relayer's priority tip so it costs an honest sweep less than the tip the quote now prices.
+    uint128 startPriceWei;
   }
 
   // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
@@ -75,6 +83,10 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
 
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
+
+  /// @notice Cap on how much of a relayer's chosen priority fee the quote prices, so a relayer cannot bid its own
+  ///         reimbursement up.
+  uint256 public constant MAX_PRIORITY_FEE_WEI = 0.1 gwei;
 
   /// @notice The EIP-3529 refund a sweep earns, which the measurement counts as spent and the relayer never pays.
   ///
@@ -101,8 +113,12 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
     PRICE_FEED = _priceFeed;
   }
 
-  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
-    $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
+  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee, uint128 _startPriceWei)
+    external
+    onlyOwner
+  {
+    $depositConfig =
+      Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee, startPriceWei: _startPriceWei});
   }
 
   /**
@@ -160,7 +176,13 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
       return 0;
     }
 
-    // 1. Cost in USD of the gas this sweep burnt.
+    uint256 gasPrice = Math.min(tx.gasprice, block.basefee + MAX_PRIORITY_FEE_WEI);
+    if (gasPrice <= cfg.startPriceWei) {
+      // Gas is cheap enough that the sender-funded fee covers the sweep on its own.
+      return 0;
+    }
+
+    // 1. Cost in USD of the gas this sweep burnt, priced a notch under what the relayer pays for it.
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
     // Bad reading (negative/stale): set subsidy to 0.
     if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
@@ -168,7 +190,8 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
     }
     uint256 sweepGas = _measuredGasUsed - Math.min(REFUND_ALLOWANCE, _measuredGasUsed / 5);
     uint256 depositGasCostUsd =
-      (sweepGas * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
+      (sweepGas * (gasPrice - cfg.startPriceWei) * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
+      / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;

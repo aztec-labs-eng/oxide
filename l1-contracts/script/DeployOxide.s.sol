@@ -153,15 +153,22 @@ contract DeployOxide is Script {
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        // Sized on the dearest sweep the deposit path runs, a registration: some 543,000 gas after the manager's
-        // refund allowance, which at 1 gwei and ETH at 3,000 USD prices at 1.63 USD and pays out 1.48 USD once the
-        // profit target is added and the fee taken off. Doubling the basefee assumption to 2 gwei puts that at
-        // 3.11 USD, and 3.50 leaves a little over it. The ceiling can sit this high because the quote is priced on
-        // gas the sweep measurably burnt, so a cheap sweep cannot reach up to it.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(3.5e18))),
+        // Sized on the dearest sweep the deposit path runs, a registration. Measured on chain at 758,812 gas,
+        // which after the refund it earns back and the intrinsic and calldata the model does not price is some
+        // 709,000 of modeled gas. At 10 gwei and ETH at 3,000 USD that pays out 21.22 USD, so 25 clears it; the
+        // ceiling starts clipping at about 11.8 gwei, above which sweeps defer until gas calms down, as they
+        // always have. A ceiling this high is safe because the quote is priced on gas the sweep measurably burnt,
+        // so a cheap sweep cannot reach up to it — and a ceiling that binds at an ordinary basefee would silently
+        // underpay exactly the registrations this pricing exists to cover.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(25e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),
+        // The quote pays for gas at this much under what the relayer pays for it, so burning gas to inflate the
+        // measurement always loses money. 0.01 gwei costs a registration sweep about 0.017 USD at 3,000 USD/ETH,
+        // well under the priority tip the quote now prices; a floor large enough to be felt as a headline number
+        // (0.05 gwei and up) takes a registration below break-even at every basefee.
+        uint128(vm.envOr("OXIDE_DEPOSIT_START_PRICE_WEI", uint256(0.01 gwei)))
       );
       // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {
