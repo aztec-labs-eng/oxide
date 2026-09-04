@@ -1,0 +1,514 @@
+# Operational alerting for public user paths and Slack delivery.
+#
+# Existing service modules own alarms that understand their application signals. This file owns the two
+# environment-wide concerns: probes from outside the workload and delivery of selected critical alarms to Slack.
+
+locals {
+  slack_alerting_enabled = var.slack_workspace_id != "" && var.slack_channel_id != ""
+  resolver_dashboard_url = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-resolver-${var.deployment_env_name}"
+  tee_dashboard_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-tee-router-${var.deployment_env_name}"
+  relayer_dashboard_url  = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/oxide-relayer-${var.deployment_env_name}"
+  alarm_console_url      = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#alarmsV2:alarm/"
+
+  critical_alerts = merge(
+    {
+      deployment_manifest = {
+        alarm_name_pattern = "oxide-deployment-env-manifest-unavailable-${var.deployment_env_name}"
+        title              = "Deployment manifest unavailable"
+        impact             = "New app and relayer sessions cannot load the environment configuration."
+        condition          = "The public manifest has failed its external content check for 15 minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the manifest response and its CloudFront distribution."
+      }
+      resolver_unavailable = {
+        alarm_name_pattern = "oxide-resolver-gateway-unavailable-${var.deployment_env_name}"
+        title              = "Resolver unavailable"
+        impact             = "Users cannot resolve names or start the deposit flow."
+        condition          = "The public resolver health path has failed its external check for 15 minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check CloudFront, API Gateway, the resolver Lambda, and its logs."
+      }
+      resolver_failures = {
+        alarm_name_pattern = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
+        title              = "Resolver requests failing"
+        impact             = "Several users received a resolver service failure."
+        condition          = "At least 15 resolver requests failed because of a service or dependency fault within five minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check resolver outcomes and logs for the failing dependency."
+      }
+      resolver_slow = {
+        alarm_name_pattern = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
+        title              = "Resolver requests near timeout"
+        impact             = "Resolver requests are close to the 30-second API timeout."
+        condition          = "Resolver p95 latency has exceeded 25 seconds for 15 minutes, with at least 20 requests in each five-minute period."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check proof duration, database latency, and Lambda concurrency."
+      }
+      resolver_watcher = {
+        alarm_name_pattern = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
+        title              = "Resolver watcher stopped"
+        impact             = "Funded SIPAs are not being broadcast to L2."
+        condition          = "No successful resolver watcher poll has been observed for 15 minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check the collector heartbeat, watcher logs, L1 RPC, and resolver database."
+      }
+      resolver_broadcasts = {
+        alarm_name_pattern = "oxide-resolver-watcher-broadcast-failures-${var.deployment_env_name}"
+        title              = "SIPA broadcasts failing"
+        impact             = "Funded deposits remain pending before relayers can discover them."
+        condition          = "At least 15 SIPA broadcast or screening attempts failed within five minutes."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Check watcher logs, the L2 RPC, screening data, and the resolution record."
+      }
+      tee_unavailable = {
+        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-tee-routable-critical"
+        title              = "No routable TEE"
+        impact             = "Transfers and withdrawals that need a TEE cannot continue."
+        condition          = "A deployed version has reported no healthy, non-draining TEE for 15 minutes."
+        dashboard_url      = local.tee_dashboard_url
+        dashboard_label    = "TEE dashboard"
+        first_step         = "Check the affected version's router, Auto Scaling group, and collector heartbeat."
+      }
+      tee_failures = {
+        alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-alb-5xx"
+        title              = "TEE requests failing"
+        impact             = "Several requests reached the TEE fleet but returned a server error."
+        condition          = "At least 15 TEE target requests returned a 5xx response within five minutes."
+        dashboard_url      = local.tee_dashboard_url
+        dashboard_label    = "TEE dashboard"
+        first_step         = "Check target response outcomes, router logs, and TEE host health."
+      }
+      telemetry_missing = {
+        alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
+        title              = "Telemetry pipeline stopped"
+        impact             = "Service dashboards and telemetry-based alerts can no longer be trusted."
+        condition          = "No collector heartbeat has reached CloudWatch for 15 minutes."
+        dashboard_url      = local.tee_dashboard_url
+        dashboard_label    = "TEE and telemetry dashboard"
+        first_step         = "Check the collector ECS service, logs, and CloudWatch exporter permissions."
+      }
+    },
+    var.deployment_env_name == "prod" ? {} : {
+      labs_relayer = {
+        alarm_name_pattern = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
+        title              = "Labs relayer stopped"
+        impact             = "Deposits and withdrawals in this test environment can remain pending."
+        condition          = "No Labs relayer telemetry has been observed for 15 minutes."
+        dashboard_url      = local.relayer_dashboard_url
+        dashboard_label    = "relayer dashboard"
+        first_step         = "Check the collector heartbeat, relayer host, service unit, and logs."
+      }
+    },
+  )
+}
+
+check "slack_alerting_inputs" {
+  assert {
+    condition     = (var.slack_workspace_id == "") == (var.slack_channel_id == "")
+    error_message = "Set slack_workspace_id and slack_channel_id together, or leave both empty."
+  }
+}
+
+# Amazon Q Developer in chat applications still uses the Chatbot API and Terraform resource names. This is
+# a notification-only configuration. The required role can read CloudWatch data to format alarm messages.
+# It does not include Amazon Q or AWS CLI command permissions.
+data "aws_iam_policy_document" "chatbot_assume" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["chatbot.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "chatbot" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  name               = "oxide-alerts-${var.deployment_env_name}"
+  description        = "Notification-only delivery of Oxide alarms to Slack."
+  assume_role_policy = data.aws_iam_policy_document.chatbot_assume[0].json
+}
+
+data "aws_iam_policy_document" "chatbot_notifications" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  statement {
+    sid = "FormatAlarmNotifications"
+    actions = [
+      "cloudwatch:Describe*",
+      "cloudwatch:Get*",
+      "cloudwatch:List*",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "chatbot_notifications" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  name   = "alarm-notifications"
+  role   = aws_iam_role.chatbot[0].id
+  policy = data.aws_iam_policy_document.chatbot_notifications[0].json
+}
+
+resource "aws_sns_topic" "critical_alerts" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  # checkov:skip=CKV_AWS_26:Messages contain alarm names and public diagnostic links, not secrets.
+  name = "oxide-critical-alerts-${var.deployment_env_name}"
+}
+
+data "aws_iam_policy_document" "critical_alerts_topic" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  statement {
+    sid       = "AllowAccountTopicManagement"
+    effect    = "Allow"
+    actions   = ["SNS:GetTopicAttributes", "SNS:SetTopicAttributes", "SNS:AddPermission", "SNS:RemovePermission", "SNS:DeleteTopic", "SNS:Subscribe", "SNS:ListSubscriptionsByTopic", "SNS:Publish"]
+    resources = [aws_sns_topic.critical_alerts[0].arn]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${var.account_id}:root"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceOwner"
+      values   = [var.account_id]
+    }
+  }
+
+  statement {
+    sid       = "AllowEventBridgePublish"
+    effect    = "Allow"
+    actions   = ["SNS:Publish"]
+    resources = [aws_sns_topic.critical_alerts[0].arn]
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:events:${var.region}:${var.account_id}:rule/oxide-critical-${var.deployment_env_name}-*"]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "critical_alerts" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  arn    = aws_sns_topic.critical_alerts[0].arn
+  policy = data.aws_iam_policy_document.critical_alerts_topic[0].json
+}
+
+resource "aws_chatbot_slack_channel_configuration" "alerts" {
+  count = local.slack_alerting_enabled ? 1 : 0
+
+  provider = aws.chat_notifications
+
+  configuration_name          = "oxide-alerts-${var.deployment_env_name}"
+  iam_role_arn                = aws_iam_role.chatbot[0].arn
+  slack_team_id               = var.slack_workspace_id
+  slack_channel_id            = var.slack_channel_id
+  sns_topic_arns              = [aws_sns_topic.critical_alerts[0].arn]
+  logging_level               = "ERROR"
+  user_authorization_required = true
+  guardrail_policy_arns       = ["arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess"]
+
+  depends_on = [aws_sns_topic_policy.critical_alerts]
+}
+
+resource "aws_cloudwatch_event_rule" "critical_alarm" {
+  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+
+  name        = "oxide-critical-${var.deployment_env_name}-${each.key}-alarm"
+  description = "Send the ${each.value.title} critical notification to Slack."
+  event_pattern = jsonencode({
+    source        = ["aws.cloudwatch"]
+    "detail-type" = ["CloudWatch Alarm State Change"]
+    detail = {
+      alarmName = [{ wildcard = each.value.alarm_name_pattern }]
+      state     = { value = ["ALARM"] }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "critical_alarm" {
+  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+
+  rule = aws_cloudwatch_event_rule.critical_alarm[each.key].name
+  arn  = aws_sns_topic.critical_alerts[0].arn
+
+  input_transformer {
+    input_paths = { alarm_name = "$.detail.alarmName" }
+    input_template = replace(replace(jsonencode({
+      version = "1.0"
+      source  = "custom"
+      content = {
+        textType    = "client-markdown"
+        title       = ":rotating_light: ${each.value.title} | ${var.deployment_env_name}"
+        description = "${each.value.impact}\n\n*Condition:* ${each.value.condition}\n\n*Alarm:* `<alarm_name>`"
+        nextSteps = [
+          each.value.first_step,
+          "<${each.value.dashboard_url}|Open ${each.value.dashboard_label}>",
+          "<${local.alarm_console_url}<alarm_name>|Open this alarm>",
+        ]
+        keywords = ["critical", var.deployment_env_name]
+      }
+      metadata = {
+        threadId            = "<alarm_name>"
+        summary             = "${each.value.title} is active"
+        enableCustomActions = false
+      }
+    }), "\\u003c", "<"), "\\u003e", ">")
+  }
+
+  depends_on = [aws_sns_topic_policy.critical_alerts]
+}
+
+resource "aws_cloudwatch_event_rule" "critical_recovery" {
+  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+
+  name        = "oxide-critical-${var.deployment_env_name}-${each.key}-recovery"
+  description = "Send the ${each.value.title} recovery notification to Slack."
+  event_pattern = jsonencode({
+    source        = ["aws.cloudwatch"]
+    "detail-type" = ["CloudWatch Alarm State Change"]
+    detail = {
+      alarmName     = [{ wildcard = each.value.alarm_name_pattern }]
+      previousState = { value = ["ALARM"] }
+      state         = { value = ["OK"] }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "critical_recovery" {
+  for_each = local.slack_alerting_enabled ? local.critical_alerts : {}
+
+  rule = aws_cloudwatch_event_rule.critical_recovery[each.key].name
+  arn  = aws_sns_topic.critical_alerts[0].arn
+
+  input_transformer {
+    input_paths = { alarm_name = "$.detail.alarmName" }
+    input_template = replace(replace(jsonencode({
+      version = "1.0"
+      source  = "custom"
+      content = {
+        textType    = "client-markdown"
+        title       = ":white_check_mark: ${each.value.title} recovered | ${var.deployment_env_name}"
+        description = "The critical condition has cleared.\n\n*Alarm:* `<alarm_name>`"
+        nextSteps = [
+          "<${each.value.dashboard_url}|Open ${each.value.dashboard_label}>",
+          "<${local.alarm_console_url}<alarm_name>|Open this alarm>",
+        ]
+        keywords = ["recovered", var.deployment_env_name]
+      }
+      metadata = {
+        threadId            = "<alarm_name>"
+        summary             = "${each.value.title} recovered"
+        enableCustomActions = false
+      }
+    }), "\\u003c", "<"), "\\u003e", ">")
+  }
+
+  depends_on = [aws_sns_topic_policy.critical_alerts]
+}
+
+# Service metrics can disappear either because the service stopped or because the shared collector stopped.
+# These composite alarms suppress the service-specific message when the collector alarm already explains the loss.
+resource "aws_cloudwatch_composite_alarm" "resolver_watcher_stalled" {
+  alarm_name        = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
+  alarm_description = "No successful resolver watcher poll has been observed for 15 minutes while the telemetry collector remains healthy."
+  alarm_rule = join(" ", [
+    "(",
+    "ALARM(\"oxide-resolver-watcher-stalled-${var.deployment_env_name}\")",
+    "OR ALARM(\"oxide-resolver-watcher-telemetry-missing-${var.deployment_env_name}\")",
+    ") AND OK(\"oxide-otel-collector-heartbeat-${var.deployment_env_name}\")",
+  ])
+  depends_on = [module.resolver_gateway, module.otel_collector]
+}
+
+resource "aws_cloudwatch_composite_alarm" "labs_relayer_stopped" {
+  count = var.deployment_env_name == "prod" ? 0 : 1
+
+  alarm_name        = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
+  alarm_description = "No Labs relayer telemetry has been observed for 15 minutes while the telemetry collector remains healthy."
+  alarm_rule = join(" ", [
+    "ALARM(\"oxide-relayer-sdn-screener-down-${var.deployment_env_name}\")",
+    "AND OK(\"oxide-otel-collector-heartbeat-${var.deployment_env_name}\")",
+  ])
+  depends_on = [module.relayer_host, module.otel_collector]
+}
+
+# Route 53 health checkers probe through CloudFront, the same public edge that users reach. The resolver
+# match verifies that the route invokes working application code. It is intentionally a shallow health call;
+# application alarms below and the existing rate-limiter alarm cover request-path dependency failures.
+resource "aws_route53_health_check" "resolver_gateway" {
+  fqdn              = module.resolver_gateway.cloudfront_domain_name
+  port              = 443
+  type              = "HTTPS_STR_MATCH"
+  resource_path     = "/health"
+  search_string     = "\"status\":\"ok\""
+  request_interval  = 30
+  failure_threshold = 3
+  enable_sni        = true
+
+  tags = {
+    Name = "oxide-resolver-gateway-${var.deployment_env_name}"
+  }
+}
+
+# A status-only check would accept an empty or unrelated object. Match the schema marker near the start of
+# the manifest so missing, inaccessible, and obviously corrupt documents all page.
+resource "aws_route53_health_check" "deployment_env_manifest" {
+  fqdn              = module.deployment_env_manifest_bucket.cloudfront_domain_name
+  port              = 443
+  type              = "HTTPS_STR_MATCH"
+  resource_path     = "/${var.deployment_env_name}.json"
+  search_string     = "\"schemaVersion\": \"3\""
+  request_interval  = 30
+  failure_threshold = 3
+  enable_sni        = true
+
+  tags = {
+    Name = "oxide-deployment-env-manifest-${var.deployment_env_name}"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "resolver_gateway_unavailable" {
+  alarm_name        = "oxide-resolver-gateway-unavailable-${var.deployment_env_name}"
+  alarm_description = "The public resolver health path has failed its external check for 15 minutes. Users cannot resolve names or start the deposit flow."
+  namespace         = "AWS/Route53"
+  metric_name       = "HealthCheckStatus"
+  dimensions        = { HealthCheckId = aws_route53_health_check.resolver_gateway.id }
+
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 15
+  datapoints_to_alarm = 15
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
+  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
+  alarm_name        = "oxide-deployment-env-manifest-unavailable-${var.deployment_env_name}"
+  alarm_description = "The public deployment environment manifest has failed its external content check for 15 minutes. New app and relayer sessions cannot load the environment configuration."
+  namespace         = "AWS/Route53"
+  metric_name       = "HealthCheckStatus"
+  dimensions        = { HealthCheckId = aws_route53_health_check.deployment_env_manifest.id }
+
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 15
+  datapoints_to_alarm = 15
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
+  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+}
+
+# These AWS-owned metrics remain available if the custom telemetry exporter is the failing component. The
+# external health check supplies steady low-volume traffic, so a hard outage cannot hide behind missing data.
+resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
+  alarm_name        = "oxide-resolver-gateway-lambda-errors-${var.deployment_env_name}"
+  alarm_description = "The resolver Lambda returned an unhandled error. Read its CloudWatch log group and correlate the timestamp with the resolver dashboard."
+  namespace         = "AWS/Lambda"
+  metric_name       = "Errors"
+  dimensions        = { FunctionName = module.resolver_gateway.function_name }
+
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
+  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
+  alarm_name        = "oxide-resolver-gateway-throttled-${var.deployment_env_name}"
+  alarm_description = "The resolver Lambda exhausted its concurrency and throttled requests. Check traffic, reserved concurrency, API Gateway throttling, and resolver duration."
+  namespace         = "AWS/Lambda"
+  metric_name       = "Throttles"
+  dimensions        = { FunctionName = module.resolver_gateway.function_name }
+
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
+  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
+  alarm_name        = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
+  alarm_description = "Resolver API p95 latency has exceeded 25 seconds for 15 minutes, with at least 20 requests in each five-minute period. The API timeout is 30 seconds."
+
+  metric_query {
+    id          = "slow"
+    expression  = "IF(requests >= 20, latency, 0)"
+    label       = "p95 latency when request count is at least 20"
+    return_data = true
+  }
+
+  metric_query {
+    id          = "latency"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/ApiGateway"
+      metric_name = "Latency"
+      dimensions = {
+        ApiId = module.resolver_gateway.api_id
+        Stage = "$default"
+      }
+      period = 300
+      stat   = "p95"
+    }
+  }
+
+  metric_query {
+    id          = "requests"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/ApiGateway"
+      metric_name = "Count"
+      dimensions = {
+        ApiId = module.resolver_gateway.api_id
+        Stage = "$default"
+      }
+      period = 300
+      stat   = "Sum"
+    }
+  }
+
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 25000
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
+  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+}

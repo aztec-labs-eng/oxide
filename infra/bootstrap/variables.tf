@@ -131,6 +131,26 @@ variable "budget_alert_email" {
   }
 }
 
+variable "slack_workspace_id" {
+  description = "Slack workspace ID authorized in Amazon Q Developer in chat applications. Set it with slack_channel_id to deliver critical alerts to Slack. Empty disables Slack delivery."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.slack_workspace_id == "" || can(regex("^T[A-Z0-9]+$", var.slack_workspace_id))
+    error_message = "slack_workspace_id must be empty or a Slack workspace ID that starts with T."
+  }
+}
+
+variable "slack_channel_id" {
+  description = "Slack channel ID for critical alerts. Set it with slack_workspace_id. Empty disables Slack delivery."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.slack_channel_id == "" || can(regex("^[CG][A-Z0-9]+$", var.slack_channel_id))
+    error_message = "slack_channel_id must be empty or a Slack channel ID that starts with C or G."
+  }
+}
+
 variable "github_owner" {
   description = "GitHub org owning the oxide repo."
   type        = string

@@ -82,6 +82,17 @@ output "registration_ui_url" {
   value = module.registration_ui.site_url
 }
 
+output "operational_alerting" {
+  description = "Operational alert delivery and external health-check resources."
+  value = {
+    slack_enabled                    = local.slack_alerting_enabled
+    slack_configuration_arn          = local.slack_alerting_enabled ? aws_chatbot_slack_channel_configuration.alerts[0].chat_configuration_arn : null
+    critical_alert_topic_arn         = local.slack_alerting_enabled ? aws_sns_topic.critical_alerts[0].arn : null
+    resolver_health_check_id         = aws_route53_health_check.resolver_gateway.id
+    deployment_manifest_health_check = aws_route53_health_check.deployment_env_manifest.id
+  }
+}
+
 # ---------- TEE host substrate ----------
 
 output "tee_host_instance_profile_arn" {

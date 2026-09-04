@@ -8,7 +8,8 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sdn_screener_down" {
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0
-  evaluation_periods  = 1
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
   treat_missing_data  = "breaching"
 
   metric_query {

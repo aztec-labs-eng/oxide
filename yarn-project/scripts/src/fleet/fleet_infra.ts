@@ -15,6 +15,7 @@ import {
   CloudWatchClient,
   DeleteAlarmsCommand,
   DescribeAlarmsCommand,
+  PutCompositeAlarmCommand,
   PutMetricAlarmCommand,
 } from '@aws-sdk/client-cloudwatch';
 import {
@@ -974,6 +975,7 @@ export function fleetAlarmNames(env: string, version: string) {
     alb5xx: `${prefix}-alb-5xx`,
     feeJuiceLow: `${prefix}-fee-juice-low`,
     teeRoutable: `${prefix}-tee-routable`,
+    teeRoutableCritical: `${prefix}-tee-routable-critical`,
     discoveryStale: `${prefix}-discovery-stale`,
   };
 }
@@ -1056,8 +1058,8 @@ export async function ensureFleetAlarms(
       Statistic: 'Sum',
       Period: 300,
       EvaluationPeriods: 1,
-      Threshold: 20,
-      ComparisonOperator: 'GreaterThanThreshold',
+      Threshold: 15,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
       TreatMissingData: 'notBreaching',
     }),
   );
@@ -1131,10 +1133,22 @@ export async function ensureTeeRoutableAlarm(
       Dimensions: serviceMetricDims('oxide-tee-router', opts.deploymentEnvName, opts.version),
       Statistic: 'Maximum',
       Period: 60,
-      EvaluationPeriods: 3,
+      EvaluationPeriods: 15,
+      DatapointsToAlarm: 15,
       Threshold: 1,
       ComparisonOperator: 'LessThanThreshold',
       TreatMissingData: 'breaching',
+    }),
+  );
+  await c.cw.send(
+    new PutCompositeAlarmCommand({
+      ActionsEnabled: true,
+      AlarmName: fleetAlarmNames(opts.deploymentEnvName, opts.version).teeRoutableCritical,
+      AlarmDescription:
+        'No healthy non-draining enclave has been available for 15 minutes while the telemetry collector remains healthy.',
+      AlarmRule:
+        `ALARM("${fleetAlarmNames(opts.deploymentEnvName, opts.version).teeRoutable}") AND ` +
+        `OK("oxide-otel-collector-heartbeat-${opts.deploymentEnvName}")`,
     }),
   );
 }

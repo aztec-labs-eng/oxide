@@ -10,8 +10,8 @@ provider "aws" {
   }
 }
 
-# Amazon Q Developer in chat applications exposes its control-plane API in us-east-2. Keep this provider
-# available because the dev state contains the Slack channel configuration that uses it.
+# Amazon Q Developer in chat applications does not expose its control-plane API in us-east-1. The channel
+# configuration can still subscribe to the environment's us-east-1 SNS topic.
 provider "aws" {
   alias  = "chat_notifications"
   region = "us-east-2"

@@ -509,6 +509,7 @@ data "aws_iam_policy_document" "fleet" {
     effect = "Allow"
     actions = [
       "cloudwatch:PutMetricAlarm",
+      "cloudwatch:PutCompositeAlarm",
       "cloudwatch:DeleteAlarms",
     ]
     resources = [local.alarm_arn]
