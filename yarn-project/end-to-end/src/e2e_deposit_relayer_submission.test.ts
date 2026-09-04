@@ -80,8 +80,8 @@ const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
-// profit and fee legs cancel and the subsidy is exactly the basefee-priced gas leg, nonzero at any positive
-// basefee; the manager's `release` transfer then lands inside the measured warm sweep. The max cap and budget
+// profit and fee legs cancel and the subsidy is exactly the priced gas leg, nonzero at any gas price above the
+// start price; the manager's `release` transfer then lands inside the measured warm sweep. The max cap and budget
 // are generous so neither binds across the two sweeps.
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
@@ -364,23 +364,23 @@ describe('e2e_deposit_relayer_submission', () => {
       }).read.depositFee([l1.token]);
       // The subsidy is priced on the gas the sweep measured itself burning, so it is read back off the balances
       // rather than predicted, and checked against the sweep's own receipt.
-      const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
-      /** What the transaction's gas is worth in the (USD-pegged) token, at the basefee the sweep was mined at. */
-      const gasCostOf = (gasUsed: bigint, basefee: bigint): bigint =>
-        (gasUsed * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
+      /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
+      const gasCostOf = (gasUsed: bigint, gasPrice: bigint): bigint =>
+        (gasUsed * gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
       /**
        * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
-       * exceed what the transaction cost it. `receipt.gasUsed` is net of refunds and priced at the basefee alone,
-       * both of which understate the relayer's real outlay, so this is the strict form.
+       * exceed what the transaction cost it. The relayer's outlay is `gasUsed * effectiveGasPrice` — the quote
+       * prices gas a notch under that same price, and prices at most `MAX_PRIORITY_FEE_WEI` of the tip inside it.
+       * `receipt.gasUsed` is net of refunds the quote hands back on top, so this stays the strict form.
        */
-      const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, basefee: bigint) => {
-        expect(subsidy + depositFee - SUBSIDY_MIN_PROFIT).toBeLessThanOrEqual(gasCostOf(gasUsed, basefee));
+      const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, gasPrice: bigint) => {
+        expect(subsidy + depositFee - SUBSIDY_MIN_PROFIT).toBeLessThanOrEqual(gasCostOf(gasUsed, gasPrice));
       };
 
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
-      expectNotOverPaid(s1, receipt.gasUsed, await basefeeOf(receipt.blockNumber));
+      expectNotOverPaid(s1, receipt.gasUsed, receipt.effectiveGasPrice);
       expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
       expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
@@ -401,11 +401,11 @@ describe('e2e_deposit_relayer_submission', () => {
       expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
       expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
-      const basefee2 = await basefeeOf(receipt2.blockNumber);
+      const gasPrice2 = receipt2.effectiveGasPrice;
       logger.info(
-        `Warm re-sweep gasUsed=${receipt2.gasUsed}, subsidy=${s2}, cost=${gasCostOf(receipt2.gasUsed, basefee2)}`,
+        `Warm re-sweep gasUsed=${receipt2.gasUsed}, subsidy=${s2}, cost=${gasCostOf(receipt2.gasUsed, gasPrice2)}`,
       );
-      expectNotOverPaid(s2, receipt2.gasUsed, basefee2);
+      expectNotOverPaid(s2, receipt2.gasUsed, gasPrice2);
       // A warm re-sweep skips the clone deployment the first one paid for, so it draws less than the first.
       expect(s2).toBeLessThan(s1);
 

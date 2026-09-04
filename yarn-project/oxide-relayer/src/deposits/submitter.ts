@@ -17,7 +17,7 @@ import {
   type SentL1Tx,
   enqueueL1Submission,
 } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
+import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, maxUint256, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
@@ -251,8 +251,10 @@ export class DepositSweepSubmitter {
     const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
-      gasLimit = await this.estimateGas(call, sender);
+      gasPrice = await this.gasPrice();
+      gasLimit = await this.estimateGas(call, sender, gasPrice.maxFeePerGas);
     } catch (err) {
       // A fee-floor or FPC-cut revert is permanent until a later transfer tops the SIPA up. Drop this work item
       // rather than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
@@ -289,10 +291,8 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let profit: ProfitEvaluation;
     try {
-      gasPrice = await this.gasPrice();
       if (this.deps.allowUnprofitable) {
         // Submitting regardless of profit skips the reward quote entirely, so there is nothing to evaluate.
         profit = { ok: true };
@@ -542,10 +542,24 @@ export class DepositSweepSubmitter {
     });
   }
 
-  private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
-    // The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent
-    // with and the gas the profit check prices.
-    return await this.deps.l1TxUtils.estimateGas(sender.toString(), { to: call.to, data: call.data });
+  /**
+   * Gas the sweep burns when sent at `gasPriceWei`.
+   *
+   * Priced, because the subsidy the sweep pays itself is priced on the transaction's own gas price: an unpriced
+   * estimate runs at a gas price of zero, takes the no-payout branch, and misses the transfer the real sweep makes.
+   * The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent with
+   * and the gas the profit check prices — an estimate short of the payout is a sweep that runs out of gas. The
+   * balance override keeps the priced estimate from being capped by what the sender happens to hold, the same way
+   * the reward quote's simulation is.
+   */
+  private async estimateGas(call: SweepCall, sender: EthAddress, gasPriceWei: bigint): Promise<bigint> {
+    return await this.deps.publicClient.estimateGas({
+      account: sender.toString(),
+      to: call.to,
+      data: call.data,
+      gasPrice: gasPriceWei,
+      stateOverride: [{ address: sender.toString(), balance: maxUint256 }],
+    });
   }
 
   private async gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {

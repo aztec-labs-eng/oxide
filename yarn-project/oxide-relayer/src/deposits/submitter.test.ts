@@ -12,7 +12,14 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Hex, type TransactionReceipt, encodeAbiParameters, encodeFunctionResult, multicall3Abi } from 'viem';
+import {
+  type Hex,
+  type TransactionReceipt,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  maxUint256,
+  multicall3Abi,
+} from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
@@ -78,6 +85,8 @@ interface FakeClientOpts {
   depositFee?: bigint;
   depositSubsidy?: bigint;
   blockNumber?: bigint;
+  /** Gas the priced sweep estimate returns, or the error it rejects with. */
+  estimateGas?: bigint | Error;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -125,7 +134,11 @@ function fakeClient(opts: FakeClientOpts = {}) {
         }),
       }),
     ),
-    estimateGas: jest.fn(() => Promise.resolve(100_000n)),
+    estimateGas: jest.fn(() =>
+      opts.estimateGas instanceof Error
+        ? Promise.reject(opts.estimateGas)
+        : Promise.resolve(opts.estimateGas ?? 100_000n),
+    ),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
   } as any;
 }
@@ -137,7 +150,6 @@ interface GasPrice {
 
 interface FakeL1TxUtilsOpts {
   sendError?: Error;
-  estimateGas?: bigint | Error | Promise<bigint>;
   gasPrice?: GasPrice;
   /** Terminal outcome each send's `settled` monitor reports; a mined success when omitted. */
   outcome?: 'success' | 'reverted' | 'timeout';
@@ -191,18 +203,10 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
     },
   );
 
-  const estimateGas = jest.fn((_account: string, _req: L1TxRequest) => {
-    if (opts.estimateGas instanceof Error) {
-      return Promise.reject(opts.estimateGas);
-    }
-    return Promise.resolve(opts.estimateGas ?? 100_000n);
-  });
-
   const getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
   const l1TxUtils = {
     sendTransaction: sendTransactionWithGasPrice,
     sendTransactionWithGasPrice,
-    estimateGas,
     getGasPrice,
     getSenderAddress: () => SENDER,
   } as unknown as RelayerL1TxUtils;
@@ -210,7 +214,6 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
   return {
     l1TxUtils,
     sendTransaction: sendTransactionWithGasPrice,
-    estimateGas,
     states,
   };
 }
@@ -409,12 +412,30 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('estimates the sweep at the price it is sent with, so the subsidy transfer is inside the gas limit', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient();
+      const l1 = fakeL1TxUtils({ gasPrice: { maxFeePerGas: 7n, maxPriorityFeePerGas: 1n } });
+
+      await makeSubmitter(store, { client, l1 }).runOnce();
+
+      // The subsidy is quoted only above a gas-price floor, so an unpriced estimate takes the no-payout branch and
+      // hands the sweep a limit it runs out of. The balance override is what lets the priced estimate run at all.
+      const [request] = client.estimateGas.mock.calls[0] as [
+        { gasPrice: bigint; stateOverride: Array<{ address: string; balance: bigint }> },
+      ];
+      expect(request.gasPrice).toBe(7n);
+      expect(request.stateOverride).toEqual([{ address: SENDER.toString(), balance: maxUint256 }]);
+    });
+  });
+
   it('treats a simulation revert with a drained balance as terminal', async () => {
     await withStore(async store => {
       await seedTarget(store);
       // First balance read nonzero, simulation reverts, second read shows it was swept.
-      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n });
-      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted') });
+      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n, estimateGas: new Error('execution reverted') });
+      const l1 = fakeL1TxUtils();
 
       const summary = await makeSubmitter(store, { client, l1 }).runOnce();
 
@@ -428,8 +449,8 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       // Balance stays nonzero across both reads, so the simulation failure is transient, not a drain.
-      const client = fakeClient({ balance: 1_000n });
-      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted') });
+      const client = fakeClient({ balance: 1_000n, estimateGas: new Error('execution reverted') });
+      const l1 = fakeL1TxUtils();
 
       const summary = await makeSubmitter(store, { client, l1 }).runOnce();
 
@@ -445,9 +466,9 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
       simulationError.cause = { data: { errorName: 'Pool__DepositBelowFee' } };
-      const l1 = fakeL1TxUtils({ estimateGas: simulationError });
+      const client = fakeClient({ estimateGas: simulationError });
 
-      const summary = await makeSubmitter(store, { l1 }).runOnce();
+      const summary = await makeSubmitter(store, { client }).runOnce();
 
       expect(summary.deleted).toBe(1);
       expect(summary.deferred).toBe(0);
@@ -460,9 +481,9 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
       simulationError.cause = { data: { errorName: 'OxidePortal__AmountNotAboveFpcFundingCut' } };
-      const l1 = fakeL1TxUtils({ estimateGas: simulationError });
+      const client = fakeClient({ estimateGas: simulationError });
 
-      const summary = await makeSubmitter(store, { l1 }).runOnce();
+      const summary = await makeSubmitter(store, { client }).runOnce();
 
       expect(summary.deleted).toBe(1);
       expect(summary.deferred).toBe(0);
@@ -473,9 +494,9 @@ describe('DepositSweepSubmitter', () => {
   it('defers when an undecoded simulation message names a deposit-floor error', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const l1 = fakeL1TxUtils({ estimateGas: new Error('execution reverted: Pool__DepositBelowFee') });
+      const client = fakeClient({ estimateGas: new Error('execution reverted: Pool__DepositBelowFee') });
 
-      const summary = await makeSubmitter(store, { l1 }).runOnce();
+      const summary = await makeSubmitter(store, { client }).runOnce();
 
       expect(summary.deferred).toBe(1);
       expect(summary.deleted).toBe(0);
@@ -668,13 +689,14 @@ describe('DepositSweepSubmitter', () => {
       await store.upsertPendingSIPASweep({ sipa: second, token: TOKEN });
       const secondEstimate = createDeferred<bigint>();
       const l1 = fakeL1TxUtils();
-      l1.estimateGas.mockReset();
-      l1.estimateGas.mockResolvedValueOnce(100_000n).mockReturnValueOnce(secondEstimate.promise);
+      const client = fakeClient();
+      client.estimateGas.mockReset();
+      client.estimateGas.mockResolvedValueOnce(100_000n).mockReturnValueOnce(secondEstimate.promise);
       const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
-      const submitter = makeSubmitter(store, { l1, config });
+      const submitter = makeSubmitter(store, { l1, client, config });
 
       const batch = submitter.runOnce();
-      await waitFor(() => l1.estimateGas.mock.calls.length === 2);
+      await waitFor(() => client.estimateGas.mock.calls.length === 2);
       await new Promise<void>(resolve => setImmediate(resolve));
       const interloper = l1.l1TxUtils.sendTransactionWithGasPrice(
         { to: '0x00000000000000000000000000000000000000ff', data: '0x' },
