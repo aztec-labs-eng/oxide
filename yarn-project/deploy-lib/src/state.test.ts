@@ -354,6 +354,23 @@ describe('VersionState secrets', () => {
 });
 
 describe('DeploymentEnvState relayer secrets', () => {
+  it('returns undefined for an absent Aztec node API key', async () => {
+    const { st } = newDeploymentEnvState();
+    expect(await st.aztecNodeApiKey()).toBeUndefined();
+  });
+
+  it('trims a seeded Aztec node API key', async () => {
+    const { st, secrets } = newDeploymentEnvState();
+    secrets.seed('oxide/dev/aztec-node-api-key', '  a-key-value\n');
+    expect(await st.aztecNodeApiKey()).toBe('a-key-value');
+  });
+
+  it('treats a blank Aztec node API key as absent', async () => {
+    const { st, secrets } = newDeploymentEnvState();
+    secrets.seed('oxide/dev/aztec-node-api-key', '   ');
+    expect(await st.aztecNodeApiKey()).toBeUndefined();
+  });
+
   it('reads and validates the optional prover node URL', async () => {
     const { st, secrets } = newDeploymentEnvState();
     secrets.seed('oxide/dev/prover-node-url', '  https://prover.example/rpc  ');

@@ -180,6 +180,7 @@ Next steps (out-of-band, see bootstrap/README.md):
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key --secret-string '0x<32-byte-hex>'
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url        --secret-string 'https://<provider>/<api-key>'
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
+       aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/aztec-node-api-key --secret-string '<aztec-node-api-key>'
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url \\
          --secret-string 'https://<prover-node-rpc>'  # optional early withdrawal proofs
   2. Seed the deployment-env manifest object:
