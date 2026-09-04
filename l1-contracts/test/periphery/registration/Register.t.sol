@@ -121,7 +121,7 @@ contract RegisterTest is RegistrationTestBase {
     );
     underlying.mint(address(deposit), DEPOSIT);
 
-    deposit.sweep(address(underlying), relayer, address(depositSubsidyManager), registrationData, "");
+    deposit.sweep(address(underlying), relayer, registrationData, "");
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
     assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }
@@ -222,9 +222,7 @@ contract RegisterTest is RegistrationTestBase {
         Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
       )
     );
-    sipa.sweep(
-      address(other), relayer, address(depositSubsidyManager), registrationData, _regProofs(consent, auth, _noTerms())
-    );
+    sipa.sweep(address(other), relayer, registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
   // ── name mismatch: a claim for one name cannot register another ──

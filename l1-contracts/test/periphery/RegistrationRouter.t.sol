@@ -33,7 +33,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;
-    p.subsidyManager = address(depositSubsidyManager);
     p.registrationData = registrationData;
     p.consentSig = _consentSig(bootstrapKey, registrationData);
     p.domainAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);

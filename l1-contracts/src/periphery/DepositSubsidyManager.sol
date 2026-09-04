@@ -158,7 +158,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     // under-paying is the safe direction, and topping it up with a constant is what a farmer would collect on
     // every warm re-sweep, where no deployment happens at all.
     uint256 startGas = gasleft();
-    _sipa.sweep(_token, _relayer, address(this), _intentData, _proofs);
+    _sipa.sweep(_token, _relayer, _intentData, _proofs);
     subsidy = quoteSubsidy(PORTAL, fee, startGas - gasleft());
 
     if (subsidy > 0) {

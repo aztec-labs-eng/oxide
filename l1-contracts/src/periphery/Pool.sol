@@ -152,7 +152,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address relayer,
     uint256 amount,
     bytes32 recipientCommitment,
-    address, /* subsidyManager */
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
     // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol

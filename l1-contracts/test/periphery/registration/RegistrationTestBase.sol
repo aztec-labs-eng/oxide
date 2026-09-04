@@ -243,12 +243,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     DomainAuth memory domainAuth,
     SignedTerms memory signedTerms
   ) internal {
-    sipa.sweep(
-      address(underlying),
-      relayer,
-      address(depositSubsidyManager),
-      registrationData,
-      _regProofs(consentSig, domainAuth, signedTerms)
-    );
+    sipa.sweep(address(underlying), relayer, registrationData, _regProofs(consentSig, domainAuth, signedTerms));
   }
 }

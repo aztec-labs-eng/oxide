@@ -7,13 +7,7 @@ import {IDepositPool} from "./IDepositPool.sol";
 ///         clone's immutable args bind it to. Deliberately narrow — the Pool has no business with a SIPA's custody
 ///         or recovery surface.
 interface ISIPA {
-  function sweep(
-    address token,
-    address relayer,
-    address subsidyManager,
-    bytes calldata intentData,
-    bytes calldata proofs
-  ) external;
+  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external;
 
   function depositPool() external view returns (IDepositPool);
 

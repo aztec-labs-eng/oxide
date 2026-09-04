@@ -21,7 +21,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   /// @dev Re-measure and update when the deposit path legitimately changes; the band absorbs solc churn. The generic
   ///      intent dispatch (Pool asks the registry's default resolution module `isSIPA`, which re-derives over its
   ///      blessed impls) sits in this figure.
-  uint256 internal constant STEADY_SWEEP_GAS = 124_413;
+  uint256 internal constant STEADY_SWEEP_GAS = 122_818;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositFeeStore internal feeStore;
@@ -69,7 +69,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   ///      clears it the same way rather than compounding refunds.
   function _sweep() internal returns (uint256) {
     underlying.mint(address(sipa), SWEEP_AMOUNT);
-    sipa.sweep(address(underlying), relayer, address(depositSubsidyManager), _depositIntent(), "");
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
     Vm.Gas memory g = vm.lastCallGas();
     return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }

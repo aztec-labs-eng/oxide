@@ -41,7 +41,7 @@ contract GasBurningSIPA {
     return FEE_STORE;
   }
 
-  function sweep(address, address, address, bytes calldata, bytes calldata) external view {
+  function sweep(address, address, bytes calldata, bytes calldata) external view {
     require(gasleft() > BURN + 5000, "not enough gas to burn");
     uint256 stop = gasleft() - BURN;
     while (gasleft() > stop) {}

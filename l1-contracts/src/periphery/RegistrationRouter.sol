@@ -31,7 +31,6 @@ contract RegistrationRouter {
     bool resweepable;
     address token;
     uint256 amount;
-    address subsidyManager;
     bytes registrationData;
     bytes consentSig;
     DomainAuth domainAuth;
@@ -59,9 +58,6 @@ contract RegistrationRouter {
       );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
-    SIPABase(sipa)
-      .sweep(
-        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms)
-      );
+    SIPABase(sipa).sweep(p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));
   }
 }

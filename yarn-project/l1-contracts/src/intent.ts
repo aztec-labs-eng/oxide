@@ -7,7 +7,7 @@ import type { DomainAuthArg } from './name_registry.js';
  * The intent codec a SIPA broadcast and sweep share. Each SIPA commits to `intentHash = keccak256(intentData)`; the
  * data plus any `proofs` are revealed at sweep. The L2 broadcast carries the two blobs opaquely — `encodeIntentPayload`
  * frames them, `@oxide/oxide-lib` packs the frame into fields — and the relayer feeds them straight into
- * `SIPA.sweep(token, relayer, subsidyManager, intentData, proofs)` without knowing the intent. Only the per-intent
+ * `SIPA.sweep(token, relayer, intentData, proofs)` without knowing the intent. Only the per-intent
  * encoders below understand a specific record; the transport is generic.
  */
 

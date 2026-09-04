@@ -43,7 +43,7 @@ contract ReentrantSIPA {
     return FEE_STORE;
   }
 
-  function sweep(address token, address relayer, address, bytes calldata intentData, bytes calldata proofs) external {
+  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
     MANAGER.sweepForSubsidy(ISIPA(address(this)), token, relayer, intentData, proofs);
   }
 }
@@ -143,6 +143,28 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
     sm.sweepForSubsidy(ISIPA(address(attacker)), address(underlying), relayer, _depositIntent("plain"), "");
+  }
+
+  function test_GivenAnUnfundedManager_ThenTheSweepStillLands() external {
+    // The sandbox deploys the manager with nothing in it, so an empty reserve is an ordinary state rather than an
+    // edge case. The sweep runs before the quote, the quote clamps to the balance on hand, and a zero payout is
+    // skipped rather than transferred — some ERC-20s revert on a zero-value transfer.
+    vm.prank(OWNER);
+    sm.defund();
+    assertEq(underlying.balanceOf(address(sm)), 0, "the manager must start empty");
+
+    DepositSIPA sipa = _depositSIPA(_depositIntent("unfunded"));
+    underlying.mint(address(sipa), DEPOSIT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    uint256 relayerBefore = underlying.balanceOf(relayer);
+    uint256 fee = feeStore.depositFee(underlying);
+
+    uint256 subsidy = _sweep(address(sipa), _depositIntent("unfunded"), "");
+
+    assertEq(subsidy, 0, "an empty reserve quotes nothing");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - fee, "the deposit still bridged");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, fee, "the relayer got the fee and nothing more");
+    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
   }
 
   // ─── measurement ───
