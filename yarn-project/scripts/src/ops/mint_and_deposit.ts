@@ -1,10 +1,10 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
 import { type SweepEvent, TestERC20Abi, getSipaSweeps, readResolver, resolveName } from '@oxide/l1-contracts';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
@@ -46,7 +46,7 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const node = withResilientReads(createAztecNodeClient(env.nodeUrl()));
+  const node = withResilientReads(createNodeClient({ url: env.nodeUrl() }));
   const info = await node.getNodeInfo();
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);

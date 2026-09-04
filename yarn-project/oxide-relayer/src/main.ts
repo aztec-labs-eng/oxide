@@ -1,8 +1,9 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
-import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
+import type { AztecNode } from '@aztec/aztec.js/node';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { OxidePortalContract } from '@oxide/l1-contracts';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OfacSdnList } from '@oxide/watcher-lib/sanctions';
@@ -69,7 +70,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     statePath: statePathForPortal(config.state.sqlitePath, deployment.publicConfig.portal, deploymentCount),
   }));
 
-  const node = createAztecNodeClient(config.aztecNodeUrl);
+  const node = createNodeClient({ url: config.aztecNodeUrl });
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
 
   let signer: LoadedSigner | undefined;

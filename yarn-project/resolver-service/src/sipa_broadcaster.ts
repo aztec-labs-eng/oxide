@@ -1,6 +1,6 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { type AztecNode, createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { type AztecNode, waitForNode } from '@aztec/aztec.js/node';
 import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import type { EthAddress } from '@aztec/foundation/eth-address';
@@ -11,6 +11,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 
 import { keccak256 } from 'viem';
@@ -36,7 +37,7 @@ export class SipaBroadcaster {
   ) {}
 
   private async init(): Promise<void> {
-    const node = createAztecNodeClient(this.config.aztecNodeUrl);
+    const node = createNodeClient({ url: this.config.aztecNodeUrl });
     await waitForNode(node);
     const info = await node.getNodeInfo();
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });

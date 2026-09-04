@@ -1,0 +1,28 @@
+id: 2026-09-04-003
+session: mitch-relayer-node-api-key-20
+found_in:
+  repo: oxide
+  pr: 711
+  ref: yarn-project/atlatl-oxide/src/prover_claim/profitable_partial_epoch_proof_starter.ts:56
+summary: Three node call paths still reach a node without the API key after the stack - the snapshot service, the prover client on the node origin, and waitForNode which hides a rejected key behind a timeout.
+caught_by: ai-review
+disposition: defer
+disposition_evidence: "Fix the capability gap. Oxide must be able to call an Aztec node that requires an `x-api-key` header, in the relayer, the resolver watcher, and the deploy tooling that talks to a node."
+owner: mitchell
+severity: causes-rework
+generation:
+  root_cause: process
+  evidence: "The brief scoped the work by service - 'in the relayer, the resolver watcher, and the deploy tooling that talks to a node' - rather than by outgoing request, so a second transport inside an in-scope service was easy to miss."
+review:
+  ai_caught: true
+  root_cause: unknown
+remedy:
+  - type: gate
+    action: Give the prover client the same keyed transport when its URL shares the node origin, and make waitForNode stop early on a 401 or a 403.
+    enforceable_by: A jest case in yarn-project/atlatl-oxide asserting the prover client sends x-api-key when its URL shares the node origin.
+    status: open
+  - type: knowledge
+    action: Decide whether snapshot-service belongs in scope; it has no @oxide dependency today, so wiring it adds a dependency edge.
+    enforceable_by: A line in AGENTS.md naming which services must authenticate to the Aztec node.
+    status: open
+eval_case: false

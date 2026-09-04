@@ -1,0 +1,27 @@
+id: 2026-09-04-002
+session: mitch-relayer-node-api-key-20
+found_in:
+  repo: oxide
+  ref: deploy/services/aws/lib.sh:96
+summary: The deploy machine sends the whole service environment, secrets included, as an SSM Run Command parameter, so it reaches local argv and Run Command history.
+caught_by: ai-review
+disposition: defer
+disposition_evidence: "Pre-existing: L1_PRIVATE_KEY, a funded L1 key, already travels this path. Adding the API key puts it at an exposure the project already accepts for a stronger secret. This stack does not make it worse."
+owner: mitchell
+severity: causes-rework
+generation:
+  root_cause: context
+  evidence: "The comment at deploy/services/aws/lib.sh:87 reads 'The env body rides in as ENV_B64 so host_stage decodes it into /etc/default/<svc> without it touching argv.' That is true of the instance and false of the deploy machine, so the exposure reads as already handled."
+review:
+  ai_caught: true
+  root_cause: unknown
+remedy:
+  - type: knowledge
+    action: Correct the comment at deploy/services/aws/lib.sh:87 to say which side it describes.
+    enforceable_by: Review of the diff that touches lib.sh.
+    status: open
+  - type: gate
+    action: Put the environment body in an S3 object or an SSM SecureString the host reads with its instance role, and send only the reference in the Run Command.
+    enforceable_by: A grep gate in CI that fails when a variable named *_KEY or *_PRIVATE_KEY appears in an aws ssm send-command parameter body.
+    status: open
+eval_case: false

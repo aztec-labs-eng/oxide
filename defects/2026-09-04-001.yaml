@@ -1,0 +1,22 @@
+id: 2026-09-04-001
+session: mitch-relayer-node-api-key-20
+found_in:
+  repo: oxide
+  ref: yarn-project/atlatl-js/src/node_block_stream_source.ts:14
+summary: The L2 block-stream reader retries a rate-limited node with no wait, so one rate limit sustains itself.
+caught_by: prod
+disposition: defer
+disposition_evidence: "Treat the missing 429 backoff in the block-stream reader as a second, separate defect. Decide during design whether it belongs in this stack or in its own; a retry storm that sustains its own throttle will recur wherever a quota is finite."
+owner: mitchell
+severity: breaks-prod
+generation:
+  root_cause: unknown
+review:
+  ai_caught: false
+  root_cause: unknown
+remedy:
+  - type: gate
+    action: Add a wait that grows to the oxide-owned block-stream source wrapper in atlatl-js, or fix it upstream in @aztec/stdlib. This governs the anonymous path, which the API key stack leaves unchanged by design.
+    enforceable_by: A jest case in yarn-project/atlatl-js that drives TxSource against a node answering 429 and asserts the request count falls over time.
+    status: open
+eval_case: false

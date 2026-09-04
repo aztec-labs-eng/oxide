@@ -1,9 +1,8 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
-
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { l1PriorityFeeWei } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -304,7 +303,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
     // Skip while nothing is proven.
-    const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
+    const provenCheckpoint = Number(await createNodeClient({ url: aztecNodeUrl }).getCheckpointNumber('proven'));
     if (provenCheckpoint >= 1) {
       await state.setDeploymentStartCheckpoint(provenCheckpoint);
     }

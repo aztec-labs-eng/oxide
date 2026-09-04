@@ -1,7 +1,8 @@
-import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { waitForNode } from '@aztec/aztec.js/node';
 
 import { requireEnv } from '@oxide/deploy-lib/env.js';
 import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
 
@@ -12,7 +13,7 @@ import { runAsScript } from '../lib/entrypoint.js';
  */
 export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Promise<AztecDeployment> {
   console.error(`Resolving Aztec deployment from ${nodeUrl}`);
-  const node = createAztecNodeClient(nodeUrl);
+  const node = createNodeClient({ url: nodeUrl });
   await waitForNode(node);
   const info = await node.getNodeInfo();
 
