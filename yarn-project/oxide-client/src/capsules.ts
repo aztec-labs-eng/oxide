@@ -10,6 +10,7 @@ import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { K1NoteSignature, OutboxWithdrawal, TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
+const TRANSFER_KEY_NONCE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::TRANSFER_KEY_NONCE')]);
 const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::NOTE_SIGNATURE')]);
 const WITHDRAWAL_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::WITHDRAWAL_SIGNATURE')]);
 const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
@@ -22,6 +23,19 @@ const TEE_WITHDRAWAL_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
 
 export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
   return new Capsule(contractAddress, SEED_CAPSULE_SLOT, [Fr.random()]);
+}
+
+/**
+ * Transfer-key nonce capsule: `transfer` publishes this nonce as a private log with no payload, which is what lets the
+ * sender reopen the `Transfer` log it sealed for the recipient. The protocol silos a private log's first field with
+ * the contract address before publishing it, so what lands on chain is `computeSiloedPrivateLogFirstField(token,
+ * nonce)`; a sender that derives its ephemeral-key draw from that value plus its own keys can regenerate the sealing
+ * secret after losing local state, and to everyone else the field is meaningless. Attach it on the transfer whose
+ * memo must stay readable to its sender, with a nonce that is random per transfer: a constant would mark every
+ * transfer of this token on chain. Omitting the capsule (or passing zero) publishes nothing.
+ */
+export function buildTransferKeyNonceCapsule(contractAddress: AztecAddress, nonce: Fr): Capsule {
+  return new Capsule(contractAddress, TRANSFER_KEY_NONCE_CAPSULE_SLOT, [nonce]);
 }
 
 export async function buildNoteSignatureCapsule(

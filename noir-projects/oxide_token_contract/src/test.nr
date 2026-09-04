@@ -1,8 +1,18 @@
 use crate::OxideToken;
+use crate::randomness::OXIDE_TOKEN_SEED_CAPSULE_SLOT;
 use aztec::{
     messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
-    protocol::{address::{AztecAddress, EthAddress}, traits::{FromField, Serialize}},
-    test::helpers::{authwit::add_private_authwit_from_call, test_environment::{CallPrivateOptions, TestEnvironment}},
+    oracle::capsules,
+    protocol::{
+        address::{AztecAddress, EthAddress},
+        hash::compute_siloed_private_log_first_field,
+        traits::{FromField, Serialize},
+    },
+    test::helpers::{
+        authwit::add_private_authwit_from_call,
+        test_environment::{CallPrivateOptions, TestEnvironment},
+        txe_oracles,
+    },
 };
 use oxide_lib::constants::TX_AMOUNT_CAP;
 
@@ -127,4 +137,97 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
     let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+// ── Transfer-key nonce escrow ──────────────────────────────────────────────────────────────────────
+
+global ESCROW_NONCE: Field = 0x0123456789abcdef;
+
+// Pins the capsule slot cross-language: oxide-client derives the same slot with
+// sha256ToField('OXIDE_TOKEN::TRANSFER_KEY_NONCE') and pins it to this same literal (capsules.test.ts), so a drift in
+// either derivation fails its own suite instead of silently publishing nothing.
+#[test]
+fn transfer_key_nonce_capsule_slot_is_pinned() {
+    assert_eq(
+        OxideToken::OXIDE_TOKEN_TRANSFER_KEY_NONCE_SLOT,
+        0x00fdde26fd9032499f7289e3ce9dba9fbe070290730139a141db2b8fef52bec4,
+    );
+}
+
+// Pins the protocol's siloing of a private log's first field. The escrow rests on the sender precomputing the
+// published field from the contract address and the nonce, so this literal is the one aztec.js's
+// computeSiloedPrivateLogFirstField returns for the same inputs. The pin lives here rather than beside the client's
+// own, because the barretenberg WASM that computes it cannot run under oxide-client's jest setup.
+#[test]
+fn siloed_private_log_first_field_is_pinned() {
+    assert_eq(
+        compute_siloed_private_log_first_field(AztecAddress::from_field(1), 2),
+        0x07fa8f6e4f1e6351059fd84f8fac6780bf330ea688fee486f5a8caaf33abbe1d,
+    );
+}
+
+/// Attaches the capsules a client puts in before a transfer: the randomness seed every created note draws from
+/// (`next_randomness` unwraps it, so a transfer without one aborts), and optionally the transfer-key nonce whose
+/// publication is under test. Capsule writes are utility oracles, so they run inside a utility context.
+unconstrained fn store_transfer_capsules(env: TestEnvironment, token: AztecAddress, nonce: Option<Field>) {
+    env.utility_context_at(token, |_ctx| {
+        capsules::store(
+            token,
+            OXIDE_TOKEN_SEED_CAPSULE_SLOT,
+            0x5eed,
+            AztecAddress::zero(),
+        );
+        if nonce.is_some() {
+            capsules::store(
+                token,
+                OxideToken::OXIDE_TOKEN_TRANSFER_KEY_NONCE_SLOT,
+                nonce.unwrap_unchecked(),
+                AztecAddress::zero(),
+            );
+        }
+    });
+}
+
+/// The single-field logs among a transaction's private logs. The escrow is the only log `transfer` emits with one
+/// field (every other private log is a padded encrypted message), so this is how the tests pick it out.
+unconstrained fn one_field_logs(logs: txe_oracles::TxPrivateLogs) -> BoundedVec<Field, 8> {
+    let mut found = BoundedVec::new();
+    for i in 0..logs.len() {
+        let log = logs.get(i);
+        if log.len() == 1 {
+            found.push(log.get(0));
+        }
+    }
+    found
+}
+
+// A zero-amount transfer runs the whole emission path without a balance, which TXE has no deposit machinery to
+// provide; the escrow rides every transfer regardless of amount.
+#[test]
+unconstrained fn transfer_publishes_the_nonce_capsule_as_a_one_field_log() {
+    let (env, token, alice, bob) = setup();
+    store_transfer_capsules(env, token, Option::some(ESCROW_NONCE));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let escrows = one_field_logs(txe_oracles::get_last_tx_effects().private_logs);
+    assert_eq(escrows.len(), 1);
+    // The protocol publishes a private log's first field siloed with the contract address, so what lands on chain is
+    // this hash of the nonce, which the wallet can compute in advance.
+    assert_eq(escrows.get(0), compute_siloed_private_log_first_field(token, ESCROW_NONCE));
+}
+
+#[test]
+unconstrained fn transfer_without_a_nonce_capsule_publishes_no_escrow_log() {
+    let (env, token, alice, bob) = setup();
+    store_transfer_capsules(env, token, Option::none());
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    assert_eq(one_field_logs(txe_oracles::get_last_tx_effects().private_logs).len(), 0);
+}
+
+// A self-transfer needs no escrow: the Transfer event already reaches the sender's own account.
+#[test]
+unconstrained fn self_transfer_publishes_no_escrow_log() {
+    let (env, token, alice, _bob) = setup();
+    store_transfer_capsules(env, token, Option::some(ESCROW_NONCE));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, alice, 0, [0; TRANSFER_META_LEN], 0));
+    assert_eq(one_field_logs(txe_oracles::get_last_tx_effects().private_logs).len(), 0);
 }
