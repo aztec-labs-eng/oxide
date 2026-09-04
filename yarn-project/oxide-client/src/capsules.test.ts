@@ -48,4 +48,11 @@ describe('buildTransferKeyNonceCapsule', () => {
     expect(buildTransferKeyNonceCapsule(TOKEN, other).data).toEqual([other]);
     expect(buildTransferKeyNonceCapsule(TOKEN, other).data).not.toEqual([NONCE]);
   });
+
+  it('refuses a zero nonce instead of escrowing nothing quietly', () => {
+    // The contract reads zero as "no escrow" (see transfer_with_a_zero_nonce_publishes_no_escrow_log in the Noir
+    // suite). A capsule built around it would look attached and publish nothing, and the loss would only surface as
+    // an unrecoverable memo long afterwards.
+    expect(() => buildTransferKeyNonceCapsule(TOKEN, Fr.ZERO)).toThrow(/non-zero/);
+  });
 });

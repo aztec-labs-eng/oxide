@@ -231,3 +231,56 @@ unconstrained fn self_transfer_publishes_no_escrow_log() {
     let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, alice, 0, [0; TRANSFER_META_LEN], 0));
     assert_eq(one_field_logs(txe_oracles::get_last_tx_effects().private_logs).len(), 0);
 }
+
+// Zero is the sentinel the contract reads as "no escrow", and a capsule can carry it as easily as a missing capsule
+// can imply it. A client that computes a zero nonce gets the same silence as one that attaches nothing, so both
+// paths are held to that behaviour rather than only the missing capsule being covered.
+#[test]
+unconstrained fn transfer_with_a_zero_nonce_publishes_no_escrow_log() {
+    let (env, token, alice, bob) = setup();
+    store_transfer_capsules(env, token, Option::some(0));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    assert_eq(one_field_logs(txe_oracles::get_last_tx_effects().private_logs).len(), 0);
+}
+
+// What makes the escrow safe to publish is that it is unlinkable: the field is the nonce siloed with the contract, so
+// a different nonce publishes a different field, and neither field is a nonce a reader could pair with anything else.
+// A constant here would have marked every transfer of this token on chain.
+#[test]
+unconstrained fn a_different_nonce_publishes_a_different_field_and_never_the_nonce_itself() {
+    let (env, token, alice, bob) = setup();
+    let other_nonce = ESCROW_NONCE + 1;
+
+    store_transfer_capsules(env, token, Option::some(ESCROW_NONCE));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let first = one_field_logs(txe_oracles::get_last_tx_effects().private_logs).get(0);
+
+    store_transfer_capsules(env, token, Option::some(other_nonce));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let second = one_field_logs(txe_oracles::get_last_tx_effects().private_logs).get(0);
+
+    assert(first != second, "two nonces published the same field");
+    assert(first != ESCROW_NONCE, "the raw nonce reached the chain");
+    assert(second != other_nonce, "the raw nonce reached the chain");
+}
+
+// The escrow is additive: it buys the sender its key back for one more private log, and displaces none of the logs a
+// transfer already emits (the recipient's note and Transfer event, the sender's FirstContact). Two transfers that
+// differ only in the nonce capsule, so the difference in the count is the escrow and nothing else. They go to
+// different recipients because the counts must stay comparable: the sender has never handshaked with either, so both
+// carry a FirstContact.
+#[test]
+unconstrained fn the_escrow_costs_exactly_one_extra_private_log() {
+    let (mut env, token, alice, bob) = setup();
+    let carol = env.create_light_account();
+
+    store_transfer_capsules(env, token, Option::none());
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let without = txe_oracles::get_last_tx_effects().private_logs.len();
+
+    store_transfer_capsules(env, token, Option::some(ESCROW_NONCE));
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, carol, 0, [0; TRANSFER_META_LEN], 0));
+    let with = txe_oracles::get_last_tx_effects().private_logs.len();
+
+    assert_eq(with, without + 1);
+}

@@ -32,9 +32,17 @@ export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
  * nonce)`; a sender that derives its ephemeral-key draw from that value plus its own keys can regenerate the sealing
  * secret after losing local state, and to everyone else the field is meaningless. Attach it on the transfer whose
  * memo must stay readable to its sender, with a nonce that is random per transfer: a constant would mark every
- * transfer of this token on chain. Omitting the capsule (or passing zero) publishes nothing.
+ * transfer of this token on chain. Omit the capsule on a transfer that needs no escrow, which publishes nothing.
+ *
+ * Rejects a zero nonce rather than building a capsule around it. Zero is the sentinel the contract reads as "no
+ * escrow", so a caller arriving here with an unset nonce would attach a capsule, watch the transfer succeed, and
+ * learn only much later, when the memo proved unrecoverable, that nothing was ever published. Throwing puts that
+ * failure at the call site instead.
  */
 export function buildTransferKeyNonceCapsule(contractAddress: AztecAddress, nonce: Fr): Capsule {
+  if (nonce.isZero()) {
+    throw new Error('transfer-key nonce must be non-zero: the contract reads a zero nonce as "no escrow"');
+  }
   return new Capsule(contractAddress, TRANSFER_KEY_NONCE_CAPSULE_SLOT, [nonce]);
 }
 
