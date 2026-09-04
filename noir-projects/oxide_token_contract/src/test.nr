@@ -1,8 +1,14 @@
 use crate::OxideToken;
+use crate::randomness::OXIDE_TOKEN_SEED_CAPSULE_SLOT;
 use aztec::{
     messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
+    oracle::capsules,
     protocol::{address::{AztecAddress, EthAddress}, traits::{FromField, Serialize}},
-    test::helpers::{authwit::add_private_authwit_from_call, test_environment::{CallPrivateOptions, TestEnvironment}},
+    test::helpers::{
+        authwit::add_private_authwit_from_call,
+        test_environment::{CallPrivateOptions, TestEnvironment},
+        txe_oracles,
+    },
 };
 use oxide_lib::constants::TX_AMOUNT_CAP;
 
@@ -127,4 +133,57 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
     let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+// ── FirstContact ───────────────────────────────────────────────────────────────────────────────────
+
+// Pins the event wire format, the serialization a rebuilding wallet decodes from `getPrivateEvents`, the way
+// `transfer_event_serialized_format` does for `Transfer`. The event is one address and must stay one.
+#[test]
+fn first_contact_event_serialized_format() {
+    assert_eq(OxideToken::FirstContact { to: AztecAddress::from_field(7) }.serialize(), [7]);
+}
+
+/// The randomness seed capsule a client always attaches, which every note a transfer creates draws from
+/// (`next_randomness` unwraps it, so a transfer without one aborts). Capsule writes are utility oracles, so they run
+/// inside a utility context.
+unconstrained fn store_randomness_seed(env: TestEnvironment, token: AztecAddress) {
+    env.utility_context_at(token, |_ctx| {
+        capsules::store(
+            token,
+            OXIDE_TOKEN_SEED_CAPSULE_SLOT,
+            0x5eed,
+            AztecAddress::zero(),
+        )
+    });
+}
+
+// The registry holds no handshake for a pair that has never messaged, and the utility says so rather than failing or
+// inventing a secret. This is the entry point a rebuilding wallet calls for each counterparty a FirstContact names,
+// so "none" has to be a legible answer.
+#[test]
+unconstrained fn handshake_secret_is_none_for_a_pair_that_never_handshaked() {
+    let (env, token, alice, bob) = setup();
+    assert(env.execute_utility(OxideToken::at(token).handshake_secret(alice, bob)).is_none());
+}
+
+// FirstContact is what a wallet rebuilt from its keys finds its sent transfers by, so a transfer to a counterparty
+// the registry holds no handshake for must actually carry one. The event's payload cannot be read back here (the
+// TXE's event helpers are private to aztec-nr), so this counts the logs the transfer emits against a self-transfer,
+// which takes the `from != to` branch and emits no FirstContact: the difference is the event.
+//
+// A zero-amount transfer runs the whole emission path without a balance, which TXE has no deposit machinery to
+// provide.
+#[test]
+unconstrained fn a_transfer_to_a_new_counterparty_emits_one_more_log_than_a_self_transfer() {
+    let (env, token, alice, bob) = setup();
+    store_randomness_seed(env, token);
+
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, alice, 0, [0; TRANSFER_META_LEN], 0));
+    let self_transfer = txe_oracles::get_last_tx_effects().private_logs.len();
+
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let to_bob = txe_oracles::get_last_tx_effects().private_logs.len();
+
+    assert_eq(to_bob, self_transfer + 1);
 }
