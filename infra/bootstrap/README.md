@@ -31,7 +31,7 @@ re-applied, always by hand by an SSO Admin.
   `oxide-registration-ui-<deployment-env>`, each private behind CloudFront with OAC;
   `oxide-deploy` is the writer.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
-  `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the deployment-env-level
+  `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
   `oxide/<deployment-env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
   `oxide/<deployment-env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
@@ -208,6 +208,10 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 # Etherscan V2 API key — verifies deployed L1 contract source on the explorer.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
+
+# Optional Aztec node API key — leave empty to call the anonymous endpoint.
+aws secretsmanager put-secret-value --profile $AWS_PROFILE \
+  --secret-id oxide/dev/aztec-node-api-key --secret-string '<aztec-node-api-key>'
 
 # Optional ProverNode RPC URL — enables relayer-triggered early withdrawal proofs.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \

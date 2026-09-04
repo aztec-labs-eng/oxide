@@ -474,6 +474,10 @@ export class DeploymentEnvState {
     return (await this.getSecret(this.secretId('pimlico-sponsorship-policy-id')))?.trim() || undefined;
   }
 
+  async aztecNodeApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('aztec-node-api-key')))?.trim() || undefined;
+  }
+
   /** The L1 RPC URL (embeds a provider API key); shared with the per-version deploy. */
   async l1RpcUrl(): Promise<string> {
     const id = this.secretId('l1-rpc-url');

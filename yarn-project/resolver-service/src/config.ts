@@ -10,6 +10,7 @@ import { type Hex, hexToBytes, isHex } from 'viem';
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
   aztecNodeUrl: string;
+  aztecNodeApiKey?: string;
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
@@ -99,6 +100,7 @@ function requireHex32(name: string): Hex {
 function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
   return {
     aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
+    aztecNodeApiKey: optionalEnv('OXIDE_RESOLVER_AZTEC_NODE_API_KEY'),
     sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),

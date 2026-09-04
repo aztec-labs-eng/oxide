@@ -27,6 +27,11 @@ function isIdempotentRead(name: string): boolean {
 function isTransient(err: unknown): boolean {
   const e = err as { message?: string; cause?: { message?: string }; code?: string | number };
   const haystack = `${e?.message ?? err} ${e?.cause?.message ?? ''} ${e?.code ?? ''}`.toLowerCase();
+  // The haystack holds the node URL and the body, so a rate limit can match a needle below by
+  // accident. The node transport already waits for one; a second wait would multiply the attempts.
+  if (/^error 429 from server /i.test(e?.message ?? '')) {
+    return false;
+  }
   return [
     'bad gateway', // 502
     'service unavailable', // 503

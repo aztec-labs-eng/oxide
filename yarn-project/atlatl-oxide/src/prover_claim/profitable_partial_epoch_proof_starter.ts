@@ -2,9 +2,10 @@ import { ViemClient } from '@aztec/ethereum/types';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createSafeJsonRpcClient } from '@aztec/foundation/json-rpc/client';
-import { ProverNodeApiSchema, createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
+import { ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { PartialEpochProofStarter } from '@atlatl/atlatl-js/partial_epoch_proof_starter/index.js';
@@ -18,6 +19,7 @@ import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochProofStarterConfig {
   nodeUrl: string;
+  nodeApiKey?: string;
   /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
   proverNodeUrl?: string;
   poolAddress: EthAddress;
@@ -48,7 +50,7 @@ export class ProfitablePartialEpochProofStarter {
     if (config.subsidyManagerAddresses.length !== config.portalAddresses.length) {
       throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
-    const node = createAztecNodeClient(config.nodeUrl);
+    const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
     // node's `node_*`.
     const proverNode = createSafeJsonRpcClient(

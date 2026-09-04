@@ -92,6 +92,50 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
+  it('accepts no command-line option for the Aztec node API key, so it cannot reach argv', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--aztec-node-api-key', 'leaked-value'], {})).rejects.toThrow(
+      /unknown option '--aztec-node-api-key'/,
+    );
+  });
+
+  it('reads the Aztec node API key from the environment', async () => {
+    const config = await parseRunConfig([], {
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_VERSION: 'v4',
+      READ_L1_RPC_URL: 'https://rpc.example',
+      AZTEC_NODE_URL: 'https://aztec.example',
+      AZTEC_NODE_API_KEY: 'a-key-value',
+      L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
+    });
+
+    expect(config.aztecNodeApiKey).toBe('a-key-value');
+  });
+
+  it('falls back to OXIDE_AZTEC_NODE_API_KEY for the Aztec node API key', async () => {
+    const config = await parseRunConfig([], {
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_VERSION: 'v4',
+      READ_L1_RPC_URL: 'https://rpc.example',
+      AZTEC_NODE_URL: 'https://aztec.example',
+      OXIDE_AZTEC_NODE_API_KEY: 'a-fallback-key',
+      L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
+    });
+
+    expect(config.aztecNodeApiKey).toBe('a-fallback-key');
+  });
+
+  it('leaves the Aztec node API key unset when the environment holds none', async () => {
+    const config = await parseRunConfig([], {
+      OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
+      OXIDE_VERSION: 'v4',
+      READ_L1_RPC_URL: 'https://rpc.example',
+      AZTEC_NODE_URL: 'https://aztec.example',
+      L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
+    });
+
+    expect(config.aztecNodeApiKey).toBeUndefined();
+  });
+
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',

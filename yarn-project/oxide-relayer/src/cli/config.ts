@@ -68,6 +68,7 @@ export interface RunConfig {
   /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
   flashbotsBlockRange: number;
   aztecNodeUrl: string;
+  aztecNodeApiKey?: string;
   proverNodeUrl?: string;
   /** Early-proof profitability policy (min profit, profit margin, per-checkpoint proving cost). Unset fields
    *  fall back to the atlatl-js defaults. */

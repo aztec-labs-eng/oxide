@@ -105,7 +105,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   //
   // The two halves are split: the svc host keeps only the deposit watcher/broadcaster (on the shared SQL
   // store) and the elastic gateway fleet serves CCIP.
-  const aztecNodeUrl = await versionState.aztecNodeUrl();
+  const [aztecNodeUrl, aztecNodeApiKey] = await Promise.all([
+    versionState.aztecNodeUrl(),
+    deploymentEnvState.aztecNodeApiKey(),
+  ]);
 
   console.error(
     `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
@@ -114,6 +117,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     force,
     resolver: {
       aztecNodeUrl,
+      aztecNodeApiKey,
       sipaBroadcasterAddress: l2SipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,

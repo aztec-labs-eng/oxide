@@ -1,10 +1,10 @@
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger } from '@aztec/foundation/log';
-import { createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
@@ -33,6 +33,7 @@ export interface OxideProverClaimRewardCollectorConfig {
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   nodeUrl: string;
+  nodeApiKey?: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
   priceOracle: ChainlinkPriceOracle;
@@ -54,7 +55,7 @@ export class OxideProverClaimRewardCollector {
       throw new Error('subsidyManagerAddresses must align with portalAddresses');
     }
     const l1Client = config.l1TxUtils.client;
-    const node = createAztecNodeClient(config.nodeUrl);
+    const node = createNodeClient({ url: config.nodeUrl, apiKey: config.nodeApiKey });
     const pool = new PoolContract(l1Client, config.poolAddress);
     const rollup = new RollupContract(l1Client, await pool.rollup());
 
