@@ -36,6 +36,8 @@ export interface RefundVerifiers {
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
+  /** Libraries forge linked into the verifiers at the broadcast, as `path:Name:0xaddress`, for explorer verification. */
+  libraries?: string[];
 }
 
 /** The Aztec deployment the portal was bound to, cached so later steps don't re-resolve and drift. */

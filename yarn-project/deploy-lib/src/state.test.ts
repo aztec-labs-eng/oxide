@@ -129,6 +129,15 @@ describe('VersionState outputs round-trip', () => {
     expect(await st.getVerifiers()).toEqual({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03' });
   });
 
+  it('round-trips the linked verifier libraries', async () => {
+    const { st } = newState();
+    const libraries = [
+      'src/generated/FrozenNotesRefundVerifier.sol:RelationsLib:0x0000000000000000000000000000000000000001',
+    ];
+    await st.setVerifiers({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03', libraries });
+    expect((await st.getVerifiers())?.libraries).toEqual(libraries);
+  });
+
   it('round-trips the aztec deployment JSON', async () => {
     const { st } = newState();
     const aztecDeployment = { registry: '0xd', rollupVersion: '7' };
