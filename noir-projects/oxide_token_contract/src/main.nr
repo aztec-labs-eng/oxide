@@ -34,6 +34,7 @@ pub contract OxideToken {
         deposits::next_deposits,
         effects::{emit_deposit_effect, emit_nullification_effect},
         randomness::next_randomness,
+        utils::registry_handshake_secret,
         withdrawal::publish_withdrawal,
     };
     use aztec::{
@@ -82,6 +83,18 @@ pub contract OxideToken {
         pub meta: [Field; TRANSFER_META_LEN],
     }
 
+    /// Emitted to the sender inside every transfer to a counterparty the standard registry holds no handshake with:
+    /// once, on first contact, for a recipient the wallet handshakes with (the first message to `to` establishes it),
+    /// and every time for one the wallet never handshakes with (one of its own accounts, which it reaches by an
+    /// address-derived secret instead, or an address that is not on the curve). It is how a wallet rebuilt from its
+    /// keys alone finds the transfers it sent: the event's own transaction is one, and where the registry does hold a
+    /// handshake with `to`, the wallet can ask for the pair's secret (see `handshake_secret`) and find the later
+    /// transfers to `to` by tag.
+    #[event]
+    pub struct FirstContact {
+        pub to: AztecAddress,
+    }
+
     #[storage]
     struct Storage<Context> {
         portal_address: PublicImmutable<EthAddress, Context>,
@@ -120,6 +133,11 @@ pub contract OxideToken {
         // the same cap on withdrawals and refunds.
         assert(amount <= TX_AMOUNT_CAP, "amount exceeds per-tx cap");
 
+        // Read before the first message to `to` below establishes the pair's handshake.
+        // Safety: the lookup only decides whether the sender records a new counterparty for itself; a sender that
+        // skips it loses nothing but its own history.
+        let first_contact = (from != to) & unsafe { registry_handshake_secret(from, to).is_none() };
+
         let change = self.internal._subtract_balance(
             from,
             amount,
@@ -141,6 +159,12 @@ pub contract OxideToken {
 
         // Emit an onchain event to the recipient for discovery
         self.emit(Transfer { from, to, amount, meta }).deliver_to(to, MessageDelivery::onchain_unconstrained());
+
+        // The sender's own notes (the spent ones and the change) never name `to`, so the sender keeps one record per
+        // counterparty, on first contact only; see `FirstContact`.
+        if first_contact {
+            self.emit(FirstContact { to }).deliver_to(from, MessageDelivery::onchain_unconstrained());
+        }
     }
 
     // Withdraws `amount` from `from`'s private balance to L1.
@@ -388,6 +412,14 @@ pub contract OxideToken {
         // Balance is sum of both notes and unspent deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::deposits::balance(self.context.this_address(), owner)
+    }
+
+    /// The token-siloed handshake secret from `sender` to `recipient`, or none where they never handshaked: what a
+    /// wallet rebuilding `sender`'s history derives the tags of this token's messages from `sender` to `recipient`
+    /// with, to find them again on chain (see `FirstContact`).
+    #[external("utility")]
+    unconstrained fn handshake_secret(sender: AztecAddress, recipient: AztecAddress) -> Option<Field> {
+        registry_handshake_secret(sender, recipient)
     }
 
     #[external("public")]
