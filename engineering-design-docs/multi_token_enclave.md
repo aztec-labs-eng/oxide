@@ -26,15 +26,15 @@ Status: Reviewed and waiting to be implemented.
 
 | Contract                   | Holds                                                              | Written by                                                                            |
 | -------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `TeeRegistry` (L1)         | Allow-list of PCR0 measurements, fixed at construction.            | Nobody. The list is a constructor argument and never changes.                         |
-|                            | Binding map: signer key → PCR0.                                    | Anyone with a valid attestation for an allow-listed PCR0 (in practice the registrar). |
+| `TeeRegistry` (L1)         | The one PCR0 measurement it trusts, fixed at construction.         | Nobody. The measurement is a constructor argument and never changes.                  |
+|                            | Binding map: signer address → the keys it attested to.             | Anyone with a valid attestation for that measurement (in practice the registrar).     |
 | `PortalFactory` (L1)       | Deployed portals, one per L1 underlying token. Pins one L2 token class id and one `TeeRegistry`. | Anyone, with a derivation proof for the L2 token address (see Token deployment).      |
-| `TeeRegistryMirror` (L2)   | Copy of the allow-list and the binding map.                        | Anyone, by consuming the L1→L2 messages `TeeRegistry` emits.                          |
+| `TeeRegistryMirror` (L2)   | Copy of the binding map.                                           | Anyone, by consuming the L1→L2 messages `TeeRegistry` emits.                          |
 | `PortalFactoryMirror` (L2) | Copy of L2 token → portal.                                         | Anyone, by consuming the messages `PortalFactory` emits.                              |
 
 ### Versions and factory choice
 
-A **version** is one deployment set: a `TeeRegistry` with its PCR0 list (a registry can serve more than one version), a `PortalFactory` bound to it, their two mirrors, and the token class the factory pins. Every contract in the set is immutable, so a version never changes after deployment — it can only be joined or left.
+A **version** is one deployment set: a `TeeRegistry` with its PCR0 (a registry can serve more than one version), a `PortalFactory` bound to it, their two mirrors, and the token class the factory pins. Every contract in the set is immutable, so a version never changes after deployment — it can only be joined or left.
 
 A factory implies the complete map from L1 asset to L2 token and portal (see Token deployment), so there is nothing to curate inside a version. The only choice is which version to follow. Each account records a **factory choice**; the app sets the default for new and unregistered accounts. A new choice changes where future deposits go.
 
@@ -46,18 +46,17 @@ A factory implies the complete map from L1 asset to L2 token and portal (see Tok
 
 ```mermaid
 flowchart LR
-    Deployer -- "1 · deploy (PCR0 list)" --> TeeRegistry2["TeeRegistry v2"]
+    Deployer -- "1 · deploy (PCR0)" --> TeeRegistry2["TeeRegistry v2"]
     Deployer -- "1 · deploy" --> Factory2["PortalFactory v2"]
-    TeeRegistry2 -- "2 · L1→L2 msgs" --> Mirror2["TeeRegistryMirror v2"]
     Instance["Enclave instance<br/>(fresh keys, attestation)"] --> Registrar
-    Registrar -- "3 · registerTee(attestation)" --> TeeRegistry2
-    App -- "4 · switch default factory" --> Users
+    Registrar -- "2 · registerTee(attestation)" --> TeeRegistry2
+    TeeRegistry2 -- "2 · L1→L2 msg" --> Mirror2["TeeRegistryMirror v2"]
+    App -- "3 · switch default factory" --> Users
 ```
 
-1. A code change produces a new image and a new PCR0. Because the allow-list is fixed at construction, shipping it means deploying a new **version** (see Versions and factory choice): anyone deploys a `TeeRegistry` carrying the new PCR0 list and a `PortalFactory` bound to it. No existing contract changes.
-2. The new registry emits its allow-list as L1→L2 messages at deployment; anyone consumes them into the new **TeeRegistryMirror**.
-3. A new fleet boots with the new image. At boot each **enclave instance** generates fresh keys and obtains a Nitro attestation that commits to them; the **registrar** submits it to `TeeRegistry.registerTee`. The registry verifies the attestation, requires the PCR0 to be allow-listed, stores the binding signer → PCR0, and emits one more L1→L2 message into the mirror. The instance then serves every token of its version; the image contains no token or portal address, only chain ID and rollup version.
-4. The app switches its default factory to the new version and users migrate at their own pace by moving funds from deprecated version's portals to new ones.
+1. A code change produces a new image and a new PCR0. Because the measurement is fixed at construction, shipping it means deploying a new **version** (see Versions and factory choice): anyone deploys a `TeeRegistry` carrying the new PCR0 and a `PortalFactory` bound to it. No existing contract changes. The registry sends no message at deployment, so the new **TeeRegistryMirror** starts empty.
+2. A new fleet boots with the new image. At boot each **enclave instance** generates fresh keys and obtains a Nitro attestation that commits to them; the **registrar** submits it to `TeeRegistry.registerTee`. The registry verifies the attestation, requires the PCR0 to match its own, stores the binding signer → keys, and emits an L1→L2 message that fills the mirror. The instance then serves every token of its version; the image contains no token or portal address, only chain ID and rollup version.
+3. The app switches its default factory to the new version and users migrate at their own pace by moving funds from deprecated version's portals to new ones.
 
 Old instances keep serving until they retire: an instance has a fixed signature budget, then shuts down and its keys are gone. The binding map only grows and keys are never revoked. Registration against an old registry stays permissionless, so anyone can boot instances of an old image and keep an old version serviceable for as long as its users need it. The same permanence cuts the other way: a vulnerability found in an image can never be revoked — its registry keeps accepting registrations and its portals keep honoring its signatures, so funds left in that version stay exposed until their owners move them to a new one.
 
@@ -77,13 +76,13 @@ flowchart LR
 ```
 
 1. The **wallet** knows only the token address, as today. It asks the **L2 token** for its portal (which the token reads from `PortalFactoryMirror`) and for its `TeeRegistryMirror`.
-2. It fetches an attestation from the fleet (the router hands out one enclave) and pins that enclave, as today. It then looks up two things in **TeeRegistryMirror**: the pinned key, and the signer key of each note it will spend. Each must be bound to an allow-listed PCR0.
+2. It fetches an attestation from the fleet (the router hands out one enclave) and pins that enclave, as today. It then looks up two things in **TeeRegistryMirror**: the pinned key, and the signer key of each note it will spend. Each must be bound in the mirror.
 3. It seals a request to that enclave, naming the `(portal, token)` pair, and sends it through the **router**.
 4. The **enclave** validates the request as today. It also checks that its own key is bound in the token's **TeeRegistryMirror** (today it checks the token's signer list). It returns the `WITHDRAWAL` signature.
 5. The wallet sends the L2 transaction; the **L2 token** emits the L2→L1 message.
 6. The **processor** (relayer) picks up the message together with the `WITHDRAWAL_FINALIZED` signature.
 7. It calls `withdraw()` on the **portal**, which recovers the signer from the signature.
-8. The portal asks **TeeRegistry** `isRegisteredSigner(signer)` — the one step that replaces the portal's own binding map. Two signatures, two domains, one check.
+8. The portal asks **TeeRegistry** `isTeeRegistered(signer)` — the one step that replaces the portal's own binding map. Two signatures, two domains, one check.
 
 ### Token deployment
 
