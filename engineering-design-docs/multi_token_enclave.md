@@ -2,7 +2,7 @@
 
 One enclave image and one fleet that serve every Oxide token. Enclave trust moves out of each portal into a shared TEE registry; portals come from an immutable factory; the only choice in the system is which version users follow.
 
-Status: draft for review.
+Status: Reviewed and waiting to be implemented.
 
 ---
 
