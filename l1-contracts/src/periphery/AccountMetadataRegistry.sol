@@ -62,6 +62,12 @@ contract AccountMetadataRegistry {
     emit UserRecordUpdated(user, record);
   }
 
+  /// @notice Updates the user's public key. The new key applies to later resolutions only.
+  ///
+  ///         This function does not invalidate any previous keys. A SIPA resolved under a previous key keeps the
+  ///         recovery address derived from that key, because the recovery address is part of the SIPA's preimage. The
+  ///         holder of a previous key can still recover funds sent to those SIPAs, but not funds sent to SIPAs
+  ///         resolved after the update, which use the new key.
   function updatePublicKey(address user, K1Point calldata publicKey) external {
     _checkMsgSenderAuthorizedToUpdate(user);
     _isValidPublicKey(publicKey);
