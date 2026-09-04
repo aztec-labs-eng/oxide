@@ -32,6 +32,7 @@ export async function startEarlyProofStarter(
 
   const starter = await ProfitablePartialEpochProofStarter.create({
     nodeUrl: config.aztecNodeUrl,
+    nodeApiKey: config.aztecNodeApiKey,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
     poolAddress,

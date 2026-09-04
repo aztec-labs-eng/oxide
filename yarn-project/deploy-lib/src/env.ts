@@ -17,6 +17,10 @@ export function nodeUrl(): string {
   return process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
 }
 
+export function nodeApiKey(): string | undefined {
+  return process.env.AZTEC_NODE_API_KEY?.trim() || undefined;
+}
+
 export function ethereumHost(): string {
   return requireEnv('ETHEREUM_HOST');
 }

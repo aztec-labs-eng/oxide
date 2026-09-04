@@ -1,8 +1,8 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
 import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
@@ -58,7 +58,7 @@ export class ResolverService {
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositSIPAImplementation);
-    const node = createAztecNodeClient(sipaBroadcaster.aztecNodeUrl);
+    const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
     const cursorStore: CursorStore = {
       get: () => store.getLastScannedBlock(),

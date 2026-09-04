@@ -1,9 +1,8 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
-
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { l1PriorityFeeWei } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -127,6 +126,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     nameRegistry,
     chainId,
     aztecNodeUrl,
+    aztecNodeApiKey,
     pin,
     l1RpcUrl,
     etherscanKey,
@@ -140,6 +140,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.nameRegistry(),
     state.chainId(),
     state.aztecNodeUrl(),
+    state.aztecNodeApiKey(),
     state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
@@ -148,7 +149,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
-  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
+  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined, aztecNodeApiKey);
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
@@ -304,7 +305,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
     // Skip while nothing is proven.
-    const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
+    const provenCheckpoint = Number(
+      await createNodeClient({ url: aztecNodeUrl, apiKey: aztecNodeApiKey }).getCheckpointNumber('proven'),
+    );
     if (provenCheckpoint >= 1) {
       await state.setDeploymentStartCheckpoint(provenCheckpoint);
     }

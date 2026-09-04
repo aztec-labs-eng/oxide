@@ -747,6 +747,10 @@ export class VersionState {
     return value;
   }
 
+  async aztecNodeApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('aztec-node-api-key')))?.trim() || undefined;
+  }
+
   async etherscanApiKey(): Promise<string | undefined> {
     return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }

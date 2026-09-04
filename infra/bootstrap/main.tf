@@ -553,6 +553,17 @@ module "domain_owner_key" {
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
+# Empty slot = every oxide service calls the anonymous endpoint, where the rate limit counts each
+# source address once and the whole fleet leaves through one NAT address.
+module "aztec_node_api_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/aztec-node-api-key"
+  description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
 module "pimlico_api_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/pimlico-api-key"
