@@ -4,9 +4,9 @@ name: ci-forge
 #   1. `forge test -vvv` — correctness, no coverage instrumentation, all
 #      gas-regression guards intact.
 #   2. `forge coverage --report lcov` — measurement, with FORGE_COVERAGE=1
-#      set so the two gas-asserting tests in `OxidePortal.registerTee.t.sol`
-#      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
-#      and would otherwise fail those asserts). lcov is filtered to
+#      set so the gas-asserting test in `TeeRegistry.t.sol` skips its gas
+#      bound (coverage instrumentation inflates gas ~3-4× and would
+#      otherwise fail that assert). lcov is filtered to
 #      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
@@ -84,8 +84,8 @@ jobs:
 
       - name: forge test
         working-directory: l1-contracts
-        # Plain `forge test` — no coverage instrumentation, gas guards in
-        # OxidePortal.registerTee.t.sol still enforce their bounds.
+        # Plain `forge test` — no coverage instrumentation, the gas guard in
+        # TeeRegistry.t.sol still enforces its bound.
         run: forge test -vvv
 
       - name: forge coverage (lcov)
@@ -93,7 +93,7 @@ jobs:
         env:
           # Suppresses gas-regression guards in tests that would otherwise
           # fail under coverage instrumentation (see comment in
-          # OxidePortal.registerTee.t.sol). Correctness assertions still run.
+          # TeeRegistry.t.sol). Correctness assertions still run.
           FORGE_COVERAGE: "1"
         # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
         # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
