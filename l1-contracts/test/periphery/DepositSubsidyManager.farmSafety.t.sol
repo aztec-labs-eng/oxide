@@ -59,9 +59,15 @@ contract GasBurningSIPA {
  *         deliberately left out: a farmer batches sweeps through Multicall3 until it amortizes to nothing, and the
  *         invariant has to hold there.
  *
+ *         Every SIPA under measurement is deployed and funded in `setUp`, which forge runs as its own transaction.
+ *         That is what makes the refund figure the mainnet one: a relayer meets a SIPA funded in an earlier block,
+ *         so clearing its balance reclaims the 4,800 of a reset, not the 19,900 of a slot that also started at zero
+ *         inside the same transaction. Funding in the test body inflates the refund by 15,100 and reports a cost
+ *         the chain would never charge.
+ *
  * @dev    The manager is priced so its quote reads out as a plain gas count: the ETH/USD feed answers $1, the
- *         basefee is 1 wei, and the profit target equals the deposit fee so the two cancel. The cap is lifted out
- *         of reach so it never clamps the number under test.
+ *         basefee is two wei against a one-wei floor, and the profit target equals the deposit fee so the two
+ *         cancel. The cap is lifted out of reach so it never clamps the number under test.
  *
  *         Biases, all in the strict direction: the harness's mock Inbox and rollup reads are cheaper than the real
  *         ones, and the refund is subtracted in full at the cap rather than at the smaller amount a batch of mixed
@@ -69,8 +75,19 @@ contract GasBurningSIPA {
  */
 contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
+  /// @dev One wei of floor under a two-wei basefee: the smallest config the setter accepts, and the priced rate is
+  ///      still one, so a quote reads out as a plain gas count.
+  uint128 internal constant START_PRICE = 1;
+  uint256 internal constant BASEFEE = 2;
 
   DepositSubsidyManager internal fm;
+
+  /// @dev Deployed and funded here, in setUp's own transaction, so a measured sweep clears a balance slot that was
+  ///      already non-zero when the transaction began — the state a relayer actually meets.
+  DepositSIPA internal firstSipa;
+  DepositSIPA internal warmSipa;
+  SIPABase internal registrationSipa;
+  bytes internal registrationData;
 
   function setUp() public virtual override {
     super.setUp();
@@ -81,10 +98,18 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
 
     uint128 fee = uint128(feeStore.depositFee(underlying));
     vm.prank(OWNER);
-    fm.setDepositConfig(fee, type(uint128).max, fee, 0);
-    vm.fee(1);
+    fm.setDepositConfig(fee, type(uint128).max, fee, START_PRICE);
+    vm.fee(BASEFEE);
     // The quote is capped by `tx.gasprice`, so the harness has to charge one.
-    vm.txGasPrice(1);
+    vm.txGasPrice(BASEFEE);
+
+    firstSipa = _depositSIPA(_depositIntent("first"));
+    underlying.mint(address(firstSipa), DEPOSIT);
+    warmSipa = _depositSIPA(_depositIntent("warm"));
+    underlying.mint(address(warmSipa), DEPOSIT);
+
+    registrationData = _registrationData(NAME_HASH, defaultOwner);
+    registrationSipa = _deployAndFund(registrationData, DEPOSIT);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -94,13 +119,7 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
-        keccak256(_intent),
-        makeAddr("recovery"),
-        ROLLUP_VERSION,
-        address(pool),
-        address(feeStore),
-        true
+        sipaFactory.depositSIPAImplementation(), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -108,23 +127,19 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
   // ─── plain deposits ───
 
   function test_GivenFirstDepositSweep_ThenModelStaysUnderTheRealCost() external {
-    DepositSIPA sipa = _depositSIPA(_depositIntent("first"));
-    underlying.mint(address(sipa), DEPOSIT);
-    _assertUnderRealCost(_sweepCalldata(address(sipa), _depositIntent("first"), ""), "first deposit sweep");
+    _assertUnderRealCost(_sweepCalldata(address(firstSipa), _depositIntent("first"), ""), "first deposit sweep");
   }
 
   function test_GivenWarmResweep_ThenModelStaysUnderTheRealCost() external {
     // The regime a farmer operates in: SIPA already deployed, every slot the sweep touches already warmed by an
     // earlier sweep of the same shape, so nothing is paid for the first time.
-    DepositSIPA sipa = _depositSIPA(_depositIntent("warm"));
-    bytes memory callData = _sweepCalldata(address(sipa), _depositIntent("warm"), "");
+    bytes memory callData = _sweepCalldata(address(warmSipa), _depositIntent("warm"), "");
 
-    underlying.mint(address(sipa), DEPOSIT);
     _submit(callData);
-    underlying.mint(address(sipa), DEPOSIT);
+    underlying.mint(address(warmSipa), DEPOSIT);
     _submit(callData);
 
-    underlying.mint(address(sipa), DEPOSIT);
+    underlying.mint(address(warmSipa), DEPOSIT);
     _assertUnderRealCost(callData, "warm re-sweep");
   }
 
@@ -148,22 +163,34 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
   // ─── registrations ───
 
   function test_GivenRegistrationSweep_ThenModelStaysUnderTheRealCost() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
     _assertUnderRealCost(
-      _sweepCalldata(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())), "registration sweep"
+      _sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms())),
+      "registration sweep"
     );
+  }
+
+  /// @dev The dearest intent the deposit path runs, measured here so a future one that outgrows the manager's
+  ///      ceiling shows up as a failing test rather than as a silently under-paid relayer.
+  function test_GivenTheDearestIntent_ThenItStaysUnderThePricedGasCeiling() external {
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+
+    uint256 modeled =
+      _submit(_sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms())));
+    console2.log("registration modeled gas", modeled, "ceiling", fm.MAX_PRICED_SWEEP_GAS());
+
+    assertLt(modeled, fm.MAX_PRICED_SWEEP_GAS() / 2, "the ceiling must keep clear headroom over the dearest intent");
   }
 
   // ─── the start price ───
 
   function test_GivenTheStartPrice_ThenPaddingGasCostsMoreThanItEarns() external {
-    // The relayer tips nothing, so the floor is the only thing standing between padding and break-even. Both
-    // sweeps burn well over 300,000, where the refund allowance is flat, so it cancels out of the difference and
-    // the property is shown on the floor alone.
+    // The relayer tips nothing and the quote prices no tip, so the floor is the only thing standing between padding
+    // and break-even. Both sweeps burn well over 300,000, where the refund allowance is flat, so it cancels out of
+    // the difference and the property is shown on the floor alone.
     uint256 gasPrice = 2 gwei;
     uint128 startPrice = 0.01 gwei;
     uint128 fee = uint128(feeStore.depositFee(underlying));
@@ -177,12 +204,14 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
     GasBurningSIPA lean = new GasBurningSIPA(address(pool), address(feeStore), 400_000);
     GasBurningSIPA padded = new GasBurningSIPA(address(pool), address(feeStore), 700_000);
 
-    // With no floor the quote pays for the padded gas at exactly the rate the relayer paid for it: padding is
-    // free, which is the hole the floor closes.
+    // At the smallest floor the setter accepts, the quote pays for the padded gas at all but a wei of the rate the
+    // relayer paid for it: padding is free at that margin, which is the hole a real floor closes.
     vm.prank(OWNER);
-    fm.setDepositConfig(fee, type(uint128).max, fee, 0);
+    fm.setDepositConfig(fee, type(uint128).max, fee, 1);
     (uint256 earnedFlat, uint256 paddedGasFlat) = _paddingDelta(lean, padded);
-    assertApproxEqRel(earnedFlat, paddedGasFlat * gasPrice, 0.02e18, "with no floor, padding is reimbursed at cost");
+    assertApproxEqRel(
+      earnedFlat, paddedGasFlat * gasPrice, 0.02e18, "at a one-wei floor, padding is reimbursed at cost"
+    );
 
     vm.prank(OWNER);
     fm.setDepositConfig(fee, type(uint128).max, fee, startPrice);
@@ -214,10 +243,7 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
     vm.fee(0.5 gwei);
     vm.txGasPrice(0.5 gwei);
 
-    DepositSIPA sipa = _depositSIPA(_depositIntent("cheap"));
-    underlying.mint(address(sipa), DEPOSIT);
-
-    assertEq(_submit(_sweepCalldata(address(sipa), _depositIntent("cheap"), "")), 0);
+    assertEq(_submit(_sweepCalldata(address(firstSipa), _depositIntent("first"), "")), 0);
   }
 
   /// @dev Sweep `_sipa` and report both the subsidy it drew and the gas the whole entrypoint call burnt.
@@ -261,6 +287,10 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
     console2.log("  refund", refund, "real cost", realCost);
 
     assertGt(modeledGas, 0, "the manager must have quoted something to compare against");
+    // Two slots set and cleared inside the sweep at 19,900 each, plus 4,800 for resetting a balance the SIPA
+    // already held. A figure near 59,700 means the balance was funded inside this transaction and the harness is
+    // crediting the farmer a refund the chain would not pay.
+    assertLe(refund, 44_600, "refund above what a pre-funded SIPA reclaims: the fixture is measuring the wrong thing");
     assertLe(modeledGas, realCost, "the manager models more gas than the sweep really costs");
   }
 

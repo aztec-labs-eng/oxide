@@ -74,10 +74,11 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
 
     uint128 fee = uint128(feeStore.depositFee(underlying));
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee, 0);
-    vm.fee(1);
+    // One wei of floor under a two-wei basefee: the priced rate is one, so a quote reads out as a plain gas count.
+    sm.setDepositConfig(fee, type(uint128).max, fee, 1);
+    vm.fee(2);
     // The quote is capped by `tx.gasprice`, so the harness has to charge one.
-    vm.txGasPrice(1);
+    vm.txGasPrice(2);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -87,13 +88,7 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
-        keccak256(_intent),
-        makeAddr("recovery"),
-        ROLLUP_VERSION,
-        address(pool),
-        address(feeStore),
-        true
+        sipaFactory.depositSIPAImplementation(), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -110,18 +105,19 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
   }
 
   function test_GivenASIPABoundToAnotherPool_ThenTheSweepIsRefused() external {
-    // A blessed implementation cloned against someone else's deposit pool would sweep into that pool and bill this
-    // budget, so its own args have to name the pool this manager serves.
-    address foreign = makeAddr("otherPool");
-    vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION));
+    // A SIPA names a rollup version and the registry names the pool for it, so a SIPA on another version resolves
+    // another pool. It would sweep into that pool and bill this budget, so the manager refuses it.
+    address foreign = makeAddr("otherVersionPool");
+    vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION + 1));
+    vm.prank(OWNER);
+    nameRegistry.updateDepositPool(ROLLUP_VERSION + 1, foreign);
+
     DepositSIPA sipa = DepositSIPA(
       sipaFactory.deploySIPA(
         sipaFactory.depositSIPAImplementation(),
         keccak256(_depositIntent("foreign")),
         makeAddr("recovery"),
-        ROLLUP_VERSION,
-        foreign,
-        address(feeStore),
+        ROLLUP_VERSION + 1,
         true
       )
     );
