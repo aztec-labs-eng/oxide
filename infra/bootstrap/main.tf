@@ -1119,7 +1119,7 @@ check "deploy_role_arn_matches" {
 #
 # Runtime-owned params are intentionally NOT managed here:
 #   - The shared L1 deploy writes /oxide/<deployment-env>/l1/{test-token-address,
-#     cert-manager,nitro-validator}.
+#     cert-manager,nitro-validator,price-feed,aztec-registry}.
 #   - The per-version deploy seeds per-version /oxide/<deployment-env>/versions/<version>/{rollup-version,
 #     aztec-node-url,aztec-deployment} and writes outputs /oxide/<deployment-env>/versions/<version>/{portal,
 #     l2-token,pcr0,verifiers,enclave-url}.

@@ -3,6 +3,10 @@ pragma solidity >=0.8.27;
 
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -88,6 +92,20 @@ contract RegistrationControllerTest is RegistrationTestBase {
 
   // ── beneficiary allowlist ──
 
+  function test_constructorRejectsZeroNamePortal() external {
+    vm.expectRevert(Errors.RegistrationController__ZeroNamePortal.selector);
+    new RegistrationController(
+      INameRegistry(address(nameRegistry)),
+      sipaFactory,
+      accountFactory,
+      INamePortal(address(0)),
+      IERC20(address(underlying)),
+      REGISTRATION_MIN,
+      REGISTRATION_FEE,
+      FEE_BENEFICIARY
+    );
+  }
+
   function test_seedsInitialBeneficiaryAsIdZero() external view {
     assertEq(registrationController.beneficiaries(0), FEE_BENEFICIARY);
     assertEq(registrationController.nextBeneficiaryId(), 1);
@@ -117,7 +135,8 @@ contract RegistrationControllerTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      badId
+      badId,
+      NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -139,7 +158,8 @@ contract RegistrationControllerTest is RegistrationTestBase {
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
-      id
+      id,
+      NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     _sweepRegistration(

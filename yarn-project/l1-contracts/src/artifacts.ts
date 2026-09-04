@@ -48,6 +48,7 @@ export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggr
 export { NameRegistryAbi, NameRegistryBytecode } from './abis/NameRegistry.js';
 export { AccountMetadataRegistryAbi, AccountMetadataRegistryBytecode } from './abis/AccountMetadataRegistry.js';
 export { RegistrationControllerAbi, RegistrationControllerBytecode } from './abis/RegistrationController.js';
+export { NamePortalAbi, NamePortalBytecode } from './abis/NamePortal.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';

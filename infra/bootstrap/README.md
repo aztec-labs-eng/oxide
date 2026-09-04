@@ -59,7 +59,7 @@ re-applied, always by hand by an SSO Admin.
 Runtime-owned SSM stays out of Terraform so the deploy role's `put-parameter`
 writes don't fight state:
 
-- The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator}`.
+- The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
   `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
   launches the service host, associates its EIP, and publishes the `shared` block of `<deployment-env>.json`.

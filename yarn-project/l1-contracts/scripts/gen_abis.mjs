@@ -83,6 +83,8 @@ const TARGETS = {
   // The registration payment policy (fee token, floor, fee, beneficiary allowlist, waiver). Plain deploy — not
   // library-linked — so the deploy helper needs only its ABI + bytecode.
   RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
+  // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
+  NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },

@@ -5,8 +5,9 @@ import { deployContract } from './deploy_contract.js';
 
 /**
  * Deploys the RegistrationController (payment policy, owner consent verification, name claim + record write, 4337
- * account deploy). Bless it afterward with `NameRegistry.updateRegistrationController` (owner gated). It reads the
- * domain owner and the metadata registry from the name registry; `initialBeneficiary` is seeded as beneficiary id 0.
+ * account deploy, name-portal notification). Bless it afterward with `NameRegistry.updateRegistrationController`
+ * (owner gated). It reads the domain owner and the metadata registry from the name registry; `initialBeneficiary` is
+ * seeded as beneficiary id 0.
  */
 export function deployRegistrationController(
   walletClient: WalletClient,
@@ -14,6 +15,7 @@ export function deployRegistrationController(
   nameRegistry: Address,
   sipaFactory: Address,
   accountFactory: Address,
+  namePortal: Address,
   feeToken: Address,
   registrationMin: bigint,
   registrationFee: bigint,
@@ -23,6 +25,7 @@ export function deployRegistrationController(
     nameRegistry,
     sipaFactory,
     accountFactory,
+    namePortal,
     feeToken,
     registrationMin,
     registrationFee,
