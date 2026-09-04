@@ -77,6 +77,26 @@ contract DepositGatewayDepositSwapForkTest is MainnetForkFixture {
     assertEq(DAI.balanceOf(address(daiGateway)), donation);
   }
 
+  /// @dev A sandwich (or a depeg) that prices the deposit below the min-out reverts the sweep instead of crediting a
+  ///      shaved amount: here an attacker drains the 3pool's DAI side first. A cap-size deposit at the normal price
+  ///      is unaffected (see `testUsdcSwapCreditsDaiMinusFee`).
+  function testSwapOutputBelowMinOutReverts() external {
+    address attacker = makeAddr("attacker");
+    uint256 frontRun = 60_000_000e6;
+    deal(address(USDC), attacker, frontRun);
+    vm.startPrank(attacker);
+    USDC.approve(address(daiGateway.THREE_POOL()), frontRun);
+    daiGateway.THREE_POOL().exchange(1, 0, frontRun, 0);
+    vm.stopPrank();
+    // The manipulated pool now pays less than 99 DAI per 100 USDC.
+    assertLt(DAI.balanceOf(attacker), (frontRun * 1e12 * 9900) / 10_000);
+
+    DepositSIPA sipa = _sipa();
+    deal(address(USDC), address(sipa), 2500e6);
+    vm.expectRevert("Exchange resulted in fewer coins than expected");
+    sipa.sweep(address(USDC), relayer, address(subsidyManager), abi.encode(RECIPIENT), "");
+  }
+
   function testNonDaiPortalRejectsUsdcWithoutMovingTokens() external {
     DepositSIPA sipa = DepositSIPA(
       sipaFactory.deploySIPA(

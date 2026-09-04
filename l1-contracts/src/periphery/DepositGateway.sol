@@ -24,6 +24,11 @@ contract DepositGateway is IDepositPool {
   int128 internal constant POOL3_DAI_IDX = 0;
   int128 internal constant POOL3_USDC_IDX = 1;
   int128 internal constant POOL3_USDT_IDX = 2;
+  uint256 internal constant BPS_DENOMINATOR = 10_000;
+  /// @dev Floor from stablecoin parity (no oracle). Bounds a 3pool sandwich or depeg; a miss reverts the sweep.
+  uint256 internal constant DEPOSIT_SWAP_MAX_SLIPPAGE_BPS = 100;
+  /// @dev USDC and USDT have 6 decimals; DAI has 18.
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
   uint256 internal constant MAINNET_CHAIN_ID = 1;
 
   address public immutable ACCOUNT_REGISTRY;
@@ -91,8 +96,10 @@ contract DepositGateway is IDepositPool {
 
   function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) private returns (uint256) {
     int128 idxIn = _tokenIn == USDC ? POOL3_USDC_IDX : POOL3_USDT_IDX;
+    uint256 minDy =
+      (_amountIn * STABLE_TO_DAI_DECIMAL_SCALE * (BPS_DENOMINATOR - DEPOSIT_SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR;
     uint256 daiBefore = DAI.balanceOf(address(this));
-    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, 0);
+    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, minDy);
     return DAI.balanceOf(address(this)) - daiBefore;
   }
 }
