@@ -113,6 +113,9 @@ export const L2_ACCOUNT_KEYS = [
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'deposit-gateway',
+  // Legacy key of versions deployed before the DepositGateway rename; cleared so a stale Pool
+  // address cannot resolve as the gateway on a later deploy of the same version.
+  'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'operation-executor',
