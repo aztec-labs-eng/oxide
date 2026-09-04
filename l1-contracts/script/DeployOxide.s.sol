@@ -155,12 +155,15 @@ contract DeployOxide is Script {
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         // Sized on the dearest sweep the deposit path runs, a registration. Measured on chain at 758,812 gas,
         // which after the refund it earns back and the intrinsic and calldata the model does not price is some
-        // 709,000 of modeled gas. At 10 gwei and ETH at 3,000 USD that pays out 21.22 USD, so 25 clears it; the
-        // ceiling starts clipping at about 11.8 gwei, above which sweeps defer until gas calms down, as they
-        // always have. A ceiling this high is safe because the quote is priced on gas the sweep measurably burnt,
-        // so a cheap sweep cannot reach up to it — and a ceiling that binds at an ordinary basefee would silently
-        // underpay exactly the registrations this pricing exists to cover.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(25e18))),
+        // 709,000 of modeled gas. At 5 gwei and ETH at 3,000 USD that pays out 10.58 USD, so 12 clears it, and the
+        // ceiling starts clipping at about 5.67 gwei; above that a registration defers until gas calms down, as
+        // expensive sweeps always have.
+        //
+        // It is not sized higher because it is also the bound on a bad-but-valid price-feed answer: the staleness
+        // and negative-answer guards reject a broken feed, but an inflated one would otherwise convert real gas
+        // into an arbitrarily large payout, and this is what stops that. Sizing it for a registration at a
+        // congested basefee would give up that second job.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),

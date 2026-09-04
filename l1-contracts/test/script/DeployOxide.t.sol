@@ -52,7 +52,7 @@ contract DeployOxideTest is OxidePortalBase {
     (uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 startPriceWei) =
       DepositSubsidyManager(d.depositSubsidyManager).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
-    assertEq(max, 25e18);
+    assertEq(max, 12e18);
     assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
     assertEq(startPriceWei, 0.01 gwei);
     assertTrue(d.operationExecutor.code.length > 0);

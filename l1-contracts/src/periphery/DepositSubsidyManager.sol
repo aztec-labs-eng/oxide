@@ -57,7 +57,9 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable, ReentrancyGua
     /// @notice Min profit guaranteed to a relayer on top of the gas the sweep burnt, in underlying token units.
     ///         Approximate: priority fee is not modeled.
     uint128 approximateMinProfit;
-    /// @notice Maximum subsidy denominated in the underlying token units.
+    /// @notice Maximum subsidy denominated in the underlying token units. Covers the dearest sweep at a workaday
+    ///         basefee and doubles as the bound on a bad-but-valid price-feed answer, which is why it is not
+    ///         simply set out of reach; a sweep dearer than this defers until gas calms down.
     uint128 max;
     /// @notice Fee floor below which a deposit gets no subsidy.
     uint128 minFee;
