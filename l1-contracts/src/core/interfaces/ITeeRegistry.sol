@@ -3,10 +3,14 @@ pragma solidity >=0.8.27;
 
 /**
  * @title ITeeRegistry
- * @notice A central registry for the rollup: it holds a set of Nitro PCR0 measurements, fixed at construction, and
- *         links signers to them. Portals use it to verify the signatures they receive.
+ * @notice A central registry for the rollup: it holds the one Nitro PCR0 measurement it trusts, fixed at
+ *         construction, and links signers to it. Portals use it to verify the signatures they receive.
  */
 interface ITeeRegistry {
+  /// @notice `keccak256(PCR0)` of the only enclave image this registry accepts attestations from. Fixed at
+  ///         construction.
+  function PCR0_HASH() external view returns (bytes32);
+
   /// @notice Stage Nitro CA certificate verification in a separate transaction. Call once per cabundle
   ///         intermediate, in root-to-leaf order, so the eventual `registerTee` stays below the block gas limit.
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
@@ -25,7 +29,7 @@ interface ITeeRegistry {
   function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
     external;
 
-  /// @notice Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0. Sends the signer to
+  /// @notice Permissionlessly register a TEE whose Nitro attestation proves the registry's PCR0. Sends the signer to
   ///         the L2 mirror in one L1→L2 message, and returns that message's key and its leaf index in the inbox
   ///         tree.
   function registerTee(
@@ -37,6 +41,6 @@ interface ITeeRegistry {
     bytes32 _encPubKeyY
   ) external returns (bytes32 key, uint256 index);
 
-  /// @notice Return true when `_tee` is registered under an approved PCR0.
-  function isRegisteredTee(address _tee) external view returns (bool);
+  /// @notice Return true when `_tee` is registered under the registry's PCR0.
+  function isTeeRegistered(address _tee) external view returns (bool);
 }

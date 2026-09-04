@@ -13,7 +13,6 @@ import {Test} from "forge-std/Test.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
-import {Array} from "@test/helpers/Array.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 using LibCborElement for CborElement;
@@ -65,7 +64,7 @@ contract TeeRegistryRealNitroTest is Test {
     nitroValidator = IRealNitroValidator(address(new NitroValidator(awsCertManager)));
 
     registry = new TeeRegistry(
-      Array.from(keccak256(FIXTURE_PCR0)),
+      keccak256(FIXTURE_PCR0),
       awsCertManager,
       nitroValidator,
       IRegistry(address(rollupRegistry)),
@@ -100,7 +99,7 @@ contract TeeRegistryRealNitroTest is Test {
     // what the attestation committed.
     //
     // This still gates *every* check ahead of user_data validation on real Nitro plumbing — COSE signature,
-    // certificate chain, PCR0 lookup, and attestation freshness — so the negative case here is real coverage.
+    // certificate chain, and attestation freshness — so the negative case here is real coverage.
     bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
     bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
 

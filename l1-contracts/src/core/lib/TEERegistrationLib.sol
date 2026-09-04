@@ -40,9 +40,9 @@ interface INitroValidator {
 
 /**
  * @title TEERegistrationLib
- * @notice Encapsulates the entire TEE registration pipeline used by its host contracts (`OxidePortal`,
- *         `TeeRegistry`) — Nitro attestation parsing/verification, PCR0 allow-list maintenance, CA cert
- *         staging, and the storage write + L2 mirror message that records a binding.
+ * @notice The TEE registration pipeline its host contracts (`OxidePortal`, `TeeRegistry`) share — Nitro
+ *         attestation parsing/verification and CA cert staging. `OxidePortal` also keeps its PCR0
+ *         allow-list and its binding write here; `TeeRegistry` holds its own.
  *
  * @dev The host owns the storage (`$teeBindings`, `$approvedTeePcr0`) and the immutables
  *      (`INBOX`, `TEE_CERT_MANAGER`, `TEE_NITRO_VALIDATOR`); this lib walks them via storage refs
@@ -121,14 +121,20 @@ library TEERegistrationLib {
   event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
   event TEEAttestationSigVerified(bytes32 indexed attestationTbsKeccak, bytes32 indexed leafCertHash);
 
+  /// @notice Check that a PCR0 hash is valid before a host adopts it. Rejects the zero hash and the
+  ///         debug-mode measurement.
+  function validatePcr0Hash(bytes32 _pcr0Hash) internal pure {
+    require(_pcr0Hash != bytes32(0), Errors.TEERegistration__ZeroTEEPcr0Hash());
+    require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, Errors.TEERegistration__DebugModeTEEPcr0Hash());
+  }
+
   /**
    * @notice Add a Nitro PCR0 measurement to the portal's allow-list and emit the corresponding
    *         event from the portal address. The allow-list is append-only: once a PCR0 is approved,
    *         every TEE bound under it remains active for the lifetime of the portal.
    */
   function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
-    require(_pcr0Hash != bytes32(0), Errors.TEERegistration__ZeroTEEPcr0Hash());
-    require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, Errors.TEERegistration__DebugModeTEEPcr0Hash());
+    validatePcr0Hash(_pcr0Hash);
     _approvedPcr0[_pcr0Hash] = true;
     emit TEEPcr0Approved(_pcr0Hash);
   }
@@ -201,23 +207,25 @@ library TEERegistrationLib {
     RegistrationContext memory _ctx,
     TEEKeys memory _keys
   ) internal returns (address tee, bytes32 key, uint256 index) {
-    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
-    tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
-    bytes32 pcr0Hash = _validateAttestation(_attestationTbs, _signature, _approvedPcr0, _ctx, _keys);
+    tee = teeAddress(_keys);
+    bytes32 pcr0Hash = validateAttestation(_ctx.validator, _ctx.maxAttestationAge, _attestationTbs, _signature, _keys);
+    require(_approvedPcr0[pcr0Hash], Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
     (key, index) = _recordBinding(_bindings, _ctx, tee, _keys, pcr0Hash);
   }
 
-  /// @dev The attestation half of `registerTee`. Split out so via_ir doesn't have to keep the
-  ///      registration locals + validation locals live in the same stack frame.
-  function _validateAttestation(
+  /// @notice Verify a registration attestation end to end — keys on-curve, Nitro document valid and fresh,
+  ///         `user_data` committing to exactly these keys — and return the PCR0 it measures.
+  function validateAttestation(
+    INitroValidator _validator,
+    uint256 _maxAttestationAge,
     bytes calldata _attestationTbs,
     bytes calldata _signature,
-    mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
-    RegistrationContext memory _ctx,
     TEEKeys memory _keys
-  ) private returns (bytes32 pcr0Hash) {
-    INitroValidator.Ptrs memory ptrs = _ctx.validator.validateAttestation(_attestationTbs, _signature);
-    pcr0Hash = validatePcr0(_attestationTbs, ptrs, _approvedPcr0, _ctx.maxAttestationAge);
+  ) internal returns (bytes32 pcr0Hash) {
+    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
+    INitroValidator.Ptrs memory ptrs = _validator.validateAttestation(_attestationTbs, _signature);
+    pcr0Hash = measuredPcr0(_attestationTbs, ptrs);
+    validateFreshness(ptrs, _maxAttestationAge);
     validateUserData(
       _attestationTbs,
       ptrs,
@@ -235,7 +243,6 @@ library TEERegistrationLib {
     TEEKeys memory _keys,
     bytes32 _pcr0Hash
   ) private returns (bytes32 key, uint256 index) {
-    require(_tee != address(0), Errors.TEERegistration__ZeroTEE());
     require(_bindings[_tee].pcr0Hash == bytes32(0), Errors.TEERegistration__AlreadyRegistered());
     _bindings[_tee] = TEEBinding({pcr0Hash: _pcr0Hash, keys: _keys});
 
@@ -252,6 +259,13 @@ library TEERegistrationLib {
       );
 
     emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
+  }
+
+  /// @notice The L1 identity of a TEE: the keccak of its secp256k1 pubkey coordinates. Reverts if the
+  ///         derivation lands on the zero address, which no host may register.
+  function teeAddress(TEEKeys memory _keys) internal pure returns (address tee) {
+    tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
+    require(tee != address(0), Errors.TEERegistration__ZeroTEE());
   }
 
   uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
@@ -277,18 +291,21 @@ library TEERegistrationLib {
     return lhs == rhs;
   }
 
-  function validatePcr0(
-    bytes calldata _attestationTbs,
-    INitroValidator.Ptrs memory _ptrs,
-    mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
-    uint256 _maxAge
-  ) internal view returns (bytes32 pcr0Hash) {
+  /// @notice The PCR0 an attestation measures. Whether that measurement is trusted is the caller's decision.
+  function measuredPcr0(bytes calldata _attestationTbs, INitroValidator.Ptrs memory _ptrs)
+    internal
+    pure
+    returns (bytes32 pcr0Hash)
+  {
     if (_ptrs.pcrs.length == 0 || _ptrs.pcrs[0].length() == 0) {
       revert Errors.TEERegistration__MissingTEEPcr0();
     }
 
     pcr0Hash = keccak256(sliceCalldata(_attestationTbs, _ptrs.pcrs[0].start(), _ptrs.pcrs[0].length()));
-    require(_approvedPcr0[pcr0Hash], Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
+  }
+
+  /// @notice Reject an attestation signed more than `_maxAge` ago. Nitro timestamps are milliseconds.
+  function validateFreshness(INitroValidator.Ptrs memory _ptrs, uint256 _maxAge) internal view {
     require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, Errors.TEERegistration__StaleTEEAttestation());
   }
 

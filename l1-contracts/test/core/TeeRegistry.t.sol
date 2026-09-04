@@ -12,7 +12,6 @@ import {Test, stdJson} from "forge-std/Test.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
-import {Array} from "@test/helpers/Array.sol";
 import {NitroValidator as OxideNitroValidator} from "@core/lib/NitroValidator.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
@@ -120,39 +119,18 @@ contract TeeRegistryTest is Test {
     _newRegistry(testCertManager, nitroValidator, bytes32(0));
   }
 
-  // ──────────────────────────────────────────────────────────────────────────
-  // constructor allow-list
-  // ──────────────────────────────────────────────────────────────────────────
-
-  function test_GivenPcr0List_WhenDeployed_ThenEveryEntryIsApproved() external {
-    bytes32 otherPcr0Hash = keccak256("another-measurement");
-    bytes32[] memory pcr0Hashes = Array.from(pcr0Hash, otherPcr0Hash);
-
-    vm.expectEmit(true, false, false, false);
-    emit TEERegistrationLib.TEEPcr0Approved(pcr0Hash);
-    vm.expectEmit(true, false, false, false);
-    emit TEERegistrationLib.TEEPcr0Approved(otherPcr0Hash);
-
-    TeeRegistry listRegistry = _newRegistry(pcr0Hashes, testCertManager, nitroValidator, L2_MIRROR);
-
-    assertTrue(listRegistry.$approvedTeePcr0(pcr0Hash));
-    assertTrue(listRegistry.$approvedTeePcr0(otherPcr0Hash));
-    assertFalse(listRegistry.$approvedTeePcr0(keccak256("never-listed")));
+  function test_GivenPcr0Hash_WhenDeployed_ThenItIsExposed() external view {
+    assertEq(registry.PCR0_HASH(), pcr0Hash);
   }
 
-  function test_GivenEmptyPcr0List_WhenDeployed_ThenReverts() external {
-    vm.expectRevert(Errors.TeeRegistry__EmptyPcr0List.selector);
-    _newRegistry(new bytes32[](0), testCertManager, nitroValidator, L2_MIRROR);
-  }
-
-  function test_GivenZeroPcr0HashInList_WhenDeployed_ThenReverts() external {
+  function test_GivenZeroPcr0Hash_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TEERegistration__ZeroTEEPcr0Hash.selector);
-    _newRegistry(Array.from(bytes32(0)), testCertManager, nitroValidator, L2_MIRROR);
+    _newRegistry(bytes32(0), testCertManager, nitroValidator, L2_MIRROR);
   }
 
-  function test_GivenDebugModePcr0HashInList_WhenDeployed_ThenReverts() external {
+  function test_GivenDebugModePcr0Hash_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TEERegistration__DebugModeTEEPcr0Hash.selector);
-    _newRegistry(Array.from(keccak256(new bytes(48))), testCertManager, nitroValidator, L2_MIRROR);
+    _newRegistry(keccak256(new bytes(48)), testCertManager, nitroValidator, L2_MIRROR);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -227,7 +205,7 @@ contract TeeRegistryTest is Test {
     bytes32 tbsKeccak = registry.verifyTeeAttestationHash(tbs);
 
     vm.expectRevert("invalid sig");
-    registry.verifyTeeAttestationSig(tbsKeccak, _flipFirstByte(signature), leafCertHash);
+    registry.verifyTeeAttestationSig(tbsKeccak, _corruptSignature(signature), leafCertHash);
   }
 
   function test_GivenCACertHash_WhenVerifyTeeAttestationSigIsCalled_ThenReverts() external {
@@ -255,32 +233,32 @@ contract TeeRegistryTest is Test {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // registerTee / isRegisteredTee
+  // registerTee / isTeeRegistered
   // ──────────────────────────────────────────────────────────────────────────
 
-  function test_GivenApprovedPcr0_WhenRegisterTeeIsCalled_ThenTeeIsBoundAndMessageIsSent() external {
-    assertFalse(registry.isRegisteredTee(teeEthAddress));
+  function test_GivenTheRegistrysPcr0_WhenRegisterTeeIsCalled_ThenTeeIsBoundAndMessageIsSent() external {
+    assertFalse(registry.isTeeRegistered(teeEthAddress));
 
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     inbox.primeNext(MSG_KEY, MSG_INDEX);
 
     vm.expectEmit(true, true, true, true, address(registry));
-    emit TEERegistrationLib.TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, MSG_KEY, MSG_INDEX);
+    emit TeeRegistry.TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, MSG_KEY, MSG_INDEX);
 
     vm.prank(USER);
     (bytes32 key, uint256 index) = registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
     assertEq(key, MSG_KEY);
     assertEq(index, MSG_INDEX);
-    assertTrue(registry.isRegisteredTee(teeEthAddress));
-    assertFalse(registry.isRegisteredTee(address(0xB12)));
-    (bytes32 boundPcr0, TEERegistrationLib.TEEKeys memory keys) = registry.$teeBindings(teeEthAddress);
-    assertEq(boundPcr0, pcr0Hash);
-    assertEq(keys.pubKeyX, teePubKeyX);
-    assertEq(keys.pubKeyY, teePubKeyY);
-    assertEq(keys.encPubKeyX, encPubKeyX);
-    assertEq(keys.encPubKeyY, encPubKeyY);
+    assertTrue(registry.isTeeRegistered(teeEthAddress));
+    assertFalse(registry.isTeeRegistered(address(0xB12)));
+    (bytes32 boundPubKeyX, bytes32 boundPubKeyY, bytes32 boundEncPubKeyX, bytes32 boundEncPubKeyY) =
+      registry.$teeKeys(teeEthAddress);
+    assertEq(boundPubKeyX, teePubKeyX);
+    assertEq(boundPubKeyY, teePubKeyY);
+    assertEq(boundEncPubKeyX, encPubKeyX);
+    assertEq(boundEncPubKeyY, encPubKeyY);
     _assertLastMessage(
       Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", teePubKeyX, teePubKeyY))
     );
@@ -291,7 +269,7 @@ contract TeeRegistryTest is Test {
     // signature. This is the only path that keeps every tx below the ~16.78M per-tx gas limit. Without
     // `verifyTeeAttestationSig`, `registerTee` is ~18M (SHA-384 + 1 P-384 verify for the COSE-Sign1, even with
     // Jacobian).
-    assertFalse(registry.isRegisteredTee(teeEthAddress));
+    assertFalse(registry.isTeeRegistered(teeEthAddress));
 
     bytes32 leafParentHash = _stageCabundle();
     bytes32 leafCertHash = _stageLeaf(leafParentHash);
@@ -310,7 +288,7 @@ contract TeeRegistryTest is Test {
       assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
     }
 
-    assertTrue(registry.isRegisteredTee(teeEthAddress));
+    assertTrue(registry.isTeeRegistered(teeEthAddress));
   }
 
   function test_GivenCabundleIsNotStaged_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {
@@ -318,19 +296,19 @@ contract TeeRegistryTest is Test {
     // — `NitroValidator.verifyCertBundle` calls `CertManager.verifyCACert` for each entry and `verifyClientCert`
     // for the leaf in the same transaction. The single-tx path is more gas-heavy but functionally equivalent;
     // staging is purely a gas-amortization optimisation, not a precondition.
-    assertFalse(registry.isRegisteredTee(teeEthAddress));
+    assertFalse(registry.isTeeRegistered(teeEthAddress));
 
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
-    assertTrue(registry.isRegisteredTee(teeEthAddress));
-    (bytes32 boundPcr0,) = registry.$teeBindings(teeEthAddress);
-    assertEq(boundPcr0, pcr0Hash);
+    assertTrue(registry.isTeeRegistered(teeEthAddress));
+    (bytes32 boundPubKeyX,,,) = registry.$teeKeys(teeEthAddress);
+    assertEq(boundPubKeyX, teePubKeyX);
   }
 
-  function test_GivenPcr0IsNotAllowListed_WhenRegisterTeeIsCalled_ThenReverts() external {
-    // A registry whose constructor list does not contain the fixture's PCR0 must reject its attestation.
-    registry = _newRegistry(Array.from(keccak256("some-other-measurement")), testCertManager, nitroValidator, L2_MIRROR);
+  function test_GivenPcr0IsNotTheRegistrys_WhenRegisterTeeIsCalled_ThenReverts() external {
+    // A registry constructed with a different measurement must reject the fixture's attestation.
+    registry = _newRegistry(keccak256("some-other-measurement"), testCertManager, nitroValidator, L2_MIRROR);
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
@@ -412,7 +390,7 @@ contract TeeRegistryTest is Test {
     // the inline verify and let registerTee succeed (the attack outcome). With the check, fallback to inline
     // `_verifySignature` catches the forgery.
     vm.expectRevert("invalid sig");
-    registry.registerTee(tbs, _flipFirstByte(signature), teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, _corruptSignature(signature), teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -423,18 +401,17 @@ contract TeeRegistryTest is Test {
     internal
     returns (TeeRegistry)
   {
-    return _newRegistry(Array.from(pcr0Hash), _certManager, _validator, _l2Mirror);
+    return _newRegistry(pcr0Hash, _certManager, _validator, _l2Mirror);
   }
 
-  function _newRegistry(
-    bytes32[] memory _pcr0Hashes,
-    ICertManager _certManager,
-    INitroValidator _validator,
-    bytes32 _l2Mirror
-  ) internal returns (TeeRegistry) {
-    return new TeeRegistry(
-      _pcr0Hashes, _certManager, _validator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, _l2Mirror
-    );
+  function _newRegistry(bytes32 _pcr0Hash, ICertManager _certManager, INitroValidator _validator, bytes32 _l2Mirror)
+    internal
+    returns (TeeRegistry)
+  {
+    return
+      new TeeRegistry(
+        _pcr0Hash, _certManager, _validator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, _l2Mirror
+      );
   }
 
   /// @dev Pre-cache each cabundle entry via `verifyTeeCACert` so the eventual `registerTee` call doesn't redo
@@ -465,9 +442,9 @@ contract TeeRegistryTest is Test {
   }
 
   /// @dev Flip a bit in the signature so it no longer verifies.
-  function _flipFirstByte(bytes memory _signature) internal pure returns (bytes memory flipped) {
-    flipped = abi.encodePacked(_signature);
-    flipped[0] = bytes1(uint8(flipped[0]) ^ 0x01);
+  function _corruptSignature(bytes memory _signature) internal pure returns (bytes memory corrupted) {
+    corrupted = abi.encodePacked(_signature);
+    corrupted[0] = bytes1(uint8(corrupted[0]) ^ 0x01);
   }
 
   function _cabundlePath(uint256 _i) internal view returns (string memory) {

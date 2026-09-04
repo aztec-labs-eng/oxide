@@ -4,6 +4,8 @@ pragma solidity >=0.8.27;
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
@@ -12,8 +14,8 @@ import {Errors} from "@core/lib/Errors.sol";
 
 /**
  * @title TeeRegistry
- * @notice A central registry for the rollup: it holds an allow-list of Nitro PCR0 measurements, fixed at
- *         construction, and links signers to them. Portals use it to verify the signatures they receive. It has
+ * @notice A central registry for the rollup: it holds the one Nitro PCR0 measurement it trusts, fixed at
+ *         construction, and links signers to it. Portals use it to verify the signatures they receive. It has
  *         a mirror on L2, `L2_MIRROR`, fed by L1→L2 messages.
  */
 contract TeeRegistry is ITeeRegistry {
@@ -30,21 +32,32 @@ contract TeeRegistry is ITeeRegistry {
   uint256 public immutable ROLLUP_VERSION;
   /// @notice The L2 `TeeRegistryMirror` that consumes this registry's messages.
   bytes32 public immutable L2_MIRROR;
+  /// @notice `keccak256(PCR0)` of the only enclave image this registry accepts attestations from.
+  bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
-  /// @notice `keccak256(PCR0)` → approved. Written only by the constructor; never changes afterwards.
-  mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
-  /// @notice Signer eth address → binding. Insert-only, written by `registerTee`.
-  mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
+  /// @notice Announces a signer this registry accepted, and the L1→L2 message that told the mirror.
+  event TEEAdded(
+    address indexed tee,
+    bytes32 pubKeyX,
+    bytes32 pubKeyY,
+    bytes32 encPubKeyX,
+    bytes32 encPubKeyY,
+    bytes32 messageKey,
+    uint256 index
+  );
+
+  /// @notice Signer eth address → the keys it attested to. Insert-only, written by `registerTee`.
+  mapping(address tee => TEERegistrationLib.TEEKeys keys) public $teeKeys;
 
   constructor(
-    bytes32[] memory _pcr0Hashes,
+    bytes32 _pcr0Hash,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IRegistry _registry,
     uint256 _rollupVersion,
     bytes32 _l2Mirror
   ) {
-    require(_pcr0Hashes.length > 0, Errors.TeeRegistry__EmptyPcr0List());
+    TEERegistrationLib.validatePcr0Hash(_pcr0Hash);
     require(address(_certManager) != address(0), Errors.TeeRegistry__ZeroCertManager());
     require(address(_nitroValidator) != address(0), Errors.TeeRegistry__ZeroNitroValidator());
     require(address(_nitroValidator.certManager()) == address(_certManager), Errors.TeeRegistry__CertManagerMismatch());
@@ -55,9 +68,7 @@ contract TeeRegistry is ITeeRegistry {
     INBOX = IRollup(address(_registry.getRollup(_rollupVersion))).getInbox();
     require(address(INBOX) != address(0), Errors.TeeRegistry__ZeroInbox());
     L2_MIRROR = _l2Mirror;
-    for (uint256 i = 0; i < _pcr0Hashes.length; i++) {
-      TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hashes[i]);
-    }
+    PCR0_HASH = _pcr0Hash;
   }
 
   /// @inheritdoc ITeeRegistry
@@ -107,23 +118,37 @@ contract TeeRegistry is ITeeRegistry {
     TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
       pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
     });
-    (, key, index) =
-      TEERegistrationLib.registerTee(_attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _context(), keys);
+    bytes32 pcr0Hash = TEERegistrationLib.validateAttestation(
+      TEE_NITRO_VALIDATOR, TEE_ATTESTATION_MAX_AGE, _attestationTbs, _signature, keys
+    );
+    require(pcr0Hash == PCR0_HASH, Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
+    (key, index) = _recordTee(keys);
   }
 
   /// @inheritdoc ITeeRegistry
-  function isRegisteredTee(address _tee) external view override(ITeeRegistry) returns (bool) {
-    return $teeBindings[_tee].pcr0Hash != bytes32(0);
+  function isTeeRegistered(address _tee) public view override(ITeeRegistry) returns (bool) {
+    // A stored pubkey is the registered flag: `validateAttestation` rejects the point at infinity, so a
+    // registered TEE never has both coordinates zero.
+    TEERegistrationLib.TEEKeys storage keys = $teeKeys[_tee];
+    return keys.pubKeyX != bytes32(0) || keys.pubKeyY != bytes32(0);
   }
 
-  function _context() internal view returns (TEERegistrationLib.RegistrationContext memory) {
-    return TEERegistrationLib.RegistrationContext({
-      validator: TEE_NITRO_VALIDATOR,
-      inbox: INBOX,
-      l2Recipient: L2_MIRROR,
-      rollupVersion: ROLLUP_VERSION,
-      constantSecretHash: OxideConstants.PORTAL_CONSTANT_SECRET_HASH,
-      maxAttestationAge: TEE_ATTESTATION_MAX_AGE
-    });
+  function _recordTee(TEERegistrationLib.TEEKeys memory _keys) private returns (bytes32 key, uint256 index) {
+    address tee = TEERegistrationLib.teeAddress(_keys);
+    require(!isTeeRegistered(tee), Errors.TEERegistration__AlreadyRegistered());
+    $teeKeys[tee] = _keys;
+
+    // L2 mirror message commits the secp256k1 pubkey (`pubKeyX/Y`) — same fields user_data binds.
+    // L2 doesn't need the eth address; it derives the same identity from the pubkey when needed.
+    bytes32 contentHash =
+      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
+
+    (key, index) = INBOX.sendL2Message(
+      DataStructures.L2Actor({actor: L2_MIRROR, version: ROLLUP_VERSION}),
+      contentHash,
+      OxideConstants.PORTAL_CONSTANT_SECRET_HASH
+    );
+
+    emit TEEAdded(tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
   }
 }

@@ -68,7 +68,6 @@ library Errors {
   error TEERegistration__InvalidTEERegistrationUserData();
 
   // ── TeeRegistry ──
-  error TeeRegistry__EmptyPcr0List();
   error TeeRegistry__ZeroL2Mirror();
   error TeeRegistry__ZeroCertManager();
   error TeeRegistry__ZeroNitroValidator();
