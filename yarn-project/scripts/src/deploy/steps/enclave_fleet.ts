@@ -215,6 +215,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     albArn: alb.albArn,
     topicArn: shared.alarmsTopicArn,
     feeJuiceLowThreshold: profile.teeFleet.feeJuiceLowThreshold,
+    teeFailureCount: shared.teeFailureCount,
+    teeFailureWindowMinutes: shared.teeFailureWindowMinutes,
   });
   console.log(
     'Alarms: discovery-stale / registrar-errors / alb-5xx / fee-juice-low (04-register adds tee-routable + below-floor)',

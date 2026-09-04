@@ -52,6 +52,7 @@ re-applied, always by hand by an SSO Admin.
   CloudWatch alarms for resolver availability, failures, latency, watcher liveness, broadcasts, and funding,
   plus an optional notification-only Amazon Q Developer configuration that sends selected critical alarms to
   the environment Slack channel.
+  The `alert_thresholds` variable defines the alarm policy in one place. An environment tfvars file can override only the values that must differ for that environment. The same values control CloudWatch and the condition text in Slack messages.
 - **Shared SSM** — `/oxide/<deployment-env>/l1/chain-id` plus the `/oxide/<deployment-env>/shared/*` handles
   the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
   the resolver/account service URLs, bucket names, the svc/relayer host launch-template

@@ -176,14 +176,14 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_failed_requests" {
   alarm_description = "The resolver returned a service failure to a user. The alarm excludes invalid, unknown-name, nonce-exhausted, and intentionally rate-limited requests. Use the resolver outcome dashboard and Lambda logs to identify the dependency or proof failure."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = 15
+  threshold           = var.failed_request_threshold
   evaluation_periods  = 1
   treat_missing_data  = "notBreaching"
 
   metric_query {
     id          = "failures"
     expression  = local.resolver_alarm_mi.failed_resolves
-    period      = 300
+    period      = var.failed_request_window_minutes * 60
     return_data = true
   }
 
@@ -224,12 +224,12 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_stalled" {
 # The bootstrap combines them and suppresses the service-specific alert when the shared collector is also down.
 resource "aws_cloudwatch_metric_alarm" "resolver_watcher_telemetry_missing" {
   alarm_name        = "oxide-resolver-watcher-telemetry-missing-${var.deployment_env_name}"
-  alarm_description = "No resolver watcher age metric has reached CloudWatch for 15 minutes."
+  alarm_description = "No resolver watcher age metric has reached CloudWatch for ${var.watcher_telemetry_missing_minutes} minutes."
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0
-  evaluation_periods  = 15
-  datapoints_to_alarm = 15
+  evaluation_periods  = var.watcher_telemetry_missing_minutes
+  datapoints_to_alarm = var.watcher_telemetry_missing_minutes
   treat_missing_data  = "breaching"
 
   metric_query {
@@ -269,14 +269,14 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_broadcast_failures" {
   alarm_description = "The resolver failed to broadcast a funded SIPA or could not screen it. The deposit stays pending. Read the watcher logs, then check the L2 RPC, screening data, and the resolution-store record."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = 15
+  threshold           = var.watcher_broadcast_failure_threshold
   evaluation_periods  = 1
   treat_missing_data  = "notBreaching"
 
   metric_query {
     id          = "failures"
     expression  = local.resolver_alarm_mi.broadcast_failures
-    period      = 300
+    period      = var.watcher_broadcast_failure_window_minutes * 60
     return_data = true
   }
 

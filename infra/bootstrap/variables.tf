@@ -151,6 +151,44 @@ variable "slack_channel_id" {
   }
 }
 
+variable "alert_thresholds" {
+  description = "Thresholds for operational alarms. Override only the values that must differ for an environment."
+  type = object({
+    public_endpoint_unavailable_minutes       = optional(number, 15)
+    resolver_failure_count                    = optional(number, 15)
+    resolver_failure_window_minutes           = optional(number, 5)
+    resolver_slow_latency_ms                  = optional(number, 25000)
+    resolver_slow_duration_minutes            = optional(number, 15)
+    resolver_slow_window_minutes              = optional(number, 5)
+    resolver_slow_min_requests                = optional(number, 20)
+    watcher_stall_minutes                     = optional(number, 15)
+    watcher_missing_minutes                   = optional(number, 15)
+    watcher_broadcast_failure_count           = optional(number, 15)
+    watcher_broadcast_failure_window_minutes  = optional(number, 5)
+    collector_missing_minutes                 = optional(number, 15)
+    labs_relayer_missing_minutes              = optional(number, 15)
+    tee_unavailable_minutes                   = optional(number, 15)
+    tee_failure_count                         = optional(number, 15)
+    tee_failure_window_minutes                = optional(number, 5)
+    resolver_lambda_error_count               = optional(number, 1)
+    resolver_lambda_throttle_count            = optional(number, 1)
+    resolver_lambda_diagnostic_window_minutes = optional(number, 5)
+  })
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for value in values(var.alert_thresholds) : value > 0 && floor(value) == value
+    ])
+    error_message = "Every alert threshold must be a positive whole number."
+  }
+
+  validation {
+    condition     = var.alert_thresholds.resolver_slow_duration_minutes % var.alert_thresholds.resolver_slow_window_minutes == 0
+    error_message = "resolver_slow_duration_minutes must be a multiple of resolver_slow_window_minutes."
+  }
+}
+
 variable "github_owner" {
   description = "GitHub org owning the oxide repo."
   type        = string

@@ -16,7 +16,7 @@ locals {
         alarm_name_pattern = "oxide-deployment-env-manifest-unavailable-${var.deployment_env_name}"
         title              = "Deployment manifest unavailable"
         impact             = "New app and relayer sessions cannot load the environment configuration."
-        condition          = "The public manifest has failed its external content check for 15 minutes."
+        condition          = "The public manifest has failed its external content check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check the manifest response and its CloudFront distribution."
@@ -25,7 +25,7 @@ locals {
         alarm_name_pattern = "oxide-resolver-gateway-unavailable-${var.deployment_env_name}"
         title              = "Resolver unavailable"
         impact             = "Users cannot resolve names or start the deposit flow."
-        condition          = "The public resolver health path has failed its external check for 15 minutes."
+        condition          = "The public resolver health path has failed its external check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check CloudFront, API Gateway, the resolver Lambda, and its logs."
@@ -34,7 +34,7 @@ locals {
         alarm_name_pattern = "oxide-resolver-gateway-failed-requests-${var.deployment_env_name}"
         title              = "Resolver requests failing"
         impact             = "Several users received a resolver service failure."
-        condition          = "At least 15 resolver requests failed because of a service or dependency fault within five minutes."
+        condition          = "At least ${var.alert_thresholds.resolver_failure_count} resolver requests failed because of a service or dependency fault within ${var.alert_thresholds.resolver_failure_window_minutes} minutes."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check resolver outcomes and logs for the failing dependency."
@@ -43,7 +43,7 @@ locals {
         alarm_name_pattern = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
         title              = "Resolver requests near timeout"
         impact             = "Resolver requests are close to the 30-second API timeout."
-        condition          = "Resolver p95 latency has exceeded 25 seconds for 15 minutes, with at least 20 requests in each five-minute period."
+        condition          = "Resolver p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check proof duration, database latency, and Lambda concurrency."
@@ -52,7 +52,7 @@ locals {
         alarm_name_pattern = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
         title              = "Resolver watcher stopped"
         impact             = "Funded SIPAs are not being broadcast to L2."
-        condition          = "No successful resolver watcher poll has been observed for 15 minutes."
+        condition          = "No successful resolver watcher poll has been observed for ${var.alert_thresholds.watcher_stall_minutes} minutes, or its metric has been missing for ${var.alert_thresholds.watcher_missing_minutes} minutes."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check the collector heartbeat, watcher logs, L1 RPC, and resolver database."
@@ -61,7 +61,7 @@ locals {
         alarm_name_pattern = "oxide-resolver-watcher-broadcast-failures-${var.deployment_env_name}"
         title              = "SIPA broadcasts failing"
         impact             = "Funded deposits remain pending before relayers can discover them."
-        condition          = "At least 15 SIPA broadcast or screening attempts failed within five minutes."
+        condition          = "At least ${var.alert_thresholds.watcher_broadcast_failure_count} SIPA broadcast or screening attempts failed within ${var.alert_thresholds.watcher_broadcast_failure_window_minutes} minutes."
         dashboard_url      = local.resolver_dashboard_url
         dashboard_label    = "resolver dashboard"
         first_step         = "Check watcher logs, the L2 RPC, screening data, and the resolution record."
@@ -70,7 +70,7 @@ locals {
         alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-tee-routable-critical"
         title              = "No routable TEE"
         impact             = "Transfers and withdrawals that need a TEE cannot continue."
-        condition          = "A deployed version has reported no healthy, non-draining TEE for 15 minutes."
+        condition          = "A deployed version has reported no healthy, non-draining TEE for ${var.alert_thresholds.tee_unavailable_minutes} minutes."
         dashboard_url      = local.tee_dashboard_url
         dashboard_label    = "TEE dashboard"
         first_step         = "Check the affected version's router, Auto Scaling group, and collector heartbeat."
@@ -79,7 +79,7 @@ locals {
         alarm_name_pattern = "oxide-tee-${var.deployment_env_name}-*-alb-5xx"
         title              = "TEE requests failing"
         impact             = "Several requests reached the TEE fleet but returned a server error."
-        condition          = "At least 15 TEE target requests returned a 5xx response within five minutes."
+        condition          = "At least ${var.alert_thresholds.tee_failure_count} TEE target requests returned a 5xx response within ${var.alert_thresholds.tee_failure_window_minutes} minutes."
         dashboard_url      = local.tee_dashboard_url
         dashboard_label    = "TEE dashboard"
         first_step         = "Check target response outcomes, router logs, and TEE host health."
@@ -88,7 +88,7 @@ locals {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"
         impact             = "Service dashboards and telemetry-based alerts can no longer be trusted."
-        condition          = "No collector heartbeat has reached CloudWatch for 15 minutes."
+        condition          = "No collector heartbeat has reached CloudWatch for ${var.alert_thresholds.collector_missing_minutes} minutes."
         dashboard_url      = local.tee_dashboard_url
         dashboard_label    = "TEE and telemetry dashboard"
         first_step         = "Check the collector ECS service, logs, and CloudWatch exporter permissions."
@@ -99,7 +99,7 @@ locals {
         alarm_name_pattern = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
         title              = "Labs relayer stopped"
         impact             = "Deposits and withdrawals in this test environment can remain pending."
-        condition          = "No Labs relayer telemetry has been observed for 15 minutes."
+        condition          = "No Labs relayer telemetry has been observed for ${var.alert_thresholds.labs_relayer_missing_minutes} minutes."
         dashboard_url      = local.relayer_dashboard_url
         dashboard_label    = "relayer dashboard"
         first_step         = "Check the collector heartbeat, relayer host, service unit, and logs."
@@ -332,7 +332,7 @@ resource "aws_cloudwatch_event_target" "critical_recovery" {
 # These composite alarms suppress the service-specific message when the collector alarm already explains the loss.
 resource "aws_cloudwatch_composite_alarm" "resolver_watcher_stalled" {
   alarm_name        = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
-  alarm_description = "No successful resolver watcher poll has been observed for 15 minutes while the telemetry collector remains healthy."
+  alarm_description = "No successful resolver watcher poll has been observed for ${var.alert_thresholds.watcher_stall_minutes} minutes while the telemetry collector remains healthy."
   alarm_rule = join(" ", [
     "(",
     "ALARM(\"oxide-resolver-watcher-stalled-${var.deployment_env_name}\")",
@@ -346,7 +346,7 @@ resource "aws_cloudwatch_composite_alarm" "labs_relayer_stopped" {
   count = var.deployment_env_name == "prod" ? 0 : 1
 
   alarm_name        = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
-  alarm_description = "No Labs relayer telemetry has been observed for 15 minutes while the telemetry collector remains healthy."
+  alarm_description = "No Labs relayer telemetry has been observed for ${var.alert_thresholds.labs_relayer_missing_minutes} minutes while the telemetry collector remains healthy."
   alarm_rule = join(" ", [
     "ALARM(\"oxide-relayer-sdn-screener-down-${var.deployment_env_name}\")",
     "AND OK(\"oxide-otel-collector-heartbeat-${var.deployment_env_name}\")",
@@ -391,15 +391,15 @@ resource "aws_route53_health_check" "deployment_env_manifest" {
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_unavailable" {
   alarm_name        = "oxide-resolver-gateway-unavailable-${var.deployment_env_name}"
-  alarm_description = "The public resolver health path has failed its external check for 15 minutes. Users cannot resolve names or start the deposit flow."
+  alarm_description = "The public resolver health path has failed its external check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes. Users cannot resolve names or start the deposit flow."
   namespace         = "AWS/Route53"
   metric_name       = "HealthCheckStatus"
   dimensions        = { HealthCheckId = aws_route53_health_check.resolver_gateway.id }
 
   statistic           = "Minimum"
   period              = 60
-  evaluation_periods  = 15
-  datapoints_to_alarm = 15
+  evaluation_periods  = var.alert_thresholds.public_endpoint_unavailable_minutes
+  datapoints_to_alarm = var.alert_thresholds.public_endpoint_unavailable_minutes
   comparison_operator = "LessThanThreshold"
   threshold           = 1
   treat_missing_data  = "notBreaching"
@@ -409,15 +409,15 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_unavailable" {
 
 resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
   alarm_name        = "oxide-deployment-env-manifest-unavailable-${var.deployment_env_name}"
-  alarm_description = "The public deployment environment manifest has failed its external content check for 15 minutes. New app and relayer sessions cannot load the environment configuration."
+  alarm_description = "The public deployment environment manifest has failed its external content check for ${var.alert_thresholds.public_endpoint_unavailable_minutes} minutes. New app and relayer sessions cannot load the environment configuration."
   namespace         = "AWS/Route53"
   metric_name       = "HealthCheckStatus"
   dimensions        = { HealthCheckId = aws_route53_health_check.deployment_env_manifest.id }
 
   statistic           = "Minimum"
   period              = 60
-  evaluation_periods  = 15
-  datapoints_to_alarm = 15
+  evaluation_periods  = var.alert_thresholds.public_endpoint_unavailable_minutes
+  datapoints_to_alarm = var.alert_thresholds.public_endpoint_unavailable_minutes
   comparison_operator = "LessThanThreshold"
   threshold           = 1
   treat_missing_data  = "notBreaching"
@@ -435,10 +435,10 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
   dimensions        = { FunctionName = module.resolver_gateway.function_name }
 
   statistic           = "Sum"
-  period              = 300
+  period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
   evaluation_periods  = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = 1
+  threshold           = var.alert_thresholds.resolver_lambda_error_count
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.resolver_budget.arn]
   ok_actions          = [aws_sns_topic.resolver_budget.arn]
@@ -452,10 +452,10 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
   dimensions        = { FunctionName = module.resolver_gateway.function_name }
 
   statistic           = "Sum"
-  period              = 300
+  period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
   evaluation_periods  = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = 1
+  threshold           = var.alert_thresholds.resolver_lambda_throttle_count
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.resolver_budget.arn]
   ok_actions          = [aws_sns_topic.resolver_budget.arn]
@@ -463,12 +463,12 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
   alarm_name        = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
-  alarm_description = "Resolver API p95 latency has exceeded 25 seconds for 15 minutes, with at least 20 requests in each five-minute period. The API timeout is 30 seconds."
+  alarm_description = "Resolver API p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period. The API timeout is 30 seconds."
 
   metric_query {
     id          = "slow"
-    expression  = "IF(requests >= 20, latency, 0)"
-    label       = "p95 latency when request count is at least 20"
+    expression  = "IF(requests >= ${var.alert_thresholds.resolver_slow_min_requests}, latency, 0)"
+    label       = "p95 latency when request count is at least ${var.alert_thresholds.resolver_slow_min_requests}"
     return_data = true
   }
 
@@ -483,7 +483,7 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
         ApiId = module.resolver_gateway.api_id
         Stage = "$default"
       }
-      period = 300
+      period = var.alert_thresholds.resolver_slow_window_minutes * 60
       stat   = "p95"
     }
   }
@@ -499,15 +499,15 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
         ApiId = module.resolver_gateway.api_id
         Stage = "$default"
       }
-      period = 300
+      period = var.alert_thresholds.resolver_slow_window_minutes * 60
       stat   = "Sum"
     }
   }
 
-  evaluation_periods  = 3
-  datapoints_to_alarm = 3
+  evaluation_periods  = var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
+  datapoints_to_alarm = var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
   comparison_operator = "GreaterThanThreshold"
-  threshold           = 25000
+  threshold           = var.alert_thresholds.resolver_slow_latency_ms
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.resolver_budget.arn]
   ok_actions          = [aws_sns_topic.resolver_budget.arn]

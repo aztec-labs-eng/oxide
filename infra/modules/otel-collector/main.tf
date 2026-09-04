@@ -293,8 +293,8 @@ resource "aws_cloudwatch_metric_alarm" "heartbeat_missing" {
   dimensions          = { "deployment.environment.name" = var.env_name }
   statistic           = "Maximum"
   period              = 60
-  evaluation_periods  = 15
-  datapoints_to_alarm = 15
+  evaluation_periods  = var.heartbeat_missing_minutes
+  datapoints_to_alarm = var.heartbeat_missing_minutes
   comparison_operator = "LessThanThreshold"
   threshold           = 0
   treat_missing_data  = "breaching"

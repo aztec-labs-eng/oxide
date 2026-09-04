@@ -50,10 +50,35 @@ variable "rate_limiter_alarm_threshold" {
   default     = 5
 }
 
+variable "failed_request_threshold" {
+  description = "Resolver service or dependency failures in one evaluation window that make the alarm active."
+  type        = number
+}
+
+variable "failed_request_window_minutes" {
+  description = "Evaluation window in minutes for resolver service or dependency failures."
+  type        = number
+}
+
 variable "watcher_stall_threshold_seconds" {
   description = "Age of the resolver watcher's last successful poll that indicates the deposit-to-name broadcast path is stalled."
   type        = number
   default     = 900
+}
+
+variable "watcher_telemetry_missing_minutes" {
+  description = "Consecutive one-minute periods without a watcher age metric that make the alarm active."
+  type        = number
+}
+
+variable "watcher_broadcast_failure_threshold" {
+  description = "Watcher broadcast or screening failures in one evaluation window that make the alarm active."
+  type        = number
+}
+
+variable "watcher_broadcast_failure_window_minutes" {
+  description = "Evaluation window in minutes for watcher broadcast or screening failures."
+  type        = number
 }
 
 variable "fee_juice_low_threshold" {
