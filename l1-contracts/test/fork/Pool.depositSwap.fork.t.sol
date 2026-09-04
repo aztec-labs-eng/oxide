@@ -5,6 +5,7 @@ import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {SIPAIntent} from "@periphery/interfaces/ISIPAIntent.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -23,7 +24,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// @dev Quotes nothing so swap tests against a Portal the base subsidy manager is not pinned to stay independent
 ///      of subsidy configuration.
 contract ZeroSubsidyManager is IDepositSubsidyManager {
-  function depositSubsidy(address, IERC20, uint256) external pure returns (uint256) {
+  function depositSubsidy(address, IERC20, uint256, SIPAIntent) external pure returns (uint256) {
     return 0;
   }
 
@@ -114,7 +115,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 0);
     uint256 subsidy = 224_000 * 1e12;
     deal(address(DAI), address(sm), subsidy);
 

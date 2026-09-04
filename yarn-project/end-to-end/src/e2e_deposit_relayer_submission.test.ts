@@ -606,7 +606,8 @@ async function deployDepositL1(
       address: depositSubsidyManager,
       abi: DepositSubsidyManagerAbi,
       functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
+      // No registration row: this suite sweeps deposit intents, which price off CHEAPEST_SIPA_SWEEP_GAS.
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT, 0],
     }),
   );
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));

@@ -8,6 +8,7 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {SIPAIntent} from "./interfaces/ISIPAIntent.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
@@ -149,7 +150,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 amount,
     bytes32 recipientCommitment,
     address subsidyManager,
-    address depositFeeStore
+    address depositFeeStore,
+    SIPAIntent intent
   ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
     // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
     // for more details).
@@ -170,7 +172,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
     }
 
-    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
+    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer, intent);
   }
 
   /**
@@ -236,10 +238,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     IERC20 _sentToken,
     IERC20 _depositToken,
     uint256 _fee,
-    address _relayer
+    address _relayer,
+    SIPAIntent _intent
   ) internal {
     uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
-      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
+      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee, _intent);
     if (_fee > 0) {
       _depositToken.safeTransfer(_relayer, _fee);
     }

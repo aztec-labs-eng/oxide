@@ -5,7 +5,14 @@ import { TimeoutError } from '@aztec/foundation/error';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxidePortalAbi, PoolAbi, TestERC20Abi, decodeIntentPayload, readSipaSwept } from '@oxide/l1-contracts';
+import {
+  OxidePortalAbi,
+  PoolAbi,
+  SIPAIntent,
+  TestERC20Abi,
+  decodeIntentPayload,
+  readSipaSwept,
+} from '@oxide/l1-contracts';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
 import {
@@ -62,6 +69,8 @@ export interface DepositSweepSubmitterDeps {
   portalToken: EthAddress;
   /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
   depositSubsidyManager: EthAddress;
+  /** The registration intent implementation, so a reward quote is priced at the row the Pool will use. */
+  registrationSIPAImplementation: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   chainId: bigint;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
@@ -121,6 +130,16 @@ export class DepositSweepSubmitter {
       retry,
       submit: sender => this.runBatch(sender),
     });
+  }
+
+  /**
+   * What the SIPA declares it does beyond bridging, which is what the subsidy prices it at. Derived from the intent
+   * implementation the clone proxies, the same value the contract's own `_intent()` returns for that implementation.
+   */
+  private intentOf(known: KnownSIPA): SIPAIntent {
+    return known.implementation.equals(this.deps.registrationSIPAImplementation)
+      ? SIPAIntent.Registration
+      : SIPAIntent.Deposit;
   }
 
   private async runBatch(sender: L1SubmissionBatchSender): Promise<SweepRunSummary> {
@@ -306,6 +325,7 @@ export class DepositSweepSubmitter {
           },
           { sentToken: target.token, portalToken: this.deps.portalToken },
           known.depositFeeStore,
+          this.intentOf(known),
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;

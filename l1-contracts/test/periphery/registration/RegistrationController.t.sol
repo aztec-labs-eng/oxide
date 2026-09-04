@@ -9,6 +9,9 @@ import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {SIPAIntent} from "@periphery/interfaces/ISIPAIntent.sol";
+import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
+import {IERC20 as IERC20OZ} from "@oz/token/ERC20/IERC20.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -173,5 +176,28 @@ contract RegistrationControllerTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
+  }
+
+  /// @dev The subsidy prices a sweep by the intent the swept SIPA declares, and a registration is several times a
+  ///      bridge. A registration clone that declared `Deposit` would be quoted the cheapest-sweep row and go
+  ///      unsubsidized, so the declaration is asserted on the call the Pool actually makes.
+  function test_registrationSweepIsQuotedAsARegistration() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+
+    vm.expectCall(
+      address(depositSubsidyManager),
+      abi.encodeCall(
+        IDepositSubsidyManager.depositSubsidy,
+        (address(portal), IERC20OZ(address(underlying)), feeStore.depositFee(underlying), SIPAIntent.Registration)
+      )
+    );
+    _sweepRegistration(
+      sipa,
+      registrationData,
+      _consentSig(bootstrapKey, registrationData),
+      _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
+      _noTerms()
+    );
   }
 }

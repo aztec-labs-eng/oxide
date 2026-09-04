@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {SIPAIntent} from "@periphery/interfaces/ISIPAIntent.sol";
 
 /// @dev Deposit pool stand-in: the Resolver only calls `rollupVersion()`, settable to create a version mismatch.
 contract MockDepositPool is IDepositPool {
@@ -19,7 +20,7 @@ contract MockDepositPool is IDepositPool {
     return version;
   }
 
-  function relayedDeposit(address, address, uint256, bytes32, address, address)
+  function relayedDeposit(address, address, uint256, bytes32, address, address, SIPAIntent)
     external
     pure
     override

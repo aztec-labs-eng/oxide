@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
+import {SIPAIntent} from "@periphery/interfaces/ISIPAIntent.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -118,9 +119,9 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStores() external {
     vm.prank(OWNER);
-    sm.setDepositConfig(FEE, 5e18, FEE);
+    sm.setDepositConfig(FEE, 5e18, FEE, 0);
 
-    (uint128 approximateMinProfit, uint128 max, uint128 minFee) = sm.$depositConfig();
+    (uint128 approximateMinProfit, uint128 max, uint128 minFee,) = sm.$depositConfig();
     assertEq(approximateMinProfit, FEE);
     assertEq(max, 5e18);
     assertEq(minFee, FEE);
@@ -128,7 +129,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenNonOwner_WhenSetDepositConfig_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setDepositConfig(FEE, 5e18, FEE);
+    sm.setDepositConfig(FEE, 5e18, FEE, 0);
   }
 
   // ─── depositSubsidy: computation ───
@@ -192,11 +193,11 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     vm.fee(GAS_LEG_UNIT_FEE);
     sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)));
     vm.prank(OWNER);
-    sm.setDepositConfig(1e5, type(uint128).max, 1e5); // 0.1 of the 6-dec token
+    sm.setDepositConfig(1e5, type(uint128).max, 1e5, 0); // 0.1 of the 6-dec token
     token6.mint(address(sm), SWEEP_GAS + 10e6);
 
     // Same gas leg as the 18-dec case, scaled to the 6-dec token.
-    assertEq(sm.depositSubsidy(address(portal6), IERC20(address(token6)), 1e5), SWEEP_GAS);
+    assertEq(sm.depositSubsidy(address(portal6), IERC20(address(token6)), 1e5, SIPAIntent.Deposit), SWEEP_GAS);
   }
 
   // ─── depositSubsidy: budget rule (capped at balance) ───
@@ -246,7 +247,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     vm.fee(GAS_LEG_UNIT_FEE);
     _newSm(address(feed));
     vm.prank(OWNER);
-    sm.setDepositConfig(FEE, type(uint128).max, 0);
+    sm.setDepositConfig(FEE, type(uint128).max, 0, 0);
     _fund(GAS_LEG + 10e18);
 
     assertEq(_query(0), GAS_LEG + FEE);
@@ -256,7 +257,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenWrongPortal_WhenDepositSubsidyQueried_ThenReverts() external {
     vm.expectRevert(Errors.DepositSubsidyManager__WrongPortal.selector);
-    sm.depositSubsidy(address(0xDEAD), IERC20(address(underlying)), FEE);
+    sm.depositSubsidy(address(0xDEAD), IERC20(address(underlying)), FEE, SIPAIntent.Deposit);
   }
 
   function test_GivenTokenWithoutSweepGas_WhenDepositSubsidyQueried_ThenZero() external {
@@ -266,7 +267,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _fund(GAS_LEG + 10e18);
     TestERC20 other = new TestERC20("Other", "OT", address(this));
 
-    assertEq(sm.depositSubsidy(address(portal), IERC20(address(other)), FEE), 0);
+    assertEq(sm.depositSubsidy(address(portal), IERC20(address(other)), FEE, SIPAIntent.Deposit), 0);
   }
 
   function test_GivenMainnetSwapRouteToken_WhenDepositSubsidyQueried_ThenHardcodedRouteGasPriced() external {
@@ -278,8 +279,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     IERC20 usdcAddr = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
     IERC20 usdtAddr = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
-    assertEq(sm.depositSubsidy(address(portal), usdcAddr, FEE), 224_000 * 1e12);
-    assertEq(sm.depositSubsidy(address(portal), usdtAddr, FEE), 223_000 * 1e12);
+    assertEq(sm.depositSubsidy(address(portal), usdcAddr, FEE, SIPAIntent.Deposit), 224_000 * 1e12);
+    assertEq(sm.depositSubsidy(address(portal), usdtAddr, FEE, SIPAIntent.Deposit), 223_000 * 1e12);
   }
 
   // ─── depositSubsidy: price-feed validation (GK-840) ───
@@ -321,7 +322,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     vm.fee(GAS_LEG_UNIT_FEE); // basefee irrelevant once the price is zero
     _newSm(address(feed));
     vm.prank(OWNER);
-    sm.setDepositConfig(2 * FEE, type(uint128).max, FEE);
+    sm.setDepositConfig(2 * FEE, type(uint128).max, FEE, 0);
     _fund(10e18);
 
     feed.setAnswer(0);
@@ -353,6 +354,57 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     underlying.mint(address(sm), _amount);
   }
 
+  // ─── depositSubsidy: the registration gas row ───
+
+  /// @dev An unset row prices a registration exactly as a deposit, which is what shipped before the row existed.
+  function test_GivenNoRegistrationRow_WhenRegistrationQueried_ThenPricedAsADeposit() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    assertEq(_queryRegistration(FEE), GAS_LEG);
+    assertEq(_queryRegistration(FEE), _query(FEE));
+  }
+
+  /// @dev A registration sweep is several times a bridge, and the row is what lets the subsidy say so.
+  function test_GivenRegistrationRow_WhenRegistrationQueried_ThenPricedAtTheRow() external {
+    uint32 registrationGas = 3 * uint32(SWEEP_GAS);
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _setDepositWithRegistrationRow(FEE, type(uint128).max, registrationGas);
+    _fund(uint256(registrationGas) * 1e12 + 10e18);
+
+    assertEq(_queryRegistration(FEE), uint256(registrationGas) * 1e12);
+  }
+
+  /// @dev The row is registration-only: a plain deposit keeps the cheapest-sweep model whatever the row says.
+  function test_GivenRegistrationRow_WhenDepositQueried_ThenStillPricedAtTheDepositRow() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _setDepositWithRegistrationRow(FEE, type(uint128).max, 3 * uint32(SWEEP_GAS));
+    _fund(GAS_LEG + 10e18);
+
+    assertEq(_query(FEE), GAS_LEG);
+  }
+
+  /// @dev Rule 2 of the farm model is per-quote, not per-row: `approximateMinProfit <= minFee` still bounds a
+  ///      self-sweep's net at or below zero on the registration row, because the fee is a wash for a farmer.
+  function test_GivenRegistrationRow_WhenFeeBelowMinFee_ThenNoSubsidy() external {
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _setDepositWithRegistrationRow(FEE, type(uint128).max, 3 * uint32(SWEEP_GAS));
+    _fund(100e18);
+
+    assertEq(_queryRegistration(FEE - 1), 0);
+  }
+
+  /// @dev A sent token with no gas model draws nothing whatever the intent: the row only prices the underlying.
+  function test_GivenRegistrationRow_WhenUnmodeledToken_ThenNoSubsidy() external {
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    vm.fee(GAS_LEG_UNIT_FEE);
+    _setDepositWithRegistrationRow(FEE, type(uint128).max, 3 * uint32(SWEEP_GAS));
+    _fund(100e18);
+
+    assertEq(sm.depositSubsidy(address(portal), IERC20(address(other)), FEE, SIPAIntent.Registration), 0);
+  }
+
   /// @dev The price feed is an immutable, so varying it takes a fresh manager.
   function _newSm(address _feed) internal {
     sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(_feed));
@@ -361,10 +413,22 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   /// @dev Min fee mirrors the deploy default: the profit target.
   function _setDeposit(uint128 _approximateMinProfit, uint128 _max) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit);
+    sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit, 0);
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {
-    return sm.depositSubsidy(address(portal), IERC20(address(underlying)), _fee);
+    return sm.depositSubsidy(address(portal), IERC20(address(underlying)), _fee, SIPAIntent.Deposit);
+  }
+
+  function _queryRegistration(uint256 _fee) internal view returns (uint256) {
+    return sm.depositSubsidy(address(portal), IERC20(address(underlying)), _fee, SIPAIntent.Registration);
+  }
+
+  /// @dev As `_setDeposit`, plus the registration row.
+  function _setDepositWithRegistrationRow(uint128 _approximateMinProfit, uint128 _max, uint32 _registrationSweepGas)
+    internal
+  {
+    vm.prank(OWNER);
+    sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit, _registrationSweepGas);
   }
 }

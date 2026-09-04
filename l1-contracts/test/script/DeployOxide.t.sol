@@ -49,11 +49,13 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(IFPCFunder(d.fpcFunder).L2_BENEFICIARY(), bytes32(uint256(0xFBC)));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_ASSET()), address(feeAsset));
     assertEq(address(IFPCFunder(d.fpcFunder).FEE_JUICE_PORTAL()), address(0xFEEB));
-    (uint128 approximateMinProfit, uint128 max, uint128 minFee) =
+    (uint128 approximateMinProfit, uint128 max, uint128 minFee, uint32 registrationSweepGas) =
       DepositSubsidyManager(d.depositSubsidyManager).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
     assertEq(max, 0.25e18);
     assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
+      // Unset until it is metered: a registration is priced exactly as a deposit until the row says otherwise.
+    assertEq(registrationSweepGas, 0);
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).POOL()), d.pool);
@@ -76,7 +78,7 @@ contract DeployOxideTest is OxidePortalBase {
 
     DepositSubsidyManager manager = DepositSubsidyManager(moved.depositSubsidyManager);
     assertEq(manager.owner(), postDeployOwner);
-    (uint128 approximateMinProfit,,) = manager.$depositConfig();
+    (uint128 approximateMinProfit,,,) = manager.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18); // configured before the handover
   }
 

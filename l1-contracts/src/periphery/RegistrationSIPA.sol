@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
+import {SIPAIntent} from "./interfaces/ISIPAIntent.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController} from "./interfaces/IRegistrationController.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
@@ -27,5 +28,9 @@ contract RegistrationSIPA is SIPABase {
     address nameRegistry = IPoolRegistry(address(_args().depositPool)).NAME_REGISTRY();
     IRegistrationController controller = IRegistrationController(INameRegistry(nameRegistry).registrationController());
     return controller.register(token, IERC20(token).balanceOf(address(this)), intentData, proofs);
+  }
+
+  function _intent() internal pure override returns (SIPAIntent) {
+    return SIPAIntent.Registration;
   }
 }

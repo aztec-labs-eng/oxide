@@ -6,6 +6,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {SIPAIntent} from "@periphery/interfaces/ISIPAIntent.sol";
 import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
@@ -27,7 +28,7 @@ contract FundedSubsidyManager is IDepositSubsidyManager {
     SUBSIDY = _subsidy;
   }
 
-  function depositSubsidy(address, IERC20, uint256) external view returns (uint256) {
+  function depositSubsidy(address, IERC20, uint256, SIPAIntent) external view returns (uint256) {
     return SUBSIDY;
   }
 
@@ -57,7 +58,9 @@ contract FactoryDeployedNonSIPA {
     address _feeStore
   ) external {
     _token.approve(address(_pool), _amount);
-    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment, _subsidyManager, _feeStore);
+    _pool.relayedDeposit(
+      address(_token), _relayer, _amount, _recipientCommitment, _subsidyManager, _feeStore, SIPAIntent.Deposit
+    );
   }
 }
 
@@ -136,7 +139,7 @@ contract PoolDepositTest is OxidePortalBase {
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 0);
     uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
     underlying.mint(address(sm), subsidy);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -198,7 +201,13 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
     pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+      address(underlying),
+      relayer,
+      DEPOSIT_AMOUNT,
+      RECIPIENT_HASH,
+      address(depositSubsidyManager),
+      address(feeStore),
+      SIPAIntent.Deposit
     );
   }
 
@@ -233,7 +242,13 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
     pool.relayedDeposit(
-      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(depositSubsidyManager), address(feeStore)
+      address(underlying),
+      relayer,
+      DEPOSIT_AMOUNT,
+      RECIPIENT_HASH,
+      address(depositSubsidyManager),
+      address(feeStore),
+      SIPAIntent.Deposit
     );
     vm.stopPrank();
   }

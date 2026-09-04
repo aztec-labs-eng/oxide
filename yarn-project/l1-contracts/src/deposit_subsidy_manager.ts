@@ -5,6 +5,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { IDepositSubsidyManagerAbi } from './artifacts.js';
+import { SIPAIntent } from './sipa_intent.js';
 
 /// TS Wrapper around DepositSubsidyManager.sol
 export class DepositSubsidyManagerContract {
@@ -26,7 +27,8 @@ export class DepositSubsidyManagerContract {
     return this.manager;
   }
 
-  async depositSubsidy(portal: EthAddress, token: EthAddress, fee: bigint): Promise<bigint> {
-    return await this.manager.read.depositSubsidy([portal.toString(), token.toString(), fee]);
+  /** `intent` is what the swept SIPA declares it does beyond bridging; it selects the gas row the quote is priced at. */
+  async depositSubsidy(portal: EthAddress, token: EthAddress, fee: bigint, intent: SIPAIntent): Promise<bigint> {
+    return await this.manager.read.depositSubsidy([portal.toString(), token.toString(), fee, intent]);
   }
 }

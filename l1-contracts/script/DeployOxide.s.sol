@@ -156,7 +156,10 @@ contract DeployOxide is Script {
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.25e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),
+        // Modeled gas of the cheapest achievable registration sweep. Zero prices a registration exactly as a
+        // deposit, which is what shipped before the row existed.
+        uint32(vm.envOr("OXIDE_REGISTRATION_SWEEP_GAS", uint256(0)))
       );
       // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {

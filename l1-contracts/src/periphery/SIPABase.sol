@@ -7,6 +7,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {SIPAIntent} from "./interfaces/ISIPAIntent.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice A SIPA (Segregated Incoming Payment Address) is the counterfactual L1 address a sender pays into; the
@@ -125,7 +126,9 @@ abstract contract SIPABase {
     balance -= routing.fee;
     IERC20(token).forceApprove(address(args.depositPool), balance);
     (, uint256 index, uint256 creditedAmount) = args.depositPool
-      .relayedDeposit(token, relayer, balance, routing.remainderRecipient, subsidyManager, args.depositFeeStore);
+      .relayedDeposit(
+        token, relayer, balance, routing.remainderRecipient, subsidyManager, args.depositFeeStore, _intent()
+      );
 
     emit Sweep(index, creditedAmount);
   }
@@ -136,6 +139,10 @@ abstract contract SIPABase {
     internal
     virtual
     returns (Routing memory);
+
+  /// @notice What this intent does beyond bridging. The deposit subsidy prices a sweep against it, so an
+  ///         implementation whose `_execute` costs more than a plain bridge must declare itself.
+  function _intent() internal pure virtual returns (SIPAIntent);
 
   /// @notice Escape hatch for ERC20 funds that cannot be swept (e.g. deposit pool might not accept that fund type).
   ///

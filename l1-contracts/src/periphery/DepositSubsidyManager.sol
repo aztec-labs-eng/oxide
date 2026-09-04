@@ -8,6 +8,7 @@ import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
+import {SIPAIntent} from "./interfaces/ISIPAIntent.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {USDC, USDT} from "./Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -36,6 +37,16 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 ///      apart), so the shortfall on expensive sweeps is deliberately left to the fee. The fee is sized to cover a
 ///      deploy+sweep at typical basefees; when basefee spikes past what the fee covers, expensive sweeps go
 ///      unprofitable and relayers defer them until fees calm down.
+///
+///      A registration sweep is a different intent, not a dearer regime of the same one: it also claims a name,
+///      writes a metadata record, notifies the name portal and deploys a 4337 account, for several times the gas of
+///      a bridge. The flat deposit fee does not move with it and the registration fee is contractually the
+///      beneficiary's, so without a row of its own a registration sweep never clears a relayer's profit floor.
+///      `registrationSweepGas` is that row, and rule 1 binds it exactly as it binds the deposit row: it must not
+///      exceed what a farmer would genuinely spend to be priced at it. The cheapest registration a farmer can
+///      engineer is one whose owner account is already deployed, so that — not the honest cost — is the figure to
+///      set it to. Rule 2 is untouched: `approximateMinProfit <= minFee` still bounds every self-sweep's net at or
+///      below zero, whichever row priced it. A zero row prices registration exactly as a deposit.
 contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
@@ -47,6 +58,10 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     uint128 max;
     /// @notice Fee floor below which a deposit gets no subsidy.
     uint128 minFee;
+    /// @notice Modeled gas of the cheapest achievable REGISTRATION sweep of the underlying, replacing
+    ///         `CHEAPEST_SIPA_SWEEP_GAS` when the swept SIPA declares that intent. Zero prices registration as a
+    ///         plain deposit. Packs into `minFee`'s slot, so the quote still reads two words.
+    uint32 registrationSweepGas;
   }
 
   // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
@@ -81,15 +96,28 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     PRICE_FEED = _priceFeed;
   }
 
-  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
-    $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
+  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee, uint32 _registrationSweepGas)
+    external
+    onlyOwner
+  {
+    $depositConfig = Config({
+      approximateMinProfit: _approximateMinProfit,
+      max: _max,
+      minFee: _minFee,
+      registrationSweepGas: _registrationSweepGas
+    });
   }
 
   /// @inheritdoc IDepositSubsidyManager
-  function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view override returns (uint256) {
+  function depositSubsidy(address _portal, IERC20 _token, uint256 _fee, SIPAIntent _intent)
+    external
+    view
+    override
+    returns (uint256)
+  {
     require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
     Config memory cfg = $depositConfig;
-    uint256 sweepGas = _sweepGasFor(_token);
+    uint256 sweepGas = _sweepGasFor(_token, _intent, cfg.registrationSweepGas);
 
     // A sent token without a gas model draws no subsidy rather than blocking the deposit. The fee floor avoids
     // farming; farm-safe while minFee >= _approximateMinProfit.
@@ -118,10 +146,18 @@ contract DepositSubsidyManager is IDepositSubsidyManager, Ownable {
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
 
-  /// @dev Modeled gas of the cheapest sweep per sent token; zero means the token draws no subsidy. The USDC/USDT
-  ///      addresses are from mainnet so on non-prod environments we simply get zero subsidy here.
-  function _sweepGasFor(IERC20 _token) internal view returns (uint256) {
+  /// @dev Modeled gas of the cheapest sweep of `_token` under `_intent`; zero means the sweep draws no subsidy. The
+  ///      USDC/USDT addresses are from mainnet so on non-prod environments we simply get zero subsidy here, and only
+  ///      the underlying carries a registration row: a registration is bought in the fee token by construction.
+  function _sweepGasFor(IERC20 _token, SIPAIntent _intent, uint32 _registrationSweepGas)
+    internal
+    view
+    returns (uint256)
+  {
     if (address(_token) == address(TOKEN)) {
+      if (_intent == SIPAIntent.Registration && _registrationSweepGas != 0) {
+        return _registrationSweepGas;
+      }
       return OxideConstants.CHEAPEST_SIPA_SWEEP_GAS;
     }
     if (address(_token) == address(USDC)) {

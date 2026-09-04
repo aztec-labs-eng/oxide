@@ -119,12 +119,13 @@ export class DepositRelayer {
 
     // The factory's intent implementations are deployment constants, so one read at startup pins the blessed set.
     const factory = config.sipaFactory.toString();
-    const blessedSIPAImplementations = (
+    const [depositSIPAImplementation, registrationSIPAImplementation] = (
       await Promise.all([
         readDepositSIPAImplementation(config.publicClient, factory),
         readRegistrationSIPAImplementation(config.publicClient, factory),
       ])
     ).map(EthAddress.fromString);
+    const blessedSIPAImplementations = [depositSIPAImplementation, registrationSIPAImplementation];
 
     const sipaSyncer = new SIPASyncer({
       node: config.node,
@@ -170,6 +171,7 @@ export class DepositRelayer {
         portal: config.portal,
         portalToken,
         depositSubsidyManager,
+        registrationSIPAImplementation,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,

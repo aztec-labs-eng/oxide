@@ -30,6 +30,7 @@ const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
+const REGISTRATION_SIPA_IMPL = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
@@ -269,6 +270,7 @@ function makeSubmitter(
     portal: PORTAL,
     portalToken: TOKEN,
     depositSubsidyManager: SUBSIDY_MANAGER,
+    registrationSIPAImplementation: REGISTRATION_SIPA_IMPL,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
     allowUnprofitable: opts.allowUnprofitable ?? true,

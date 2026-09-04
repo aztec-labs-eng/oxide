@@ -1,5 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { SIPAIntent } from '@oxide/l1-contracts';
+
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit } from './profitability.js';
@@ -44,6 +46,7 @@ describe('estimateDepositReward', () => {
       { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
       TOKENS,
       FEE_STORE,
+      SIPAIntent.Deposit,
     );
     expect(reward).toBe(500_000n);
   });
@@ -56,10 +59,16 @@ describe('estimateDepositReward', () => {
       { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
       TOKENS,
       FEE_STORE,
+      SIPAIntent.Deposit,
     );
 
     expect(callArgs(client, 'depositFee')).toEqual([PORTAL_TOKEN.toString()]);
-    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), 100_000n]);
+    expect(callArgs(client, 'depositSubsidy')).toEqual([
+      PORTAL.toString(),
+      SENT_TOKEN.toString(),
+      100_000n,
+      SIPAIntent.Deposit,
+    ]);
   });
 });
 
@@ -126,5 +135,24 @@ describe('computeProfitAwareMaxFeePerGas', () => {
   it('falls back to the network estimate when the native unit price is unknown (zero)', () => {
     const result = computeProfitAwareMaxFeePerGas({ ...base, rewardValue: 2_000_000n, usdPerWei: 0n });
     expect(result).toBe(10n);
+  });
+
+  // The subsidy prices a registration sweep at its own gas row, so a quote that named the deposit intent would
+  // under-reward every registration and defer it as unprofitable.
+  it('quotes a registration sweep at the registration intent', async () => {
+    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+    await estimateDepositReward(
+      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
+      TOKENS,
+      FEE_STORE,
+      SIPAIntent.Registration,
+    );
+
+    expect(callArgs(client, 'depositSubsidy')).toEqual([
+      PORTAL.toString(),
+      SENT_TOKEN.toString(),
+      100_000n,
+      SIPAIntent.Registration,
+    ]);
   });
 });

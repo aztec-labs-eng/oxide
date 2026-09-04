@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
+import {SIPAIntent} from "./interfaces/ISIPAIntent.sol";
 
 /// @notice The deposit intent: forward a stealth deposit to its L2 recipient with no fee and no side effect.
 ///         `intentData` is the abi-encoded recipient commitment; the sweep bridges the whole balance to it, so this is
@@ -16,5 +17,9 @@ contract DepositSIPA is SIPABase {
   {
     bytes32 recipientCommitment = abi.decode(intentData, (bytes32));
     return Routing({feeRecipient: address(0), fee: 0, remainderRecipient: recipientCommitment});
+  }
+
+  function _intent() internal pure override returns (SIPAIntent) {
+    return SIPAIntent.Deposit;
   }
 }

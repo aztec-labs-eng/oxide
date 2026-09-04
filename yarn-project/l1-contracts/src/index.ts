@@ -229,3 +229,4 @@ export {
   MAINNET_USDT,
   depositTokensFor,
 } from './deposit_tokens.js';
+export * from './sipa_intent.js';

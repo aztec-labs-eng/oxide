@@ -10,6 +10,7 @@ import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {SIPAIntent} from "@periphery/interfaces/ISIPAIntent.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -56,6 +57,7 @@ contract MockDepositPool is IDepositPool {
   address public lastSubsidyManager;
   address public lastFeeStore;
   address public lastToken;
+  SIPAIntent public lastIntent;
 
   constructor(IOxidePortalDeposit _portal, uint256 _version) {
     PORTAL = _portal;
@@ -72,12 +74,14 @@ contract MockDepositPool is IDepositPool {
     uint256 amount,
     bytes32 recipientCommitment,
     address subsidyManager,
-    address feeStore
+    address feeStore,
+    SIPAIntent intent
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
     lastRelayer = relayer;
     lastSubsidyManager = subsidyManager;
     lastFeeStore = feeStore;
     lastToken = token;
+    lastIntent = intent;
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
     (key, index, forwardedAmount) = PORTAL.deposit(recipientCommitment, amount);
@@ -162,6 +166,8 @@ contract DepositSIPATest is Test {
     assertEq(pool.lastSubsidyManager(), subsidyManager);
     assertEq(pool.lastFeeStore(), feeStore);
     assertEq(pool.lastToken(), address(token));
+    // A deposit declares the cheapest intent, so the subsidy prices it as a plain bridge.
+    assertEq(uint8(pool.lastIntent()), uint8(SIPAIntent.Deposit));
     // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
     assertEq(token.balanceOf(address(deposit)), 0);
     assertEq(token.balanceOf(address(pool)), 0);

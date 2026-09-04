@@ -87,7 +87,7 @@ contract DepositSubsidyManagerSweepGasForkTest is MainnetForkFixture {
 
     sm = new DepositSubsidyManager(OWNER, address(daiPortal), ETH_USD_FEED);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee);
+    sm.setDepositConfig(fee, type(uint128).max, fee, 0);
     deal(address(DAI), address(sm), 10_000e18);
 
     // High basefee so every quote clears the fee and the subsidy `release` leg is part of each measured sweep.

@@ -3,7 +3,7 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi, DepositSubsidyManagerContract } from '@oxide/l1-contracts';
+import { DepositFeeStoreAbi, DepositSubsidyManagerContract, SIPAIntent } from '@oxide/l1-contracts';
 
 import type { PendingSIPASweepReason } from '../state/types.js';
 
@@ -23,12 +23,13 @@ export interface DepositRewardTokens {
 /**
  * Reward a sweep would pay the relayer, denominated in the Portal underlying. The fee comes from the SIPA's own store
  * — third-party stores can serve a different value than the canonical constant — and the subsidy from the configured
- * manager.
+ * manager, quoted at the intent the SIPA declares so the quote matches what the Pool will pay.
  */
 export async function estimateDepositReward(
   deps: DepositRewardDeps,
   tokens: DepositRewardTokens,
   depositFeeStore: EthAddress,
+  intent: SIPAIntent,
 ): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
     address: depositFeeStore.toString(),
@@ -38,7 +39,7 @@ export async function estimateDepositReward(
   });
 
   const manager = new DepositSubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
-  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee);
+  const subsidy = await manager.depositSubsidy(deps.portal, tokens.sentToken, fee, intent);
 
   return fee + subsidy;
 }
