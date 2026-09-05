@@ -13,7 +13,7 @@ import type { Chain, FallbackTransport, HDAccount, HttpTransport, LocalAccount, 
 import { createWalletClient, publicActions } from 'viem';
 
 import { PUBLIC_MEMPOOL_TIMEOUTS, resolveProtectSubmission } from './l1_submission_rpc.js';
-import { RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
+import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI, RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 
 /** Protect only accepts submissions: `eth_sendRawTransaction`. */
 const SUBMISSION_METHODS = new Set(['eth_sendRawTransaction']);
@@ -58,6 +58,7 @@ export interface RelayerSubmissionOptions {
   flashbotsBlockRange: number;
   /** The read RPC (`--read-l1-rpc`), which also carries submissions on a chain with no Protect endpoint. */
   readL1RpcUrl: string;
+  l1MinPriorityFeeGwei?: number;
   account: HDAccount | PrivateKeyAccount | LocalAccount;
   chain: Chain;
 }
@@ -83,7 +84,12 @@ export function createRelayerSubmission(opts: RelayerSubmissionOptions): Relayer
   const { txTimeoutMs, stallTimeMs } = protect ?? PUBLIC_MEMPOOL_TIMEOUTS;
   return {
     client: createRelayerL1Client(opts.readL1RpcUrl, protect?.submissionL1RpcUrl, opts.account, opts.chain),
-    txUtilsConfig: { ...RELAYER_V1_L1_TX_UTILS_CONFIG, txTimeoutMs, stallTimeMs },
+    txUtilsConfig: {
+      ...RELAYER_V1_L1_TX_UTILS_CONFIG,
+      txTimeoutMs,
+      stallTimeMs,
+      minimumPriorityFeePerGas: opts.l1MinPriorityFeeGwei ?? DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
+    },
     submissionHost: protect && new URL(protect.submissionL1RpcUrl).hostname,
     protectTxStatusUrl: protect?.protectTxStatusUrl,
   };

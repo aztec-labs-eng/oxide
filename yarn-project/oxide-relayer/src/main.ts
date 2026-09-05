@@ -83,6 +83,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
     const submission = createRelayerSubmission({
       chainId,
       flashbotsBlockRange: config.flashbotsBlockRange,
+      l1MinPriorityFeeGwei: config.l1MinPriorityFeeGwei,
       readL1RpcUrl: config.readL1RpcUrl,
       account: signer.account,
       chain: publicClient.chain,

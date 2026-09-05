@@ -67,6 +67,7 @@ export interface RunConfig {
   readL1RpcUrl: string;
   /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
   flashbotsBlockRange: number;
+  l1MinPriorityFeeGwei?: number;
   aztecNodeUrl: string;
   aztecNodeApiKey?: string;
   proverNodeUrl?: string;
@@ -135,6 +136,7 @@ export interface CommanderRunOptions {
   version?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
+  l1MinPriorityFeeGwei?: number;
   aztecNode?: string;
   proverNodeUrl?: string;
   earlyProofMinProfit?: string;
