@@ -20,7 +20,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
   /// @dev Re-measure and update when the deposit path legitimately changes; the band absorbs solc churn. The generic
   ///      intent dispatch (Pool asks the registry's default resolution module `isSIPA`, which re-derives over its
   ///      blessed impls) sits in this figure.
-  uint256 internal constant STEADY_SWEEP_GAS = 122_818;
+  uint256 internal constant STEADY_SWEEP_GAS = 122_449;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositSIPA internal sipa;
@@ -37,7 +37,7 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
 
     sipa = DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(), keccak256(_depositIntent()), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_depositIntent()), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
     // Funded here, in a separate tx, so the SIPA's balance slot is already non-zero when a measured sweep starts —

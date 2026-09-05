@@ -23,27 +23,31 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   });
 }
 
-/** The deposit-intent SIPA implementation the SIPAFactory deployed. Deployment-constant. */
+/** The deposit-intent implementation a resolution of `rollupVersion` derives against. */
 export async function readDepositSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
+  rollupVersion: bigint,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
-    functionName: 'depositSIPAImplementation',
+    functionName: 'depositImplementationFor',
+    args: [rollupVersion],
   } as any)) as Address;
 }
 
-/** The registration-intent SIPA implementation the SIPAFactory deployed. Deployment-constant. */
+/** The registration-intent implementation serving `rollupVersion`. */
 export async function readRegistrationSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
+  rollupVersion: bigint,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
-    functionName: 'registrationSIPAImplementation',
+    functionName: 'registrationImplementationFor',
+    args: [rollupVersion],
   } as any)) as Address;
 }
 

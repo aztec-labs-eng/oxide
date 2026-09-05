@@ -207,11 +207,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
     return SIPABase(
       sipaFactory.deploySIPA(
-        sipaFactory.registrationSIPAImplementation(),
-        keccak256(registrationData),
-        makeAddr("recovery"),
-        ROLLUP_VERSION,
-        true
+        address(registrationSIPAImplementation), keccak256(registrationData), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }

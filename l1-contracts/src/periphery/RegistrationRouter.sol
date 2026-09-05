@@ -51,14 +51,12 @@ contract RegistrationRouter {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
-    sipa = SIPAFactory(controller.SIPA_FACTORY())
-      .deploySIPA(
-        controller.REGISTRATION_SIPA_IMPLEMENTATION(),
-        keccak256(p.registrationData),
-        p.recoveryAddress,
-        p.rollupVersion,
-        p.resweepable
-      );
+    SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
+    address implementation = factory.registrationImplementationFor(p.rollupVersion);
+    require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForRollupVersion(p.rollupVersion));
+    sipa = factory.deploySIPA(
+      implementation, keccak256(p.registrationData), p.recoveryAddress, p.rollupVersion, p.resweepable
+    );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
     SIPABase(sipa).sweep(p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));

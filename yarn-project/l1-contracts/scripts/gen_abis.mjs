@@ -84,6 +84,10 @@ const TARGETS = {
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
+  // The two intent implementations, deployed per rollup version against that version's Pool and the deployment's
+  // fee store, then blessed on the permanent factory.
+  DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
+  RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

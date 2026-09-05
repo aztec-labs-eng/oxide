@@ -54,16 +54,23 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
-  depositSIPAImplementation?: Address;
+  /** The deposit SIPA implementation per rollup version. Version-constant; read once each and memoized here. */
+  depositSIPAImplementation?: Map<bigint, Address>;
 };
 
-/** Reads and memoizes the deployment-constant deposit SIPA implementation the resolution SIPA commits to. */
-async function depositImplementation(deps: GatewayDeps): Promise<Address> {
-  return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
-    deps.publicClient,
-    deps.config.sipaFactoryAddress.toString(),
-  ));
+/** Reads and memoizes the deposit SIPA implementation a resolution of `rollupVersion` derives against. */
+async function depositImplementation(deps: GatewayDeps, rollupVersion: bigint): Promise<Address> {
+  const cache = (deps.depositSIPAImplementation ??= new Map());
+  let implementation = cache.get(rollupVersion);
+  if (implementation === undefined) {
+    implementation = await readDepositSIPAImplementation(
+      deps.publicClient,
+      deps.config.sipaFactoryAddress.toString(),
+      rollupVersion,
+    );
+    cache.set(rollupVersion, implementation);
+  }
+  return implementation;
 }
 
 export class GatewayError extends Error {
@@ -193,7 +200,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps).then(implementation =>
+    depositImplementation(deps, user.rollupVersion).then(implementation =>
       predictSIPA(
         publicClient,
         config.sipaFactoryAddress.toString(),

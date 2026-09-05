@@ -5,6 +5,10 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
@@ -75,7 +79,7 @@ contract ResolutionTest is RegistriesTestBase {
 
   function _sipaWith(uint256 rollupVersion) internal view returns (address) {
     return sipaFactory.predictSIPA(
-      sipaFactory.depositSIPAImplementation(),
+      address(depositSIPAImplementation),
       keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
       FIXTURE_RECOVERY_ADDRESS,
       rollupVersion,
@@ -181,7 +185,7 @@ contract ResolutionTest is RegistriesTestBase {
 
     assertEq(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
+        address(depositSIPAImplementation),
         keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
         FIXTURE_RECOVERY_ADDRESS,
         ROLLUP_VERSION,
@@ -311,7 +315,7 @@ contract ResolutionTest is RegistriesTestBase {
 
     address twoG = 0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF;
     address expected = sipaFactory.predictSIPA(
-      sipaFactory.depositSIPAImplementation(),
+      address(depositSIPAImplementation),
       keccak256(abi.encode(resolution.recipientCommitment)),
       twoG,
       ROLLUP_VERSION,
@@ -347,15 +351,59 @@ contract ResolutionTest is RegistriesTestBase {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
 
-    // Coordinated migration: pool and user move together, so only the expected-SIPA check catches the drift.
+    // Coordinated migration: pool, user and implementations move together, so only the expected-SIPA check catches
+    // the drift. The new version brings its own implementations, blessed beside the old ones rather than replacing
+    // them, which is what keeps a SIPA funded against the old pair sweepable.
     depositPool.setRollupVersion(ROLLUP_VERSION + 1);
+    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(depositPool)), address(depositFeeStore));
+    RegistrationSIPA nextRegistration =
+      new RegistrationSIPA(IDepositPool(address(depositPool)), address(depositFeeStore));
+    vm.startPrank(registryOwner);
+    sipaFactory.bless(address(nextDeposit));
+    sipaFactory.bless(address(nextRegistration));
+    vm.stopPrank();
     vm.prank(userAddr);
     metadataRegistry.updateL2Address(userAddr, USER_L2_ADDRESS, ROLLUP_VERSION + 1);
 
     address predicted = _sipaWith(ROLLUP_VERSION);
-    address live = _sipaWith(ROLLUP_VERSION + 1);
+    address live = SIPAFactory(sipaFactory)
+      .predictSIPA(
+        address(nextDeposit),
+        keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+        FIXTURE_RECOVERY_ADDRESS,
+        ROLLUP_VERSION + 1,
+        true
+      );
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+
+    // And the retired pair is still blessed: an in-flight SIPA of the old implementation still authenticates.
+    assertTrue(sipaFactory.isBlessed(_sipaDeployed(ROLLUP_VERSION)), "an older implementation must stay blessed");
+  }
+
+  /// @dev A rollup version nobody has blessed implementations for has nothing to resolve against.
+  function test_resolveWithProof_revertsWhenNoImplementationServesTheVersion() public {
+    Resolver.ResolutionPublicInputs memory resolution = _validResolution();
+    bytes memory response = _response(resolution);
+
+    depositPool.setRollupVersion(ROLLUP_VERSION + 9);
+    vm.prank(userAddr);
+    metadataRegistry.updateL2Address(userAddr, USER_L2_ADDRESS, ROLLUP_VERSION + 9);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.Resolver__NoImplementationForRollupVersion.selector, ROLLUP_VERSION + 9)
+    );
+    resolver.resolveWithProof(response, abi.encode(NAME_HASH));
+  }
+
+  function _sipaDeployed(uint256 rollupVersion) internal returns (address) {
+    return sipaFactory.deploySIPA(
+      address(depositSIPAImplementation),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+      FIXTURE_RECOVERY_ADDRESS,
+      rollupVersion,
+      true
+    );
   }
 
   // A tampered expected SIPA can only force a revert, never redirect the returned address.

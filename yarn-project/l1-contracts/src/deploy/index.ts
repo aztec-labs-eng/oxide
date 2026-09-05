@@ -21,6 +21,8 @@ export { deployRegistrationController } from './deploy_registration_controller.j
 export { deployNamePortal } from './deploy_name_portal.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
+export { deploySIPAImplementations } from './deploy_sipa_implementations.js';
+export type { SIPAImplementations } from './deploy_sipa_implementations.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';

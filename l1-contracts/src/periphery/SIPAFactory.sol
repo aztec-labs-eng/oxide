@@ -2,17 +2,27 @@
 pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
-import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {DepositSIPA} from "./DepositSIPA.sol";
-import {RegistrationSIPA} from "./RegistrationSIPA.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Permanent, permissionless CREATE2 deployer of SIPA contracts. Every SIPA address commits to this contract
-/// as its deployer and to the intent `implementation` it clones, so funds sent to a resolved-but-not-yet-deployed
-/// SIPA are only reachable through this exact contract. Deployed once per environment, never again — a new intent is
-/// a new implementation cloned through this same factory, never a factory migration. Deployment is ungated: the
-/// address commits to the implementation, so a clone of a non-blessed implementation simply never passes the
-/// resolution module's `isSIPA` gate.
+/// @notice Permanent, permissionless CREATE2 deployer of SIPA contracts, and the register of which intent
+/// implementations are blessed. Every SIPA address commits to this contract as its deployer and to the intent
+/// `implementation` it clones, so funds sent to a resolved-but-not-yet-deployed SIPA are only reachable through this
+/// exact contract. Deployed once per environment, never again — a new intent, or a new rollup version, is a new
+/// implementation cloned through this same factory, never a factory migration.
+///
+/// Deployment stays ungated: the address commits to the implementation, so a clone of an unblessed implementation
+/// simply never passes `isSIPA`.
+///
+/// This contract is also the admission gate. The Pool, the deposit subsidy manager and the registration controller
+/// ask it directly rather than through the swappable resolution module. Admission and resolution are different jobs
+/// — one decides what may move funds, the other answers a name — and routing admission through a pointer the
+/// registry owner can re-aim made the resolver an authority over every sweep in the system. It no longer is, so a
+/// resolver update cannot strand a funded SIPA, and adding an intent is still a registration here with no Pool
+/// change.
+///
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
 /// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy. The
@@ -22,19 +32,109 @@ import {SIPABase} from "./SIPABase.sol";
 /// The immutable-args blob is `abi.encode(SIPABase.Args)` — four 32-byte words in this order:
 /// `intentHash, recoveryAddress, rollupVersion, resweepable`. A client mirrors the address as
 /// `predictDeterministicAddressWithImmutableArgs(implementation, blob, bytes32(0), sipaFactory)`. The deposit pool
-/// and the fee store are not among them: both are deployment constants the implementations read from the name
-/// registry, so no SIPA address carries either and no caller chooses either.
-contract SIPAFactory {
-  /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
-  address public immutable depositSIPAImplementation;
-  /// @notice The registration-intent logic contract; a registration SIPA clones this and settles against
-  ///         `RegistrationController`, which re-derives the clone address against this implementation to
-  ///         authenticate it.
-  address public immutable registrationSIPAImplementation;
+/// and the fee store are not among them and never were a caller's to choose: they are immutables of the
+/// implementation, so they follow from the implementation the address already commits to.
+contract SIPAFactory is Ownable {
+  /// @dev Byte offset of the implementation inside an ERC-1167-with-immutable-args clone's runtime code, and the
+  ///      length of the proxy that precedes the args. Both are OpenZeppelin 5.6.1 `Clones` layout constants.
+  uint256 private constant CLONE_IMPLEMENTATION_OFFSET = 10;
+  uint256 private constant CLONE_RUNTIME_PREFIX = 45;
 
-  constructor(INameRegistry nameRegistry) {
-    depositSIPAImplementation = address(new DepositSIPA(nameRegistry));
-    registrationSIPAImplementation = address(new RegistrationSIPA(nameRegistry));
+  /// @notice The blessed set. **Add-only**: an implementation is never unblessed, which is what keeps a SIPA funded
+  ///         before a rollup version rolls sweepable after it. One mapping rather than one per family because this is
+  ///         read inside the subsidy's measurement window, through `Pool._requireSIPACaller`, so it costs a single
+  ///         cold slot per sweep however many implementations the set holds.
+  mapping(address implementation => SIPABase.Intent intent) public intentOf;
+
+  /// @notice The implementations a new resolution predicts against, per rollup version. Unlike the blessed set this
+  ///         one moves — a fee change is a new implementation over the same pool — but it is forward-looking only:
+  /// a
+  ///         funded SIPA's address already commits to the implementation it was resolved against, so re-pointing
+  ///         this cannot reach it. The two powers are deliberately separate. Blessing decides what may still settle
+  ///         and only ever grows; pointing decides where the next payer is sent.
+  mapping(uint256 rollupVersion => address implementation) public depositImplementationFor;
+  mapping(uint256 rollupVersion => address implementation) public registrationImplementationFor;
+
+  event ImplementationBlessed(uint256 indexed rollupVersion, address indexed implementation, SIPABase.Intent intent);
+
+  constructor(address owner) Ownable(owner) {}
+
+  /// @notice Bless `implementation`, and point new resolutions of its rollup version at it.
+  ///
+  /// @dev    **Add-only**: this records a blessing and never removes one, so a SIPA funded against an earlier
+  ///         version's implementation stays admissible after a roll. Nothing here can take a funded SIPA's ability
+  ///         to settle away, which is the property that makes the gate safe to consult on every sweep.
+  ///
+  ///         Owner-gated. The owner is the deploy key that already controls `NameRegistry`'s pointers, so this is
+  ///         a relocation of an authority it held rather than a new one — and a narrower one, because it only adds.
+  ///
+  ///         The implementation is asked which family, pool and fee store it carries. That is self-description, but
+  ///         it is validation of an address the owner has already chosen rather than a trust decision: a caller
+  ///         cannot reach this function at all.
+  function bless(address implementation) external onlyOwner {
+    require(implementation != address(0), Errors.SIPAFactory__ZeroImplementation());
+
+    SIPABase.Intent intent = SIPABase(implementation).INTENT();
+    require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
+    require(
+      SIPABase(implementation).DEPOSIT_FEE_STORE() != address(0), Errors.SIPAFactory__ImplementationPlumbingMismatch()
+    );
+
+    uint256 rollupVersion = SIPABase(implementation).DEPOSIT_POOL().rollupVersion();
+    intentOf[implementation] = intent;
+    if (intent == SIPABase.Intent.Deposit) {
+      depositImplementationFor[rollupVersion] = implementation;
+    } else {
+      registrationImplementationFor[rollupVersion] = implementation;
+    }
+    emit ImplementationBlessed(rollupVersion, implementation, intent);
+  }
+
+  /// @notice Whether `caller` is a clone this factory deployed of a blessed implementation, and of which intent
+  ///         family. `Intent.None` for anything else.
+  ///
+  /// @dev    Two steps, and neither trusts the caller alone. The implementation is read out of the caller's own
+  ///         runtime code, which is the caller's claim about itself; re-deriving the caller's address against that
+  ///         implementation is what makes the claim worth something, because a clone naming an implementation it was
+  ///         not cloned from — or one a different deployer created — lands at a different address.
+  ///
+  ///         Reading the claim first is what makes this O(1): one lookup and one derivation however many versions
+  ///         have shipped. It runs inside the deposit subsidy's measurement window, through
+  ///         `Pool._requireSIPACaller`, so a scan over the blessed set would put a growing cost there.
+  function sipaIntentOf(address caller) public view returns (SIPABase.Intent) {
+    uint256 codeLength = caller.code.length;
+    if (codeLength < CLONE_RUNTIME_PREFIX || codeLength > 24_576) return SIPABase.Intent.None;
+
+    address implementation = cloneImplementation(caller);
+    SIPABase.Intent intent = intentOf[implementation];
+    if (intent == SIPABase.Intent.None) return SIPABase.Intent.None;
+
+    bool derives =
+      caller
+      == Clones.predictDeterministicAddressWithImmutableArgs(
+        implementation, Clones.fetchCloneArgs(caller), bytes32(0), address(this)
+      );
+    return derives ? intent : SIPABase.Intent.None;
+  }
+
+  /// @notice Whether `caller` is a blessed SIPA of either intent family. The Pool's admission gate.
+  function isBlessed(address caller) external view returns (bool) {
+    return sipaIntentOf(caller) != SIPABase.Intent.None;
+  }
+
+  /// @notice The implementation an ERC-1167 clone runs, read out of the clone's own runtime code. Only meaningful
+  ///         alongside the re-derivation `sipaIntentOf` does against it.
+  ///
+  /// @dev    OpenZeppelin 5.6.1 `Clones._cloneCodeWithImmutableArgs` lays the runtime out as
+  ///         `363d3d373d3d3d363d73` (10 bytes) ++ implementation (20) ++ `5af43d82803e903d91602b57fd5bf3` (15) ++
+  ///         args — the 45 bytes `fetchCloneArgs` skips. A layout change would silently return the wrong address
+  ///         rather than revert, so `SIPAFactory.t.sol` pins the offset against a clone this factory deployed.
+  function cloneImplementation(address clone) public view returns (address implementation) {
+    bytes memory word = new bytes(20);
+    assembly ("memory-safe") {
+      extcodecopy(clone, add(word, 0x20), CLONE_IMPLEMENTATION_OFFSET, 20)
+    }
+    return address(bytes20(word));
   }
 
   function predictSIPA(

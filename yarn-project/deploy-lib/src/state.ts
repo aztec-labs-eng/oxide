@@ -431,6 +431,10 @@ export class VersionState {
   nameRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('name-registry'));
   }
+  /** The deployment-env-level DepositFeeStore every SIPA implementation is built against. */
+  depositFeeStore(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deposit-fee-store'));
+  }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
   }

@@ -32,8 +32,8 @@ export class SipaBroadcaster {
 
   constructor(
     private readonly config: SipaBroadcasterConfig,
-    /** The deposit SIPA implementation every CCIP-resolution intent clones. */
-    private readonly depositSIPAImplementation: EthAddress,
+    /** The deposit SIPA implementation serving a rollup version. One per version, so it is looked up per record. */
+    private readonly depositSIPAImplementation: (rollupVersion: bigint) => Promise<EthAddress>,
   ) {}
 
   private async init(): Promise<void> {
@@ -96,7 +96,7 @@ export class SipaBroadcaster {
       Fr.fromString(record.sharedSecretSalt),
       intentHash >> 128n,
       intentHash & ((1n << 128n) - 1n),
-      this.depositSIPAImplementation,
+      await this.depositSIPAImplementation(record.rollupVersion),
       record.recoveryAddress,
       record.depositPool,
       record.depositFeeStore,

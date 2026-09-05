@@ -31,6 +31,7 @@ library Errors {
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__CallerNotSIPA(address caller);
   error Pool__MissingNameRegistry();
+  error Pool__MissingSIPAFactory();
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
@@ -57,9 +58,15 @@ library Errors {
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
   error RegistrationRouter__ZeroNameRegistry();
+  error RegistrationRouter__NoImplementationForRollupVersion(uint256 rollupVersion);
+
+  // ── SIPAFactory ──
+  error SIPAFactory__ZeroImplementation();
+  error SIPAFactory__ImplementationPlumbingMismatch();
 
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
+  error Resolver__NoImplementationForRollupVersion(uint256 rollupVersion);
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
@@ -81,9 +88,6 @@ library Errors {
   error NameRegistry__CallerNotRegistrationController(address caller);
   error NameRegistry__ZeroRegistrationController();
   error NameRegistry__ZeroResolver();
-  error NameRegistry__ZeroDepositFeeStore();
-  error NameRegistry__ZeroDepositPool();
-  error NameRegistry__DepositPoolVersionMismatch(uint256 poolVersion, uint256 requestedVersion);
   error NameRegistry__ZeroAccountMetadataRegistry();
 
   // ── AccountMetadataRegistry ──
@@ -123,8 +127,9 @@ library Errors {
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
-  error SIPA__ZeroNameRegistry();
-  error SIPA__NoPoolForRollupVersion(uint256 rollupVersion);
+  error SIPA__RollupVersionMismatch();
+  error SIPA__ZeroDepositPool();
+  error SIPA__ZeroDepositFeeStore();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();

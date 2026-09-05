@@ -4,7 +4,10 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
@@ -15,13 +18,6 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-
-/// @dev Blesses every caller, so a test can drive `sweepForSubsidy` with a contract the real resolver would reject.
-contract PermissiveResolver {
-  function isSIPA(address) external pure returns (bool) {
-    return true;
-  }
-}
 
 /// @dev A "SIPA" whose sweep calls straight back into the entrypoint that is sweeping it.
 contract ReentrantSIPA {
@@ -88,7 +84,7 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -105,20 +101,20 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
   }
 
   function test_GivenASIPABoundToAnotherPool_ThenTheSweepIsRefused() external {
-    // A SIPA names a rollup version and the registry names the pool for it, so a SIPA on another version resolves
-    // another pool. It would sweep into that pool and bill this budget, so the manager refuses it.
-    address foreign = makeAddr("otherVersionPool");
-    vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION + 1));
-    vm.prank(OWNER);
-    nameRegistry.updateDepositPool(ROLLUP_VERSION + 1, foreign);
+    // A blessed implementation carrying someone else's deposit pool would sweep into that pool and bill this
+    // budget, so the manager checks the pool the SIPA settles into against its own.
+    address foreign = makeAddr("otherPool");
+    vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION));
+    DepositSIPA foreignImplementation = new DepositSIPA(IDepositPool(foreign), address(feeStore));
+    RegistrationSIPA foreignRegistration = new RegistrationSIPA(IDepositPool(foreign), address(feeStore));
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(foreignImplementation));
+    sipaFactory.bless(address(foreignRegistration));
+    vm.stopPrank();
 
     DepositSIPA sipa = DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
-        keccak256(_depositIntent("foreign")),
-        makeAddr("recovery"),
-        ROLLUP_VERSION + 1,
-        true
+        address(foreignImplementation), keccak256(_depositIntent("foreign")), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
     underlying.mint(address(sipa), DEPOSIT);
@@ -133,9 +129,9 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
     // A sweep inside a sweep would be paid on its own window and again as part of the enclosing one. Only a
     // blessed implementation can reach the entrypoint, so the check runs against a resolver that blesses anything.
     ReentrantSIPA attacker = new ReentrantSIPA(sm, address(pool), address(feeStore));
-    PermissiveResolver permissive = new PermissiveResolver();
-    vm.prank(OWNER);
-    nameRegistry.updateResolver(address(permissive));
+    // The stand-in is not a factory clone, so the factory's gate is mocked to admit it. The property under test is
+    // the pricing, not the admission.
+    vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.isBlessed.selector), abi.encode(true));
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
     sm.sweepForSubsidy(ISIPA(address(attacker)), address(underlying), relayer, _depositIntent("plain"), "");

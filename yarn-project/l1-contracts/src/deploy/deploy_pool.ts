@@ -9,11 +9,13 @@ export async function deployPool(
   rollup: EthAddress,
   owner: EthAddress,
   nameRegistry: EthAddress,
+  sipaFactory: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [
     rollup.toString(),
     owner.toString(),
     nameRegistry.toString(),
+    sipaFactory.toString(),
   ]);
   return address;
 }

@@ -85,7 +85,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
   // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak.
-  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory);
+  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory, rollupVersion);
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);

@@ -5,7 +5,7 @@ import {
   AccountMetadataRegistryAbi,
   NameRegistryAbi,
   deployDepositFeeStore,
-  updateDepositFeeStore,
+  deploySIPAImplementations,
 } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
@@ -21,6 +21,7 @@ const SECP256K1_G = {
 
 export interface DepositPeriphery {
   depositFeeStore: EthAddress;
+  depositSIPAImplementation: EthAddress;
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
 }
@@ -29,18 +30,21 @@ export async function deployDepositPeriphery(
   l1Client: ExtendedViemWalletClient,
   args: {
     nameRegistry: EthAddress;
+    sipaFactory: EthAddress;
     depositPool: EthAddress;
+    rollupVersion: bigint;
     resolverUrl: string;
   },
 ): Promise<DepositPeriphery> {
   const depositFeeStore = await deployDepositFeeStore(l1Client);
-  // Every SIPA reads its fee store off the registry, so pointing the registry at it is what puts it in the path.
-  await updateDepositFeeStore(
-    l1Client,
-    l1Client as unknown as PublicClient,
-    args.nameRegistry.toString() as Address,
-    depositFeeStore.toString() as Address,
-  );
+  // The intent implementations carry the pool and the fee store, so deploying and blessing them is what puts both
+  // in the sweep path. No SIPA names either.
+  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, l1Client as unknown as PublicClient, {
+    sipaFactory: args.sipaFactory.toString() as Address,
+    depositPool: args.depositPool.toString() as Address,
+    depositFeeStore: depositFeeStore.toString() as Address,
+    rollupVersion: args.rollupVersion,
+  });
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
 
   const accountMetadataRegistry = await l1Client.readContract({
@@ -66,5 +70,10 @@ export async function deployDepositPeriphery(
     }),
   );
 
-  return { depositFeeStore, resolverOperator, accountMetadataRegistry: EthAddress.fromString(accountMetadataRegistry) };
+  return {
+    depositFeeStore,
+    depositSIPAImplementation: EthAddress.fromString(depositSIPAImplementation),
+    resolverOperator,
+    accountMetadataRegistry: EthAddress.fromString(accountMetadataRegistry),
+  };
 }

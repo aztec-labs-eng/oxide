@@ -4,6 +4,9 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {NameRegistry} from "@periphery/NameRegistry.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
@@ -63,6 +66,9 @@ abstract contract RegistriesTestBase is Test {
   address internal resolverOperatorAddr;
   address internal registrationControllerAddr;
 
+  DepositSIPA internal depositSIPAImplementation;
+  RegistrationSIPA internal registrationSIPAImplementation;
+
   address internal userAddr;
   address internal userAddr2;
 
@@ -82,16 +88,18 @@ abstract contract RegistriesTestBase is Test {
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
-    sipaFactory = new SIPAFactory(INameRegistry(address(nameRegistry)));
+    sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     resolver = new Resolver(nameRegistry, sipaFactory, verifier);
+    depositSIPAImplementation = new DepositSIPA(IDepositPool(address(depositPool)), address(depositFeeStore));
+    registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(depositPool)), address(depositFeeStore));
 
     vm.startPrank(registryOwner);
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(registrationControllerAddr);
-    nameRegistry.updateDepositFeeStore(address(depositFeeStore));
-    nameRegistry.updateDepositPool(ROLLUP_VERSION, address(depositPool));
+    sipaFactory.bless(address(depositSIPAImplementation));
+    sipaFactory.bless(address(registrationSIPAImplementation));
     vm.stopPrank();
   }
 

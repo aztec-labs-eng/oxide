@@ -9,10 +9,9 @@ import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
-import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
+import {SIPAFactory} from "./SIPAFactory.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -85,10 +84,9 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
-  /// @notice The registry whose latest resolution module blesses SIPA clones, read off the Pool this manager serves
-  ///         so the two can never disagree about which registry is authoritative. The module itself is read live
-  ///         per sweep, since the registry can re-point it.
-  address public immutable NAME_REGISTRY;
+  /// @notice The permanent factory that deploys every SIPA and owns the blessed-implementation set, read off the
+  ///         Pool this manager serves so the two can never disagree about who admits a sweep.
+  SIPAFactory public immutable SIPA_FACTORY;
 
   /// @notice Chainlink ETH/USD feed.
   AggregatorV3Interface public immutable PRICE_FEED;
@@ -126,7 +124,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     PORTAL = _portal;
     address pool = portal.POOL();
     POOL = pool;
-    NAME_REGISTRY = IPoolRegistry(pool).NAME_REGISTRY();
+    SIPA_FACTORY = IPoolRegistry(pool).SIPA_FACTORY();
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
@@ -176,10 +174,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     bytes calldata _intentData,
     bytes calldata _proofs
   ) external nonReentrant returns (uint256 subsidy) {
-    require(
-      IResolver(INameRegistry(NAME_REGISTRY).resolver()).isSIPA(address(_sipa)),
-      Errors.DepositSubsidyManager__NotASIPA(address(_sipa))
-    );
+    require(SIPA_FACTORY.isBlessed(address(_sipa)), Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
     require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
 
     // The registry's fee store, not one the SIPA names, so this is the same figure the Pool charges inside the sweep.

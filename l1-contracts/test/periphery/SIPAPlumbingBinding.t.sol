@@ -5,6 +5,11 @@ import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {Ownable} from "@oz/access/Ownable.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
+import {Pool} from "@periphery/Pool.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -37,7 +42,7 @@ contract RoguePool {
     return VERSION;
   }
 
-  function relayedDeposit(address token, address, uint256 amount, bytes32)
+  function relayedDeposit(address token, address, uint256 amount, bytes32, address)
     external
     returns (bytes32, uint256, uint256)
   {
@@ -95,7 +100,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     // Both come from the registry, so two SIPAs deployed by different people share them by construction.
     assertEq(address(sipa.depositPool()), address(pool));
     assertEq(sipa.depositFeeStore(), address(feeStore));
-    assertEq(address(sipa.NAME_REGISTRY()), address(nameRegistry));
+    // The clone reads them off its implementation, so two SIPAs from different deployers share them by construction.
+    assertEq(address(depositSIPAImplementation.DEPOSIT_POOL()), address(pool));
+    assertEq(depositSIPAImplementation.DEPOSIT_FEE_STORE(), address(feeStore));
   }
 
   // ─── the registration deposit floor ───
@@ -156,7 +163,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     // A second clone over the same intent needs a different recovery address to land anywhere else.
     SIPABase front = SIPABase(
       sipaFactory.deploySIPA(
-        sipaFactory.registrationSIPAImplementation(),
+        address(registrationSIPAImplementation),
         keccak256(registrationData),
         makeAddr("attackerRecovery"),
         ROLLUP_VERSION,
@@ -243,7 +250,112 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertGt(atCeiling, sm.quoteSubsidy(address(portal), fee, ceiling - 1), "under the ceiling the quote still moves");
   }
 
+  // ─── the blessed set ───
+
+  /// @dev The gate runs inside the subsidy's measurement window, through `Pool._requireSIPACaller`, so its cost is a
+  ///      cost the budget pays on every sweep. It reads the implementation out of the clone's own code and looks it
+  ///      up in one slot, so it is flat in the size of the set rather than a scan over it.
+  function test_GivenAGrowingBlessedSet_ThenTheGateCostDoesNotGrow() external {
+    bytes memory intent = _depositIntent("gate");
+    DepositSIPA sipa = _depositSIPA(intent);
+    underlying.mint(address(sipa), 100 ether);
+    // Warm the slots so the figures compare like for like.
+    vm.prank(relayer);
+    sipa.sweep(address(underlying), relayer, intent, "");
+
+    uint256[3] memory costs;
+    uint256[3] memory sizes = [uint256(1), 4, 8];
+    for (uint256 i = 0; i < sizes.length; i++) {
+      _growBlessedSetTo(sizes[i]);
+      uint256 before = gasleft();
+      sipaFactory.isBlessed(address(sipa));
+      costs[i] = before - gasleft();
+      console2.log("blessed implementations", sizes[i], "isSIPA gas", costs[i]);
+    }
+
+    // The first reading pays a cold `intentOf` slot; every reading after it is warm. What matters is that four
+    // implementations and eight cost the same, which a scan over the set would not.
+    assertEq(costs[2], costs[1], "the gate must not get dearer as the set grows");
+  }
+
+  /// @dev The set only ever grows, which is what keeps a SIPA funded before a rollup version rolls sweepable after
+  ///      it. A gate that could take a blessing away is a way to strand funded SIPAs.
+  function test_GivenAVersionRoll_ThenTheOlderImplementationStaysBlessed() external {
+    bytes memory intent = _depositIntent("roll");
+    DepositSIPA sipa = _depositSIPA(intent);
+    underlying.mint(address(sipa), 100 ether);
+
+    // The next version's pool, and the implementations that carry it.
+    Pool nextPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), sipaFactory);
+    vm.mockCall(address(nextPool), abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION + 1));
+    address nextDeposit = address(new DepositSIPA(IDepositPool(address(nextPool)), address(feeStore)));
+    address nextRegistration = address(new RegistrationSIPA(IDepositPool(address(nextPool)), address(feeStore)));
+    vm.startPrank(OWNER);
+    sipaFactory.bless(nextDeposit);
+    sipaFactory.bless(nextRegistration);
+    vm.stopPrank();
+
+    assertTrue(sipaFactory.isBlessed(address(sipa)), "the older implementation must stay blessed");
+    vm.prank(relayer);
+    sipa.sweep(address(underlying), relayer, intent, "");
+    assertEq(underlying.balanceOf(address(sipa)), 0, "a SIPA funded before the roll must still sweep");
+  }
+
+  /// @dev The set is keyed by intent family, so a deposit implementation never authenticates a registration.
+  function test_GivenADepositImplementation_ThenItDoesNotAuthenticateARegistration() external {
+    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
+    assertTrue(sipaFactory.intentOf(address(registrationSIPAImplementation)) == SIPABase.Intent.Registration);
+    assertTrue(sipaFactory.intentOf(makeAddr("neither")) == SIPABase.Intent.None);
+  }
+
+  /// @dev The blessed set is the one privileged surface here: a rogue implementation admitted to it would run its
+  ///      own code inside the subsidy's measurement window and settle wherever it likes. Only the owner may add.
+  function test_GivenANonOwner_WhenBlessing_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    sipaFactory.bless(address(depositSIPAImplementation));
+  }
+
+  /// @dev Owner-input validation: an implementation that declares no intent family, or carries no fee store, is
+  ///      operator error the factory catches rather than a trust boundary.
+  function test_GivenANonImplementation_WhenBlessing_ThenReverts() external {
+    vm.prank(OWNER);
+    vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
+    sipaFactory.bless(address(0));
+  }
+
+  /// @dev The offset the gate reads the implementation from is an OpenZeppelin `Clones` layout constant, and a
+  ///      layout change would return a wrong address rather than revert. Pin it against a clone this factory made.
+  function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
+    address clone = sipaFactory.deploySIPA(
+      address(depositSIPAImplementation), keccak256("offset"), makeAddr("r"), ROLLUP_VERSION, true
+    );
+    assertEq(
+      sipaFactory.cloneImplementation(clone),
+      address(depositSIPAImplementation),
+      "the ERC-1167 implementation offset has moved; the gate would read the wrong address"
+    );
+  }
+
   // ─── helpers ───
+
+  /// @dev Blesses distinct implementation pairs under throwaway versions until the set holds `target` deposit
+  ///      implementations. Each pair carries a pool of its own so the version cross-check passes.
+  function _growBlessedSetTo(uint256 target) internal {
+    while (blessedCount < target) {
+      address poolFor = makeAddr(string.concat("setPool", vm.toString(blessedCount)));
+      uint256 version = ROLLUP_VERSION + 100 + blessedCount;
+      vm.mockCall(poolFor, abi.encodeWithSignature("rollupVersion()"), abi.encode(version));
+      address deposit = address(new DepositSIPA(IDepositPool(poolFor), address(feeStore)));
+      address registration = address(new RegistrationSIPA(IDepositPool(poolFor), address(feeStore)));
+      vm.startPrank(OWNER);
+      sipaFactory.bless(deposit);
+      sipaFactory.bless(registration);
+      vm.stopPrank();
+      blessedCount++;
+    }
+  }
+
+  uint256 internal blessedCount = 1;
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
     return abi.encode(_salt);
@@ -252,7 +364,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }

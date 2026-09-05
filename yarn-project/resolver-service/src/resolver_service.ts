@@ -52,9 +52,18 @@ export class ResolverService {
     }
     const sdn = await OfacSdnList.start(config.sdnUrl);
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
-    const depositSIPAImplementation = EthAddress.fromString(
-      await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString()),
-    );
+    // One implementation per rollup version, memoized as records for new versions appear.
+    const implementationCache = new Map<bigint, EthAddress>();
+    const depositSIPAImplementation = async (rollupVersion: bigint): Promise<EthAddress> => {
+      let implementation = implementationCache.get(rollupVersion);
+      if (implementation === undefined) {
+        implementation = EthAddress.fromString(
+          await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString(), rollupVersion),
+        );
+        implementationCache.set(rollupVersion, implementation);
+      }
+      return implementation;
+    };
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositSIPAImplementation);

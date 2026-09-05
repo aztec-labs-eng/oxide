@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 
 contract SIPAFactoryTest is RegistriesTestBase {
@@ -13,7 +13,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
     uint256 rollupVersion,
     bool resweepable
   ) public {
-    address impl = sipaFactory.depositSIPAImplementation();
+    address impl = address(depositSIPAImplementation);
 
     address predicted = sipaFactory.predictSIPA(impl, intentHash, recoveryAddress, rollupVersion, resweepable);
     address deployed = sipaFactory.deploySIPA(impl, intentHash, recoveryAddress, rollupVersion, resweepable);
@@ -26,18 +26,14 @@ contract SIPAFactoryTest is RegistriesTestBase {
     assertEq(sipa.recoveryAddress(), recoveryAddress);
     assertEq(sipa.rollupVersion(), rollupVersion);
     assertEq(sipa.resweepable(), resweepable);
-    // The plumbing is the registry's, whatever a caller fuzzed into the args.
+    // The plumbing is the implementation's, whatever a caller fuzzed into the args.
+    assertEq(address(sipa.depositPool()), address(depositPool), "the pool is the implementation's, not an argument");
     assertEq(sipa.depositFeeStore(), address(depositFeeStore));
-    assertEq(
-      address(sipa.depositPool()),
-      rollupVersion == ROLLUP_VERSION ? address(depositPool) : address(0),
-      "the pool follows the rollup version, never an argument"
-    );
   }
 
   // Salt is constant zero: a second deployment with the same params is a CREATE2 collision.
   function test_deployTwiceWithSameParamsReverts() public {
-    address impl = sipaFactory.depositSIPAImplementation();
+    address impl = address(depositSIPAImplementation);
     bytes32 intentHash = keccak256("intent");
     address recovery = makeAddr("recovery");
 
@@ -49,26 +45,25 @@ contract SIPAFactoryTest is RegistriesTestBase {
 
   // A clone of a non-blessed implementation never authenticates as a SIPA against the module.
   function test_unblessedImplementationCloneFailsIsSIPA() public {
-    address rogue = address(new DepositSIPA(INameRegistry(address(nameRegistry))));
+    address rogue = address(new DepositSIPA(IDepositPool(address(depositPool)), address(depositFeeStore)));
     address clone = sipaFactory.deploySIPA(rogue, keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true);
-    assertFalse(resolver.isSIPA(clone));
+    assertFalse(sipaFactory.isBlessed(clone));
 
     address blessed = sipaFactory.deploySIPA(
-      sipaFactory.depositSIPAImplementation(), keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation), keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true
     );
-    assertTrue(resolver.isSIPA(blessed));
+    assertTrue(sipaFactory.isBlessed(blessed));
   }
 
   // Every immutable arg feeds the init-code hash, so changing any one moves the address.
   function test_eachParamChangesAddress() public {
-    address impl = sipaFactory.depositSIPAImplementation();
+    address impl = address(depositSIPAImplementation);
     bytes32 intentHash = keccak256("intent");
     address recovery = makeAddr("recovery");
     address base = sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, true);
 
     assertNotEq(
-      sipaFactory.predictSIPA(sipaFactory.registrationSIPAImplementation(), intentHash, recovery, ROLLUP_VERSION, true),
-      base
+      sipaFactory.predictSIPA(address(registrationSIPAImplementation), intentHash, recovery, ROLLUP_VERSION, true), base
     );
     assertNotEq(sipaFactory.predictSIPA(impl, keccak256("other"), recovery, ROLLUP_VERSION, true), base);
     assertNotEq(sipaFactory.predictSIPA(impl, intentHash, address(1), ROLLUP_VERSION, true), base);

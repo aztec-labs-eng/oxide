@@ -29,16 +29,18 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     vm.setEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
-    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
+    vm.setEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
+    vm.setEnv("OXIDE_DEPOSIT_FEE_STORE", vm.toString(address(feeStore)));
+    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
     // A real token: the funder's constructor approves the fee juice portal on it.
     feeAsset = new TestERC20("Fee", "FEE", address(this));
     rollup.setFeeAsset(IERC20(address(feeAsset)));
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
-    // The script registers the pool it deploys as the one serving this rollup version, which is registry-owner only.
+    // The script blesses the intent implementations it deploys, which is factory-owner only.
     vm.prank(OWNER);
-    nameRegistry.transferOwnership(DEFAULT_SENDER);
+    sipaFactory.transferOwnership(DEFAULT_SENDER);
   }
 
   function test_runSetsDepositConfig() public {

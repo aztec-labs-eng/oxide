@@ -7,7 +7,6 @@ import { retryUntil } from '@aztec/foundation/retry';
 
 import {
   DepositFeeStoreAbi,
-  SIPAFactoryAbi,
   deployDepositSubsidyManager,
   deployOperationExecutor,
   encodeDepositIntentData,
@@ -79,7 +78,9 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const depositPeriphery = await deployDepositPeriphery(l1Client, {
         nameRegistry: rollupSetup.nameRegistry,
+        sipaFactory: rollupSetup.sipaFactory,
         depositPool: portal.pool.address,
+        rollupVersion: BigInt(rollupVersion),
         resolverUrl: RESOLVER_URL,
       });
       const depositSubsidyManager = await deployDepositSubsidyManager(
@@ -137,13 +138,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         const sharedSecretSalt = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
         const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
-        const implementation = EthAddress.fromString(
-          await getContract({
-            address: rollupSetup.sipaFactory.toString() as Address,
-            abi: SIPAFactoryAbi,
-            client: l1Client,
-          }).read.depositSIPAImplementation(),
-        );
+        const implementation = depositPeriphery.depositSIPAImplementation;
         const intentData = encodeDepositIntentData(bytesToHex(expectedRecipientCommitment.toBuffer()));
         const intentHash = keccak256(intentData);
         const intentHashBig = BigInt(intentHash);

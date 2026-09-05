@@ -76,6 +76,9 @@ interface DeployManifest {
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
   fpcFunder: string;
+  /** The version's intent implementations, carrying its Pool and the deployment's fee store as immutables. */
+  depositSIPAImplementation: string;
+  registrationSIPAImplementation: string;
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
@@ -124,6 +127,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     nitroValidator,
     priceFeed,
     nameRegistry,
+    sipaFactory,
+    depositFeeStore,
     chainId,
     aztecNodeUrl,
     aztecNodeApiKey,
@@ -138,6 +143,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.nitroValidator(),
     state.priceFeed(),
     state.nameRegistry(),
+    state.sipaFactory(),
+    state.depositFeeStore(),
     state.chainId(),
     state.aztecNodeUrl(),
     state.aztecNodeApiKey(),
@@ -177,6 +184,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_NAME_REGISTRY: nameRegistry,
+    // The version's intent implementations are deployed and blessed by the same script that creates the Pool they
+    // carry, so it needs the permanent factory and the deployment's fee store.
+    OXIDE_SIPA_FACTORY: sipaFactory,
+    OXIDE_DEPOSIT_FEE_STORE: depositFeeStore,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
     OXIDE_FPC_FUNDING_CUT: profile.fpcFundingCut,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
@@ -315,6 +326,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
+        `depositSIPAImplementation=${manifest.depositSIPAImplementation} ` +
+        `registrationSIPAImplementation=${manifest.registrationSIPAImplementation} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor}`,
@@ -357,6 +370,8 @@ function readManifest(): DeployManifest {
     'unprocessedDeposit',
     'operationExecutor',
     'fpcFunder',
+    'depositSIPAImplementation',
+    'registrationSIPAImplementation',
   ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);

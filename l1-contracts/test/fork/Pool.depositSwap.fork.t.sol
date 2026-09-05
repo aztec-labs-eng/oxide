@@ -2,6 +2,9 @@
 pragma solidity >=0.8.27;
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -16,6 +19,7 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
+import {GreedyFeeStore} from "@test/periphery/Pool.ungatedDeposit.t.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -163,17 +167,20 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
-    // The canonical fee is denominated in the 18-decimal portal token, so a 6-decimal direct deposit is priced
-    // against a zero-fee store instead.
-    ZeroFeeStore zeroFee = new ZeroFeeStore();
+    // The canonical fee is denominated in the 18-decimal portal token, so a 6-decimal direct deposit is swept from
+    // a SIPA of an implementation carrying a zero-fee store instead.
+    address zeroFee = address(new ZeroFeeStore());
+    DepositSIPA zeroFeeImplementation = new DepositSIPA(IDepositPool(address(pool)), zeroFee);
+    RegistrationSIPA zeroFeeRegistration = new RegistrationSIPA(IDepositPool(address(pool)), zeroFee);
     vm.startPrank(OWNER);
     pool.registerPortal(ITippedPortal(address(usdcPortal)));
     usdcPortal.initialize(L2_PORTAL);
-    nameRegistry.updateDepositFeeStore(address(zeroFee));
+    sipaFactory.bless(address(zeroFeeImplementation));
+    sipaFactory.bless(address(zeroFeeRegistration));
     vm.stopPrank();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
 
-    _sweep(_sipa(), USDC, AMOUNT_6DEC);
+    _sweep(_sipaOf(address(zeroFeeImplementation)), USDC, AMOUNT_6DEC);
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC);
     assertEq(USDC.balanceOf(address(pool.THREE_POOL())), threePoolUsdcBefore);
@@ -181,15 +188,41 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
-    // A pool with no DAI portal registered, made the one every SIPA of this rollup version resolves.
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
-    vm.prank(OWNER);
-    nameRegistry.updateDepositPool(ROLLUP_VERSION, address(freshPool));
-    DepositSIPA sipa = _sipa();
+    // An implementation carrying a pool with no DAI portal registered.
+    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), sipaFactory);
+    DepositSIPA freshImplementation = new DepositSIPA(IDepositPool(address(freshPool)), address(feeStore));
+    RegistrationSIPA freshRegistration = new RegistrationSIPA(IDepositPool(address(freshPool)), address(feeStore));
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(freshImplementation));
+    sipaFactory.bless(address(freshRegistration));
+    vm.stopPrank();
+    DepositSIPA sipa = _sipaOf(address(freshImplementation));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(DAI)));
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
+  }
+
+  /// @dev The residual question on the swap route, asked with the caller gate simulated away: a Pool holding
+  ///      donated DAI must not let an ungated caller name a fee store that reaches it. The swap output is read as a
+  ///      balance delta, so the fee is bounded by what this caller's own USDC just became.
+  function test_GivenADonatedBalance_ThenAnUngatedGreedyFeeStoreCannotReachIt() external {
+    uint256 donation = 1_000_000e18;
+    deal(address(DAI), address(pool), donation);
+    vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.isBlessed.selector), abi.encode(true));
+
+    address caller = makeAddr("ungatedCaller");
+    deal(address(USDC), caller, AMOUNT_6DEC);
+    GreedyFeeStore greedy = new GreedyFeeStore();
+    greedy.set(2400e18); // just under what 2,500 USDC swaps to, so the portal still clears its cut
+
+    vm.startPrank(caller);
+    USDC.approve(address(pool), AMOUNT_6DEC);
+    pool.relayedDeposit(address(USDC), caller, AMOUNT_6DEC, RECIPIENT, address(greedy));
+    vm.stopPrank();
+
+    assertApproxEqAbs(DAI.balanceOf(address(pool)), donation, 1, "the donation must be untouched");
+    assertLt(DAI.balanceOf(caller), 2500e18, "the caller cannot come out ahead of what it swapped in");
   }
 
   function test_HardcodedCoinIndicesMatchMainnetPools() external view {
@@ -206,9 +239,13 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   /// @dev A factory-deployed deposit SIPA — the only depositor the Pool admits. A per-SIPA recovery address keeps
   ///      clone addresses distinct across calls.
   function _sipa() internal returns (DepositSIPA) {
+    return _sipaOf(address(depositSIPAImplementation));
+  }
+
+  function _sipaOf(address _implementation) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
+        _implementation,
         keccak256(_depositIntent()),
         makeAddr(string.concat("recovery", vm.toString(sipaNonce++))),
         ROLLUP_VERSION,

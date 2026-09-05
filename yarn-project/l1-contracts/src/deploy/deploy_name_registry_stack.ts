@@ -7,11 +7,10 @@ import { deploySIPAFactory } from './deploy_sipa_factory.js';
 import { deploySIPAResolver } from './deploy_sipa_resolver.js';
 
 /**
- * Deploys the name-resolution stack: the permanent `NameRegistry` (owned by the deployer) and `SIPAFactory`, the
- * replaceable `AccountMetadataRegistry` and the `SIPAResolver` module bound to `verifier`, then points the name
- * registry at the last two. The registry comes first because the factory's SIPA implementations pin it — a SIPA
- * reads its deposit pool and fee store there rather than carrying either. The registration controller, the fee
- * store, and each version's deposit pool are wired separately.
+ * Deploys the name-resolution stack: the permanent `SIPAFactory` and `NameRegistry` (both owned by the deployer),
+ * the replaceable `AccountMetadataRegistry` and the `SIPAResolver` module bound to `verifier`, then points the name
+ * registry at the last two. The registration controller is deployed and blessed separately, and each rollup
+ * version's intent implementations are blessed on the factory by the per-version deploy that creates its Pool.
  */
 export async function deployNameRegistryStack(
   walletClient: WalletClient,
@@ -24,8 +23,8 @@ export async function deployNameRegistryStack(
     throw new Error('walletClient has no account to deploy the NameRegistry stack from');
   }
 
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer);
   const nameRegistry = await deployNameRegistry(walletClient, publicClient, deployer, domainOwner);
-  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, nameRegistry);
   const accountMetadataRegistry = await deployAccountMetadataRegistry(walletClient, publicClient, nameRegistry);
   const sipaResolver = await deploySIPAResolver(walletClient, publicClient, nameRegistry, sipaFactory, verifier);
 

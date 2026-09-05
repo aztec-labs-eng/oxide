@@ -12,6 +12,7 @@ import {
   deployMockDepositPool,
   deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
+  deploySIPAImplementations,
   setResolverOperator,
   setUserRecord,
   updateRegistrationController,
@@ -65,6 +66,7 @@ export type ResolverStack = {
   verifierAddress: Address;
   depositPoolAddress: Address;
   depositFeeStoreAddress: Address;
+  depositSIPAImplementation: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
   sipaFactoryAddress: Address;
@@ -97,10 +99,19 @@ export async function deployResolverStack(params: {
     verifierAddress,
     domainOwner.address,
   );
+  // The intent implementations carry the pool and the fee store; blessing them is what a resolution derives against.
+  const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
+    sipaFactory,
+    depositPool: depositPoolAddress,
+    depositFeeStore: depositFeeStoreAddress,
+    rollupVersion: ROLLUP_VERSION,
+  });
+
   return {
     verifierAddress,
     depositPoolAddress,
     depositFeeStoreAddress,
+    depositSIPAImplementation,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
     sipaFactoryAddress: sipaFactory,

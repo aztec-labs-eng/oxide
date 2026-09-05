@@ -17,8 +17,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
+import {SIPAFactory} from "./SIPAFactory.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -52,9 +51,15 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
-  ///         module whether a `relayedDeposit` caller is one.
+  /// @notice The registry the periphery reads its replaceable pointers from. The Pool itself only exposes it, so
+  ///         a SIPA's intent can reach the registration controller the registry blesses.
   address public immutable NAME_REGISTRY;
+
+  /// @notice The permanent factory that deploys every SIPA and owns the blessed-implementation set. Admission is
+  ///         asked of it directly rather than through the registry's swappable resolution module: a module the
+  ///         registry owner can re-aim would otherwise decide, on every sweep, what may move funds — and could
+  ///         strand a funded SIPA by no longer blessing it. The factory's set only ever grows.
+  SIPAFactory public immutable SIPA_FACTORY;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
@@ -106,8 +111,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 failedAttemptGas;
   }
 
-  constructor(IRollup _rollup, address _owner, address _nameRegistry) Ownable(_owner) {
+  constructor(IRollup _rollup, address _owner, address _nameRegistry, SIPAFactory _sipaFactory) Ownable(_owner) {
     require(_nameRegistry != address(0), Errors.Pool__MissingNameRegistry());
+    require(address(_sipaFactory) != address(0), Errors.Pool__MissingSIPAFactory());
+    SIPA_FACTORY = _sipaFactory;
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
@@ -147,15 +154,16 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /// @inheritdoc IDepositPool
-  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment)
-    external
-    override
-    returns (bytes32 key, uint256 index, uint256 creditedAmount)
-  {
-    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
-    // for more details).
+  function relayedDeposit(
+    address sentToken,
+    address relayer,
+    uint256 amount,
+    bytes32 recipientCommitment,
+    address depositFeeStore
+  ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
+    // Only a blessed SIPA clone reaches here, which is what makes `depositFeeStore` an implementation's immutable
+    // rather than a caller's choice.
     _requireSIPACaller();
-    address depositFeeStore = INameRegistry(NAME_REGISTRY).depositFeeStore();
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
     IERC20 depositToken;
@@ -175,13 +183,19 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
+   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The factory owns
+   * that set and it only ever grows, so a new intent is a registration there — no Pool change, and nothing that can
+   * take admission away from a SIPA already funded.
+   *
+   * This is no longer about farming a subsidy: the subsidy left the Pool, and an ungated caller provably extracts
+   * nothing here (`Pool.ungatedDeposit.t.sol` walks the cases — the fee is bounded by the deposit that call just
+   * made, swap output is read as a balance delta so donations are unreachable, and the deposit cap is already
+   * exhaustible through `OxidePortal.deposit`, which has no caller gate at all). What the gate buys now is the
+   * `depositFeeStore` argument below: it is an implementation's immutable rather than something the caller chose,
+   * which is a structural bound instead of a four-step argument about fee ceilings and swap accounting.
    */
   function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(INameRegistry(NAME_REGISTRY).resolver());
-    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    require(SIPA_FACTORY.isBlessed(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
   }
 
   /**

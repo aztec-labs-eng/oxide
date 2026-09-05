@@ -11,8 +11,6 @@ import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {MockNameRegistry} from "@test/fixtures/MockNameRegistry.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -55,6 +53,7 @@ contract MockDepositPool is IDepositPool {
   uint256 internal immutable VERSION;
 
   address public lastRelayer;
+  address public lastFeeStore;
   address public lastToken;
 
   constructor(IOxidePortalDeposit _portal, uint256 _version) {
@@ -66,12 +65,15 @@ contract MockDepositPool is IDepositPool {
     return VERSION;
   }
 
-  function relayedDeposit(address token, address relayer, uint256 amount, bytes32 recipientCommitment)
-    external
-    override
-    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
-  {
+  function relayedDeposit(
+    address token,
+    address relayer,
+    uint256 amount,
+    bytes32 recipientCommitment,
+    address feeStore
+  ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
     lastRelayer = relayer;
+    lastFeeStore = feeStore;
     lastToken = token;
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
@@ -90,7 +92,6 @@ contract DepositSIPATest is Test {
   TestERC20 internal token;
   MockDepositPool internal pool;
   MockDepositPortal internal portal;
-  MockNameRegistry internal nameRegistry;
   DepositSIPA internal implementation;
   address internal feeStore = makeAddr("feeStore");
 
@@ -101,10 +102,7 @@ contract DepositSIPATest is Test {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
     pool = new MockDepositPool(portal, ROLLUP_VERSION);
-    nameRegistry = new MockNameRegistry();
-    nameRegistry.setDepositFeeStore(feeStore);
-    nameRegistry.setDepositPool(ROLLUP_VERSION, address(pool));
-    implementation = new DepositSIPA(INameRegistry(address(nameRegistry)));
+    implementation = new DepositSIPA(IDepositPool(address(pool)), feeStore);
   }
 
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
@@ -150,8 +148,9 @@ contract DepositSIPATest is Test {
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT);
     assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
-    // Same passthrough of relayer and token as a plain sweep.
+    // Same passthrough of relayer / fee store / token as a plain sweep.
     assertEq(pool.lastRelayer(), relayer);
+    assertEq(pool.lastFeeStore(), feeStore);
     assertEq(pool.lastToken(), address(token));
     // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
     assertEq(token.balanceOf(address(deposit)), 0);
@@ -212,26 +211,32 @@ contract DepositSIPATest is Test {
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
   }
 
-  /// @dev A SIPA names a rollup version, and the registry names the pool serving it. A version with no pool has
-  ///      nowhere to settle, so the sweep stops before any funds move rather than guessing.
-  function test_sweepRevertsWhenNoPoolServesTheRollupVersion() public {
+  /// @dev The clone still names the rollup version it was funded for, and the implementation's own pool has to be
+  ///      serving that version.
+  function test_sweepRevertsOnRollupVersionMismatch() public {
     DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), ROLLUP_VERSION + 1, true);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__NoPoolForRollupVersion.selector, ROLLUP_VERSION + 1));
+    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
     _sweep(deposit);
   }
 
-  /// @dev The pool and the fee store come from the registry the implementation pins, not from the clone's args, so
-  ///      neither is anything a SIPA's deployer chose.
-  function test_plumbingComesFromTheRegistryNotTheClone() public {
+  /// @dev The pool and the fee store are the implementation's immutables, not fields of the clone, so a SIPA's
+  ///      deployer names neither and nobody can move them afterwards.
+  function test_plumbingIsTheImplementationsNotTheClones() public {
     DepositSIPA deposit = _deploy(makeAddr("recovery"));
     assertEq(address(deposit.depositPool()), address(pool));
     assertEq(deposit.depositFeeStore(), feeStore);
+    assertEq(address(implementation.DEPOSIT_POOL()), address(pool));
+    assertEq(implementation.DEPOSIT_FEE_STORE(), feeStore);
+  }
 
-    address otherStore = makeAddr("otherFeeStore");
-    nameRegistry.setDepositFeeStore(otherStore);
-    assertEq(deposit.depositFeeStore(), otherStore);
+  function test_implementationRejectsZeroPlumbing() public {
+    vm.expectRevert(Errors.SIPA__ZeroDepositPool.selector);
+    new DepositSIPA(IDepositPool(address(0)), feeStore);
+
+    vm.expectRevert(Errors.SIPA__ZeroDepositFeeStore.selector);
+    new DepositSIPA(IDepositPool(address(pool)), address(0));
   }
 
   // The bare implementation has no immutable args and must stay inert.

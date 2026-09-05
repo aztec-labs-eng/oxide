@@ -25,9 +25,6 @@ interface IRegistrationController {
   ///         its registration SIPA through it so the clone passes `register`'s caller check by construction.
   function SIPA_FACTORY() external view returns (address);
 
-  /// @notice The registration-intent implementation this controller authenticates clones of.
-  function REGISTRATION_SIPA_IMPLEMENTATION() external view returns (address);
-
   /// @notice Enforce the fee token and floor, resolve the beneficiary, persist the name through the registry, and
   ///         return the fund routing the SIPA base applies. Moves no tokens.
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs)

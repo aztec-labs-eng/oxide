@@ -124,12 +124,13 @@ export class DepositRelayer {
       });
     }
 
-    // The factory's intent implementations are deployment constants, so one read at startup pins the blessed set.
+    // The relayer serves one rollup version, and each version has one implementation per intent family, so one read
+    // at startup pins the pair it will see on the broadcast.
     const factory = config.sipaFactory.toString();
     const blessedSIPAImplementations = (
       await Promise.all([
-        readDepositSIPAImplementation(config.publicClient, factory),
-        readRegistrationSIPAImplementation(config.publicClient, factory),
+        readDepositSIPAImplementation(config.publicClient, factory, config.rollupVersion),
+        readRegistrationSIPAImplementation(config.publicClient, factory, config.rollupVersion),
       ])
     ).map(EthAddress.fromString);
 

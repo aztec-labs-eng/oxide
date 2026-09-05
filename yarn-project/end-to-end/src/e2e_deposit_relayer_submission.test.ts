@@ -15,17 +15,15 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  SIPAFactoryAbi,
   deployDepositFeeStore,
   deployDepositSubsidyManager,
   deployNameRegistryStack,
   deployOxidePortal,
   deployPool,
+  deploySIPAImplementations,
   encodeDepositIntentData,
   encodeIntentPayload,
   predictSIPA,
-  updateDepositFeeStore,
-  updateDepositPool,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
@@ -111,6 +109,7 @@ interface DeployedDepositL1 {
   sipaFactory: Address;
   depositPool: Address;
   depositFeeStore: Address;
+  depositSIPAImplementation: Address;
   portal: Address;
   resolverOperator: Address;
   depositSubsidyManager: Address;
@@ -170,13 +169,7 @@ describe('e2e_deposit_relayer_submission', () => {
       },
     });
     token = depositToken(l1Client, l1.token);
-    implementation = EthAddress.fromString(
-      await getContract({
-        address: l1.sipaFactory,
-        abi: SIPAFactoryAbi,
-        client: l1Client,
-      }).read.depositSIPAImplementation(),
-    );
+    implementation = EthAddress.fromString(l1.depositSIPAImplementation);
 
     dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-'));
     const statePath = path.join(dir, 'state.sqlite');
@@ -526,13 +519,18 @@ async function deployDepositL1(
     EthAddress.fromString(args.aztec.rollup),
     owner,
     EthAddress.fromString(nameRegistry),
+    EthAddress.fromString(sipaFactory),
   );
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
-  // Every SIPA reads both off the registry rather than carrying them, so this is what puts them in the sweep path.
-  await updateDepositFeeStore(l1Client, publicClient, nameRegistry, depositFeeStoreAddress);
-  await updateDepositPool(l1Client, publicClient, nameRegistry, args.aztec.rollupVersion, depositPoolAddress);
+  // The implementations carry the pool and the fee store, so this is what puts them in the sweep path.
+  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
+    sipaFactory,
+    depositPool: depositPoolAddress,
+    depositFeeStore: depositFeeStoreAddress,
+    rollupVersion: args.aztec.rollupVersion,
+  });
   const portal = await deployOxidePortal(l1Client, {
     owner,
     pool: depositPool,
@@ -597,6 +595,7 @@ async function deployDepositL1(
     sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
+    depositSIPAImplementation,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,
     depositSubsidyManager,

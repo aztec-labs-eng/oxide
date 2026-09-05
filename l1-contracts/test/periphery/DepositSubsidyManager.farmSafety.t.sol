@@ -6,6 +6,7 @@ import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
@@ -13,13 +14,6 @@ import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-
-/// @dev Blesses every caller, so a test can drive `sweepForSubsidy` with a contract the real resolver would reject.
-contract PermissiveResolver {
-  function isSIPA(address) external pure returns (bool) {
-    return true;
-  }
-}
 
 /// @dev A "SIPA" whose sweep does nothing but burn a fixed amount of gas, so a test can price padding on its own.
 contract GasBurningSIPA {
@@ -119,7 +113,7 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -195,9 +189,9 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
     uint128 startPrice = 0.01 gwei;
     uint128 fee = uint128(feeStore.depositFee(underlying));
 
-    PermissiveResolver permissive = new PermissiveResolver();
-    vm.prank(OWNER);
-    nameRegistry.updateResolver(address(permissive));
+    // The stand-in is not a factory clone, so the factory's gate is mocked to admit it. The property under test is
+    // the pricing, not the admission.
+    vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.isBlessed.selector), abi.encode(true));
     vm.fee(gasPrice);
     vm.txGasPrice(gasPrice);
 

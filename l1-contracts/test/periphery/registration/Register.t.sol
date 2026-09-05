@@ -110,7 +110,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase deposit = SIPABase(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(), keccak256(registrationData), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(registrationData), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
     underlying.mint(address(deposit), DEPOSIT);

@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
@@ -26,11 +27,16 @@ contract ZeroFeeStore is IDepositFeeStore {
 /// @dev Stand-in for a hypothetical second create2 target embedded in the SIPAFactory: right deployer, but not
 ///      a clone of the SIPA implementation.
 contract FactoryDeployedNonSIPA {
-  function deposit(IDepositPool _pool, IERC20 _token, address _relayer, uint256 _amount, bytes32 _recipientCommitment)
-    external
-  {
+  function deposit(
+    IDepositPool _pool,
+    IERC20 _token,
+    address _relayer,
+    uint256 _amount,
+    bytes32 _recipientCommitment,
+    address _feeStore
+  ) external {
     _token.approve(address(_pool), _amount);
-    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment);
+    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment, _feeStore);
   }
 }
 
@@ -54,10 +60,15 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_zeroFeeStoreForwardsFullBalanceAndPaysNoFee() external {
-    ZeroFeeStore zeroFee = new ZeroFeeStore();
-    vm.prank(OWNER);
-    nameRegistry.updateDepositFeeStore(address(zeroFee));
-    DepositSIPA sipa = _sipa();
+    // A blessed implementation carrying a zero-fee store instead of the canonical one.
+    address zeroFee = address(new ZeroFeeStore());
+    DepositSIPA zeroFeeImplementation = new DepositSIPA(IDepositPool(address(pool)), zeroFee);
+    RegistrationSIPA zeroFeeRegistration = new RegistrationSIPA(IDepositPool(address(pool)), zeroFee);
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(zeroFeeImplementation));
+    sipaFactory.bless(address(zeroFeeRegistration));
+    vm.stopPrank();
+    DepositSIPA sipa = _sipaOf(address(zeroFeeImplementation), "zeroFeeRecovery");
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -151,11 +162,11 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  /// @dev The registry refuses a zero fee store, which is what keeps the Pool's own guard unreachable in practice.
-  function test_registryRefusesAZeroFeeStore() external {
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.NameRegistry__ZeroDepositFeeStore.selector);
-    nameRegistry.updateDepositFeeStore(address(0));
+  /// @dev An implementation refuses a zero fee store at construction, which is what keeps the Pool's own guard
+  ///      unreachable in practice.
+  function test_implementationRefusesAZeroFeeStore() external {
+    vm.expectRevert(Errors.SIPA__ZeroDepositFeeStore.selector);
+    new DepositSIPA(IDepositPool(address(pool)), address(0));
   }
 
   function test_relayedDepositRevertsForUnregisteredToken() external {
@@ -174,7 +185,7 @@ contract PoolDepositTest is OxidePortalBase {
     underlying.approve(address(pool), type(uint256).max);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
-    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(feeStore));
   }
 
   /// @dev An impostor picks its own code but not its own address: a byte-identical clone from another deployer
@@ -188,9 +199,8 @@ contract PoolDepositTest is OxidePortalBase {
         resweepable: true
       })
     );
-    DepositSIPA impostor = DepositSIPA(
-      Clones.cloneDeterministicWithImmutableArgs(sipaFactory.depositSIPAImplementation(), args, bytes32(0))
-    );
+    DepositSIPA impostor =
+      DepositSIPA(Clones.cloneDeterministicWithImmutableArgs(address(depositSIPAImplementation), args, bytes32(0)));
     underlying.mint(address(impostor), DEPOSIT_AMOUNT);
 
     assertEq(address(impostor).code, address(_sipa()).code, "clone code must be identical");
@@ -205,7 +215,7 @@ contract PoolDepositTest is OxidePortalBase {
     underlying.approve(address(pool), type(uint256).max);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
-    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(feeStore));
     vm.stopPrank();
   }
 
@@ -220,7 +230,14 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, caller));
     FactoryDeployedNonSIPA(caller)
-      .deposit(IDepositPool(address(pool)), IERC20(address(underlying)), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH);
+      .deposit(
+        IDepositPool(address(pool)),
+        IERC20(address(underlying)),
+        relayer,
+        DEPOSIT_AMOUNT,
+        RECIPIENT_HASH,
+        address(feeStore)
+      );
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {
@@ -239,13 +256,13 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function _sipa(string memory _recoveryLabel) internal returns (DepositSIPA) {
+    return _sipaOf(address(depositSIPAImplementation), _recoveryLabel);
+  }
+
+  function _sipaOf(address _implementation, string memory _recoveryLabel) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
-        keccak256(_depositIntent()),
-        makeAddr(_recoveryLabel),
-        ROLLUP_VERSION,
-        true
+        _implementation, keccak256(_depositIntent()), makeAddr(_recoveryLabel), ROLLUP_VERSION, true
       )
     );
   }
