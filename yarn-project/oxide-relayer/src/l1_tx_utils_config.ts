@@ -1,5 +1,7 @@
 import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 
+export const DEFAULT_L1_PRIORITY_FEE_GWEI = 1;
+
 /**
  * Submission is through a revert-protecting private relay, so a tx that stops being profitable is not included
  * and costs nothing.
@@ -22,4 +24,5 @@ export const RELAYER_V1_L1_TX_UTILS_CONFIG: Partial<L1TxUtilsConfig> = {
   cancelTxOnTimeout: false,
   priorityFeeRetryBumpPercentage: 0,
   gasLimitBufferPercentage: 0,
+  minimumPriorityFeePerGas: DEFAULT_L1_PRIORITY_FEE_GWEI,
 };
