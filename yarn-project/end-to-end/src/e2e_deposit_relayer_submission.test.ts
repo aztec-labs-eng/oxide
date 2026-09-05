@@ -514,22 +514,23 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
+  // The fee store comes first: the Pool pins it, and `bless` refuses an implementation carrying a different one.
+  const depositFeeStore = await deployDepositFeeStore(l1Client);
+  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const depositPool = await deployPool(
     l1Client,
     EthAddress.fromString(args.aztec.rollup),
     owner,
     EthAddress.fromString(nameRegistry),
-    EthAddress.fromString(sipaFactory),
+    depositFeeStore,
   );
   const depositPoolAddress = depositPool.toString() as Address;
-  const depositFeeStore = await deployDepositFeeStore(l1Client);
-  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
-  // The implementations carry the pool and the fee store, so this is what puts them in the sweep path.
+  // The pool and the fee store reach a SIPA as implementation immutables, so deploying the implementations against
+  // them and blessing them is what puts them in the sweep path.
   const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
     sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
-    rollupVersion: args.aztec.rollupVersion,
   });
   const portal = await deployOxidePortal(l1Client, {
     owner,
@@ -555,7 +556,13 @@ async function deployDepositL1(
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
   const depositSubsidyManager = (
-    await deployDepositSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), args.priceFeed)
+    await deployDepositSubsidyManager(
+      l1Client,
+      owner,
+      EthAddress.fromString(portalAddress),
+      args.priceFeed,
+      EthAddress.fromString(sipaFactory),
+    )
   ).toString() as Address;
   await waitForL1(
     l1Client,

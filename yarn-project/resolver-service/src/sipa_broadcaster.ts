@@ -32,8 +32,9 @@ export class SipaBroadcaster {
 
   constructor(
     private readonly config: SipaBroadcasterConfig,
-    /** The deposit SIPA implementation serving a rollup version. One per version, so it is looked up per record. */
-    private readonly depositSIPAImplementation: (rollupVersion: bigint) => Promise<EthAddress>,
+    /** The deposit implementation serving a rollup version. Per version, because the implementation is what fixes
+     *  the pool a clone settles into, so a record must be broadcast against its own version's. */
+    private readonly depositSIPAImplementationFor: (rollupVersion: bigint) => Promise<EthAddress>,
   ) {}
 
   private async init(): Promise<void> {
@@ -84,6 +85,7 @@ export class SipaBroadcaster {
     // to the intent hash carried as two big-endian u128 limbs; the opaque payload rides the broadcast for the sweep.
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = BigInt(keccak256(intentData));
+    const depositSIPAImplementation = await this.depositSIPAImplementationFor(record.rollupVersion);
     const { tier, bytesLen, fields } = packIntentPayload(
       Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
     );
@@ -96,7 +98,7 @@ export class SipaBroadcaster {
       Fr.fromString(record.sharedSecretSalt),
       intentHash >> 128n,
       intentHash & ((1n << 128n) - 1n),
-      await this.depositSIPAImplementation(record.rollupVersion),
+      depositSIPAImplementation,
       record.recoveryAddress,
       record.depositPool,
       record.depositFeeStore,

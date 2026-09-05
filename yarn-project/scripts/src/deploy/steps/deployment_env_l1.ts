@@ -36,8 +36,12 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * ZKTranscriptLib, SIPAFactory + NameRegistry + AccountMetadataRegistry + SIPAResolver, with the NameRegistry
  * pointing at the last two, NamePortal + RegistrationController, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
- * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
- * version-scoped and deployed by the per-version `01-l1` step, not here.
+ * zero-address sentinels otherwise.
+ *
+ * The SIPAFactory is the permanent CREATE2 deployer every SIPA address commits to, and it is deployed exactly once
+ * per environment. It builds no intent implementation, so it takes only its owner and can predate every rollup
+ * version it will serve. The Pool, the two intent implementations cloned against it, the subsidy managers, the
+ * refund verifiers and the OxidePortal are all version-scoped and deployed by the per-version `01-l1` step.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
@@ -129,6 +133,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
   await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
 
+  // One fee store per deployment, shared across every rollup version. It is recorded here and handed to the
+  // `01-l1` step, which bakes it into that version's intent implementations as an immutable — nothing points at
+  // it, so nobody can re-point it once a payer has funded an address.
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
@@ -302,7 +309,8 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
 
   // The SIPA resolution stack: factory, registries, and the current resolution module.
   forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory', {
-    // SIPAFactory ctor: (owner), the deployer that blesses each version's intent implementations.
+    // SIPAFactory ctor: (owner) — the deployer, which is what gates `bless`. It builds no implementation, so it
+    // carries no other address.
     ctorArgs: oneAddr(deployer),
   });
   forgeVerify(forgeEnv, chainId, contracts.nameRegistry, 'src/periphery/NameRegistry.sol:NameRegistry', {

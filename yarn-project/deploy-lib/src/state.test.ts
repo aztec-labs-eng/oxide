@@ -429,6 +429,8 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('fpc-funder'), '0xfunder');
     ssm.seed(st.versionParam('fpc-beneficiary'), `0x${'11'.repeat(32)}`);
     ssm.seed(st.versionParam('swap-escrow-factory'), '0xfactory');
+    ssm.seed(st.versionParam('deposit-sipa-implementation'), '0xdepositimpl');
+    ssm.seed(st.versionParam('registration-sipa-implementation'), '0xregistrationimpl');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -446,6 +448,8 @@ describe('VersionState.readDeployment', () => {
       relayerAddress: '0xrelayer',
       operationExecutor: '0xexecutor',
       firstProverProofSubmitter: '0xsubmitter',
+      depositSIPAImplementation: '0xdepositimpl',
+      registrationSIPAImplementation: '0xregistrationimpl',
       fpcFunder: '0xfunder',
       fpcBeneficiary: `0x${'11'.repeat(32)}`,
       swapEscrowFactory: '0xfactory',
@@ -466,6 +470,8 @@ describe('VersionState.readDeployment', () => {
     expect('relayerAddress' in tuple).toBe(false);
     expect('operationExecutor' in tuple).toBe(false);
     expect('firstProverProofSubmitter' in tuple).toBe(false);
+    expect('depositSIPAImplementation' in tuple).toBe(false);
+    expect('registrationSIPAImplementation' in tuple).toBe(false);
     expect('swapEscrowFactory' in tuple).toBe(false);
   });
 });

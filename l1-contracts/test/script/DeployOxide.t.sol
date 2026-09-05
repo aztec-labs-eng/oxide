@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
@@ -84,6 +85,25 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(manager.owner(), postDeployOwner);
     (uint128 approximateMinProfit,,,) = manager.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18); // configured before the handover
+  }
+
+  /// The version's intent implementations must end up blessed against the Pool the same run deployed, and filed as
+  /// this rollup version's pair. An unblessed implementation still clones, and its clones never sweep.
+  function test_runBlessesIntentImplementationsAgainstTheVersionsPool() public {
+    _prepareRun();
+
+    DeployOxide.Deployment memory d = new DeployOxide().run();
+
+    assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
+    assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
+    assertEq(sipaFactory.depositImplementationFor(ROLLUP_VERSION), d.depositSIPAImplementation);
+    assertEq(sipaFactory.registrationImplementationFor(ROLLUP_VERSION), d.registrationSIPAImplementation);
+
+    for (uint256 i = 0; i < 2; i++) {
+      address implementation = i == 0 ? d.depositSIPAImplementation : d.registrationSIPAImplementation;
+      assertEq(address(SIPABase(implementation).DEPOSIT_POOL()), d.pool);
+      assertEq(SIPABase(implementation).DEPOSIT_FEE_STORE(), address(feeStore));
+    }
   }
 
   /// The Portal must be registered before the script gives up the Pool ownership that registration needs.

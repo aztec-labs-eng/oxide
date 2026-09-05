@@ -54,22 +54,29 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** The deposit SIPA implementation per rollup version. Version-constant; read once each and memoized here. */
-  depositSIPAImplementation?: Map<bigint, Address>;
+  /** Deposit SIPA implementations by rollup version, memoized. One per version: the implementation carries that
+   *  version's pool, so a resolution for one version must never be predicted against another's. */
+  depositSIPAImplementations?: Map<string, Address>;
 };
 
-/** Reads and memoizes the deposit SIPA implementation a resolution of `rollupVersion` derives against. */
+/** The deposit implementation serving `rollupVersion`, memoized. Zero means the version has no implementation
+ *  blessed yet — predicting against it would hand the payer an address no sweep can reach. */
 async function depositImplementation(deps: GatewayDeps, rollupVersion: bigint): Promise<Address> {
-  const cache = (deps.depositSIPAImplementation ??= new Map());
-  let implementation = cache.get(rollupVersion);
-  if (implementation === undefined) {
-    implementation = await readDepositSIPAImplementation(
-      deps.publicClient,
-      deps.config.sipaFactoryAddress.toString(),
-      rollupVersion,
-    );
-    cache.set(rollupVersion, implementation);
+  const cache = (deps.depositSIPAImplementations ??= new Map());
+  const key = rollupVersion.toString();
+  const cached = cache.get(key);
+  if (cached) {
+    return cached;
   }
+  const implementation = await readDepositSIPAImplementation(
+    deps.publicClient,
+    deps.config.sipaFactoryAddress.toString(),
+    rollupVersion,
+  );
+  if (/^0x0{40}$/i.test(implementation)) {
+    throw new Error(`SIPAFactory has no deposit implementation blessed for rollup version ${rollupVersion}`);
+  }
+  cache.set(key, implementation);
   return implementation;
 }
 

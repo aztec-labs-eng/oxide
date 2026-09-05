@@ -80,7 +80,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         nameRegistry: rollupSetup.nameRegistry,
         sipaFactory: rollupSetup.sipaFactory,
         depositPool: portal.pool.address,
-        rollupVersion: BigInt(rollupVersion),
+        depositFeeStore: rollupSetup.depositFeeStore,
         resolverUrl: RESOLVER_URL,
       });
       const depositSubsidyManager = await deployDepositSubsidyManager(
@@ -88,6 +88,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         EthAddress.fromString(l1Client.account.address),
         portal.portal.address,
         rollupSetup.priceFeed,
+        rollupSetup.sipaFactory,
       );
       const operationExecutor = await deployOperationExecutor(l1Client);
 

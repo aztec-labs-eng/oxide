@@ -124,8 +124,8 @@ export class DepositRelayer {
       });
     }
 
-    // The relayer serves one rollup version, and each version has one implementation per intent family, so one read
-    // at startup pins the pair it will see on the broadcast.
+    // The intent implementations are per rollup version, and this relayer serves exactly one, so one read at
+    // startup still pins the pair it sweeps for.
     const factory = config.sipaFactory.toString();
     const blessedSIPAImplementations = (
       await Promise.all([

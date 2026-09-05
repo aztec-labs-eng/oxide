@@ -1,3 +1,13 @@
+import {
+  SipaIntent,
+  readBlessedIntent,
+  readDepositSIPAImplementation,
+  readRegistrationSIPAImplementation,
+  readSipaPlumbing,
+} from '@oxide/l1-contracts';
+
+import type { Address, PublicClient } from 'viem';
+
 export interface VerifyManifest {
   portal?: string;
   pool?: string;
@@ -6,6 +16,8 @@ export interface VerifyManifest {
   operationExecutor?: string;
   firstProverProofSubmitter?: string;
   fpcFunder?: string;
+  depositSIPAImplementation?: string;
+  registrationSIPAImplementation?: string;
   frozenNotes?: string;
   frozenDeposit?: string;
   unprocessedDeposit?: string;
@@ -54,6 +66,8 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
         ? 'src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI'
         : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
     ],
+    ['depositSIPAImplementation', 'src/periphery/DepositSIPA.sol:DepositSIPA'],
+    ['registrationSIPAImplementation', 'src/periphery/RegistrationSIPA.sol:RegistrationSIPA'],
   ];
   const targets: VerifyTarget[] = [];
   for (const [field, contract] of plain) {
@@ -84,4 +98,70 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
     targets.push(target);
   }
   return targets;
+}
+
+/** What a version's deploy claims it blessed, checked back against the chain by {@link assertImplementationsBlessed}. */
+export interface BlessedImplementations {
+  sipaFactory: Address;
+  /** The rollup version this deploy serves; the key the factory files each implementation under. */
+  rollupVersion: bigint;
+  pool: Address;
+  depositFeeStore: Address;
+  depositSIPAImplementation: Address;
+  registrationSIPAImplementation: Address;
+}
+
+/**
+ * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
+ * as this rollup version's pair, and each carrying this version's Pool and the deployment's fee store.
+ *
+ * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
+ * an unblessed implementation still deploys clones, and those clones simply never pass the Pool's gate. Throws on
+ * the first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to
+ * know the tuple is inert before anyone resolves against it.
+ */
+export async function assertImplementationsBlessed(
+  publicClient: PublicClient,
+  expected: BlessedImplementations,
+): Promise<void> {
+  const pairs: Array<[SipaIntent, Address]> = [
+    [SipaIntent.Deposit, expected.depositSIPAImplementation],
+    [SipaIntent.Registration, expected.registrationSIPAImplementation],
+  ];
+
+  for (const [intent, implementation] of pairs) {
+    const blessed = await readBlessedIntent(publicClient, expected.sipaFactory, implementation);
+    if (blessed !== intent) {
+      throw new Error(
+        `SIPAFactory ${expected.sipaFactory} records ${implementation} as intent ${SipaIntent[blessed] ?? blessed}, ` +
+          `expected ${SipaIntent[intent]}. Clones of it will not pass the Pool's gate.`,
+      );
+    }
+    const { depositPool, depositFeeStore } = await readSipaPlumbing(publicClient, implementation);
+    assertSameAddress('deposit pool', implementation, depositPool, expected.pool);
+    assertSameAddress('deposit fee store', implementation, depositFeeStore, expected.depositFeeStore);
+  }
+
+  const [deposit, registration] = await Promise.all([
+    readDepositSIPAImplementation(publicClient, expected.sipaFactory, expected.rollupVersion),
+    readRegistrationSIPAImplementation(publicClient, expected.sipaFactory, expected.rollupVersion),
+  ]);
+  assertSameAddress(
+    `deposit implementation for rollup version ${expected.rollupVersion}`,
+    expected.sipaFactory,
+    deposit,
+    expected.depositSIPAImplementation,
+  );
+  assertSameAddress(
+    `registration implementation for rollup version ${expected.rollupVersion}`,
+    expected.sipaFactory,
+    registration,
+    expected.registrationSIPAImplementation,
+  );
+}
+
+function assertSameAddress(what: string, on: Address, actual: Address, expected: Address): void {
+  if (actual.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(`${on} reports ${what} ${actual}, expected ${expected}.`);
+  }
 }

@@ -125,6 +125,18 @@ contract DeployOxide is Script {
     address registrationSIPAImplementation;
   }
 
+  /**
+   * @notice Deploys one rollup version's L1 tuple against the environment's permanent handles.
+   *
+   *         Order matters at the head: the Pool pins the environment's DepositFeeStore
+   *         (`OXIDE_DEPOSIT_FEE_STORE`), then the two intent implementations bind that Pool and the same fee store,
+   *         then both are blessed on the permanent factory (`OXIDE_SIPA_FACTORY`). Nothing is circular: the factory
+   *         constructs no implementation, so it can predate every version it serves.
+   *
+   *         `bless` is owner-gated on the factory, so the broadcast key must be the factory owner — the same
+   *         `portal-deployer-key` the environment deploy used. It also refuses an implementation whose fee store
+   *         disagrees with its pool's, which is why both read the one `i.depositFeeStore` here.
+   */
   function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
 
@@ -134,6 +146,16 @@ contract DeployOxide is Script {
 
     Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry, i.depositFeeStore);
     d.pool = address(poolContract);
+
+    // The intent implementations carry this version's pool and the deployment's fee store as immutables, so every
+    // clone of them settles there and no SIPA names either. That is what makes them version-scoped: they follow the
+    // pool, and the factory they are blessed on is the environment's permanent one. Blessing is add-only, so a SIPA
+    // funded against an earlier version's implementations stays sweepable after this one lands.
+    d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.pool), i.depositFeeStore));
+    d.registrationSIPAImplementation = address(new RegistrationSIPA(IDepositPool(d.pool), i.depositFeeStore));
+    SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
+    SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
+
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
@@ -193,14 +215,6 @@ contract DeployOxide is Script {
       }
       d.depositSubsidyManager = address(depositSubsidyManagerContract);
     }
-
-    // The intent implementations carry this version's pool and the deployment's fee store as immutables, so every
-    // clone of them settles there and no SIPA names either. Blessing them on the permanent factory is add-only, so
-    // a SIPA funded against an earlier version's implementations stays sweepable.
-    d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.pool), i.depositFeeStore));
-    d.registrationSIPAImplementation = address(new RegistrationSIPA(IDepositPool(d.pool), i.depositFeeStore));
-    SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
-    SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
 
     poolContract.registerPortal(ITippedPortal(d.portal));
     // We currently only support one portal, so we can renounce ownership after setting it up.

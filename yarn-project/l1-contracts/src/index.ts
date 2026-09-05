@@ -83,6 +83,10 @@ export {
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
+  DepositSIPAAbi,
+  DepositSIPABytecode,
+  RegistrationSIPAAbi,
+  RegistrationSIPABytecode,
   SIPAAbi,
   SIPABytecode,
   SIPAFactoryAbi,
@@ -110,15 +114,18 @@ export {
   deployAccountMetadataRegistry,
   deployNameRegistryStack,
   deployRegistrationController,
-  deployNamePortal,
+  deployDepositSIPA,
+  deployRegistrationSIPA,
   deploySIPAImplementations,
+  blessSIPAImplementation,
+  deployNamePortal,
   deploySIPAResolver,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences } from './deploy/index.js';
+export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
   changeName,
@@ -150,8 +157,10 @@ export {
 export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
+  SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
+  readBlessedIntent,
   readDepositSIPAImplementation,
   readRegistrationSIPAImplementation,
 } from './sipa_factory.js';
@@ -205,7 +214,7 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaSwept } from './sipa.js';
+export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export * from './swap_on_withdraw.js';
 export {

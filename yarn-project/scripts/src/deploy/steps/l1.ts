@@ -19,7 +19,7 @@ import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 import { readPricingConfigEnv } from './config.js';
-import { type VerifyManifest, linkedLibraries, verifyTargets } from './l1_verify.js';
+import { type VerifyManifest, assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
@@ -76,8 +76,9 @@ interface DeployManifest {
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
   fpcFunder: string;
-  /** The version's intent implementations, carrying its Pool and the deployment's fee store as immutables. */
+  /** This version's deposit-intent SIPA implementation, blessed on the env-level factory by the same broadcast. */
   depositSIPAImplementation: string;
+  /** This version's registration-intent SIPA implementation, blessed alongside it. */
   registrationSIPAImplementation: string;
 }
 
@@ -170,7 +171,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
-      `validator=${nitroValidator} priceFeed=${priceFeed} rollupVer=${aztecDeployment.rollupVersion}` +
+      `validator=${nitroValidator} priceFeed=${priceFeed} sipaFactory=${sipaFactory} ` +
+      `depositFeeStore=${depositFeeStore} rollupVer=${aztecDeployment.rollupVersion}` +
       `${pin ? ' (pinned)' : ''}`,
   );
 
@@ -184,8 +186,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_NAME_REGISTRY: nameRegistry,
-    // The version's intent implementations are deployed and blessed by the same script that creates the Pool they
-    // carry, so it needs the permanent factory and the deployment's fee store.
+    // The environment's permanent factory and its one fee store. The script deploys this version's intent
+    // implementations against the Pool it just created plus this fee store, then blesses them on this factory —
+    // which is owner-gated, and the owner is this same deployer key.
     OXIDE_SIPA_FACTORY: sipaFactory,
     OXIDE_DEPOSIT_FEE_STORE: depositFeeStore,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
@@ -293,6 +296,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
+    await state.setDepositSIPAImplementation(manifest.depositSIPAImplementation);
+    await state.setRegistrationSIPAImplementation(manifest.registrationSIPAImplementation);
     await state.setFpcFunder(manifest.fpcFunder);
     await state.writeFpcBeneficiary(fpcBeneficiary, fpcSalt);
     await state.recordFpcBeneficiaryBurn({
@@ -326,12 +331,24 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
-        `depositSIPAImplementation=${manifest.depositSIPAImplementation} ` +
-        `registrationSIPAImplementation=${manifest.registrationSIPAImplementation} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
-        `operationExecutor=${manifest.operationExecutor}`,
+        `operationExecutor=${manifest.operationExecutor} ` +
+        `depositSIPAImplementation=${manifest.depositSIPAImplementation} ` +
+        `registrationSIPAImplementation=${manifest.registrationSIPAImplementation}`,
     );
+
+    // The blessing is the half of the broadcast no address can show: an unblessed implementation still clones, and
+    // the clones simply never sweep. Read it back before the operator moves on.
+    await assertImplementationsBlessed(client, {
+      sipaFactory: sipaFactory as `0x${string}`,
+      rollupVersion: BigInt(aztecDeployment.rollupVersion),
+      pool: manifest.pool as `0x${string}`,
+      depositFeeStore: depositFeeStore as `0x${string}`,
+      depositSIPAImplementation: manifest.depositSIPAImplementation as `0x${string}`,
+      registrationSIPAImplementation: manifest.registrationSIPAImplementation as `0x${string}`,
+    });
+    console.error(`Blessed on SIPAFactory ${sipaFactory} for rollup version ${aztecDeployment.rollupVersion}.`);
 
     if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
@@ -425,6 +442,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     verifiers,
   ] = await Promise.all([
     state.chainId(),
@@ -437,11 +456,17 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
     state.getFpcFunder(),
+    state.getDepositSIPAImplementation(),
+    state.getRegistrationSIPAImplementation(),
     state.getVerifiers(),
   ]);
   if (!portal) {
     throw new Error(`no portal recorded for '${version}' — deploy first.`);
   }
+
+  // Chain state, not the explorer: re-checkable on any chain, including the local dev one the explorer skips.
+  await verifyRecordedBlessing(state, l1RpcUrl, { pool, depositSIPAImplementation, registrationSIPAImplementation });
+
   if (chainId === '31337') {
     console.error('Local dev chain — nothing to verify.');
     return;
@@ -471,12 +496,50 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
       operationExecutor,
       firstProverProofSubmitter,
       fpcFunder,
+      depositSIPAImplementation,
+      registrationSIPAImplementation,
       frozenNotes: verifiers?.frozenNotes,
       frozenDeposit: verifiers?.frozenDeposit,
       unprocessedDeposit: verifiers?.unprocessedDeposit,
     },
     libraries,
   );
+}
+
+/**
+ * Re-run the blessed-set check against the recorded addresses. Skipped, with a note, on a version deployed before
+ * the implementations became version-scoped — there is nothing recorded to check, and the operator should redeploy
+ * rather than see a spurious failure.
+ */
+async function verifyRecordedBlessing(
+  state: VersionState,
+  l1RpcUrl: string,
+  recorded: { pool?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
+): Promise<void> {
+  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.pool) {
+    console.error(
+      '  NOTE: no SIPA implementations recorded for this version — it predates the version-scoped implementations; ' +
+        're-deploy to record and bless them.',
+    );
+    return;
+  }
+  const [sipaFactory, depositFeeStore, aztecDeployment] = await Promise.all([
+    state.sipaFactory(),
+    state.depositFeeStore(),
+    state.getAztecDeployment(),
+  ]);
+  if (!aztecDeployment) {
+    throw new Error(`no aztec deployment recorded for '${state.version}' — deploy first.`);
+  }
+  await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
+    sipaFactory: sipaFactory as `0x${string}`,
+    rollupVersion: BigInt(aztecDeployment.rollupVersion),
+    pool: recorded.pool as `0x${string}`,
+    depositFeeStore: depositFeeStore as `0x${string}`,
+    depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
+    registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
+  });
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for rollup version ${aztecDeployment.rollupVersion}.`);
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */

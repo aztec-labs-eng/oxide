@@ -1,12 +1,7 @@
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import {
-  AccountMetadataRegistryAbi,
-  NameRegistryAbi,
-  deployDepositFeeStore,
-  deploySIPAImplementations,
-} from '@oxide/l1-contracts';
+import { AccountMetadataRegistryAbi, NameRegistryAbi, deploySIPAImplementations } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
@@ -21,9 +16,11 @@ const SECP256K1_G = {
 
 export interface DepositPeriphery {
   depositFeeStore: EthAddress;
-  depositSIPAImplementation: EthAddress;
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
+  /** The intent implementations serving `depositPool`'s rollup version, deployed against it and blessed. */
+  depositSIPAImplementation: EthAddress;
+  registrationSIPAImplementation: EthAddress;
 }
 
 export async function deployDepositPeriphery(
@@ -32,19 +29,23 @@ export async function deployDepositPeriphery(
     nameRegistry: EthAddress;
     sipaFactory: EthAddress;
     depositPool: EthAddress;
-    rollupVersion: bigint;
+    /** The store `depositPool` was constructed with. `bless` refuses an implementation that disagrees with it. */
+    depositFeeStore: EthAddress;
     resolverUrl: string;
   },
 ): Promise<DepositPeriphery> {
-  const depositFeeStore = await deployDepositFeeStore(l1Client);
-  // The intent implementations carry the pool and the fee store, so deploying and blessing them is what puts both
-  // in the sweep path. No SIPA names either.
-  const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, l1Client as unknown as PublicClient, {
-    sipaFactory: args.sipaFactory.toString() as Address,
-    depositPool: args.depositPool.toString() as Address,
-    depositFeeStore: depositFeeStore.toString() as Address,
-    rollupVersion: args.rollupVersion,
-  });
+  const depositFeeStore = args.depositFeeStore;
+  // The fee store reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
+  // path — and they only sweep once blessed.
+  const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
+    l1Client,
+    l1Client as unknown as PublicClient,
+    {
+      sipaFactory: args.sipaFactory.toString() as Address,
+      depositPool: args.depositPool.toString() as Address,
+      depositFeeStore: depositFeeStore.toString() as Address,
+    },
+  );
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
 
   const accountMetadataRegistry = await l1Client.readContract({
@@ -72,8 +73,9 @@ export async function deployDepositPeriphery(
 
   return {
     depositFeeStore,
-    depositSIPAImplementation: EthAddress.fromString(depositSIPAImplementation),
     resolverOperator,
     accountMetadataRegistry: EthAddress.fromString(accountMetadataRegistry),
+    depositSIPAImplementation: EthAddress.fromString(depositSIPAImplementation),
+    registrationSIPAImplementation: EthAddress.fromString(registrationSIPAImplementation),
   };
 }

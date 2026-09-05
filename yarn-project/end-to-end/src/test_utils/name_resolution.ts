@@ -5,6 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import {
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
+  MockDepositPoolAbi,
   type UserRecordArg,
   buildNameClaimTypedData,
   claimName,
@@ -66,15 +67,18 @@ export type ResolverStack = {
   verifierAddress: Address;
   depositPoolAddress: Address;
   depositFeeStoreAddress: Address;
-  depositSIPAImplementation: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
   sipaFactoryAddress: Address;
   sipaResolverAddress: Address;
+  /** The deposit-intent implementation serving {@link ROLLUP_VERSION}, blessed on the factory. Resolutions are
+   *  predicted against it. */
+  depositSIPAImplementation: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the name-resolution stack
- * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver). */
+/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, the name-resolution stack
+ * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), and the pool's intent
+ * implementations, blessed on the factory. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -99,23 +103,29 @@ export async function deployResolverStack(params: {
     verifierAddress,
     domainOwner.address,
   );
-  // The intent implementations carry the pool and the fee store; blessing them is what a resolution derives against.
+  // `bless` checks the implementation's fee store against its pool's, so the stand-in pool has to name the same one.
+  await deployerWallet.writeContract({
+    address: depositPoolAddress,
+    abi: MockDepositPoolAbi,
+    functionName: 'setFeeStore',
+    args: [depositFeeStoreAddress],
+    chain: null,
+    account: deployerWallet.account!,
+  });
   const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
     sipaFactory,
     depositPool: depositPoolAddress,
     depositFeeStore: depositFeeStoreAddress,
-    rollupVersion: ROLLUP_VERSION,
   });
-
   return {
     verifierAddress,
     depositPoolAddress,
     depositFeeStoreAddress,
-    depositSIPAImplementation,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
     sipaFactoryAddress: sipaFactory,
     sipaResolverAddress: sipaResolver,
+    depositSIPAImplementation,
   };
 }
 

@@ -32,8 +32,10 @@ export class DepositSubsidyManagerContract {
    * What a sweep is actually paid comes from the gas it really burns, which only running it can tell you — simulate
    * `sweepForSubsidy` and read its return value for that. This is the same model reached with a gas figure of the
    * caller's choosing, for sizing and for monitoring.
+   *
+   * No portal argument: this manager serves the one portal it was constructed against.
    */
-  async quoteSubsidy(portal: EthAddress, fee: bigint, measuredGasUsed: bigint): Promise<bigint> {
-    return await this.manager.read.quoteSubsidy([portal.toString(), fee, measuredGasUsed]);
+  async quoteSubsidy(fee: bigint, measuredGasUsed: bigint): Promise<bigint> {
+    return await this.manager.read.quoteSubsidy([fee, measuredGasUsed]);
   }
 }

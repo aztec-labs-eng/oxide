@@ -36,6 +36,8 @@ export interface SharedConfig {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
+  /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
+   *  implementations each version's deploy adds its pair to. */
   sipaFactory: string;
   sipaResolver: string;
   namePortal: string;
@@ -116,6 +118,10 @@ export type Deployment = SharedConfig & {
   fpcBeneficiary: string;
   fpcBeneficiarySalt: string;
   firstProverProofSubmitter?: string;
+  /** The rollup version's blessed intent implementations. Absent on entries published before the implementations
+   *  became version-scoped. */
+  depositSIPAImplementation?: string;
+  registrationSIPAImplementation?: string;
   relayerAddress?: string;
   swapEscrowFactory?: string;
   registrationController?: string;
