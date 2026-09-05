@@ -167,8 +167,10 @@ contract Resolver is IExtendedResolver, SupportsInterface {
       keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
-      // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
-      // links, whose contract consumes exactly one.
+      // A resolved deposit address is resweepable: it is a standing address for a name, and a payer may send to it
+      // more than once. The one-shot flag belongs to intents a client derives for itself and expects to settle
+      // exactly once — registration is the one that does — and it is what keeps a duplicate deposit on the L1 side
+      // of the bridge, where `recoverERC20` can still reach it.
       true
     );
 
