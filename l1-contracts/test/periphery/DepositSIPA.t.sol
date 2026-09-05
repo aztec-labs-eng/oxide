@@ -53,27 +53,26 @@ contract MockDepositPool is IDepositPool {
   uint256 internal immutable VERSION;
 
   address public lastRelayer;
-  address public lastFeeStore;
   address public lastToken;
 
-  constructor(IOxidePortalDeposit _portal, uint256 _version) {
+  address public immutable DEPOSIT_FEE_STORE;
+
+  constructor(IOxidePortalDeposit _portal, uint256 _version, address _feeStore) {
     PORTAL = _portal;
     VERSION = _version;
+    DEPOSIT_FEE_STORE = _feeStore;
   }
 
   function rollupVersion() external view override returns (uint256) {
     return VERSION;
   }
 
-  function relayedDeposit(
-    address token,
-    address relayer,
-    uint256 amount,
-    bytes32 recipientCommitment,
-    address feeStore
-  ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
+  function relayedDeposit(address token, address relayer, uint256 amount, bytes32 recipientCommitment)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
+  {
     lastRelayer = relayer;
-    lastFeeStore = feeStore;
     lastToken = token;
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
@@ -101,7 +100,7 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
-    pool = new MockDepositPool(portal, ROLLUP_VERSION);
+    pool = new MockDepositPool(portal, ROLLUP_VERSION, feeStore);
     implementation = new DepositSIPA(IDepositPool(address(pool)), feeStore);
   }
 
@@ -148,10 +147,10 @@ contract DepositSIPATest is Test {
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT);
     assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
-    // Same passthrough of relayer / fee store / token as a plain sweep.
+    // Same passthrough of relayer and token as a plain sweep; the fee store is the pool's own.
     assertEq(pool.lastRelayer(), relayer);
-    assertEq(pool.lastFeeStore(), feeStore);
     assertEq(pool.lastToken(), address(token));
+    assertEq(pool.DEPOSIT_FEE_STORE(), feeStore);
     // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
     assertEq(token.balanceOf(address(deposit)), 0);
     assertEq(token.balanceOf(address(pool)), 0);

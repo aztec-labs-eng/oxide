@@ -132,7 +132,7 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry, SIPAFactory(i.sipaFactory));
+    Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry, i.depositFeeStore);
     d.pool = address(poolContract);
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());
@@ -161,7 +161,8 @@ contract DeployOxide is Script {
       )
     );
     {
-      DepositSubsidyManager depositSubsidyManagerContract = new DepositSubsidyManager(i.owner, d.portal, i.priceFeed);
+      DepositSubsidyManager depositSubsidyManagerContract =
+        new DepositSubsidyManager(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),

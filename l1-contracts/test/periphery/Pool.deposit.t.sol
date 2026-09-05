@@ -3,6 +3,8 @@ pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {Pool} from "@periphery/Pool.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -24,25 +26,10 @@ contract ZeroFeeStore is IDepositFeeStore {
   }
 }
 
-/// @dev Stand-in for a hypothetical second create2 target embedded in the SIPAFactory: right deployer, but not
-///      a clone of the SIPA implementation.
-contract FactoryDeployedNonSIPA {
-  function deposit(
-    IDepositPool _pool,
-    IERC20 _token,
-    address _relayer,
-    uint256 _amount,
-    bytes32 _recipientCommitment,
-    address _feeStore
-  ) external {
-    _token.approve(address(_pool), _amount);
-    _pool.relayedDeposit(address(_token), _relayer, _amount, _recipientCommitment, _feeStore);
-  }
-}
-
-/// @notice Pool's deposit entrypoint: admits only SIPAs the SIPAFactory deployed, deducts the flat fee, forwards
-///         the remainder into the registered Portal, and pays the relayer that fee — the Pool keeps nothing.
-///         Exercises the real `OxidePortal.deposit` rail end to end.
+/// @notice Pool's deposit entrypoint: deducts the flat fee its own pinned store sets, forwards the remainder into
+///         the registered Portal, and pays the relayer that fee — the Pool keeps nothing. Exercises the real
+///         `OxidePortal.deposit` rail end to end. What an arbitrary caller can and cannot do here is
+///         `Pool.ungatedDeposit.t.sol`.
 contract PoolDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
@@ -60,15 +47,10 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_zeroFeeStoreForwardsFullBalanceAndPaysNoFee() external {
-    // A blessed implementation carrying a zero-fee store instead of the canonical one.
-    address zeroFee = address(new ZeroFeeStore());
-    DepositSIPA zeroFeeImplementation = new DepositSIPA(IDepositPool(address(pool)), zeroFee);
-    RegistrationSIPA zeroFeeRegistration = new RegistrationSIPA(IDepositPool(address(pool)), zeroFee);
-    vm.startPrank(OWNER);
-    sipaFactory.bless(address(zeroFeeImplementation));
-    sipaFactory.bless(address(zeroFeeRegistration));
-    vm.stopPrank();
-    DepositSIPA sipa = _sipaOf(address(zeroFeeImplementation), "zeroFeeRecovery");
+    // The fee is the Pool's own store's answer, so the zero branch is reached by that store answering zero — there
+    // is no second store a SIPA could name.
+    vm.mockCall(address(feeStore), abi.encodeWithSelector(IDepositFeeStore.depositFee.selector), abi.encode(uint256(0)));
+    DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -77,7 +59,6 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
-    // No fee and the unconfigured manager grants no subsidy: relayer unpaid, Pool keeps nothing.
     assertEq(underlying.balanceOf(address(pool)), 0);
     assertEq(underlying.balanceOf(relayer), 0);
     assertEq(underlying.balanceOf(address(sipa)), 0);
@@ -120,7 +101,7 @@ contract PoolDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator, sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 1);
     underlying.mint(address(sm), 100 ether);
@@ -162,11 +143,14 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  /// @dev An implementation refuses a zero fee store at construction, which is what keeps the Pool's own guard
-  ///      unreachable in practice.
-  function test_implementationRefusesAZeroFeeStore() external {
+  /// @dev Both ends refuse a zero fee store at construction, which is what keeps a missing store from ever being a
+  ///      runtime condition.
+  function test_bothEndsRefuseAZeroFeeStore() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFeeStore.selector);
     new DepositSIPA(IDepositPool(address(pool)), address(0));
+
+    vm.expectRevert(Errors.Pool__MissingDepositFeeStore.selector);
+    new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(0));
   }
 
   function test_relayedDepositRevertsForUnregisteredToken() external {
@@ -176,68 +160,6 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
-  }
-
-  // ─── only a factory-deployed SIPA may deposit ───
-
-  function test_revertsForCallerThatIsNotASIPA() external {
-    underlying.mint(address(this), DEPOSIT_AMOUNT);
-    underlying.approve(address(pool), type(uint256).max);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(this)));
-    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(feeStore));
-  }
-
-  /// @dev An impostor picks its own code but not its own address: a byte-identical clone from another deployer
-  ///      lands somewhere else, which is why re-deriving the address from the caller's code cannot be faked.
-  function test_revertsForIdenticalCloneNotDeployedByTheFactory() external {
-    bytes memory args = abi.encode(
-      SIPABase.Args({
-        intentHash: keccak256(_depositIntent()),
-        recoveryAddress: makeAddr("recovery"),
-        rollupVersion: ROLLUP_VERSION,
-        resweepable: true
-      })
-    );
-    DepositSIPA impostor =
-      DepositSIPA(Clones.cloneDeterministicWithImmutableArgs(address(depositSIPAImplementation), args, bytes32(0)));
-    underlying.mint(address(impostor), DEPOSIT_AMOUNT);
-
-    assertEq(address(impostor).code, address(_sipa()).code, "clone code must be identical");
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, address(impostor)));
-    impostor.sweep(address(underlying), relayer, _depositIntent(), "");
-  }
-
-  function test_revertsForEOACaller() external {
-    address eoa = makeAddr("eoa");
-    underlying.mint(eoa, DEPOSIT_AMOUNT);
-    vm.startPrank(eoa);
-    underlying.approve(address(pool), type(uint256).max);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, eoa));
-    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(feeStore));
-    vm.stopPrank();
-  }
-
-  /// @dev The factory as deployer is not enough: the caller's address is re-derived from the SIPA implementation
-  ///      and the args in the caller's own code, so a factory create2 deployment of any other code is rejected.
-  function test_revertsForFactoryDeployedNonSIPAContract() external {
-    bytes memory code = type(FactoryDeployedNonSIPA).runtimeCode;
-    bytes memory initCode = abi.encodePacked(hex"61", uint16(code.length), hex"3d81600a3d39f3", code);
-    address caller = Create2.computeAddress(bytes32(0), keccak256(initCode), address(sipaFactory));
-    vm.etch(caller, code);
-    underlying.mint(caller, DEPOSIT_AMOUNT);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CallerNotSIPA.selector, caller));
-    FactoryDeployedNonSIPA(caller)
-      .deposit(
-        IDepositPool(address(pool)),
-        IERC20(address(underlying)),
-        relayer,
-        DEPOSIT_AMOUNT,
-        RECIPIENT_HASH,
-        address(feeStore)
-      );
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {

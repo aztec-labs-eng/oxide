@@ -87,6 +87,7 @@ abstract contract RegistriesTestBase is Test {
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
     depositFeeStore = new DepositFeeStore();
+    depositPool.setFeeStore(address(depositFeeStore));
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
     sipaFactory = new SIPAFactory(registryOwner);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);

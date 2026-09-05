@@ -87,7 +87,7 @@ contract DepositSubsidyManagerFarmSafetyTest is RegistrationTestBase {
     super.setUp();
     // $1 per ETH on an 8-decimal feed and an 18-decimal token: the quote reads out as gas.
     MockV3Aggregator feed = new MockV3Aggregator(8, 1e8);
-    fm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
+    fm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(fm), 1_000_000 ether);
 
     uint128 fee = uint128(feeStore.depositFee(underlying));

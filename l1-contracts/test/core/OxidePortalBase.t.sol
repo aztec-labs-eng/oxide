@@ -195,8 +195,8 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), sipaFactory);
     feeStore = new DepositFeeStore();
+    pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
     // The intent implementations carry this version's pool and the fee store; the factory blesses the pair.
     depositSIPAImplementation = new DepositSIPA(IDepositPool(address(pool)), address(feeStore));
     registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(pool)), address(feeStore));
@@ -223,7 +223,7 @@ abstract contract OxidePortalBase is Test {
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed);
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed, sipaFactory);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), ethUsdFeed);
 
     vm.prank(OWNER);

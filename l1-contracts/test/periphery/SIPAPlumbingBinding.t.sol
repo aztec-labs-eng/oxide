@@ -78,7 +78,8 @@ contract HostileFeeStore is IDepositFeeStore {
 
 /**
  * @notice The deposit plumbing is not a SIPA's to choose. `SIPAFactory.deploySIPA` is permissionless and
- *         `Resolver.isSIPA` proves provenance only — that an address is a factory clone of a blessed implementation
+ *         `SIPAFactory.isBlessed` proves provenance only — that an address is a factory clone of a blessed
+ * implementation
  *         carrying the args baked into it. It says nothing about what those args hold, so any address a SIPA could
  *         name would be an address every consumer downstream has to remember to check, and one forgotten check is a
  *         stolen deposit.
@@ -193,7 +194,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function test_GivenAHostileFeeStore_ThenItCannotPadTheMeasurement() external {
     uint128 fee = uint128(feeStore.depositFee(underlying));
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
+    DepositSubsidyManager sm =
+      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(0.1e18, 12e18, fee, 0.01 gwei);
@@ -237,7 +239,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function test_GivenAMeasurementPastTheCeiling_ThenTheQuoteStopsThere() external {
     uint128 fee = uint128(feeStore.depositFee(underlying));
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
+    DepositSubsidyManager sm =
+      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(0.1e18, type(uint128).max, fee, 0.01 gwei);
@@ -245,9 +248,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     vm.txGasPrice(1 gwei);
 
     uint256 ceiling = sm.MAX_PRICED_SWEEP_GAS();
-    uint256 atCeiling = sm.quoteSubsidy(address(portal), fee, ceiling);
-    assertEq(sm.quoteSubsidy(address(portal), fee, 30_000_000), atCeiling, "a block's worth of gas quotes no more");
-    assertGt(atCeiling, sm.quoteSubsidy(address(portal), fee, ceiling - 1), "under the ceiling the quote still moves");
+    uint256 atCeiling = sm.quoteSubsidy(fee, ceiling);
+    assertEq(sm.quoteSubsidy(fee, 30_000_000), atCeiling, "a block's worth of gas quotes no more");
+    assertGt(atCeiling, sm.quoteSubsidy(fee, ceiling - 1), "under the ceiling the quote still moves");
   }
 
   // ─── the blessed set ───
@@ -286,8 +289,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     underlying.mint(address(sipa), 100 ether);
 
     // The next version's pool, and the implementations that carry it.
-    Pool nextPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), sipaFactory);
+    Pool nextPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
     vm.mockCall(address(nextPool), abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION + 1));
+    vm.mockCall(address(nextPool), abi.encodeWithSignature("DEPOSIT_FEE_STORE()"), abi.encode(address(feeStore)));
     address nextDeposit = address(new DepositSIPA(IDepositPool(address(nextPool)), address(feeStore)));
     address nextRegistration = address(new RegistrationSIPA(IDepositPool(address(nextPool)), address(feeStore)));
     vm.startPrank(OWNER);
@@ -315,12 +319,21 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     sipaFactory.bless(address(depositSIPAImplementation));
   }
 
-  /// @dev Owner-input validation: an implementation that declares no intent family, or carries no fee store, is
-  ///      operator error the factory catches rather than a trust boundary.
+  /// @dev Owner-input validation: an implementation that declares no intent family is operator error the factory
+  ///      catches rather than a trust boundary.
   function test_GivenANonImplementation_WhenBlessing_ThenReverts() external {
     vm.prank(OWNER);
     vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
     sipaFactory.bless(address(0));
+  }
+
+  /// @dev The Pool charges from its own store and the subsidy quotes against the implementation's, so the two
+  ///      disagreeing would price a fee the deposit never paid. `bless` makes that a failed deploy, not a live drift.
+  function test_GivenAFeeStoreThatDisagreesWithThePool_WhenBlessing_ThenReverts() external {
+    DepositSIPA drifted = new DepositSIPA(IDepositPool(address(pool)), makeAddr("someOtherFeeStore"));
+    vm.prank(OWNER);
+    vm.expectRevert(Errors.SIPAFactory__ImplementationPlumbingMismatch.selector);
+    sipaFactory.bless(address(drifted));
   }
 
   /// @dev The offset the gate reads the implementation from is an OpenZeppelin `Clones` layout constant, and a
@@ -345,6 +358,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       address poolFor = makeAddr(string.concat("setPool", vm.toString(blessedCount)));
       uint256 version = ROLLUP_VERSION + 100 + blessedCount;
       vm.mockCall(poolFor, abi.encodeWithSignature("rollupVersion()"), abi.encode(version));
+      vm.mockCall(poolFor, abi.encodeWithSignature("DEPOSIT_FEE_STORE()"), abi.encode(address(feeStore)));
       address deposit = address(new DepositSIPA(IDepositPool(poolFor), address(feeStore)));
       address registration = address(new RegistrationSIPA(IDepositPool(poolFor), address(feeStore)));
       vm.startPrank(OWNER);

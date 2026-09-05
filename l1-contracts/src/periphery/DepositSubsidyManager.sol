@@ -36,8 +36,9 @@ import {Errors} from "@periphery/Errors.sol";
 ///      Condition 1 is what the SIPA's shape buys. `SIPAFactory.deploySIPA` is permissionless, so the window may
 ///      hold no code the deployer chose. The fee store is the one that mattered: the Pool `STATICCALL`s it from
 ///      inside the window with 63/64 of the gas on hand, and while it was a per-SIPA argument an attacker could
-///      point it at a loop. It is now read from the name registry, so every sweep runs the same vetted store, the
-///      fee the quote prices is the fee the deposit pays, and nothing else inside the window answers to the caller.
+///      point it at a loop. The Pool now reads its own immutable, and `SIPAFactory.bless` refuses an implementation
+///      whose copy disagrees with that Pool's, so the fee this quote prices is the fee the deposit pays and nothing
+///      inside the window answers to the caller.
 ///
 ///      Condition 2 rests on the measurement, the ceiling, and the refund allowance below. The figure is not a
 ///      claim: this contract drives the sweep itself and clocks it with `gasleft()` deltas over code that has
@@ -77,15 +78,15 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     uint128 startPriceWei;
   }
 
-  // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
-  // to clutter this contract with PORTAL address check. Drop this immutable var.
+  /// @notice The portal this manager serves. Read by the relayer to check it is quoting the right manager; the
+  ///         quote itself no longer takes a portal to compare against.
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
-  /// @notice The permanent factory that deploys every SIPA and owns the blessed-implementation set, read off the
-  ///         Pool this manager serves so the two can never disagree about who admits a sweep.
+  /// @notice The permanent factory that deploys every SIPA and owns the blessed-implementation set. Admission is
+  ///         asked of it directly, never through a pointer someone can re-aim between sweeps.
   SIPAFactory public immutable SIPA_FACTORY;
 
   /// @notice Chainlink ETH/USD feed.
@@ -97,8 +98,8 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   /// @notice Ceiling on the gas a single sweep can quote, whatever it measured.
   ///
   /// @dev    Sized at roughly double the dearest intent the deposit path runs — a registration, measured on chain at
-  ///         758,812 gas — so no honest sweep meets it. It is defence in depth behind `$blessedFeeStore`: should any
-  ///         future path put caller-influenced work back inside the window, this bounds what that work can quote
+  ///         758,812 gas — so no honest sweep meets it. It is defence in depth behind the fixed fee store: should
+  ///         any future path put caller-influenced work back inside the window, this bounds what that work can quote
   ///         instead of leaving the ceiling at the block gas limit.
   uint256 public constant MAX_PRICED_SWEEP_GAS = 1_500_000;
 
@@ -117,14 +118,16 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   event DepositConfigSet(uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 startPriceWei);
 
-  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
+    Ownable(_owner)
+  {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
     address pool = portal.POOL();
     POOL = pool;
-    SIPA_FACTORY = IPoolRegistry(pool).SIPA_FACTORY();
+    SIPA_FACTORY = _sipaFactory;
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
@@ -177,7 +180,8 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     require(SIPA_FACTORY.isBlessed(address(_sipa)), Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
     require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
 
-    // The registry's fee store, not one the SIPA names, so this is the same figure the Pool charges inside the sweep.
+    // The implementation's fee store, which `bless` has already checked against the Pool's, so this is the figure
+    // the Pool charges inside the sweep rather than a second opinion about it.
     uint256 fee = IDepositFeeStore(_sipa.depositFeeStore()).depositFee(TOKEN);
 
     // A SIPA that has no code yet is deployed by a sibling call in the relayer's batch, not from in here, so the
@@ -186,18 +190,20 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     // every warm re-sweep, where no deployment happens at all.
     uint256 startGas = gasleft();
     _sipa.sweep(_token, _relayer, _intentData, _proofs);
-    subsidy = quoteSubsidy(PORTAL, fee, startGas - gasleft());
+    subsidy = quoteSubsidy(fee, startGas - gasleft());
 
     if (subsidy > 0) {
       TOKEN.safeTransfer(_relayer, subsidy);
     }
   }
 
-  /// @notice The subsidy a sweep of `_portal` earns, given the `_fee` it paid and the `_measuredGasUsed` it burnt.
+  /// @notice The subsidy a sweep earns, given the `_fee` it paid and the `_measuredGasUsed` it burnt.
   ///         `sweepForSubsidy` is what supplies a real measurement; an off-chain caller can quote its own figure,
   ///         which is why the ceiling and the price floor live here rather than at the measurement.
-  function quoteSubsidy(address _portal, uint256 _fee, uint256 _measuredGasUsed) public view returns (uint256) {
-    require(_portal == PORTAL, Errors.DepositSubsidyManager__WrongPortal());
+  ///
+  ///         This manager serves one portal, pinned at construction, so it takes no portal argument. Its withdrawal
+  ///         sibling does, and needs it: `Pool.processWithdrawals` takes the portal and the manager from its caller.
+  function quoteSubsidy(uint256 _fee, uint256 _measuredGasUsed) public view returns (uint256) {
     Config memory cfg = $depositConfig;
 
     // The fee floor avoids farming; farm-safe while minFee >= _approximateMinProfit.

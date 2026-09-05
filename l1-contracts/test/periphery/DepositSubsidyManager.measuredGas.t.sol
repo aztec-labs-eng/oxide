@@ -65,7 +65,7 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
     super.setUp();
     // $1 per ETH on an 8-decimal feed and an 18-decimal token: the quote reads out as gas.
     MockV3Aggregator feed = new MockV3Aggregator(8, 1e8);
-    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
+    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
 
     uint128 fee = uint128(feeStore.depositFee(underlying));
@@ -105,6 +105,7 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
     // budget, so the manager checks the pool the SIPA settles into against its own.
     address foreign = makeAddr("otherPool");
     vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION));
+    vm.mockCall(foreign, abi.encodeWithSignature("DEPOSIT_FEE_STORE()"), abi.encode(address(feeStore)));
     DepositSIPA foreignImplementation = new DepositSIPA(IDepositPool(foreign), address(feeStore));
     RegistrationSIPA foreignRegistration = new RegistrationSIPA(IDepositPool(foreign), address(feeStore));
     vm.startPrank(OWNER);

@@ -70,7 +70,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenConstructed_ThenPriceFeedStored() external {
     DepositSubsidyManager fresh =
-      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
+      new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     assertEq(address(fresh.PRICE_FEED()), address(feed));
   }
 
@@ -81,15 +81,15 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new DepositSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(feed)));
+    new DepositSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
   }
 
   function test_GivenCodelessFeed_WhenConstructed_ThenReverts() external {
     vm.expectRevert(Errors.DepositSubsidyManager__FeedWithoutCode.selector);
-    new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(makeAddr("eoa-feed")));
+    new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(makeAddr("eoa-feed")), sipaFactory);
 
     vm.expectRevert(Errors.DepositSubsidyManager__FeedWithoutCode.selector);
-    new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0)));
+    new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0)), sipaFactory);
   }
 
   // ─── setDepositConfig ───
@@ -154,8 +154,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _setDeposit(FEE, type(uint128).max);
     _fund(1000e18);
 
-    assertEq(sm.quoteSubsidy(address(portal), FEE, 600_000), (600_000 - 60_000) * 1e12);
-    assertEq(sm.quoteSubsidy(address(portal), FEE, 700_000), (700_000 - 60_000) * 1e12);
+    assertEq(sm.quoteSubsidy(FEE, 600_000), (600_000 - 60_000) * 1e12);
+    assertEq(sm.quoteSubsidy(FEE, 700_000), (700_000 - 60_000) * 1e12);
   }
 
   function test_GivenASmallSweep_WhenDepositSubsidyQueried_ThenTheRefundAllowanceIsCappedAtAFifth() external {
@@ -165,7 +165,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _setDeposit(FEE, type(uint128).max);
     _fund(100e18);
 
-    assertEq(sm.quoteSubsidy(address(portal), FEE, 100_000), 80_000 * 1e12);
+    assertEq(sm.quoteSubsidy(FEE, 100_000), 80_000 * 1e12);
   }
 
   function test_GivenZeroMeasuredGas_WhenDepositSubsidyQueried_ThenNoGasLeg() external {
@@ -175,8 +175,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _fund(100e18);
 
     // Nothing burnt leaves only the profit target, which the fee floor already covers by the config invariant.
-    assertEq(sm.quoteSubsidy(address(portal), FEE, 0), 0);
-    assertEq(sm.quoteSubsidy(address(portal), 2 * FEE, 0), 0);
+    assertEq(sm.quoteSubsidy(FEE, 0), 0);
+    assertEq(sm.quoteSubsidy(2 * FEE, 0), 0);
   }
 
   function test_GivenTargetAtOrBelowFee_WhenDepositSubsidyQueried_ThenZero() external {
@@ -221,13 +221,13 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     SixDecERC20 token6 = new SixDecERC20("Six", "S6", address(this));
     FakeTippedPortal portal6 = new FakeTippedPortal(address(pool), IERC20(address(token6)));
     _priceGas();
-    sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)));
+    sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)), sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(1e5, type(uint128).max, 1e5, START_PRICE); // 0.1 of the 6-dec token
     token6.mint(address(sm), PRICED_GAS + 10e6);
 
     // Same gas leg as the 18-dec case, scaled to the 6-dec token.
-    assertEq(sm.quoteSubsidy(address(portal6), 1e5, MEASURED_GAS), PRICED_GAS);
+    assertEq(sm.quoteSubsidy(1e5, MEASURED_GAS), PRICED_GAS);
   }
 
   // ─── depositSubsidy: the start price and the priority-fee cap ───
@@ -288,8 +288,8 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
     uint256 ceiling = sm.MAX_PRICED_SWEEP_GAS();
     uint256 atCeiling = (ceiling - 60_000) * 1e12;
-    assertEq(sm.quoteSubsidy(address(portal), FEE, ceiling), atCeiling);
-    assertEq(sm.quoteSubsidy(address(portal), FEE, ceiling * 20), atCeiling, "past the ceiling nothing more is priced");
+    assertEq(sm.quoteSubsidy(FEE, ceiling), atCeiling);
+    assertEq(sm.quoteSubsidy(FEE, ceiling * 20), atCeiling, "past the ceiling nothing more is priced");
   }
 
   // ─── depositSubsidy: budget rule (capped at balance) ───
@@ -344,13 +344,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _fund(GAS_LEG + 10e18);
 
     assertEq(_query(0), GAS_LEG);
-  }
-
-  // ─── depositSubsidy: gates ───
-
-  function test_GivenWrongPortal_WhenDepositSubsidyQueried_ThenReverts() external {
-    vm.expectRevert(Errors.DepositSubsidyManager__WrongPortal.selector);
-    sm.quoteSubsidy(address(0xDEAD), FEE, MEASURED_GAS);
   }
 
   // ─── depositSubsidy: price-feed validation (GK-840) ───
@@ -439,7 +432,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   /// @dev The price feed is an immutable, so varying it takes a fresh manager.
   function _newSm(address _feed) internal {
-    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(_feed));
+    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(_feed), sipaFactory);
   }
 
   /// @dev Min fee mirrors the deploy default: the profit target.
@@ -455,6 +448,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {
-    return sm.quoteSubsidy(address(portal), _fee, MEASURED_GAS);
+    return sm.quoteSubsidy(_fee, MEASURED_GAS);
   }
 }

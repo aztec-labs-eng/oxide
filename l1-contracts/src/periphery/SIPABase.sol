@@ -67,9 +67,10 @@ abstract contract SIPABase {
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
 
-  /// @notice The deposit pool every clone of this implementation settles into, and the fee store the pool charges
+  /// @notice The deposit pool every clone of this implementation settles into, and the fee store that pool charges
   ///         them by. The pool is per rollup version and the fee store per deployment; both are pinned when the
-  ///         implementation is deployed.
+  ///         implementation is deployed. The pool reads the fee from its own copy — this one is what the subsidy
+  ///         quotes against, and `SIPAFactory.bless` refuses an implementation whose copy disagrees with its pool's.
   IDepositPool public immutable DEPOSIT_POOL;
   address public immutable DEPOSIT_FEE_STORE;
 
@@ -149,7 +150,7 @@ abstract contract SIPABase {
     balance -= routing.fee;
     IERC20(token).forceApprove(address(DEPOSIT_POOL), balance);
     (, uint256 index, uint256 creditedAmount) =
-      DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient, DEPOSIT_FEE_STORE);
+      DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient);
 
     emit Sweep(index, creditedAmount);
   }

@@ -14,7 +14,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// implementation cloned through this same factory, never a factory migration.
 ///
 /// Deployment stays ungated: the address commits to the implementation, so a clone of an unblessed implementation
-/// simply never passes `isSIPA`.
+/// simply never passes `isBlessed`.
 ///
 /// This contract is also the admission gate. The Pool, the deposit subsidy manager and the registration controller
 /// ask it directly rather than through the swappable resolution module. Admission and resolution are different jobs
@@ -76,11 +76,16 @@ contract SIPAFactory is Ownable {
 
     SIPABase.Intent intent = SIPABase(implementation).INTENT();
     require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
+
+    // The pool charges from its own pinned fee store and the subsidy quotes against this one, so a disagreement
+    // would price a fee the deposit never paid. Catch it here, where it is a failed deploy rather than a live drift.
+    IDepositPool pool = SIPABase(implementation).DEPOSIT_POOL();
     require(
-      SIPABase(implementation).DEPOSIT_FEE_STORE() != address(0), Errors.SIPAFactory__ImplementationPlumbingMismatch()
+      SIPABase(implementation).DEPOSIT_FEE_STORE() == pool.DEPOSIT_FEE_STORE(),
+      Errors.SIPAFactory__ImplementationPlumbingMismatch()
     );
 
-    uint256 rollupVersion = SIPABase(implementation).DEPOSIT_POOL().rollupVersion();
+    uint256 rollupVersion = pool.rollupVersion();
     intentOf[implementation] = intent;
     if (intent == SIPABase.Intent.Deposit) {
       depositImplementationFor[rollupVersion] = implementation;

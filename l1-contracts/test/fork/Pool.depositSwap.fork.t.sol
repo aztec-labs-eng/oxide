@@ -5,6 +5,7 @@ import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -19,7 +20,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
-import {GreedyFeeStore} from "@test/periphery/Pool.ungatedDeposit.t.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -104,7 +104,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     vm.fee(4e8);
     vm.txGasPrice(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator, sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 1);
     deal(address(DAI), address(sm), 100e18);
@@ -167,20 +167,16 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
-    // The canonical fee is denominated in the 18-decimal portal token, so a 6-decimal direct deposit is swept from
-    // a SIPA of an implementation carrying a zero-fee store instead.
-    address zeroFee = address(new ZeroFeeStore());
-    DepositSIPA zeroFeeImplementation = new DepositSIPA(IDepositPool(address(pool)), zeroFee);
-    RegistrationSIPA zeroFeeRegistration = new RegistrationSIPA(IDepositPool(address(pool)), zeroFee);
+    // The canonical fee is denominated in the 18-decimal portal token, so a 6-decimal direct deposit is priced
+    // against a zero answer from the Pool's own store. There is no second store a SIPA could name.
+    vm.mockCall(address(feeStore), abi.encodeWithSelector(IDepositFeeStore.depositFee.selector), abi.encode(uint256(0)));
     vm.startPrank(OWNER);
     pool.registerPortal(ITippedPortal(address(usdcPortal)));
     usdcPortal.initialize(L2_PORTAL);
-    sipaFactory.bless(address(zeroFeeImplementation));
-    sipaFactory.bless(address(zeroFeeRegistration));
     vm.stopPrank();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
 
-    _sweep(_sipaOf(address(zeroFeeImplementation)), USDC, AMOUNT_6DEC);
+    _sweep(_sipa(), USDC, AMOUNT_6DEC);
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC);
     assertEq(USDC.balanceOf(address(pool.THREE_POOL())), threePoolUsdcBefore);
@@ -189,13 +185,8 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
     // An implementation carrying a pool with no DAI portal registered.
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), sipaFactory);
+    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
     DepositSIPA freshImplementation = new DepositSIPA(IDepositPool(address(freshPool)), address(feeStore));
-    RegistrationSIPA freshRegistration = new RegistrationSIPA(IDepositPool(address(freshPool)), address(feeStore));
-    vm.startPrank(OWNER);
-    sipaFactory.bless(address(freshImplementation));
-    sipaFactory.bless(address(freshRegistration));
-    vm.stopPrank();
     DepositSIPA sipa = _sipaOf(address(freshImplementation));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
@@ -203,26 +194,23 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
-  /// @dev The residual question on the swap route, asked with the caller gate simulated away: a Pool holding
-  ///      donated DAI must not let an ungated caller name a fee store that reaches it. The swap output is read as a
-  ///      balance delta, so the fee is bounded by what this caller's own USDC just became.
-  function test_GivenADonatedBalance_ThenAnUngatedGreedyFeeStoreCannotReachIt() external {
+  /// @dev The residual question on the swap route, and the Pool has no caller gate: a Pool holding donated DAI must
+  ///      not let an arbitrary caller reach it. The swap output is read as a balance delta, so what leaves is bounded
+  ///      by what this caller's own USDC just became, and the fee is a constant the Pool's own store sets.
+  function test_GivenADonatedBalance_ThenAnUngatedCallerCannotReachIt() external {
     uint256 donation = 1_000_000e18;
     deal(address(DAI), address(pool), donation);
-    vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.isBlessed.selector), abi.encode(true));
 
     address caller = makeAddr("ungatedCaller");
     deal(address(USDC), caller, AMOUNT_6DEC);
-    GreedyFeeStore greedy = new GreedyFeeStore();
-    greedy.set(2400e18); // just under what 2,500 USDC swaps to, so the portal still clears its cut
 
     vm.startPrank(caller);
     USDC.approve(address(pool), AMOUNT_6DEC);
-    pool.relayedDeposit(address(USDC), caller, AMOUNT_6DEC, RECIPIENT, address(greedy));
+    pool.relayedDeposit(address(USDC), caller, AMOUNT_6DEC, RECIPIENT);
     vm.stopPrank();
 
-    assertApproxEqAbs(DAI.balanceOf(address(pool)), donation, 1, "the donation must be untouched");
-    assertLt(DAI.balanceOf(caller), 2500e18, "the caller cannot come out ahead of what it swapped in");
+    assertEq(DAI.balanceOf(address(pool)), donation, "the donation must be untouched");
+    assertEq(DAI.balanceOf(caller), fee, "the caller gets the fee it named itself relayer for and nothing else");
   }
 
   function test_HardcodedCoinIndicesMatchMainnetPools() external view {
