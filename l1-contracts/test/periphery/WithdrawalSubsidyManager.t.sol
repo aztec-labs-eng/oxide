@@ -319,6 +319,16 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
   }
 
+  /// @dev A feed answering ahead of the chain used to underflow the staleness subtraction, which reverts the whole
+  ///      withdrawal batch rather than just zeroing its subsidy. A bad reading must cost the subsidy, never the batch.
+  function test_GivenAFeedDatedAhead_WhenBatchQuoted_ThenZero() external {
+    _setPricing(START_WEI);
+    vm.warp(10 hours);
+    priceFeed.setUpdatedAt(block.timestamp + 1);
+    _setGasPrice(GAS_PRICE_WEI);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+  }
+
   function test_GivenFeedExactlyAtMaxAge_WhenBatchQuoted_ThenPricedAtFeedRate() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);

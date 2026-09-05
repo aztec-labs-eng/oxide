@@ -139,8 +139,9 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).
   function _tokenWeiPerEth() internal view returns (uint256) {
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    // Bad reading (negative/stale): set rate to 0.
-    if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
+    // Bad reading (negative, dated ahead of the block, or stale): set rate to 0. The forward check comes first so a
+    // feed answering ahead of the chain zeroes the quote rather than reverting the whole batch on the subtraction.
+    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
       return 0;
     }
     return (uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / 10 ** PRICE_FEED.decimals();
