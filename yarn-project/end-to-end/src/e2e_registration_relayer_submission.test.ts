@@ -269,13 +269,25 @@ describe('e2e_registration_relayer_submission', () => {
     });
     const intentHash = keccak256(intentData);
 
-    // Consent covers the record slice, bound to this chain and metadata registry.
+    // The address the payer funds, which the consent below names.
+    const sipa = await predictSIPA(
+      publicClient,
+      sipaFactory,
+      registrationImplementation.toString() as Address,
+      intentHash,
+      recoveryAddress.toString() as Address,
+      rollupVersion,
+      false,
+    );
+
+    // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
+    // signature authorizes one address.
     const recordData = encodeRegistrationRecord(owner, nameHash, record);
     const consentSig = await bootstrap.sign({
       hash: keccak256(
         encodeAbiParameters(
-          [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }],
-          [recordData, BigInt(l1Client.chain.id), accountMetadataRegistry],
+          [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
+          [recordData, BigInt(l1Client.chain.id), accountMetadataRegistry, sipa],
         ),
       ),
     });
@@ -298,15 +310,6 @@ describe('e2e_registration_relayer_submission', () => {
     };
 
     const proofs = encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS });
-    const sipa = await predictSIPA(
-      publicClient,
-      sipaFactory,
-      registrationImplementation.toString() as Address,
-      intentHash,
-      recoveryAddress.toString() as Address,
-      rollupVersion,
-      false,
-    );
 
     return {
       bootstrap,
