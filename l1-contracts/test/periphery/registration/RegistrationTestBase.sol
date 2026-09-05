@@ -42,6 +42,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
+  // The recovery address the fixture's registration SIPAs carry. A field, so the prediction the consent binds to
+  // stays `view`.
+  address internal regRecovery = makeAddr("recovery");
 
   address internal regDomainOwner;
   uint256 internal regDomainOwnerKey;
@@ -111,6 +114,19 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return abi.encode(_recordData(nameHash, owner), fee, beneficiary, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
   }
 
+  /// @dev The full intent with every routing word chosen — the slice `consentSig` does not sign directly, so the
+  ///      tests that re-encode it keep the layout knowledge here.
+  function _registrationDataRouted(
+    bytes32 nameHash,
+    address owner,
+    uint256 fee,
+    address beneficiary,
+    bytes32 recipientCommitment,
+    bytes32 namePortalRecipient
+  ) internal view returns (bytes memory) {
+    return abi.encode(_recordData(nameHash, owner), fee, beneficiary, recipientCommitment, namePortalRecipient);
+  }
+
   function _registrationDataFull(
     bytes32 nameHash,
     address owner,
@@ -128,18 +144,30 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
 
-  /// @dev consentSig: raw ECDSA by the bootstrap key over keccak256(recordData, chainId, currentMetadataRegistry).
+  /// @dev consentSig for the SIPA `_deployRegistrationSIPA` produces from this payload — the address the payer is
+  ///      given, and the only one the signature authorizes.
   function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
-    return _consentSigFor(_bootstrapKey, registrationData, nameRegistry.accountMetadataRegistry());
+    return _consentSigAt(_bootstrapKey, registrationData, _predictRegistrationSIPA(registrationData));
   }
 
-  function _consentSigFor(uint256 _bootstrapKey, bytes memory registrationData, address boundRegistry)
+  /// @dev consentSig naming an arbitrary settling address, for the tests that deploy their own clone.
+  function _consentSigAt(uint256 _bootstrapKey, bytes memory registrationData, address sipa)
     internal
     view
     returns (bytes memory)
   {
-    (bytes memory recordData,,,,) = abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
-    bytes32 digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry));
+    return _consentSigFor(_bootstrapKey, registrationData, nameRegistry.accountMetadataRegistry(), sipa);
+  }
+
+  /// @dev consentSig: raw ECDSA by the bootstrap key over keccak256(recordData, chainId, boundRegistry, sipa).
+  ///      Only the leading record is decoded, so the routing words beside it are the intent codec's business.
+  function _consentSigFor(uint256 _bootstrapKey, bytes memory registrationData, address boundRegistry, address sipa)
+    internal
+    view
+    returns (bytes memory)
+  {
+    bytes memory recordData = abi.decode(registrationData, (bytes));
+    bytes32 digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry, sipa));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, digest);
     return abi.encodePacked(r, s, v);
   }
@@ -250,8 +278,15 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
     return SIPABase(
       sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation), keccak256(registrationData), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(registrationSIPAImplementation), keccak256(registrationData), regRecovery, ROLLUP_VERSION, true
       )
+    );
+  }
+
+  /// @dev Where `_deployRegistrationSIPA` lands, without deploying.
+  function _predictRegistrationSIPA(bytes memory registrationData) internal view returns (address) {
+    return sipaFactory.predictSIPA(
+      address(registrationSIPAImplementation), keccak256(registrationData), regRecovery, ROLLUP_VERSION, true
     );
   }
 

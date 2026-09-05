@@ -204,7 +204,8 @@ contract RegisterTest is RegistrationTestBase {
   function test_consentBoundToOtherMetadataRegistryReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
-    bytes memory consent = _consentSigFor(bootstrapKey, registrationData, makeAddr("otherMetadataRegistry"));
+    bytes memory consent =
+      _consentSigFor(bootstrapKey, registrationData, makeAddr("otherMetadataRegistry"), address(sipa));
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);

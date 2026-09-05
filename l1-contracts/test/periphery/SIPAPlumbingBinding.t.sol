@@ -124,17 +124,18 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(portal)), REGISTRATION_MIN, "the deposit must reach the portal");
   }
 
-  /// @dev Pre-existing on main. A registration's proofs are broadcast, so anyone can clone a SIPA over the same
-  ///      intent and complete the registration first, stranding the victim's funded SIPA. With a rogue pool the
-  ///      float came straight back and the grief cost the fee alone; now it costs the whole deposit, gifted to the
-  ///      victim's own L2 recipient.
-  function test_GivenAFrontRun_ThenItCostsTheAttackerTheWholeDeposit() external {
+  /// @dev A registration's proofs are broadcast before the deposit lands, and `deploySIPA` is permissionless, so
+  ///      anyone can clone a second SIPA over the same intent — a different recovery address lands it elsewhere
+  ///      while the commitment is unchanged. It is admitted here, as any factory clone of a blessed implementation
+  ///      is; it is the consent that names one settling address, so the clone the payer never funded cannot spend
+  ///      the broadcast proofs. Settling from it would burn the operator's NameClaim and strand the victim's
+  ///      deposit behind `NameAlreadyRegistered` for good.
+  function test_GivenAFrontRun_ThenTheParallelSIPACannotSettle() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase victim = _deployAndFund(registrationData, 100 ether);
 
     uint256 stake = REGISTRATION_MIN + REGISTRATION_FEE;
     underlying.mint(attacker, stake);
-    // A second clone over the same intent needs a different recovery address to land anywhere else.
     SIPABase front = SIPABase(
       sipaFactory.deploySIPA(
         address(registrationSIPAImplementation),
@@ -144,18 +145,24 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
         true
       )
     );
+    assertNotEq(address(front), address(victim));
+    assertTrue(sipaFactory.isBlessed(address(front)), "provenance alone still admits it");
     vm.prank(attacker);
     underlying.transfer(address(front), stake);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    _sweepRegistrationAsAttacker(front, registrationData);
+    // The consent the broadcast carries names the victim's SIPA; nothing authorizes this one.
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    bytes memory proofs = _regProofs(consent, auth, _noTerms());
+    vm.prank(attacker);
+    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    front.sweep(address(underlying), attacker, registrationData, proofs);
 
-    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner, "the registration lands for the owner it names");
-    // Everything but the sender-funded pool fee left the attacker for good, and it bridged to the victim's own
-    // recipient commitment. The victim's funded SIPA is stranded, recoverable through its recovery key.
-    assertEq(underlying.balanceOf(attacker), REGISTRATION_SWEEP_FEE, "the front-runner keeps only the relayer's cut");
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN);
-    assertEq(underlying.balanceOf(address(victim)), 100 ether);
+    // The name is unclaimed and the operator's NameClaim unspent, so the victim's own SIPA still settles.
+    assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
+    _sweepRegistrationAsAttacker(victim, registrationData);
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(address(victim)), 0, "the victim's deposit is not stranded");
   }
 
   // ─── the subsidy budget ───

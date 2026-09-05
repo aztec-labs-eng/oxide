@@ -21,14 +21,14 @@ import {Errors} from "@periphery/Errors.sol";
 ///
 ///         `RegistrationController` authenticates its caller as a genuine registration SIPA (so registration stays
 ///         atomic with a real funded deposit and the operator's NameClaim is never consumed without payment),
-///         verifies the owner's consent signature over the identity record, checks the committed payment against
-///         the policy, drives the `NameRegistry`'s `claimName` and the `AccountMetadataRegistry`'s `setUserRecord`
-///         (both gated on `msg.sender == registrationController`), notifies the `NamePortal` and deploys the owner's
-///         4337 account. It moves no tokens and sets no routing: the intent commits the exact fee and beneficiary,
-///         the SIPA base pays them, and this contract only verifies them — so the registry swapping the controller
-///         after a payer funded can refuse that registration but can neither re-price nor redirect it. The domain
-///         owner (name-claim signer, terms signer, allowlist curator) is read from the name registry, so the
-///         contracts share one operator.
+///         verifies the owner's consent signature over the identity record and the settling address, checks the
+///         committed payment against the policy, drives the `NameRegistry`'s `claimName` and the
+///         `AccountMetadataRegistry`'s `setUserRecord` (both gated on `msg.sender == registrationController`),
+///         notifies the `NamePortal` and deploys the owner's 4337 account. It moves no tokens and sets no routing:
+///         the intent commits the exact fee and beneficiary, the SIPA base pays them, and this contract only
+///         verifies them — so the registry swapping the controller after a payer funded can refuse that registration
+///         but can neither re-price nor redirect it. The domain owner (name-claim signer, terms signer, allowlist
+///         curator) is read from the name registry, so the contracts share one operator.
 contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice EIP-712 type hash for operator-signed terms: a per-registration `(fee, minDeposit)` schedule bound to
   ///         `(nameHash, owner)` and — through this contract's EIP-712 domain — to this controller and chain;
@@ -128,7 +128,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
   {
     // 1. The caller is a registration SIPA clone whose committed `intentHash` == keccak256(registrationData). Only a
     //    genuine funded SIPA registers, so a name is never claimed (and the NameClaim never consumed) without a
-    //    deposit.
+    //    deposit. Which SIPA is settled from is decided in step 3, where the consent names it.
     _requireRegistrationSIPA(msg.sender, registrationData);
 
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
@@ -175,10 +175,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
     (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
       abi.decode(a.recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
-    // 3. consentSig binds the identity record, the domain name, the chain, and the metadata registry, and recovers to a
-    // bootstrap key whose predicted account is the record's owner. The recovered key is reused to deploy that account
-    // in step 7.
-    address bootstrapKey = _verifyConsent(a.recordData, consentSig, owner);
+    // 3. consentSig binds the identity record, the chain, the metadata registry and the settling SIPA, and recovers
+    // to a bootstrap key whose predicted account is the record's owner. Naming the SIPA is what makes step 1's
+    // provenance check a binding: it authorizes one address to settle this registration, not any clone that happens
+    // to carry the same commitment. The recovered key is reused to deploy the owner's account in step 7.
+    address bootstrapKey = _verifyConsent(a.recordData, consentSig, owner, msg.sender);
 
     // 4. The committed payment is exactly what the schedule asks, from a balance that clears the floor.
     _checkPayment(nameHash, owner, a, terms);
@@ -201,13 +202,14 @@ contract RegistrationController is IRegistrationController, EIP712 {
     }
   }
 
-  /// @dev Step 3 of `register`: `consentSig` recovers to the bootstrap key whose predicted account is `owner`.
-  function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner)
+  /// @dev Step 3 of `register`: `consentSig` recovers to the bootstrap key whose predicted account is `owner`, over a
+  ///      digest that names `sipa` as the address allowed to settle.
+  function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner, address sipa)
     internal
     view
     returns (address bootstrapKey)
   {
-    bootstrapKey = ECDSA.recover(_consentDigest(recordData), consentSig);
+    bootstrapKey = ECDSA.recover(_consentDigest(recordData, sipa), consentSig);
     address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
     require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
   }
@@ -226,6 +228,10 @@ contract RegistrationController is IRegistrationController, EIP712 {
   ///      That is also what makes the floor exact. `balance >= minDeposit + fee` is `balance - fee >= minDeposit`,
   ///      and `balance - fee` is precisely what bridges once the relayer is paid out of the fee rather than on top
   ///      of it, so the amount tested here is the amount that arrives.
+  ///
+  ///      This bounds the payment, not who receives it: it pins the fee amount but takes any allowlisted
+  ///      beneficiary, and it never reads `recipientCommitment` at all. Those are held by the consent instead, which
+  ///      names the settling address and so reaches every word of the committed intent — see `_consentDigest`.
   function _checkPayment(bytes32 nameHash, address owner, RegisterArgs memory a, SignedTerms memory terms) internal {
     uint256 expectedFee;
     uint256 minDeposit;
@@ -245,11 +251,27 @@ contract RegistrationController is IRegistrationController, EIP712 {
     }
   }
 
-  /// @dev The consent digest: `keccak256(recordData, chainId, accountMetadataRegistry)`. Binding the chain and the
-  ///      metadata registry stops a consent signature from being replayed against another chain or registry, while
-  ///      binding to the registry rather than this contract keeps consents valid across a controller roll.
-  function _consentDigest(bytes memory recordData) internal view returns (bytes32) {
-    return keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry()));
+  /// @dev The consent digest: `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. Binding the chain and
+  ///      the metadata registry stops a consent signature from being replayed against another chain or registry,
+  ///      while binding to the registry rather than this contract keeps consents valid across a controller roll.
+  ///
+  ///      `sipa` is the address the payer was told to fund, and it is the word that makes a registration settle from
+  ///      that address alone. Everything else about a registration is public — the payload is broadcast to relayers
+  ///      before the deposit lands — and `SIPAFactory.deploySIPA` is permissionless, so the intent hash names an
+  ///      unbounded family of addresses rather than one: `recoveryAddress` and `resweepable` move a clone's address
+  ///      without moving its commitment. The address is signed rather than the args behind it, so a substituted
+  ///      implementation is refused on the same footing.
+  ///
+  ///      It also covers the routing words beside the record, which `consentSig` does not sign directly. The address
+  ///      commits to the clone's `intentHash`, `register` requires that hash to equal `keccak256(registrationData)`,
+  ///      and the sweep requires it of the revealed `intentData` — so re-encoding any of them lands at an address the
+  ///      owner never signed for.
+  ///
+  ///      No nonce and no deadline: the address is the scarce input. A consent is usable at one SIPA, that SIPA
+  ///      settles one registration, and a deadline would strand a deposit funded before a rollup version rolls —
+  ///      the case the blessed set is add-only for.
+  function _consentDigest(bytes memory recordData, address sipa) internal view returns (bytes32) {
+    return keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry(), sipa));
   }
 
   /// @dev Rejects any caller that is not a registration SIPA clone the factory deployed and blesses, then binds
@@ -258,6 +280,10 @@ contract RegistrationController is IRegistrationController, EIP712 {
   ///      is re-derived against it: a clone of any other intent, or of an unblessed implementation, or a
   ///      byte-identical clone from another deployer, all land somewhere else. The set is the deposit set's sibling,
   ///      so only a registration SIPA registers.
+  ///
+  ///      This is provenance, not identity. `deploySIPA` is permissionless and two of the four clone args do not
+  ///      enter the intent hash, so one commitment has an unbounded family of clones and every one of them passes
+  ///      here. The consent digest names the one the payer funded; see `_consentDigest`.
   ///
   ///      Any blessed registration implementation is accepted, not only the current version's. A registration SIPA
   ///      funded before a rollup version rolls has to stay able to settle afterwards — refusing the older
