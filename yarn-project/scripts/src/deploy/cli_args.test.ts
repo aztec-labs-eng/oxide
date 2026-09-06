@@ -267,7 +267,12 @@ describe('rejectUnknownFlags', () => {
       ['--portal', '0x' + '1'.repeat(40)],
       ['--role', 'relayer'],
       ['--key', 'dev.v4.json'],
+      ['--bucket', 'oxide-deployment-env-manifest-dev'],
+      ['--cloudfront-distribution-id', 'E123'],
       ['--git-sha', 'a'.repeat(40)],
+      ['--frozen-notes-refund-vk-sha256', 'c'.repeat(64)],
+      ['--frozen-deposit-refund-vk-sha256', 'd'.repeat(64)],
+      ['--unprocessed-deposit-refund-vk-sha256', 'e'.repeat(64)],
       ['--patch-endpoints'],
       ['--remove', '0x' + '2'.repeat(40)],
     ];
