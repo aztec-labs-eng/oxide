@@ -12,7 +12,7 @@ interface SupervisorLog {
 }
 
 export interface HistoricalWithdrawalSupervisorOptions {
-  versionLabel: string;
+  label: string;
   portal: string;
   start: () => Promise<HistoricalWithdrawalHandle>;
   retryDelaysMs?: readonly number[];
@@ -70,7 +70,7 @@ export class HistoricalWithdrawalSupervisor {
           return;
         }
         this.log.info(
-          `historical withdrawal processor started version=${this.options.versionLabel} portal=${this.options.portal} ` +
+          `historical withdrawal processor started label=${this.options.label} portal=${this.options.portal} ` +
             `attempt=${attempt}`,
         );
         return;
@@ -78,14 +78,14 @@ export class HistoricalWithdrawalSupervisor {
         const detail = error instanceof Error ? error.message : String(error);
         if (attempt === attempts) {
           this.log.error(
-            `historical withdrawal processor disabled until restart version=${this.options.versionLabel} ` +
+            `historical withdrawal processor disabled until restart label=${this.options.label} ` +
               `portal=${this.options.portal} attempts=${attempts} error=${detail}`,
           );
           return;
         }
         const delayMs = this.retryDelaysMs[attempt - 1];
         this.log.warn(
-          `historical withdrawal processor failed version=${this.options.versionLabel} portal=${this.options.portal} ` +
+          `historical withdrawal processor failed label=${this.options.label} portal=${this.options.portal} ` +
             `attempt=${attempt}/${attempts} retryMs=${delayMs} error=${detail}`,
         );
         await this.delay(delayMs, this.abortController.signal);

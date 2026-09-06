@@ -21,12 +21,8 @@ export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
- * `depositSubsidyManager` defaults from the env manifest and is only required from the CLI/env when the
- * manifest hasn't provisioned one; likewise for `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
-  /** DepositSubsidyManager passed to `SIPA.sweep`. */
-  depositSubsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;
   /** Minimum acceptable profit in the price oracle's common quote currency. */
@@ -59,7 +55,8 @@ export interface L1OperationsSubmissionConfig {
  */
 export interface RunConfig {
   deploymentEnvManifestUrl: string;
-  version: string;
+  /** The deployment this relayer serves: the portal of one entry of the v4 manifest. */
+  portal: EthAddress;
   /**
    * L1 RPC for every read, and for submission too on a chain with no Flashbots Protect endpoint. Rejected when
    * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
@@ -99,7 +96,6 @@ export interface RunConfig {
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
-  withdrawalSubsidyManager?: EthAddress;
   /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
   withdrawalStartCheckpoint?: number;
   /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
@@ -133,7 +129,7 @@ export interface StateConfig {
 /** Raw Commander option object before relayer cross-field validation is applied. */
 export interface CommanderRunOptions {
   deploymentEnvManifest?: string;
-  version?: string;
+  portal?: string;
   readL1Rpc?: string;
   flashbotsBlockRange?: number;
   l1MinPriorityFeeGwei?: number;
@@ -160,8 +156,6 @@ export interface CommanderRunOptions {
   funderLookbackBlocks?: number;
   logScanWindow?: number;
   disableSubmission?: boolean;
-  depositSubsidyManager?: string;
-  withdrawalSubsidyManager?: string;
   withdrawalStartCheckpoint?: number;
   withdrawalMaxRetries?: number;
   withdrawalDeferralBackoffMs?: number;

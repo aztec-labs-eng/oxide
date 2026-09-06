@@ -4,8 +4,9 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { createPublicClient, formatUnits, http } from 'viem';
 
+import { readManifest } from './deployment_manifest.js';
 import { type L1EventStats, SsmEventStateStore, updateEventStats } from './l1_events.js';
-import { type DeploymentManifest, type L1Stats, readL1Stats } from './l1_stats.js';
+import { type L1Stats, readL1Stats } from './l1_stats.js';
 
 const SERVICE_NAME = 'oxide-l1-observer';
 const secretsManager = new SecretsManagerClient({});
@@ -58,15 +59,8 @@ function recordSnapshotMetrics(
   stats: L1Stats,
   tokenAttributes: { 'oxide.l1_observer.token_symbol': string },
 ): void {
-  meter
-    .createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE)
-    .record(formatTokenAmount(stats.totalPortalBalance, stats.decimals), tokenAttributes);
-  meter
-    .createGauge(Metrics.L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE)
-    .record(formatTokenAmount(stats.activePortalBalance, stats.decimals), tokenAttributes);
-  meter
-    .createGauge(Metrics.L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE)
-    .record(formatTokenAmount(stats.retiredPortalBalance, stats.decimals), tokenAttributes);
+  const portalBalance = formatTokenAmount(stats.portalBalance, stats.decimals);
+  meter.createGauge(Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE).record(portalBalance, tokenAttributes);
   meter.createGauge(Metrics.L1_OBSERVER_SIPA_DEPLOYED).record(stats.deployedSipaCount);
   meter.createGauge(Metrics.L1_OBSERVER_ACCOUNT_DEPLOYED).record(stats.deployedAccountCount);
   meter.createGauge(Metrics.L1_OBSERVER_PORTAL_FROZEN).record(stats.frozenPortalCount);
@@ -125,18 +119,6 @@ async function readSecret(secretId: string): Promise<string> {
     throw new Error(`secret ${secretId} is not an HTTP(S) URL`);
   }
   return value;
-}
-
-async function readManifest(url: string): Promise<DeploymentManifest> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`manifest fetch returned HTTP ${response.status}`);
-  }
-  const manifest = (await response.json()) as DeploymentManifest;
-  if (manifest.schemaVersion !== '3') {
-    throw new Error(`unsupported manifest schema version: ${manifest.schemaVersion}`);
-  }
-  return manifest;
 }
 
 function formatTokenAmount(amount: bigint, decimals: number): number {

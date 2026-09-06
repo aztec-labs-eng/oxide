@@ -26,7 +26,7 @@ const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
-  'OXIDE_VERSION',
+  'OXIDE_PORTAL',
   'READ_L1_RPC_URL',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
@@ -58,8 +58,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
-  'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
-  'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
@@ -99,7 +97,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'deployment env manifest URL',
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
-  { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
+  { flags: '--portal <address>', description: 'portal of the manifest deployment to run', env: 'OXIDE_PORTAL' },
   {
     flags: '--read-l1-rpc <url>',
     description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
@@ -245,22 +243,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'DISABLE_SUBMISSION',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
-  },
-  {
-    flags: '--deposit-subsidy-manager <address>',
-    description:
-      'DepositSubsidyManager for deposit sweeps (defaults from the env manifest; required if unpublished and ' +
-      'deposits submit)',
-    env: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
-    parseVal: value => parseAddress(value, 'deposit subsidy manager'),
-  },
-  {
-    flags: '--withdrawal-subsidy-manager <address>',
-    description:
-      'WithdrawalSubsidyManager for Pool withdrawal batches (defaults from the env manifest; required if ' +
-      'unpublished and withdrawals submit)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
-    parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },
   {
     flags: '--withdrawal-start-checkpoint <n>',

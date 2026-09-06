@@ -1,7 +1,7 @@
 import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { type Address, type PublicClient, getAddress, parseAbi, parseAbiItem } from 'viem';
 
-import type { DeploymentManifest } from './l1_stats.js';
+import { type DeploymentManifest, distinctAddresses, portalAddresses } from './deployment_manifest.js';
 
 const STATE_SCHEMA_VERSION = 1;
 const MAX_BLOCKS_PER_RUN = 2_000n;
@@ -91,12 +91,8 @@ async function initializeEventState(
   state: L1EventStats,
   finalizedBlock: bigint,
 ): Promise<L1EventStats> {
-  const controller = await readRegistrationController(args.client, args.manifest, finalizedBlock);
-  const initialized = {
-    ...state,
-    lastFinalizedBlock: finalizedBlock,
-    registrationControllers: controller === ZERO_ADDRESS ? [] : [controller],
-  };
+  const registrationControllers = await readRegistrationControllers(args.client, args.manifest, finalizedBlock);
+  const initialized = { ...state, lastFinalizedBlock: finalizedBlock, registrationControllers };
   await args.store.save(initialized);
   return initialized;
 }
@@ -123,9 +119,6 @@ interface BlockRange {
 }
 
 async function scanPortalEvents(client: PublicClient, portals: Address[], range: BlockRange) {
-  if (portals.length === 0) {
-    return {};
-  }
   const [deposits, withdrawals, tips] = await Promise.all([
     client.getLogs({ address: portals, event: DEPOSIT_EVENT, ...range, strict: true }),
     client.getLogs({ address: portals, event: WITHDRAWAL_EVENT, ...range, strict: true }),
@@ -162,9 +155,8 @@ async function updateRegistrationControllers(
   manifest: DeploymentManifest,
   args: { existing: Address[]; range: BlockRange },
 ): Promise<Address[]> {
-  const registry = getAddress(manifest.shared.nameRegistry);
   const updates = await client.getLogs({
-    address: registry,
+    address: distinctAddresses(manifest, 'nameRegistry'),
     event: CONTROLLER_UPDATED_EVENT,
     ...args.range,
     strict: true,
@@ -181,19 +173,24 @@ async function updateRegistrationControllers(
   return [...controllers].sort();
 }
 
-async function readRegistrationController(
+async function readRegistrationControllers(
   client: PublicClient,
   manifest: DeploymentManifest,
   blockNumber: bigint,
-): Promise<Address> {
-  return getAddress(
-    await client.readContract({
-      address: getAddress(manifest.shared.nameRegistry),
-      abi: REGISTRY_ABI,
-      functionName: 'registrationController',
-      blockNumber,
-    }),
+): Promise<Address[]> {
+  const controllers = await Promise.all(
+    distinctAddresses(manifest, 'nameRegistry').map(registry =>
+      client.readContract({
+        address: registry,
+        abi: REGISTRY_ABI,
+        functionName: 'registrationController',
+        blockNumber,
+      }),
+    ),
   );
+  const known = new Set(controllers.map(getAddress));
+  known.delete(ZERO_ADDRESS);
+  return [...known].sort();
 }
 
 async function readFinalizedBlock(client: PublicClient): Promise<bigint> {
@@ -202,18 +199,6 @@ async function readFinalizedBlock(client: PublicClient): Promise<bigint> {
     throw new Error('finalized L1 block has no number');
   }
   return block.number;
-}
-
-function portalAddresses(manifest: DeploymentManifest): Address[] {
-  const portals = new Set<Address>();
-  for (const version of Object.values(manifest.versions)) {
-    portals.add(getAddress(version.current.portal));
-    for (const deployment of version.history) {
-      portals.add(getAddress(deployment.portal));
-    }
-  }
-  portals.delete(ZERO_ADDRESS);
-  return [...portals];
 }
 
 function addDelta(state: L1EventStats, delta: L1EventStats, lastFinalizedBlock: bigint): L1EventStats {

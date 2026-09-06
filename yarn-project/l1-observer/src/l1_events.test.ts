@@ -1,31 +1,51 @@
 import { describe, expect, it } from '@jest/globals';
 import type { Address, PublicClient } from 'viem';
 
+import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
 import { type EventStateStore, type L1EventStats, parseEventState, updateEventStats } from './l1_events.js';
-import type { DeploymentManifest } from './l1_stats.js';
 
-const NAME_REGISTRY = '0x0000000000000000000000000000000000000001' as Address;
-const PORTAL = '0x0000000000000000000000000000000000000002' as Address;
+const ZERO = '0x0000000000000000000000000000000000000000' as Address;
+const NAME_REGISTRY_A = '0x0000000000000000000000000000000000000001' as Address;
+const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000011' as Address;
+const PORTAL_A = '0x0000000000000000000000000000000000000002' as Address;
+const PORTAL_B = '0x0000000000000000000000000000000000000012' as Address;
 const CONTROLLER_A = '0x0000000000000000000000000000000000000003' as Address;
 const CONTROLLER_B = '0x0000000000000000000000000000000000000004' as Address;
 
 describe('updateEventStats', () => {
-  it('starts at the finalized block without scanning history', async () => {
-    const client = new FakeEventClient({ finalizedBlock: 100n });
+  it('starts at the finalized block with the controller of every registry', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 100n,
+      controllers: { [NAME_REGISTRY_A]: CONTROLLER_B, [NAME_REGISTRY_B]: CONTROLLER_A },
+    });
     const store = new FakeEventStore(emptyState());
 
     const result = await updateEventStats({
       client: client as unknown as PublicClient,
-      manifest: manifest(),
+      manifest: twoEntryManifest(),
       store,
     });
 
     expect(result).toMatchObject({
       lastFinalizedBlock: 100n,
-      registrationControllers: [CONTROLLER_A],
+      registrationControllers: [CONTROLLER_A, CONTROLLER_B],
     });
+    expect(client.controllerReads).toEqual([NAME_REGISTRY_A, NAME_REGISTRY_B]);
     expect(client.logRequests).toEqual([]);
     expect(store.saved).toHaveLength(1);
+  });
+
+  it('starts with no controller when the registry has none', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 100n, controllers: { [NAME_REGISTRY_A]: ZERO } });
+    const store = new FakeEventStore(emptyState());
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.registrationControllers).toEqual([]);
   });
 
   it('accumulates finalized portal and registration events once', async () => {
@@ -46,7 +66,7 @@ describe('updateEventStats', () => {
     });
 
     await expect(
-      updateEventStats({ client: client as unknown as PublicClient, manifest: manifest(), store }),
+      updateEventStats({ client: client as unknown as PublicClient, manifest: twoEntryManifest(), store }),
     ).resolves.toEqual({
       lastFinalizedBlock: 105n,
       depositCount: 2n,
@@ -60,12 +80,64 @@ describe('updateEventStats', () => {
       registrationControllers: [CONTROLLER_A, CONTROLLER_B],
     });
     expect(client.logRequests).toEqual([
-      { eventName: 'RegistrationControllerUpdated', fromBlock: 101n, toBlock: 105n },
-      { eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
-      { eventName: 'WithdrawFromAztec', fromBlock: 101n, toBlock: 105n },
-      { eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
-      { eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
+      {
+        address: [NAME_REGISTRY_A, NAME_REGISTRY_B],
+        eventName: 'RegistrationControllerUpdated',
+        fromBlock: 101n,
+        toBlock: 105n,
+      },
+      { address: [PORTAL_A, PORTAL_B], eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL_A, PORTAL_B], eventName: 'WithdrawFromAztec', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL_A, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
+      { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
+  });
+
+  it('ignores the zero address in a controller update', async () => {
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      events: { RegistrationControllerUpdated: [{ args: { oldController: ZERO, newController: CONTROLLER_A } }] },
+    });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.registrationControllers).toEqual([CONTROLLER_A]);
+  });
+
+  it('skips the registration scan when no controller is known', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 105n });
+    const store = new FakeEventStore({ ...emptyState(), lastFinalizedBlock: 100n });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest: singleEntryManifest(),
+      store,
+    });
+
+    expect(result.registrationCount).toBe(0n);
+    expect(client.logRequests.map(request => request.eventName)).toEqual([
+      'RegistrationControllerUpdated',
+      'Deposit',
+      'WithdrawFromAztec',
+      'TipReleased',
+    ]);
+  });
+
+  it('returns the stored state when no new block is finalized', async () => {
+    const client = new FakeEventClient({ finalizedBlock: 100n });
+    const stored = { ...emptyState(), lastFinalizedBlock: 100n, depositCount: 7n };
+    const store = new FakeEventStore(stored);
+
+    await expect(
+      updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
+    ).resolves.toEqual(stored);
+    expect(client.logRequests).toEqual([]);
+    expect(store.saved).toEqual([]);
   });
 
   it('limits catch-up work to 2000 blocks', async () => {
@@ -78,7 +150,7 @@ describe('updateEventStats', () => {
 
     const result = await updateEventStats({
       client: client as unknown as PublicClient,
-      manifest: manifest(),
+      manifest: singleEntryManifest(),
       store,
     });
 
@@ -92,10 +164,19 @@ describe('updateEventStats', () => {
     const store = new FakeEventStore(initial);
 
     await expect(
-      updateEventStats({ client: client as unknown as PublicClient, manifest: manifest(), store }),
+      updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
     ).rejects.toThrow('log query failed');
     expect(store.saved).toEqual([]);
     expect(store.state).toEqual(initial);
+  });
+
+  it('rejects a finalized block without a number', async () => {
+    const client = new FakeEventClient({ finalizedBlock: undefined });
+    const store = new FakeEventStore(emptyState());
+
+    await expect(
+      updateEventStats({ client: client as unknown as PublicClient, manifest: singleEntryManifest(), store }),
+    ).rejects.toThrow('finalized L1 block has no number');
   });
 });
 
@@ -104,8 +185,36 @@ describe('parseEventState', () => {
     expect(parseEventState('{"schemaVersion":1}')).toEqual(emptyState());
   });
 
+  it('loads a saved state', () => {
+    const value = JSON.stringify({
+      schemaVersion: 1,
+      lastFinalizedBlock: '100',
+      depositCount: '2',
+      registrationControllers: [CONTROLLER_A.toLowerCase()],
+    });
+
+    expect(parseEventState(value)).toEqual({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      depositCount: 2n,
+      registrationControllers: [CONTROLLER_A],
+    });
+  });
+
   it('rejects an unsupported schema', () => {
     expect(() => parseEventState('{"schemaVersion":2}')).toThrow('unsupported L1 observer state schema');
+  });
+
+  it('rejects a non-numeric counter', () => {
+    expect(() => parseEventState('{"schemaVersion":1,"depositCount":"x"}')).toThrow(
+      'invalid L1 observer state field depositCount',
+    );
+  });
+
+  it('rejects a malformed controller list', () => {
+    expect(() => parseEventState('{"schemaVersion":1,"registrationControllers":[1]}')).toThrow(
+      'invalid L1 observer state registrationControllers',
+    );
   });
 });
 
@@ -126,36 +235,43 @@ class FakeEventStore implements EventStateStore {
 }
 
 class FakeEventClient {
-  readonly logRequests: Array<{ eventName: string; fromBlock: bigint; toBlock: bigint }> = [];
+  readonly controllerReads: Address[] = [];
+  readonly logRequests: Array<{ address: Address | Address[]; eventName: string; fromBlock: bigint; toBlock: bigint }> =
+    [];
+  private readonly controllers: Record<Address, Address>;
   private readonly errorEvent?: string;
   private readonly events: Record<string, Array<{ args: Record<string, unknown> }>>;
-  private readonly finalizedBlock: bigint;
+  private readonly finalizedBlock?: bigint;
 
   constructor(options: {
-    finalizedBlock: bigint;
+    finalizedBlock?: bigint;
+    controllers?: Record<Address, Address>;
     errorEvent?: string;
     events?: Record<string, Array<{ args: Record<string, unknown> }>>;
   }) {
+    this.controllers = options.controllers ?? { [NAME_REGISTRY_A]: CONTROLLER_A };
     this.errorEvent = options.errorEvent;
     this.events = options.events ?? {};
     this.finalizedBlock = options.finalizedBlock;
   }
 
-  getBlock(): Promise<{ number: bigint }> {
+  getBlock(): Promise<{ number?: bigint }> {
     return Promise.resolve({ number: this.finalizedBlock });
   }
 
-  readContract(): Promise<Address> {
-    return Promise.resolve(CONTROLLER_A);
+  readContract(args: { address: Address }): Promise<Address> {
+    this.controllerReads.push(args.address);
+    return Promise.resolve(this.controllers[args.address] ?? ZERO);
   }
 
   getLogs(args: {
+    address: Address | Address[];
     event: { name: string };
     fromBlock: bigint;
     toBlock: bigint;
   }): Promise<Array<{ args: Record<string, unknown> }>> {
     const eventName = args.event.name;
-    this.logRequests.push({ eventName, fromBlock: args.fromBlock, toBlock: args.toBlock });
+    this.logRequests.push({ address: args.address, eventName, fromBlock: args.fromBlock, toBlock: args.toBlock });
     if (eventName === this.errorEvent) {
       return Promise.reject(new Error('log query failed'));
     }
@@ -177,18 +293,30 @@ function emptyState(): L1EventStats {
   };
 }
 
-function manifest(): DeploymentManifest {
+function singleEntryManifest(): DeploymentManifest {
+  return manifest4([entry()]);
+}
+
+function twoEntryManifest(): DeploymentManifest {
+  return manifest4([entry(), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: NAME_REGISTRY_B })]);
+}
+
+function manifest4(deployments: Record<string, unknown>[]): DeploymentManifest {
+  return parseManifest('https://manifests.example/dev.v4.json', { schemaVersion: '4', deployments });
+}
+
+function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: '3',
-    shared: {
-      chainId: '11155111',
-      token: '0x0000000000000000000000000000000000000005',
-      sipaFactory: '0x0000000000000000000000000000000000000006',
-      accountFactory: '0x0000000000000000000000000000000000000007',
-      nameRegistry: NAME_REGISTRY,
-    },
-    versions: {
-      v1: { current: { portal: PORTAL }, history: [] },
-    },
+    portal: PORTAL_A,
+    label: 'v1',
+    chainId: '11155111',
+    token: '0x0000000000000000000000000000000000000005',
+    sipaFactory: '0x0000000000000000000000000000000000000006',
+    accountFactory: '0x0000000000000000000000000000000000000007',
+    nameRegistry: NAME_REGISTRY_A,
+    depositSubsidyManager: '0x0000000000000000000000000000000000000008',
+    withdrawalSubsidyManager: '0x0000000000000000000000000000000000000009',
+    fpcFunder: '0x000000000000000000000000000000000000000a',
+    ...overrides,
   };
 }

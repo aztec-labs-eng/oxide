@@ -22,8 +22,8 @@ const SEPOLIA_L1_MIN_PRIORITY_FEE_GWEI = '1';
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
  * instance (`oxide-relayer-<deployment-env>-<version>-host`) running oxide-relayer against the version's
- * deployment-env-manifest entry, Aztec node, and subsidy managers (the DepositSubsidyManager and the
- * WithdrawalSubsidyManager), signing with the version-scoped relayer key. During a migration, the new relayer
+ * deployment-env-manifest entry (the relayer reads the subsidy managers, the operation executor and the FPC funder
+ * from that entry) and Aztec node, signing with the version-scoped relayer key. During a migration, the new relayer
  * also watches withdrawals for prior deployments on the same rollup version. Relayers run side by side until an
  * operator stops the old host. The version teardown terminates the host; its SQLite state dies with it.
  *
@@ -48,26 +48,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [
-    depositSubsidyManager,
-    withdrawalSubsidyManager,
-    operationExecutor,
-    relayerKey,
-    aztecNodeUrl,
-    portal,
-    deploymentStartCheckpoint,
-  ] = await Promise.all([
-    versionState.getDepositSubsidyManager(),
-    versionState.getWithdrawalSubsidyManager(),
-    versionState.getOperationExecutor(),
+  const [relayerKey, aztecNodeUrl, portal, deploymentStartCheckpoint] = await Promise.all([
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),
     versionState.getPortal(),
     versionState.getDeploymentStartCheckpoint(),
   ]);
-  if (!depositSubsidyManager || !withdrawalSubsidyManager || !operationExecutor) {
-    throw new Error(`missing L1 tuple contracts for '${version}' — run the 01-l1 step first.`);
-  }
   if (!portal) {
     throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
   }
@@ -80,9 +66,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     console.log(
       `--plan: would launch-or-reuse oxide-relayer-${deploymentEnv}-${version}-host and (re)start oxide-relayer ` +
-        `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
-        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, operationExecutor=${operationExecutor}, ` +
-        `signer=${relayerAddress}). No service changes.`,
+        `for '${version}' (portal=${portal}, signer=${relayerAddress}). No service changes.`,
     );
     return;
   }
@@ -130,14 +114,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   console.error(
-    `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
-      `withdrawalSubsidyManager=${withdrawalSubsidyManager} operationExecutor=${operationExecutor} ` +
-      `node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
+    `Staging relayer host for '${version}': portal=${portal} node=${aztecNodeUrl} manifest=${deploymentEnvManifestUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
     DEPLOYMENT_ENV_NAME: deploymentEnv,
     VERSION: version,
+    PORTAL: portal,
     FORCE: force ? 'true' : 'false',
     RELAYER_SERVICE_URI: relayerUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,
@@ -146,9 +129,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
     OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations,fpc-funding',
-    OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: depositSubsidyManager,
-    OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
-    OXIDE_RELAYER_OPERATION_EXECUTOR: operationExecutor,
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',
   };
   if (proverNodeUrl) {

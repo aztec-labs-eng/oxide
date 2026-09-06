@@ -62,7 +62,7 @@ writes don't fight state:
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
   `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
-  launches the service host, associates its EIP, and publishes the `shared` block of `<deployment-env>.json`.
+  launches the service host, and associates its EIP.
 - The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
 
@@ -234,11 +234,13 @@ own — do one or the other, not both.
 Seed the deployment-env manifest object the per-version deploy appends to:
 
 ```bash
-echo '{"schemaVersion":"3","versions":{}}' \
-  | aws s3 cp - s3://oxide-deployment-env-manifest-dev/dev.json \
-    --content-type application/json --sse aws:kms \
-    --sse-kms-key-id alias/oxide-dev --profile $AWS_PROFILE
+echo '{"schemaVersion":"4","deployments":[]}' \
+  | aws s3api put-object --bucket oxide-deployment-env-manifest-dev --key dev.v4.json \
+    --body /dev/stdin --if-none-match '*' --content-type application/json \
+    --server-side-encryption aws:kms --ssekms-key-id alias/oxide-dev --profile $AWS_PROFILE
 ```
+
+`--if-none-match '*'` makes the write fail when the object already exists, so a re-run never clobbers a published document.
 
 ## Next: shared L1 deploy
 
@@ -268,8 +270,7 @@ services:
 deploy/deploy-deployment-env --deployment-env <name> --ens-domain <name> --ens-registry <ens-v2-registry>
 ```
 
-It launches the service host, associates its EIP, and publishes the `shared`
-block of `<deployment-env>.json`. The deployer key
+It launches the service host and associates its EIP. The deployer key
 must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
 chain. The resolver-service starts only at the first per-version deploy (it needs
 that version's L2 SIPABroadcaster config). See the header of

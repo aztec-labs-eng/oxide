@@ -28,7 +28,7 @@ import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, type Hex, createPublicClient, encodePacked, getContract, http, keccak256 } from 'viem';
@@ -40,6 +40,7 @@ import {
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
+import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -151,7 +152,7 @@ describe('e2e_swap_on_withdraw', () => {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-          portal: portal.portal.address.toString() as Address,
+          portal: portal.portal.address.toString(),
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
@@ -159,7 +160,7 @@ describe('e2e_swap_on_withdraw', () => {
 
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
-          version: 'local',
+          portal: EthAddress.fromString(portal.portal.address.toString()),
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
@@ -330,38 +331,6 @@ describe('e2e_swap_on_withdraw', () => {
     TIMEOUT,
   );
 });
-
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
-  args: { portal: Address; rollupVersion: bigint; sipaBroadcaster: string; operationExecutor: Address },
-): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '3',
-        shared: { nameRegistry: EthAddress.ZERO.toString(), sipaFactory: EthAddress.ZERO.toString() },
-        versions: {
-          local: {
-            current: {
-              version: 'local',
-              portal: args.portal,
-              l2Token: AztecAddress.ZERO.toString(),
-              rollupVersion: String(args.rollupVersion),
-              enclaveUrl: '',
-              l2SipaBroadcaster: args.sipaBroadcaster,
-              operationExecutor: args.operationExecutor,
-              fpcFunder: EthAddress.ZERO.toString(),
-            },
-            history: [],
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-}
 
 function getL1RpcUrl(rollupSetup: RollupSetup): string {
   const url = rollupSetup.context.config.l1RpcUrls?.[0];

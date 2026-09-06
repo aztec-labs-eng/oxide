@@ -31,10 +31,7 @@ export async function startWithdrawalProcessor(
     throw new Error('withdrawals mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
-  const subsidyManager = config.withdrawalSubsidyManager;
-  if (!subsidyManager) {
-    throw new Error('--withdrawal-subsidy-manager is required when the withdrawals mode submits L1 transactions.');
-  }
+  const subsidyManager = publicConfig.withdrawalSubsidyManager;
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();

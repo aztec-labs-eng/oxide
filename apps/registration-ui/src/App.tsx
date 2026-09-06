@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 
-import { currentDeployment, fetchDeploymentEnvManifest, type DeploymentEnvManifest } from './deployment-env-manifest.ts';
+import { fetchDeploymentEnvManifest, type Deployment } from './deployment-env-manifest.ts';
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'ready'; manifest: DeploymentEnvManifest }
+  | { kind: 'ready'; deployments: Deployment[] }
   | { kind: 'error'; message: string };
+
+const SHORT_SHA_LENGTH = 7;
 
 export function App() {
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -14,7 +16,7 @@ export function App() {
     let cancelled = false;
     fetchDeploymentEnvManifest()
       .then(manifest => {
-        if (!cancelled) setState({ kind: 'ready', manifest });
+        if (!cancelled) setState({ kind: 'ready', deployments: manifest.deployments });
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -27,27 +29,46 @@ export function App() {
   }, []);
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: '2rem', maxWidth: '48rem', margin: '0 auto' }}>
+    <main style={{ fontFamily: 'system-ui, sans-serif', padding: '2rem', maxWidth: '64rem', margin: '0 auto' }}>
       <h1>Oxide TEE Registration (dev)</h1>
-      <p>
-        Portal:{' '}
-        {state.kind === 'loading' && <span data-testid="portal-address-loading">loading…</span>}
-        {state.kind === 'error' && (
-          <span data-testid="portal-address-error" role="alert">
-            {state.message}
-          </span>
-        )}
-        {state.kind === 'ready' && (
-          <code data-testid="portal-address">{currentDeployment(state.manifest).portal}</code>
-        )}
-      </p>
-      {state.kind === 'ready' && (
-        <p style={{ color: '#666', fontSize: '0.875rem' }}>
-          tag <code>{state.manifest.current}</code>
-          {' · '}
-          deployed <code>{currentDeployment(state.manifest).timestamp}</code>
+      {state.kind === 'loading' && <p data-testid="deployments-loading">loading…</p>}
+      {state.kind === 'error' && (
+        <p data-testid="deployments-error" role="alert">
+          {state.message}
         </p>
       )}
+      {state.kind === 'ready' && <DeploymentsTable deployments={state.deployments} />}
     </main>
+  );
+}
+
+function DeploymentsTable({ deployments }: { deployments: Deployment[] }) {
+  return (
+    <table data-testid="deployments" style={{ borderCollapse: 'collapse', width: '100%' }}>
+      <thead>
+        <tr style={{ textAlign: 'left' }}>
+          <th>Label</th>
+          <th>Portal</th>
+          <th>Updated</th>
+          <th>Commit</th>
+        </tr>
+      </thead>
+      <tbody>
+        {deployments.map(deployment => (
+          <tr key={deployment.portal} data-testid="deployment-row">
+            <td>{deployment.label}</td>
+            <td>
+              <code data-testid="portal-address">{deployment.portal}</code>
+            </td>
+            <td>
+              <code>{deployment.updatedAt}</code>
+            </td>
+            <td>
+              <code title={deployment.gitSha}>{deployment.gitSha.slice(0, SHORT_SHA_LENGTH)}</code>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

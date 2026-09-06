@@ -184,7 +184,7 @@ Next steps (out-of-band, see bootstrap/README.md):
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url \\
          --secret-string 'https://<prover-node-rpc>'  # optional early withdrawal proofs
   2. Seed the deployment-env manifest object:
-       echo '{"schemaVersion":"3","versions":{}}' | aws s3 cp - s3://oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}/${DEPLOYMENT_ENV_NAME}.json \\
+       echo '{"schemaVersion":"4","deployments":[]}' | aws s3 cp - s3://oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}/${DEPLOYMENT_ENV_NAME}.v4.json \\
          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-${DEPLOYMENT_ENV_NAME}
   3. Enable plan-only CI: add repo variable AWS_ACCOUNT_ID = ${ACCOUNT_ID}.
 EOF

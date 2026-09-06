@@ -40,8 +40,10 @@ export interface DepositRelayerConfig {
   l1TxUtils?: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
-  /** NameRegistry — record reads go through it. */
+  /** NameRegistry the deployment was built against. */
   registry: EthAddress;
+  /** AccountMetadataRegistry the deployment was built against; resolver-operator records are read from it. */
+  accountMetadataRegistry: EthAddress;
   /** SIPAFactory — SIPA address derivation and sweep deploys target it. */
   sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -51,11 +53,12 @@ export interface DepositRelayerConfig {
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   /**
-   * Deposit-sweep submission policy; `l1TxUtils` and its `depositSubsidyManager` are required alongside it.
+   * Deposit-sweep submission policy; `l1TxUtils` is required alongside it.
    * Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas estimation,
    * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
    */
   depositSubmission?: DepositSubmissionConfig;
+  depositSubsidyManager: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
@@ -106,6 +109,7 @@ export class DepositRelayer {
       resolverReader = new ResolverRegistryReader({
         publicClient: config.publicClient,
         registry: config.registry,
+        accountMetadataRegistry: config.accountMetadataRegistry,
         scope: 'allowlist',
         allowlist: config.resolverAllowlist,
       });
@@ -113,6 +117,7 @@ export class DepositRelayer {
       resolverReader = new ResolverRegistryReader({
         publicClient: config.publicClient,
         registry: config.registry,
+        accountMetadataRegistry: config.accountMetadataRegistry,
         scope: 'all',
       });
     }
@@ -156,9 +161,8 @@ export class DepositRelayer {
 
     let submitter: DepositSweepSubmitter | undefined;
     if (config.depositSubmission) {
-      const { depositSubsidyManager } = config.depositSubmission;
-      if (!config.l1TxUtils || !depositSubsidyManager) {
-        throw new Error('deposit submission requires l1TxUtils and a depositSubsidyManager');
+      if (!config.l1TxUtils) {
+        throw new Error('deposit submission requires l1TxUtils');
       }
       submitter = new DepositSweepSubmitter({
         publicClient: config.publicClient,
@@ -169,7 +173,7 @@ export class DepositRelayer {
         sipaFactory: config.sipaFactory,
         portal: config.portal,
         portalToken,
-        depositSubsidyManager,
+        depositSubsidyManager: config.depositSubsidyManager,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,

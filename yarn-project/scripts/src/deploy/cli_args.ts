@@ -38,6 +38,7 @@ const PLAN_CAPABLE: readonly Step[] = [
   'build',
   '01-l1',
   '02-l2',
+  '05-manifest',
   '06-relayer',
   '07-resolver-cutover',
   '08-fund-subsidies',
@@ -81,7 +82,41 @@ export interface DeployArgs {
   yes: boolean;
 }
 
+/** Every flag the `deploy` subcommand and its steps read. Anything else is a typo or a retired flag, and fails
+ *  before a step runs. */
+const DEPLOY_FLAGS: ReadonlySet<string> = new Set([
+  '--deployment-env',
+  '--version',
+  '--from',
+  '--to',
+  '--only',
+  '--plan',
+  '--force',
+  '--yes',
+  '--pricing-config',
+  '--verify',
+  '--portal',
+  '--role',
+  '--key',
+  '--bucket',
+  '--cloudfront-distribution-id',
+  '--git-sha',
+  '--frozen-notes-refund-vk-sha256',
+  '--frozen-deposit-refund-vk-sha256',
+  '--unprocessed-deposit-refund-vk-sha256',
+  '--patch-endpoints',
+  '--remove',
+]);
+
+export function rejectUnknownFlags(args: readonly string[], known: ReadonlySet<string> = DEPLOY_FLAGS): void {
+  const unknown = args.filter(arg => arg.startsWith('--') && !known.has(arg.split('=')[0]));
+  if (unknown.length > 0) {
+    throw new Error(`unknown flag ${unknown.join(', ')} (accepted: ${[...known].join(', ')}).`);
+  }
+}
+
 export function parseDeployArgs(args: readonly string[]): DeployArgs {
+  rejectUnknownFlags(args);
   const version = requireVersionLabel(requireFlag(args, 'version'));
   const from = parseStringFlag(args, 'from');
   const to = parseStringFlag(args, 'to');
