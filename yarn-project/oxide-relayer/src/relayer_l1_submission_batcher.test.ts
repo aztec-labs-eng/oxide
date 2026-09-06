@@ -12,11 +12,12 @@ const GAS_PRICE = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
 
 function fakeL1TxUtils(hasProtectEndpoint = true) {
   let blockNumber = 100n;
+  let latestNonce = 0;
   let nextNonce = 0;
   let nextId = 0;
   const statuses = new Map<Hex, ProtectTxStatus>();
   const labels = new Map<Hex, string>();
-  const settlers = new Map<Hex, () => void>();
+  const settlers = new Map<Hex, { mine(): void; expire(): void }>();
   const sends: Array<{ label: string; nonce: number; hash: Hex }> = [];
   const resetNonce = jest.fn(() => {
     nextNonce = 0;
@@ -42,18 +43,20 @@ function fakeL1TxUtils(hasProtectEndpoint = true) {
     } as L1TxState;
     sends.push({ label: labels.get(request.to) ?? request.to, nonce, hash: txHash });
     statuses.set(txHash, { status: 'PENDING' });
-    return Promise.resolve({
-      txHash,
-      state,
-      settled: new Promise<TransactionReceipt>(resolve =>
-        settlers.set(txHash, () => resolve({} as TransactionReceipt)),
-      ),
-    });
+    const settled = new Promise<TransactionReceipt>((resolve, reject) =>
+      settlers.set(txHash, {
+        mine: () => resolve({} as TransactionReceipt),
+        expire: () => reject(new Error('timed out')),
+      }),
+    );
+    void settled.catch(() => {});
+    return Promise.resolve({ txHash, state, settled });
   };
 
   const l1TxUtils = {
     client: {
       getBlockNumber: () => Promise.resolve(blockNumber),
+      getTransactionCount: () => Promise.resolve(latestNonce),
     },
     getSenderAddress: () => EthAddress.random(),
     hasProtectTxStatusEndpoint: () => hasProtectEndpoint,
@@ -76,8 +79,14 @@ function fakeL1TxUtils(hasProtectEndpoint = true) {
     setBlockNumber(value: bigint) {
       blockNumber = value;
     },
-    settle(hash: Hex) {
-      settlers.get(hash)?.();
+    setLatestNonce(value: number) {
+      latestNonce = value;
+    },
+    mine(hash: Hex) {
+      settlers.get(hash)!.mine();
+    },
+    expire(hash: Hex) {
+      settlers.get(hash)!.expire();
     },
   };
 }
@@ -179,25 +188,31 @@ describe('RelayerL1SubmissionBatcher', () => {
     await batcher.stop();
   });
 
-  it('holds a new snapshot through the block window and resets the nonce without a Protect endpoint', async () => {
+  it('holds a new snapshot past the block window and the local expiry until the chain consumes every nonce without a Protect endpoint', async () => {
     const fake = fakeL1TxUtils(false);
     const batcher = new RelayerL1SubmissionBatcher({
       l1TxUtils: fake.l1TxUtils,
       blockWindow: 5,
       statusPollIntervalMs: 1,
     });
-    await enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
-    const secondPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
-    await new Promise<void>(resolve => setTimeout(resolve, 5));
-    expect(fake.sends.map(send => send.label)).toEqual(['first']);
-    fake.setBlockNumber(107n);
-    await expect(secondPromise).resolves.toMatchObject({ state: { nonce: 0 } });
-    expect(fake.resetNonce).toHaveBeenCalledTimes(1);
-    expect(fake.sends.map(send => send.nonce)).toEqual([0, 0]);
+    const [first, second] = await Promise.all([
+      enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first'),
+      enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'second'),
+    ]);
+    const thirdPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'third');
+    fake.setBlockNumber(200n);
+    fake.expire(first.txHash);
+    fake.expire(second.txHash);
+    fake.setLatestNonce(first.state.nonce + 1);
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+    expect(fake.sends.map(send => send.label)).toEqual(['first', 'second']);
+    fake.setLatestNonce(second.state.nonce + 1);
+    await expect(thirdPromise).resolves.toBeDefined();
+    expect(fake.resetNonce).not.toHaveBeenCalled();
     await batcher.stop();
   });
 
-  it('opens the next snapshot early when every transaction settles without a Protect endpoint', async () => {
+  it('opens the next snapshot as soon as the chain consumes the nonces without a Protect endpoint', async () => {
     const fake = fakeL1TxUtils(false);
     const batcher = new RelayerL1SubmissionBatcher({
       l1TxUtils: fake.l1TxUtils,
@@ -208,9 +223,10 @@ describe('RelayerL1SubmissionBatcher', () => {
     const secondPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
     await new Promise<void>(resolve => setTimeout(resolve, 5));
     expect(fake.sends.map(send => send.label)).toEqual(['first']);
-    fake.settle(first.txHash);
-    await expect(secondPromise).resolves.toMatchObject({ state: { nonce: 0 } });
-    expect(fake.resetNonce).toHaveBeenCalledTimes(1);
+    fake.mine(first.txHash);
+    fake.setLatestNonce(first.state.nonce + 1);
+    await expect(secondPromise).resolves.toBeDefined();
+    expect(fake.resetNonce).not.toHaveBeenCalled();
     await batcher.stop();
   });
 

@@ -1,29 +1,27 @@
 /**
- * Resolves the *submission* URL only; reads use `--read-l1-rpc`, which `assertNotFlashbots` keeps off the relay,
+ * Resolves the *submission* route only; reads use `--read-l1-rpc`, which `assertNotFlashbots` keeps off the relay,
  * and `createRelayerSubmission` routes the two.
  *
- * The relayer treats a locally expired tx as dead and re-submits at the freed nonce, which is only safe against a
- * revert-protecting relay with a bounded, documented drop window. Flashbots is currently the only provider that
- * documents one (`?blockRange=N`, checked 2026-08), hence the fixed URL and the single operator knob
+ * Through Protect the relayer treats a locally expired tx as dead and re-submits at the freed nonce, which is only
+ * safe against a revert-protecting relay with a bounded, documented drop window. Flashbots is currently the only
+ * provider that documents one (`?blockRange=N`, checked 2026-08), hence the fixed URL and the single operator knob
  * (`--flashbots-block-range`) that the local expiry derives from. Fast mode is required: default mode forwards
  * only to the Flashbots builder and burns whole expiry windows waiting for it to win a block.
  *
- * Sepolia has no Protect path. Its validators build blocks locally — no MEV-boost builder won any of 150
- * consecutive blocks (checked 2026-09) — so a private submission is never included there. Sepolia submits through
- * its read RPC on the same block window, which keeps the batcher's window and the local expiry one number. A chain
- * with no 12s slots (local anvil) also submits through its read RPC, with static timeouts.
+ * Sepolia has no Protect route: its blocks are built locally (checked 2026-09), so a private submission is not
+ * included there. Sepolia submits through its read RPC and takes the block window's duration as its local expiry.
+ * Nothing drops a tx on that route and an expiry frees no nonce, so the submission batcher holds until the chain
+ * consumes the batch's nonces. A chain with no 12s slots (local anvil) also submits through its read RPC, with
+ * static timeouts.
  */
 /** Protect's endpoints all sit under this domain, one host per chain. */
 const FLASHBOTS_DOMAIN = 'flashbots.net';
-/**
- * The Protect host per chain id; all hosts run the same server, so the chain id only selects the host. A chain
- * that is absent has no Protect endpoint and submits through its read RPC.
- */
-const PROTECT_HOSTS = new Map<number, string>([[1, 'rpc.flashbots.net']]);
-const PROTECT_TX_STATUS_HOSTS = new Map<number, string>([[1, 'protect.flashbots.net']]);
+/** The Protect submission and tx-status hosts per chain id. A chain that is absent submits through its read RPC. */
+const PROTECT_HOSTS = new Map<number, { host: string; statusHost: string }>([
+  [1, { host: 'rpc.flashbots.net', statusHost: 'protect.flashbots.net' }],
+]);
 /** Chains with 12s slots, where one block window converts to one duration: mainnet and Sepolia. */
 const TWELVE_SECOND_SLOT_CHAIN_IDS = new Set<number>([1, 11155111]);
-/** Sepolia and mainnet both run 12s slots, so one constant serves the expiry maths on either. */
 const SLOT_MS = 12_000;
 /** Relay drop window in blocks; 5 slots of 12s ≈ 1 minute. Overridable via `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE`. */
 export const DEFAULT_FLASHBOTS_BLOCK_RANGE = 5;
@@ -42,8 +40,8 @@ const SUBMISSION_ORIGIN_ID = 'zk_money_relayer';
  * A margin of `k` slots is therefore exactly the missed-slot budget — `k = 4` is safe unless 4 slots are missed
  * inside the window, or 3 when the relay's block read runs one ahead of ours.
  *
- * The submission batcher bounds a read-RPC batch by the same `blockNumber + 1 + blockRange`, so the margin serves
- * a 12s-slot chain without Protect on the same terms.
+ * Without Protect nothing drops a tx at the window's end. The batcher does not use the window there: it holds until
+ * the chain consumes the batch's nonces, and this expiry only frees the caller's work item for a retry.
  */
 const EXPIRY_MARGIN_MS = 4 * SLOT_MS;
 
@@ -56,14 +54,17 @@ export interface SubmissionTimeouts {
 }
 
 /**
- * Submission through Protect, on a chain that has an endpoint. The drop window in the URL and the local expiry
- * are one block range read twice, so they resolve together and never travel apart.
+ * How this relayer submits on one chain. `protect` is set on a chain with a Protect endpoint; the drop window in its
+ * URL and the timeouts are one block range read twice, so they resolve together and never travel apart. Without it,
+ * submission shares the read RPC.
  */
-export interface ProtectSubmission extends SubmissionTimeouts {
-  /** The URL that receives `eth_sendRawTransaction`, carrying the drop window (`?blockRange=N`). */
-  submissionL1RpcUrl: string;
-  /** Base URL for Protect tx-status reads. */
-  protectTxStatusUrl: string;
+export interface SubmissionRoute extends SubmissionTimeouts {
+  protect?: {
+    /** Receives `eth_sendRawTransaction` and carries the drop window (`?blockRange=N`). */
+    submissionL1RpcUrl: string;
+    /** Base URL for Protect tx-status reads. */
+    protectTxStatusUrl: string;
+  };
 }
 
 /**
@@ -106,40 +107,25 @@ function windowTimeouts(flashbotsBlockRange: number): SubmissionTimeouts {
 }
 
 /**
- * Resolves how this relayer submits L1 txs on `chainId`: a fast-mode URL carrying `flashbotsBlockRange` as the
- * drop window, plus the timeouts derived from that same window. Undefined on a chain with no Protect endpoint,
- * which submits through its read RPC with no split and takes `resolveReadRpcSubmissionTimeouts`.
+ * Resolves the submission route for `chainId`. A chain with a Protect endpoint gets a fast-mode URL carrying
+ * `flashbotsBlockRange` as the drop window and the timeouts derived from that same window. A 12s-slot chain without
+ * one (Sepolia) gets the same timeouts and no endpoint. Any other chain gets `PUBLIC_MEMPOOL_TIMEOUTS`.
  */
-export function resolveProtectSubmission(
-  chainId: number | bigint,
-  flashbotsBlockRange: number,
-): ProtectSubmission | undefined {
-  const host = PROTECT_HOSTS.get(Number(chainId));
-  const txStatusHost = PROTECT_TX_STATUS_HOSTS.get(Number(chainId));
-  if (host === undefined || txStatusHost === undefined) {
-    return undefined;
+export function resolveSubmission(chainId: number | bigint, flashbotsBlockRange: number): SubmissionRoute {
+  const hosts = PROTECT_HOSTS.get(Number(chainId));
+  if (hosts === undefined) {
+    return TWELVE_SECOND_SLOT_CHAIN_IDS.has(Number(chainId))
+      ? windowTimeouts(flashbotsBlockRange)
+      : PUBLIC_MEMPOOL_TIMEOUTS;
   }
-
-  const url = new URL(`https://${host}/fast`);
+  const url = new URL(`https://${hosts.host}/fast`);
   url.searchParams.set('blockRange', String(flashbotsBlockRange));
   url.searchParams.set('originId', SUBMISSION_ORIGIN_ID);
   return {
-    submissionL1RpcUrl: url.toString(),
-    protectTxStatusUrl: `https://${txStatusHost}/tx/`,
     ...windowTimeouts(flashbotsBlockRange),
+    protect: {
+      submissionL1RpcUrl: url.toString(),
+      protectTxStatusUrl: `https://${hosts.statusHost}/tx/`,
+    },
   };
-}
-
-/**
- * Timeouts for a chain that submits through its read RPC. A 12s-slot chain (Sepolia) takes the block window's
- * duration, so the batcher's window and the local expiry stay one number; any other chain takes the static
- * dev/test timeouts.
- */
-export function resolveReadRpcSubmissionTimeouts(
-  chainId: number | bigint,
-  flashbotsBlockRange: number,
-): SubmissionTimeouts {
-  return TWELVE_SECOND_SLOT_CHAIN_IDS.has(Number(chainId))
-    ? windowTimeouts(flashbotsBlockRange)
-    : PUBLIC_MEMPOOL_TIMEOUTS;
 }

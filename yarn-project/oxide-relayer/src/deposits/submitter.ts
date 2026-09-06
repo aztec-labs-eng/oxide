@@ -399,8 +399,8 @@ export class DepositSweepSubmitter {
     try {
       receipt = await settled;
     } catch (err) {
-      // A TimeoutError is the relay's normal drop outcome; other monitor errors are ambiguous. Either way the
-      // chain is the source of truth: back off and re-evaluate from the balance and swept flag next poll.
+      // A TimeoutError is the relay's normal drop outcome on mainnet; on a public mempool the tx may still land.
+      // Either way the chain is the source of truth: re-evaluate from the balance and swept flag next poll.
       this.log.warn('Deposit sweep tx finished without success; will retry', {
         event: 'deposit_sweep_failed',
         txHash,
@@ -408,7 +408,7 @@ export class DepositSweepSubmitter {
         error: errMessage(err),
         ...sweepLogFields(target),
       });
-      // An expired tx died for free in the private relay, so no gas is spent to record here.
+      // No receipt, so there is no gas to record here.
       this.deps.telemetry?.sweepOutcome('failed');
       this.retryNextBatch = true;
       await this.defer(target, undefined, summary, {
@@ -418,7 +418,7 @@ export class DepositSweepSubmitter {
       return;
     }
     if (receipt.status !== 'success') {
-      // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+      // A revert-protected relay drops a reverting tx; a public mempool (Sepolia, dev) mines it and charges the gas.
       this.log.warn('Deposit sweep tx reverted; will retry', {
         event: 'deposit_sweep_failed',
         txHash,

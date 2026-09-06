@@ -108,7 +108,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--flashbots-block-range <blocks>',
-    description: 'Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint',
+    description: 'Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia',
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),

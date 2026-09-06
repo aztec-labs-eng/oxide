@@ -10,7 +10,6 @@ import {
   type RelayerL1TxUtils,
   type SentL1Tx,
 } from '@atlatl/atlatl-js';
-import type { Hex } from 'viem';
 
 const DEFAULT_STATUS_POLL_INTERVAL_MS = 1_000;
 
@@ -34,7 +33,8 @@ interface QueuedSubmission {
  * Coordinates every relayer L1 submission through an application-wide batch.
  *
  * Each batch is a fixed snapshot of queued work. All callbacks in that snapshot can broadcast before the batcher
- * waits for Protect to finish or drop the resulting nonce chain.
+ * waits for the resulting nonce chain to land or die: through Protect, until the relay reports it terminal or drops
+ * it; through a public mempool, until the chain consumes every nonce it sent.
  */
 export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
   private readonly l1TxUtils: RelayerL1TxUtils;
@@ -136,7 +136,6 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
 
       if (sent.length > 0 && !this.stopped) {
         await this.waitForBatchWindow(sent);
-        this.resetBeforeNextBatch = true;
       }
     }
   }
@@ -153,46 +152,37 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
   }
 
   /**
-   * Holds the next snapshot until every tx in `sent` is terminal or the block window has passed. A tx is terminal
-   * once its monitor settles (mined, reverted, or locally expired). On a chain with Protect the relay reports a
-   * drop before the local expiry does, so its status is read too. Without the hold, the next poll re-queues the
-   * same work while the first tx is still pending, and the duplicate lands and reverts on a public mempool.
+   * Holds the next snapshot while a tx in `sent` can still land. Through Protect a tx is dead once the relay reports
+   * it terminal or the drop window has passed, and its nonce is free again, so the cached nonce is reset before the
+   * next batch. Through a public mempool nothing drops a tx and a local expiry does not kill it, so the hold lasts
+   * until the chain consumes every nonce the batch sent; the cached nonce then already points past them.
    */
   private async waitForBatchWindow(sent: SentL1Tx[]): Promise<void> {
-    const expiresAfterBlock = (await this.l1TxUtils.client.getBlockNumber()) + 1n + this.blockWindow;
-    const settled = new Set<Hex>();
-    for (const transaction of sent) {
-      const markSettled = () => {
-        settled.add(transaction.txHash);
-      };
-      void transaction.settled.then(markSettled, markSettled);
+    if (!this.l1TxUtils.hasProtectTxStatusEndpoint()) {
+      await this.waitForNoncesConsumed(sent);
+      return;
     }
+    this.resetBeforeNextBatch = true;
+    const expiresAfterBlock = (await this.l1TxUtils.client.getBlockNumber()) + 1n + this.blockWindow;
     let reportedStatusError = false;
     let reportedBlockError = false;
     while (!this.stopped) {
-      if (settled.size === sent.length) {
-        return;
-      }
-      if (this.l1TxUtils.hasProtectTxStatusEndpoint()) {
-        try {
-          const statuses = await Promise.all(
-            sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)),
-          );
-          if (
-            statuses.every(
-              (status): status is ProtectTxStatus => status !== undefined && isTerminalProtectStatus(status),
-            )
-          ) {
-            return;
-          }
-        } catch (error) {
-          if (!reportedStatusError) {
-            reportedStatusError = true;
-            this.log.warn('Failed to read Protect transaction status; waiting for the block window', {
-              event: 'l1_submission_batch_status_failed',
-              error: errMessage(error),
-            });
-          }
+      try {
+        const statuses = await Promise.all(
+          sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)),
+        );
+        if (
+          statuses.every((status): status is ProtectTxStatus => status !== undefined && isTerminalProtectStatus(status))
+        ) {
+          return;
+        }
+      } catch (error) {
+        if (!reportedStatusError) {
+          reportedStatusError = true;
+          this.log.warn('Failed to read Protect transaction status; waiting for the block window', {
+            event: 'l1_submission_batch_status_failed',
+            error: errMessage(error),
+          });
         }
       }
       try {
@@ -204,6 +194,28 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
           reportedBlockError = true;
           this.log.warn('Failed to read the L1 block number while waiting for the submission window', {
             event: 'l1_submission_batch_block_read_failed',
+            error: errMessage(error),
+          });
+        }
+      }
+      await Promise.race([sleep(this.statusPollIntervalMs), this.stoppedSignal]);
+    }
+  }
+
+  private async waitForNoncesConsumed(sent: SentL1Tx[]): Promise<void> {
+    const address = this.l1TxUtils.getSenderAddress().toString();
+    const lastNonce = Math.max(...sent.map(transaction => transaction.state.nonce));
+    let reportedNonceError = false;
+    while (!this.stopped) {
+      try {
+        if ((await this.l1TxUtils.client.getTransactionCount({ address, blockTag: 'latest' })) > lastNonce) {
+          return;
+        }
+      } catch (error) {
+        if (!reportedNonceError) {
+          reportedNonceError = true;
+          this.log.warn('Failed to read the L1 nonce while waiting for the batch to land', {
+            event: 'l1_submission_batch_nonce_read_failed',
             error: errMessage(error),
           });
         }
