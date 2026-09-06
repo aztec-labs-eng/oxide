@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry, mainnet } from 'viem/chains';
+import { foundry, mainnet, sepolia } from 'viem/chains';
 
 import { PUBLIC_MEMPOOL_TIMEOUTS } from './l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from './l1_tx_utils_config.js';
@@ -144,5 +144,18 @@ describe('createRelayerSubmission', () => {
 
     expect(submission.submissionHost).toBeUndefined();
     expect(submission.txUtilsConfig).toMatchObject({ ...PUBLIC_MEMPOOL_TIMEOUTS });
+  });
+  it('submits Sepolia through the read RPC with the block window as its expiry, so there is no split', () => {
+    const submission = createRelayerSubmission({
+      chainId: 11155111,
+      flashbotsBlockRange: 5,
+      readL1RpcUrl: READ_RPC,
+      account: ACCOUNT,
+      chain: sepolia,
+    });
+
+    expect(submission.submissionHost).toBeUndefined();
+    expect(submission.protectTxStatusUrl).toBeUndefined();
+    expect(submission.txUtilsConfig).toMatchObject({ txTimeoutMs: 108_000, stallTimeMs: 108_000 });
   });
 });

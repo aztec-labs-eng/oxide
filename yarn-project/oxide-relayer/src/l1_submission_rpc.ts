@@ -8,9 +8,10 @@
  * (`--flashbots-block-range`) that the local expiry derives from. Fast mode is required: default mode forwards
  * only to the Flashbots builder and burns whole expiry windows waiting for it to win a block.
  *
- * Sepolia submits through Protect too, not for revert protection but to exercise the split transport and the
- * drop-window expiry off mainnet. Its thin builder set makes txs miss the window often — that is the path under
- * test, not a fault. A chain with no endpoint (local anvil) submits through its read RPC with no split.
+ * Sepolia has no Protect path. Its validators build blocks locally — no MEV-boost builder won any of 150
+ * consecutive blocks (checked 2026-09) — so a private submission is never included there. Sepolia submits through
+ * its read RPC on the same block window, which keeps the batcher's window and the local expiry one number. A chain
+ * with no 12s slots (local anvil) also submits through its read RPC, with static timeouts.
  */
 /** Protect's endpoints all sit under this domain, one host per chain. */
 const FLASHBOTS_DOMAIN = 'flashbots.net';
@@ -18,14 +19,10 @@ const FLASHBOTS_DOMAIN = 'flashbots.net';
  * The Protect host per chain id; all hosts run the same server, so the chain id only selects the host. A chain
  * that is absent has no Protect endpoint and submits through its read RPC.
  */
-const PROTECT_HOSTS = new Map<number, string>([
-  [1, 'rpc.flashbots.net'],
-  [11155111, 'rpc-sepolia.flashbots.net'],
-]);
-const PROTECT_TX_STATUS_HOSTS = new Map<number, string>([
-  [1, 'protect.flashbots.net'],
-  [11155111, 'protect-sepolia.flashbots.net'],
-]);
+const PROTECT_HOSTS = new Map<number, string>([[1, 'rpc.flashbots.net']]);
+const PROTECT_TX_STATUS_HOSTS = new Map<number, string>([[1, 'protect.flashbots.net']]);
+/** Chains with 12s slots, where one block window converts to one duration: mainnet and Sepolia. */
+const TWELVE_SECOND_SLOT_CHAIN_IDS = new Set<number>([1, 11155111]);
 /** Sepolia and mainnet both run 12s slots, so one constant serves the expiry maths on either. */
 const SLOT_MS = 12_000;
 /** Relay drop window in blocks; 5 slots of 12s ≈ 1 minute. Overridable via `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE`. */
@@ -44,12 +41,15 @@ const SUBMISSION_ORIGIN_ID = 'zk_money_relayer';
  *
  * A margin of `k` slots is therefore exactly the missed-slot budget — `k = 4` is safe unless 4 slots are missed
  * inside the window, or 3 when the relay's block read runs one ahead of ours.
+ *
+ * The submission batcher bounds a read-RPC batch by the same `blockNumber + 1 + blockRange`, so the margin serves
+ * a 12s-slot chain without Protect on the same terms.
  */
 const EXPIRY_MARGIN_MS = 4 * SLOT_MS;
 
 /** How long the relayer lets an L1 tx live, in the two fields `L1TxUtils` reads it from. */
 export interface SubmissionTimeouts {
-  /** Local expiry: against Protect, the relay's drop window plus the missed-slot margin. */
+  /** Local expiry: the block window plus the missed-slot margin on a 12s-slot chain. */
   txTimeoutMs: number;
   /** The priced fee ceiling must survive the whole window the tx is alive for. */
   stallTimeMs: number;
@@ -67,8 +67,8 @@ export interface ProtectSubmission extends SubmissionTimeouts {
 }
 
 /**
- * Timeouts for a chain with no Protect endpoint, which submits through its read RPC. No relay drops a tx there,
- * so the window is arbitrary and only has to be finite.
+ * Timeouts for a chain with no 12s slots (local anvil), which submits through its read RPC. No relay drops a tx
+ * there, so the window is arbitrary and only has to be finite.
  */
 export const PUBLIC_MEMPOOL_TIMEOUTS: SubmissionTimeouts = { txTimeoutMs: 30_000, stallTimeMs: 30_000 };
 
@@ -94,10 +94,21 @@ export function assertNotFlashbots(readL1RpcUrl: string): void {
   }
 }
 
+/** The timeouts one block window converts to on a 12s-slot chain: the window plus the missed-slot margin. */
+function windowTimeouts(flashbotsBlockRange: number): SubmissionTimeouts {
+  if (!Number.isInteger(flashbotsBlockRange) || flashbotsBlockRange < 1) {
+    throw new Error(
+      `invalid Flashbots block range '${flashbotsBlockRange}': the drop window must be a positive block count.`,
+    );
+  }
+  const txTimeoutMs = flashbotsBlockRange * SLOT_MS + EXPIRY_MARGIN_MS;
+  return { txTimeoutMs, stallTimeMs: txTimeoutMs };
+}
+
 /**
  * Resolves how this relayer submits L1 txs on `chainId`: a fast-mode URL carrying `flashbotsBlockRange` as the
  * drop window, plus the timeouts derived from that same window. Undefined on a chain with no Protect endpoint,
- * which submits through its read RPC with no split and takes `PUBLIC_MEMPOOL_TIMEOUTS`.
+ * which submits through its read RPC with no split and takes `resolveReadRpcSubmissionTimeouts`.
  */
 export function resolveProtectSubmission(
   chainId: number | bigint,
@@ -109,20 +120,26 @@ export function resolveProtectSubmission(
     return undefined;
   }
 
-  if (!Number.isInteger(flashbotsBlockRange) || flashbotsBlockRange < 1) {
-    throw new Error(
-      `invalid Flashbots block range '${flashbotsBlockRange}': the drop window must be a positive block count.`,
-    );
-  }
-
   const url = new URL(`https://${host}/fast`);
   url.searchParams.set('blockRange', String(flashbotsBlockRange));
   url.searchParams.set('originId', SUBMISSION_ORIGIN_ID);
-  const txTimeoutMs = flashbotsBlockRange * SLOT_MS + EXPIRY_MARGIN_MS;
   return {
     submissionL1RpcUrl: url.toString(),
     protectTxStatusUrl: `https://${txStatusHost}/tx/`,
-    txTimeoutMs,
-    stallTimeMs: txTimeoutMs,
+    ...windowTimeouts(flashbotsBlockRange),
   };
+}
+
+/**
+ * Timeouts for a chain that submits through its read RPC. A 12s-slot chain (Sepolia) takes the block window's
+ * duration, so the batcher's window and the local expiry stay one number; any other chain takes the static
+ * dev/test timeouts.
+ */
+export function resolveReadRpcSubmissionTimeouts(
+  chainId: number | bigint,
+  flashbotsBlockRange: number,
+): SubmissionTimeouts {
+  return TWELVE_SECOND_SLOT_CHAIN_IDS.has(Number(chainId))
+    ? windowTimeouts(flashbotsBlockRange)
+    : PUBLIC_MEMPOOL_TIMEOUTS;
 }

@@ -72,7 +72,7 @@ Revert protection is also what bounds the relayer's execution cost: the relayer 
 
 Limits of this infrastructure, accepted for the MVP:
 
-- Ethereum mainnet (and Sepolia) only; revert protection is builder policy, not consensus — a reverting transaction can still land in rare cases (e.g. reorgs).
+- Ethereum mainnet only (Sepolia validators build blocks locally, so the relayer submits to its public mempool there, with no revert protection); revert protection is builder policy, not consensus — a reverting transaction can still land in rare cases (e.g. reorgs).
 - The private flow trusts builders not to leak or front-run it.
 
 ---

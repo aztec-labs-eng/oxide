@@ -12,7 +12,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { Chain, FallbackTransport, HDAccount, HttpTransport, LocalAccount, PrivateKeyAccount } from 'viem';
 import { createWalletClient, publicActions } from 'viem';
 
-import { PUBLIC_MEMPOOL_TIMEOUTS, resolveProtectSubmission } from './l1_submission_rpc.js';
+import { resolveProtectSubmission, resolveReadRpcSubmissionTimeouts } from './l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI, RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 
 /** Protect only accepts submissions: `eth_sendRawTransaction`. */
@@ -77,11 +77,12 @@ export interface RelayerSubmission {
 /**
  * Resolves the submission endpoint for `chainId` and builds the client and tx config around it. A chain with a
  * Protect endpoint gets the split transport and the drop window's expiry; a chain without one gets a plain
- * client on the read RPC and the static dev/test timeouts.
+ * client on the read RPC: the same window's expiry on a 12s-slot chain (Sepolia), static dev/test timeouts elsewhere.
  */
 export function createRelayerSubmission(opts: RelayerSubmissionOptions): RelayerSubmission {
   const protect = resolveProtectSubmission(opts.chainId, opts.flashbotsBlockRange);
-  const { txTimeoutMs, stallTimeMs } = protect ?? PUBLIC_MEMPOOL_TIMEOUTS;
+  const { txTimeoutMs, stallTimeMs } =
+    protect ?? resolveReadRpcSubmissionTimeouts(opts.chainId, opts.flashbotsBlockRange);
   return {
     client: createRelayerL1Client(opts.readL1RpcUrl, protect?.submissionL1RpcUrl, opts.account, opts.chain),
     txUtilsConfig: {
