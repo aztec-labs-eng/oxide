@@ -16,6 +16,7 @@ function fakeL1TxUtils(hasProtectEndpoint = true) {
   let nextId = 0;
   const statuses = new Map<Hex, ProtectTxStatus>();
   const labels = new Map<Hex, string>();
+  const settlers = new Map<Hex, () => void>();
   const sends: Array<{ label: string; nonce: number; hash: Hex }> = [];
   const resetNonce = jest.fn(() => {
     nextNonce = 0;
@@ -44,7 +45,9 @@ function fakeL1TxUtils(hasProtectEndpoint = true) {
     return Promise.resolve({
       txHash,
       state,
-      settled: new Promise<TransactionReceipt>(() => {}),
+      settled: new Promise<TransactionReceipt>(resolve =>
+        settlers.set(txHash, () => resolve({} as TransactionReceipt)),
+      ),
     });
   };
 
@@ -72,6 +75,9 @@ function fakeL1TxUtils(hasProtectEndpoint = true) {
     },
     setBlockNumber(value: bigint) {
       blockNumber = value;
+    },
+    settle(hash: Hex) {
+      settlers.get(hash)?.();
     },
   };
 }
@@ -173,19 +179,38 @@ describe('RelayerL1SubmissionBatcher', () => {
     await batcher.stop();
   });
 
-  it('does not apply a Protect window or reset nonces without a Protect endpoint', async () => {
+  it('holds a new snapshot through the block window and resets the nonce without a Protect endpoint', async () => {
     const fake = fakeL1TxUtils(false);
     const batcher = new RelayerL1SubmissionBatcher({
       l1TxUtils: fake.l1TxUtils,
       blockWindow: 5,
       statusPollIntervalMs: 1,
     });
+    await enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
+    const secondPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
+    await new Promise<void>(resolve => setTimeout(resolve, 5));
+    expect(fake.sends.map(send => send.label)).toEqual(['first']);
+    fake.setBlockNumber(107n);
+    await expect(secondPromise).resolves.toMatchObject({ state: { nonce: 0 } });
+    expect(fake.resetNonce).toHaveBeenCalledTimes(1);
+    expect(fake.sends.map(send => send.nonce)).toEqual([0, 0]);
+    await batcher.stop();
+  });
 
-    const first = enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
-    const second = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
-    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
-    expect(fake.sends.map(send => send.nonce)).toEqual([0, 1]);
-    expect(fake.resetNonce).not.toHaveBeenCalled();
+  it('opens the next snapshot early when every transaction settles without a Protect endpoint', async () => {
+    const fake = fakeL1TxUtils(false);
+    const batcher = new RelayerL1SubmissionBatcher({
+      l1TxUtils: fake.l1TxUtils,
+      blockWindow: 5,
+      statusPollIntervalMs: 1,
+    });
+    const first = await enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
+    const secondPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
+    await new Promise<void>(resolve => setTimeout(resolve, 5));
+    expect(fake.sends.map(send => send.label)).toEqual(['first']);
+    fake.settle(first.txHash);
+    await expect(secondPromise).resolves.toMatchObject({ state: { nonce: 0 } });
+    expect(fake.resetNonce).toHaveBeenCalledTimes(1);
     await batcher.stop();
   });
 

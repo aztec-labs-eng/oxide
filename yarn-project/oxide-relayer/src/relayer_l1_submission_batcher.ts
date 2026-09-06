@@ -10,6 +10,7 @@ import {
   type RelayerL1TxUtils,
   type SentL1Tx,
 } from '@atlatl/atlatl-js';
+import type { Hex } from 'viem';
 
 const DEFAULT_STATUS_POLL_INTERVAL_MS = 1_000;
 
@@ -133,8 +134,8 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
         }
       }
 
-      if (sent.length > 0 && this.l1TxUtils.hasProtectTxStatusEndpoint() && !this.stopped) {
-        await this.waitForProtectWindow(sent);
+      if (sent.length > 0 && !this.stopped) {
+        await this.waitForBatchWindow(sent);
         this.resetBeforeNextBatch = true;
       }
     }
@@ -151,31 +152,49 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
     };
   }
 
-  private async waitForProtectWindow(sent: SentL1Tx[]): Promise<void> {
-    // Protect accepts through `submissionBlock + 1 + blockRange`; only a later block proves every tx was dropped.
+  /**
+   * Holds the next snapshot until every tx in `sent` is terminal or the block window has passed. A tx is terminal
+   * once its monitor settles (mined, reverted, or locally expired). On a chain with Protect the relay reports a
+   * drop before the local expiry does, so its status is read too. Without the hold, the next poll re-queues the
+   * same work while the first tx is still pending, and the duplicate lands and reverts on a public mempool.
+   */
+  private async waitForBatchWindow(sent: SentL1Tx[]): Promise<void> {
     const expiresAfterBlock = (await this.l1TxUtils.client.getBlockNumber()) + 1n + this.blockWindow;
+    const settled = new Set<Hex>();
+    for (const transaction of sent) {
+      const markSettled = () => {
+        settled.add(transaction.txHash);
+      };
+      void transaction.settled.then(markSettled, markSettled);
+    }
     let reportedStatusError = false;
     let reportedBlockError = false;
-
     while (!this.stopped) {
-      let statuses: Array<ProtectTxStatus | undefined> | undefined;
-      try {
-        statuses = await Promise.all(sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)));
-        if (
-          statuses.every((status): status is ProtectTxStatus => status !== undefined && isTerminalProtectStatus(status))
-        ) {
-          return;
-        }
-      } catch (error) {
-        if (!reportedStatusError) {
-          reportedStatusError = true;
-          this.log.warn('Failed to read Protect transaction status; waiting for the block window', {
-            event: 'l1_submission_batch_status_failed',
-            error: errMessage(error),
-          });
+      if (settled.size === sent.length) {
+        return;
+      }
+      if (this.l1TxUtils.hasProtectTxStatusEndpoint()) {
+        try {
+          const statuses = await Promise.all(
+            sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)),
+          );
+          if (
+            statuses.every(
+              (status): status is ProtectTxStatus => status !== undefined && isTerminalProtectStatus(status),
+            )
+          ) {
+            return;
+          }
+        } catch (error) {
+          if (!reportedStatusError) {
+            reportedStatusError = true;
+            this.log.warn('Failed to read Protect transaction status; waiting for the block window', {
+              event: 'l1_submission_batch_status_failed',
+              error: errMessage(error),
+            });
+          }
         }
       }
-
       try {
         if ((await this.l1TxUtils.client.getBlockNumber()) > expiresAfterBlock) {
           return;
@@ -189,10 +208,8 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
           });
         }
       }
-
       await Promise.race([sleep(this.statusPollIntervalMs), this.stoppedSignal]);
     }
-    return;
   }
 
   private rejectQueued(error: Error): void {

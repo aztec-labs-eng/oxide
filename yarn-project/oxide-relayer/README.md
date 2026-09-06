@@ -91,7 +91,7 @@ See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
 All modes share one L1 signer and one application-wide submission batcher. A batch is a collection queued L1 operations. The relayer sends prioritizes retries first, SIPA sweeps second, and all other operations last. It broadcasts every transaction in the batch before it waits for the entire batch to settle.
 
-On a network with Flashbots Protect, no new batch can broadcast until the active batch is terminal or its configured block range has expired. The relayer then resets its cached nonce before the next batch. This bounds a nonce gap caused by a rejected private transaction without reducing a deposit batch to one transaction at a time.
+No new batch can broadcast until every transaction of the active batch is terminal or the configured block range has expired. A transaction is terminal when the relayer's own monitor settles it; on a network with Flashbots Protect the relay reports a dropped transaction earlier, so its status is read too. The relayer then resets its cached nonce before the next batch. This bounds a nonce gap caused by a rejected transaction without reducing a deposit batch to one transaction at a time, and it stops a poll from re-queuing work whose transaction is still pending.
 
 Mainnet submits through Flashbots Protect. Sepolia submits through the read RPC: its validators build blocks locally, so no builder includes a private transaction there. The block window still bounds each batch and sets the local expiry on both chains.
 
