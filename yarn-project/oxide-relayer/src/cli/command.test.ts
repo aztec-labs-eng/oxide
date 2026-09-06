@@ -8,22 +8,15 @@ import { createCliProgram } from './command.js';
 import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
 
-const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
-const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
-
 const REQUIRED_ARGS = [
   '--deployment-env-manifest',
   'https://manifest.example/prod.json',
-  '--version',
-  'v4',
+  '--portal',
+  '0x0000000000000000000000000000000000000001',
   '--read-l1-rpc',
   'https://rpc.example',
   '--aztec-node',
   'https://aztec.example',
-  '--deposit-subsidy-manager',
-  SUBSIDY_MANAGER,
-  '--withdrawal-subsidy-manager',
-  WITHDRAWAL_SUBSIDY_MANAGER,
 ];
 
 describe('createCliProgram', () => {
@@ -68,14 +61,25 @@ describe('createCliProgram', () => {
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
-    expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+    expect(config.depositSubmission).toBeDefined();
     expect(config.allowUnprofitable).toBe(false);
+  });
+
+  it('requires --portal or OXIDE_PORTAL', async () => {
+    await expect(
+      parseRunConfig([], {
+        OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.v4.json',
+        READ_L1_RPC_URL: 'https://rpc.example',
+        AZTEC_NODE_URL: 'https://aztec.example',
+        DISABLE_SUBMISSION: '1',
+      }),
+    ).rejects.toThrow(/--portal or OXIDE_PORTAL/);
   });
 
   it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example',
@@ -84,7 +88,7 @@ describe('createCliProgram', () => {
     });
 
     expect(config.deploymentEnvManifestUrl).toBe('https://manifest.example/dev.json');
-    expect(config.version).toBe('v4');
+    expect(config.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
     expect(config.readL1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.proverNodeUrl).toBe('https://prover.example');
@@ -101,7 +105,7 @@ describe('createCliProgram', () => {
   it('reads the Aztec node API key from the environment', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       AZTEC_NODE_API_KEY: 'a-key-value',
@@ -114,7 +118,7 @@ describe('createCliProgram', () => {
   it('falls back to OXIDE_AZTEC_NODE_API_KEY for the Aztec node API key', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       OXIDE_AZTEC_NODE_API_KEY: 'a-fallback-key',
@@ -127,7 +131,7 @@ describe('createCliProgram', () => {
   it('leaves the Aztec node API key unset when the environment holds none', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
@@ -139,12 +143,10 @@ describe('createCliProgram', () => {
   it('reads the L1 RPC from the legacy L1_RPC_URL env var', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       L1_RPC_URL: 'https://legacy-rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
-      OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
-      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
     });
 
     expect(config.readL1RpcUrl).toBe('https://legacy-rpc.example');
@@ -186,13 +188,11 @@ describe('createCliProgram', () => {
   it('parses false boolean env values as false', async () => {
     const config = await parseRunConfig([], {
       OXIDE_DEPLOYMENT_ENV_MANIFEST_URL: 'https://manifest.example/dev.json',
-      OXIDE_VERSION: 'v4',
+      OXIDE_PORTAL: '0x0000000000000000000000000000000000000001',
       READ_L1_RPC_URL: 'https://rpc.example',
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
-      OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
-      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
     });
 
     expect(config.aztecNodeUrl).toBe('https://aztec-fallback.example');
@@ -221,66 +221,23 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
   });
 
-  it('leaves the deposit subsidy manager unset when omitted, to default from the env manifest', async () => {
-    const args = [
-      '--deployment-env-manifest',
-      'https://manifest.example/prod.json',
-      '--version',
-      'v4',
-      '--read-l1-rpc',
-      'https://rpc.example',
-      '--aztec-node',
-      'https://aztec.example',
-      '--modes',
-      'deposits',
-    ];
-    const config = await parseRunConfig(args, {});
-    expect(config.depositSubmission?.depositSubsidyManager).toBeUndefined();
-  });
-
-  it('leaves the withdrawal subsidy manager unset when omitted, to default from the env manifest', async () => {
-    const args = [
-      '--deployment-env-manifest',
-      'https://manifest.example/prod.json',
-      '--version',
-      'v4',
-      '--read-l1-rpc',
-      'https://rpc.example',
-      '--aztec-node',
-      'https://aztec.example',
-      '--modes',
-      'withdrawals',
-    ];
-    const config = await parseRunConfig(args, {});
-    expect(config.withdrawalSubsidyManager).toBeUndefined();
-  });
-
-  it('requires distinct subsidy managers per enabled mode', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits,withdrawals'], {});
-    expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
-    expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
-  });
-
-  it('accepts a withdrawals-only relayer with only the withdrawal subsidy manager', async () => {
-    const config = await parseRunConfig(
-      [
-        ...REQUIRED_ARGS.slice(0, 8),
-        '--modes',
-        'withdrawals',
-        '--withdrawal-subsidy-manager',
-        WITHDRAWAL_SUBSIDY_MANAGER,
-      ],
-      {},
+  it('rejects the subsidy manager flags: the manifest entry is the only source', async () => {
+    const address = '0x2222222222222222222222222222222222222222';
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--deposit-subsidy-manager', address], {})).rejects.toThrow(
+      /unknown option '--deposit-subsidy-manager'/,
     );
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--withdrawal-subsidy-manager', address], {})).rejects.toThrow(
+      /unknown option '--withdrawal-subsidy-manager'/,
+    );
+  });
+
+  it('omits the deposit submission policy for a withdrawals-only relayer', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'withdrawals'], {});
     expect(config.depositSubmission).toBeUndefined();
-    expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 
-  it('does not require a subsidy manager when submission is disabled', async () => {
-    const config = await parseRunConfig(
-      [...REQUIRED_ARGS.slice(0, 8), '--modes', 'deposits', '--disable-submission'],
-      {},
-    );
+  it('omits the deposit submission policy when submission is disabled', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits', '--disable-submission'], {});
     expect(config.depositSubmission).toBeUndefined();
   });
 

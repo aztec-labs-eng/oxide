@@ -370,26 +370,6 @@ export const L1_OBSERVER_PORTAL_ESCROW_BALANCE = defineMetric({
   optionalAttributes: [],
 });
 
-export const L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE = defineMetric({
-  kind: 'gauge',
-  name: 'oxide.l1_observer.active_portal_escrow_balance',
-  description: 'Total balance held by current Oxide portals, in underlying token units.',
-  unit: '{token}',
-  valueType: 'double',
-  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
-  optionalAttributes: [],
-});
-
-export const L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE = defineMetric({
-  kind: 'gauge',
-  name: 'oxide.l1_observer.retired_portal_escrow_balance',
-  description: 'Total balance held by historical Oxide portals that are not current, in underlying token units.',
-  unit: '{token}',
-  valueType: 'double',
-  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
-  optionalAttributes: [],
-});
-
 export const L1_OBSERVER_SIPA_DEPLOYED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.sipa.deployed',
@@ -584,8 +564,6 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_FEE_JUICE_BALANCE,
   RESOLVER_SDN_LIST_AGE,
   L1_OBSERVER_PORTAL_ESCROW_BALANCE,
-  L1_OBSERVER_ACTIVE_PORTAL_ESCROW_BALANCE,
-  L1_OBSERVER_RETIRED_PORTAL_ESCROW_BALANCE,
   L1_OBSERVER_SIPA_DEPLOYED,
   L1_OBSERVER_ACCOUNT_DEPLOYED,
   L1_OBSERVER_PORTAL_FROZEN,

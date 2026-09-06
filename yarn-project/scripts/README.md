@@ -38,8 +38,8 @@ deploy/deploy --deployment-env dev --version v4
 The demo ops below read the tuple from `.env`. Copy the deployed
 `TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
 `FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` /
-`TEE_ENCLAVE_HTTP_URL` into `.env` (the values are in SSM after a deploy; the env
-registry `<deployment-env>.json` publishes the same tuple).
+`TEE_ENCLAVE_HTTP_URL` into `.env` (the values are in SSM after a deploy; the
+deployment-env manifest `<deployment-env>.v4.json` publishes the same tuple).
 
 ## 2. Create L2 accounts
 

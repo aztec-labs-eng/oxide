@@ -83,9 +83,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     );
   }
 
-  const withdrawalSubsidyManager =
-    opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
-
   const depositSubmission =
     modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
 
@@ -95,7 +92,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   return {
     deploymentEnvManifestUrl:
       opts.deploymentEnvManifest ?? missing('--deployment-env-manifest or OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
-    version: opts.version ?? missing('--version or OXIDE_VERSION'),
+    portal: opts.portal ? EthAddress.fromString(opts.portal) : missing('--portal or OXIDE_PORTAL'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
     l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
@@ -129,7 +126,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
-    withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
@@ -174,11 +170,10 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `depositSubsidyManager`/`rewardReceiver` are unset when the corresponding CLI flags are omitted.
+ * `rewardReceiver` is unset when its CLI flag is omitted.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
-    depositSubsidyManager: opts.depositSubsidyManager ? EthAddress.fromString(opts.depositSubsidyManager) : undefined,
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,

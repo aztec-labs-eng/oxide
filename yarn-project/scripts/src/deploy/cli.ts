@@ -32,6 +32,8 @@ import { run as updateDeploymentEnvManifest } from './update_deployment_env_mani
  *
  *   deploy/deploy --deployment-env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan]
  *     [--force] [--yes]
+ *   deploy/deploy --deployment-env <name> --version <label> --only 05-manifest [--plan]
+ *     [--patch-endpoints] | [--remove <portal>]   (manifest maintenance modes)
  *   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
  *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
  *     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…] [--swap-escrow-factory 0x…]

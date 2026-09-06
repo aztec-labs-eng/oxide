@@ -17,6 +17,7 @@ const SECP256K1_G = {
 export interface DepositPeriphery {
   depositFeeStore: EthAddress;
   resolverOperator: EthAddress;
+  accountMetadataRegistry: EthAddress;
 }
 
 export async function deployDepositPeriphery(
@@ -53,5 +54,5 @@ export async function deployDepositPeriphery(
     }),
   );
 
-  return { depositFeeStore, resolverOperator };
+  return { depositFeeStore, resolverOperator, accountMetadataRegistry: EthAddress.fromString(accountMetadataRegistry) };
 }

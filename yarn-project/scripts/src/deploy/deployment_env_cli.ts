@@ -8,7 +8,6 @@ import { runAsScript } from '../lib/entrypoint.js';
 import { stageServices } from '../lib/stage_services.js';
 import { accountGuard } from './guards.js';
 import { run as envL1Step } from './steps/deployment_env_l1.js';
-import { run as envPublishStep } from './steps/deployment_env_publish.js';
 import { run as ensStep } from './steps/ens.js';
 import { run as l1ObserverStep } from './steps/l1_observer.js';
 import { run as resolverSignupStep } from './steps/resolver_signup.js';
@@ -16,13 +15,13 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
 /**
  * One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares.
  * Owns the deployment env L1 contracts, the ENS resolver wiring, the resolver-record signup (placeholder pool),
- * the off-chain service hosting, and the `shared` block publish. The per-release stack is `cli.ts`'s job.
+ * the off-chain service hosting. The per-release stack is `cli.ts`'s job.
  *
  *   deploy/deploy-deployment-env --deployment-env <name> [--from <step>] [--to <step>] [--only <step>] [--force]
  *
- * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish, 06-l1-observer. The deployment
+ * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 06-l1-observer. The deployment
  * env profile (lib/deployment_env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly
- * naming a skipped step errors. The observer reads the published shared block, so it runs last.
+ * naming a skipped step errors. The observer reads the manifest URL from SSM.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_deployment_env_keys` +
  * `seed-secrets.sh`. The resolver watcher is NOT started here — it is staged disabled and boots at the
@@ -30,17 +29,10 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * version-owned (its own host per version) and never touches the deployment env deploy.
  */
 
-const DEPLOYMENT_ENV_STEPS = [
-  '01-contracts',
-  '02-ens',
-  '03-resolver-signup',
-  '04-services',
-  '05-publish',
-  '06-l1-observer',
-] as const;
+const DEPLOYMENT_ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services', '06-l1-observer'] as const;
 type DeploymentEnvStep = (typeof DEPLOYMENT_ENV_STEPS)[number];
 
-/** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, 05-publish, and 06-l1-observer run everywhere. */
+/** The deployment env steps a profile runs. 01-contracts, 03-resolver-signup, and 06-l1-observer run everywhere. */
 function deploymentEnvStepsFor(profile: DeploymentEnvProfile): DeploymentEnvStep[] {
   return DEPLOYMENT_ENV_STEPS.filter(s => {
     if (s === '02-ens') {
@@ -77,9 +69,6 @@ async function runStep(
     case '04-services':
       // No resolver block: the resolver watcher is staged disabled until a version cutover starts it.
       await stageServices(state, { force });
-      break;
-    case '05-publish':
-      await envPublishStep(opts);
       break;
     case '06-l1-observer':
       await l1ObserverStep(opts);

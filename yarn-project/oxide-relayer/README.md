@@ -5,18 +5,18 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process. It reads the selected deployment from the deployment env manifest (`--deployment-env-manifest`, `--version`). It runs all enabled modes for that deployment. For withdrawals, it runs for every current and historical manifest entry with the same `rollupVersion`.
+The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs all enabled modes for that deployment. The subsidy managers, the operation executor and the FPC funder come from the pinned entry. For withdrawals, it also runs for every other manifest entry with the same `rollupVersion`. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
 
 Run `oxide-relayer run --help` for the full option list.
 
 ## How to run it
 
-The relayer needs an L1 RPC, an Aztec node, the deployment env manifest with the version to serve, a funded L1 signer, and a writable path for its SQLite state:
+The relayer needs an L1 RPC, an Aztec node, the deployment env manifest and the portal to serve, a funded L1 signer, and a writable path for its SQLite state:
 
 ```bash
 oxide-relayer run \
-  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.json \
-  --version v4 \
+  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
+  --portal 0x<portal-address> \
   --read-l1-rpc https://<ethereum-rpc> \
   --aztec-node https://<aztec-node> \
   --signer keystore \

@@ -197,8 +197,8 @@ export interface CachedL2Account {
   salt: string;
 }
 
-/** The per-version deployment tuple the deployment-env-manifest step publishes. Env-wide handles (token,
- *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
+/** The per-version deployment tuple the deployment-env-manifest step publishes. The env-wide handles (token,
+ *  certManager, nitroValidator, chain id) are read from the env's SSM scope and written into the same entry. */
 export interface VersionDeployment {
   portal: string;
   pool: string;

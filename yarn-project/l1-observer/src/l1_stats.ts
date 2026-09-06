@@ -2,7 +2,14 @@ import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 
 import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi } from 'viem';
 
-const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+import {
+  type DeploymentManifest,
+  distinctAddresses,
+  manifestChainId,
+  portalAddresses,
+  singleAddress,
+} from './deployment_manifest.js';
+
 const SIPA_FACTORY_INITIAL_NONCE = 3;
 const ACCOUNT_FACTORY_INITIAL_NONCE = 2;
 const TOKEN_DUST_DECIMAL_PLACES = 6;
@@ -10,23 +17,8 @@ const TOKEN_SYMBOL_PATTERN = /^[A-Za-z0-9._-]{1,16}$/;
 const PORTAL_STATUS_ABI = parseAbi(['function $frozen() view returns (bool)']);
 const FPC_FUNDER_ABI = parseAbi(['function quoteBalanceAndBounty() view returns (uint256 balance, uint256 bounty)']);
 
-export interface DeploymentManifest {
-  schemaVersion: string;
-  shared: { chainId: string; token: string; sipaFactory: string; accountFactory: string; nameRegistry: string };
-  versions: Record<string, { current: PortalDeployment; history: PortalDeployment[] }>;
-}
-
-interface PortalDeployment {
-  portal: string;
-  depositSubsidyManager?: string;
-  withdrawalSubsidyManager?: string;
-  fpcFunder?: string;
-}
-
 export interface L1Stats {
-  activePortalBalance: bigint;
-  retiredPortalBalance: bigint;
-  totalPortalBalance: bigint;
+  portalBalance: bigint;
   blockNumber: bigint;
   decimals: number;
   depositSubsidyBalance: bigint;
@@ -41,62 +33,58 @@ export interface L1Stats {
 }
 
 export async function readL1Stats(client: PublicClient, manifest: DeploymentManifest): Promise<L1Stats> {
-  const { accountFactory, chainId, sipaFactory, token } = parseSharedConfig(manifest);
+  const token = singleAddress(manifest, 'token');
+  const chainId = manifestChainId(manifest);
   const [actualChainId, blockNumber] = await Promise.all([client.getChainId(), client.getBlockNumber()]);
   assertChainId(actualChainId, chainId);
   const portals = portalAddresses(manifest);
-  const { allPortals, current } = observationTargets(manifest, portals);
-  const [balances, tokenMetadata, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc] =
-    await Promise.all([
-      readPortalBalances({ client, portals: allPortals, token, blockNumber }),
-      readTokenMetadata({ client, token, blockNumber }),
-      readCreatedCount({ client, factory: sipaFactory, blockNumber, initialNonce: SIPA_FACTORY_INITIAL_NONCE }),
-      readCreatedCount({ client, factory: accountFactory, blockNumber, initialNonce: ACCOUNT_FACTORY_INITIAL_NONCE }),
-      readFrozenPortalCount(client, portals.active, blockNumber),
-      readSubsidyReserves({ client, token, deployments: current, blockNumber }),
-      readFpcFunding({
-        client,
-        token,
-        funders: uniqueAddresses(current.map(deployment => deployment.fpcFunder)),
-        blockNumber,
-      }),
-    ]);
-  const activePortalBalance = excludeTokenDust(sumBalances(portals.active, balances), tokenMetadata.decimals);
-  const retiredPortalBalance = excludeTokenDust(sumBalances(portals.retired, balances), tokenMetadata.decimals);
+  const snapshot = await readSnapshot({ client, manifest, portals, token, blockNumber });
+  const { decimals, symbol } = snapshot.tokenMetadata;
   return {
-    activePortalBalance,
-    retiredPortalBalance,
-    totalPortalBalance: activePortalBalance + retiredPortalBalance,
+    portalBalance: excludeTokenDust(snapshot.portalBalance, decimals),
     blockNumber,
-    decimals: tokenMetadata.decimals,
-    depositSubsidyBalance: excludeTokenDust(reserves.deposit, tokenMetadata.decimals),
-    deployedAccountCount,
-    deployedSipaCount,
-    fpcFunderBalance: excludeTokenDust(fpc.balance, tokenMetadata.decimals),
-    fpcFunderBounty: excludeTokenDust(fpc.bounty, tokenMetadata.decimals),
-    frozenPortalCount,
-    portalCount: allPortals.length,
-    tokenSymbol: tokenMetadata.symbol,
-    withdrawalSubsidyBalance: excludeTokenDust(reserves.withdrawal, tokenMetadata.decimals),
+    decimals,
+    depositSubsidyBalance: excludeTokenDust(snapshot.reserves.deposit, decimals),
+    deployedAccountCount: snapshot.deployedAccountCount,
+    deployedSipaCount: snapshot.deployedSipaCount,
+    fpcFunderBalance: excludeTokenDust(snapshot.fpc.balance, decimals),
+    fpcFunderBounty: excludeTokenDust(snapshot.fpc.bounty, decimals),
+    frozenPortalCount: snapshot.frozenPortalCount,
+    portalCount: portals.length,
+    tokenSymbol: symbol,
+    withdrawalSubsidyBalance: excludeTokenDust(snapshot.reserves.withdrawal, decimals),
   };
 }
 
-function parseSharedConfig(manifest: DeploymentManifest): {
-  accountFactory: Address;
-  chainId: number;
-  sipaFactory: Address;
+async function readSnapshot(args: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  portals: Address[];
   token: Address;
-} {
-  const chainId = Number(manifest.shared.chainId);
-  if (!Number.isSafeInteger(chainId) || chainId <= 0) {
-    throw new Error(`invalid manifest chain ID: ${manifest.shared.chainId}`);
-  }
-  return {
-    accountFactory: nonZeroAddress(manifest.shared.accountFactory, 'account factory'),
-    chainId,
-    sipaFactory: nonZeroAddress(manifest.shared.sipaFactory, 'SIPA factory'),
-    token: nonZeroAddress(manifest.shared.token, 'token'),
-  };
+  blockNumber: bigint;
+}) {
+  const { client, manifest, portals, token, blockNumber } = args;
+  const [portalBalance, tokenMetadata, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc] =
+    await Promise.all([
+      readPortalBalanceSum({ client, portals, token, blockNumber }),
+      readTokenMetadata({ client, token, blockNumber }),
+      readCreatedCount({
+        client,
+        factory: singleAddress(manifest, 'sipaFactory'),
+        blockNumber,
+        initialNonce: SIPA_FACTORY_INITIAL_NONCE,
+      }),
+      readCreatedCount({
+        client,
+        factory: singleAddress(manifest, 'accountFactory'),
+        blockNumber,
+        initialNonce: ACCOUNT_FACTORY_INITIAL_NONCE,
+      }),
+      readFrozenPortalCount(client, portals, blockNumber),
+      readSubsidyReserves({ client, token, manifest, blockNumber }),
+      readFpcFunding({ client, token, funders: distinctAddresses(manifest, 'fpcFunder'), blockNumber }),
+    ]);
+  return { portalBalance, tokenMetadata, deployedSipaCount, deployedAccountCount, frozenPortalCount, reserves, fpc };
 }
 
 function assertChainId(actualChainId: number, expectedChainId: number): void {
@@ -105,52 +93,13 @@ function assertChainId(actualChainId: number, expectedChainId: number): void {
   }
 }
 
-function portalAddresses(manifest: DeploymentManifest): { active: Address[]; retired: Address[] } {
-  const active = new Set<Address>();
-  const historical = new Set<Address>();
-  for (const version of Object.values(manifest.versions)) {
-    active.add(address(version.current.portal));
-    for (const deployment of version.history) {
-      historical.add(address(deployment.portal));
-    }
-  }
-  active.delete(ZERO_ADDRESS);
-  historical.delete(ZERO_ADDRESS);
-  for (const portal of active) {
-    historical.delete(portal);
-  }
-  return { active: [...active], retired: [...historical] };
-}
-
-function observationTargets(
-  manifest: DeploymentManifest,
-  portals: { active: Address[]; retired: Address[] },
-): { allPortals: Address[]; current: PortalDeployment[] } {
-  return {
-    allPortals: [...portals.active, ...portals.retired],
-    current: Object.values(manifest.versions).map(version => version.current),
-  };
-}
-
-function address(value: string): Address {
-  return getAddress(value);
-}
-
-function nonZeroAddress(value: string, name: string): Address {
-  const parsed = address(value);
-  if (parsed === ZERO_ADDRESS) {
-    throw new Error(`manifest ${name} is the zero address`);
-  }
-  return parsed;
-}
-
-async function readPortalBalances(args: {
+async function readPortalBalanceSum(args: {
   client: PublicClient;
   portals: Address[];
   token: Address;
   blockNumber: bigint;
-}): Promise<Map<Address, bigint>> {
-  const entries = await Promise.all(
+}): Promise<bigint> {
+  const balances = await Promise.all(
     args.portals.map(async portal => {
       const [underlying, balance] = await Promise.all([
         args.client.readContract({
@@ -170,14 +119,10 @@ async function readPortalBalances(args: {
       if (getAddress(underlying) !== args.token) {
         throw new Error(`portal ${portal} has an underlying token that does not match the manifest`);
       }
-      return [portal, balance] as const;
+      return balance;
     }),
   );
-  return new Map(entries);
-}
-
-function sumBalances(portals: Address[], balances: Map<Address, bigint>): bigint {
-  return portals.reduce((total, portal) => total + balances.get(portal)!, 0n);
+  return sum(balances);
 }
 
 async function readFrozenPortalCount(client: PublicClient, portals: Address[], blockNumber: bigint): Promise<number> {
@@ -192,18 +137,12 @@ async function readFrozenPortalCount(client: PublicClient, portals: Address[], b
 async function readSubsidyReserves(args: {
   client: PublicClient;
   token: Address;
-  deployments: PortalDeployment[];
+  manifest: DeploymentManifest;
   blockNumber: bigint;
 }): Promise<{ deposit: bigint; withdrawal: bigint }> {
   const [deposit, withdrawal] = await Promise.all([
-    readTokenBalanceSum({
-      ...args,
-      holders: uniqueAddresses(args.deployments.map(d => d.depositSubsidyManager)),
-    }),
-    readTokenBalanceSum({
-      ...args,
-      holders: uniqueAddresses(args.deployments.map(d => d.withdrawalSubsidyManager)),
-    }),
+    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidyManager') }),
+    readTokenBalanceSum({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidyManager') }),
   ]);
   return { deposit, withdrawal };
 }
@@ -266,17 +205,6 @@ async function readFpcBounty(client: PublicClient, funder: Address, blockNumber:
   } catch {
     return 0n;
   }
-}
-
-function uniqueAddresses(values: Array<string | undefined>): Address[] {
-  const addresses = new Set<Address>();
-  for (const value of values) {
-    if (value) {
-      addresses.add(getAddress(value));
-    }
-  }
-  addresses.delete(ZERO_ADDRESS);
-  return [...addresses];
 }
 
 function sum(values: bigint[]): bigint {

@@ -1,3 +1,6 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { type RunConfig, type SqliteStateStore, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
@@ -13,10 +16,12 @@ import type { RollupSetup } from './rollup_setup.js';
 
 export interface RelayerHarnessDeployment {
   chainId: bigint;
+  label: string;
   portal: string;
   l2Token: string;
   rollupVersion: bigint;
   nameRegistry: string;
+  accountMetadataRegistry: string;
   sipaFactory: string;
   sipaBroadcaster: string;
   enclaveUrl: string;
@@ -31,7 +36,7 @@ export interface RelayerHarnessStartArgs {
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
   deployment: RelayerHarnessDeployment;
-  config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
+  config: Omit<RunConfig, 'deploymentEnvManifestUrl' | 'portal' | 'aztecNodeUrl' | 'state' | 'sdnUrl'>;
   teeSigner?: TeeSigner;
 }
 
@@ -71,7 +76,7 @@ export class RelayerHarness {
         registry: args.deployment.nameRegistry,
         sipaBroadcaster: args.deployment.sipaBroadcaster,
       });
-      await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.config.version, args.deployment);
+      await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);
       nodeHttpServer = await startAztecNodeRpcServer(args.rollupSetup);
       sdnServer = await startSdnFixtureServer();
       process.env[envVar] = args.relayerPrivateKey;
@@ -81,6 +86,7 @@ export class RelayerHarness {
       const relayerConfig: RunConfig = {
         ...args.config,
         deploymentEnvManifestUrl: deploymentEnvManifestPath,
+        portal: EthAddress.fromString(args.deployment.portal),
         aztecNodeUrl: nodeHttpServer.url,
         state: { backend: 'sqlite', sqlitePath: statePath },
         sdnUrl: sdnFixtureUrl(sdnServer),
@@ -143,37 +149,51 @@ export class RelayerHarness {
   }
 }
 
-async function writeRelayerDeploymentEnvManifest(
+type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
+
+/** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
+const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
+  label: 'local',
+  l2Token: AztecAddress.ZERO.toString(),
+  nameRegistry: EthAddress.ZERO.toString(),
+  accountMetadataRegistry: EthAddress.ZERO.toString(),
+  sipaFactory: EthAddress.ZERO.toString(),
+  sipaBroadcaster: AztecAddress.ZERO.toString(),
+  enclaveUrl: '',
+  depositSubsidyManager: EthAddress.ZERO.toString(),
+  withdrawalSubsidyManager: EthAddress.ZERO.toString(),
+  operationExecutor: EthAddress.ZERO.toString(),
+  fpcFunder: EthAddress.ZERO.toString(),
+};
+
+/** Write a one-entry v4 manifest for a local relayer run. Unset fields take the filler values. */
+export async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
-  version: string,
-  deployment: RelayerHarnessDeployment,
+  entry: Partial<RelayerManifestEntry> & Pick<RelayerManifestEntry, 'portal' | 'rollupVersion'>,
 ): Promise<void> {
+  const deployment: RelayerManifestEntry = { ...RELAYER_MANIFEST_FILLER, ...entry };
   await writeFile(
     deploymentEnvManifestPath,
     JSON.stringify(
       {
-        schemaVersion: '3',
-        shared: {
-          nameRegistry: deployment.nameRegistry,
-          sipaFactory: deployment.sipaFactory,
-        },
-        versions: {
-          [version]: {
-            current: {
-              version,
-              portal: deployment.portal,
-              l2Token: deployment.l2Token,
-              rollupVersion: String(deployment.rollupVersion),
-              enclaveUrl: deployment.enclaveUrl,
-              l2SipaBroadcaster: deployment.sipaBroadcaster,
-              depositSubsidyManager: deployment.depositSubsidyManager,
-              withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
-              operationExecutor: deployment.operationExecutor,
-              fpcFunder: deployment.fpcFunder,
-            },
-            history: [],
+        schemaVersion: '4',
+        deployments: [
+          {
+            label: deployment.label,
+            portal: deployment.portal,
+            l2Token: deployment.l2Token,
+            rollupVersion: String(deployment.rollupVersion),
+            enclaveUrl: deployment.enclaveUrl,
+            nameRegistry: deployment.nameRegistry,
+            accountMetadataRegistry: deployment.accountMetadataRegistry,
+            sipaFactory: deployment.sipaFactory,
+            l2SipaBroadcaster: deployment.sipaBroadcaster,
+            depositSubsidyManager: deployment.depositSubsidyManager,
+            withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
+            operationExecutor: deployment.operationExecutor,
+            fpcFunder: deployment.fpcFunder,
           },
-        },
+        ],
       },
       null,
       2,

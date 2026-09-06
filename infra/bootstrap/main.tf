@@ -411,8 +411,8 @@ module "ecr" {
 #  Deployment-env manifest bucket
 # =============================================================================
 #
-# Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.json` — the
-# version→addresses map the upstream app resolves. The scoped deploy role (constructed ARN) is the
+# Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.v4.json` — the
+# deployment list every consumer pins into. The scoped deploy role (constructed ARN) is the
 # writer; writes are gated on SSE-KMS. Uses the shared static-site module in its
 # path-served mode: a single well-known file fetched by explicit path, no SPA
 # fallback, no default root object, and an overwrite-only (never-delete) writer.
@@ -443,8 +443,8 @@ moved {
 # Renaming the bucket REPLACES it (S3 bucket names are immutable), and secure-bucket's
 # prevent_destroy makes that plan fail outright. The migration (verified on dev) instead removes the
 # old bucket from state — the apply then creates the new bucket and leaves the old one intact in AWS:
-#   1. Back up the manifest, or the deploy history in `versions.*.history` is lost:
-#        aws s3 cp s3://oxide-env-registry-<deployment-env>/<deployment-env>.json /tmp/<deployment-env>.json
+#   1. Back up every object in the bucket (the bucket is versioned, but the copy is the cheap safety net):
+#        aws s3 sync s3://oxide-env-registry-<deployment-env>/ /tmp/<deployment-env>-manifest/
 #   2. terraform state rm \
 #        module.env_registry_bucket.module.bucket.aws_s3_bucket.this \
 #        module.env_registry_bucket.module.bucket.aws_s3_bucket_ownership_controls.this \
@@ -454,9 +454,9 @@ moved {
 #        module.env_registry_bucket.aws_s3_bucket_policy.this \
 #        'module.env_registry_bucket.aws_s3_bucket_cors_configuration.this[0]'
 #      (keep the CloudFront distribution + OAC — they update in place to the new origin)
-#   3. terraform apply, then copy the manifest into the new bucket:
-#        aws s3 cp /tmp/<deployment-env>.json \
-#          s3://oxide-deployment-env-manifest-<deployment-env>/<deployment-env>.json \
+#   3. terraform apply, then copy every object into the new bucket:
+#        aws s3 sync /tmp/<deployment-env>-manifest/ \
+#          s3://oxide-deployment-env-manifest-<deployment-env>/ \
 #          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-<deployment-env>
 #   4. Delete the orphaned oxide-env-registry-<deployment-env> bucket by hand once the new URL serves.
 
@@ -1182,16 +1182,16 @@ module "shared_config" {
     }
 
     "shared/deployment-env-manifest-bucket" = {
-      description = "S3 bucket hosting <deployment-env>.json behind CloudFront."
+      description = "S3 bucket hosting <deployment-env>.v4.json behind CloudFront."
       value       = module.deployment_env_manifest_bucket.bucket_id
     }
     "shared/deployment-env-manifest-cloudfront-id" = {
-      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.json."
+      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.v4.json."
       value       = module.deployment_env_manifest_bucket.cloudfront_distribution_id
     }
     "shared/deployment-env-manifest-url" = {
-      description = "Public deployment-env manifest document URL consumed by oxide-relayer."
-      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.json"
+      description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
+      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.v4.json"
     }
     "shared/registration-ui-bucket" = {
       description = "S3 bucket for the registration UI static site."

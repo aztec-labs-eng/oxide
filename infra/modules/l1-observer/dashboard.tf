@@ -7,8 +7,6 @@ locals {
 
   l1_observer_search = {
     portal_total       = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    portal_active      = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.active_portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
-    portal_retired     = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.retired_portal_escrow_balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
     sipa_deployed      = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.sipa.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
     accounts           = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.account.deployed\" ${local.l1_observer_filter}', 'Maximum', 300)"
     frozen_portals     = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.frozen\" ${local.l1_observer_filter}', 'Maximum', 300)"
@@ -41,7 +39,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
         properties = {
           markdown = join("\n\n", [
             "## Oxide L1 protocol (${var.deployment_env_name})",
-            "**Portal balances** use the ERC-20 symbol read from the token contract. If the contract does not provide a valid symbol, the legend shows its address. **All portals** is the sum of unique active and retired portal contracts. **Active portals** serve at least one current deployment version. **Retired portals** are historical contracts that no current version uses. Balances below 0.000001 token report as zero.",
+            "**Portal balances** use the ERC-20 symbol read from the token contract. If the contract does not provide a valid symbol, the legend shows its address. **All portals** is the sum over every portal listed in the deployment-env manifest. Balances below 0.000001 token report as zero.",
             "**Deployed SIPAs** are Segregated Incoming Payment Address contracts used for private deposits and registration. The value excludes resolved or funded SIPA addresses that do not have contract code. **Deployed accounts** are Oxide ERC-4337 smart-account contracts.",
             "**Protocol funding** shows current deposit-subsidy, withdrawal-subsidy, and FPC-funder token balances. The FPC bounty is the amount currently offered to a caller that funds fee juice.",
             "**Observed activity** contains cumulative finalized L1 events since this observer initialized its cursor. It excludes events from before that point.",
@@ -62,8 +60,6 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           sparkline = true
           metrics = [
             [{ expression = local.l1_observer_search.portal_total, id = "total", label = "All portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.portal_active, id = "active", label = "Active portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.portal_retired, id = "retired", label = "Retired portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -86,7 +82,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.accounts, id = "accounts_raw", visible = false }],
             [{ expression = "MAX(accounts_raw)", id = "accounts", label = "ERC-4337 accounts" }],
             [{ expression = local.l1_observer_search.frozen_portals, id = "frozen_raw", visible = false }],
-            [{ expression = "MAX(frozen_raw)", id = "frozen", label = "Frozen active portals" }],
+            [{ expression = "MAX(frozen_raw)", id = "frozen", label = "Frozen portals" }],
           ]
           yAxis = { left = { min = 0, showUnits = false } }
         }
@@ -171,8 +167,6 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           view   = "timeSeries"
           metrics = [
             [{ expression = local.l1_observer_search.portal_total, id = "total_history", label = "All portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.portal_active, id = "active_history", label = "Active portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
-            [{ expression = local.l1_observer_search.portal_retired, id = "retired_history", label = "Retired portals ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
           yAxis = { left = { min = 0, label = "Token units", showUnits = false } }
         }
@@ -214,7 +208,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
             [{ expression = local.l1_observer_search.accounts, id = "accounts_history_raw", visible = false }],
             [{ expression = "MAX(accounts_history_raw)", id = "accounts_history", label = "ERC-4337 accounts" }],
             [{ expression = local.l1_observer_search.frozen_portals, id = "frozen_history_raw", visible = false }],
-            [{ expression = "MAX(frozen_history_raw)", id = "frozen_history", label = "Frozen active portals" }],
+            [{ expression = "MAX(frozen_history_raw)", id = "frozen_history", label = "Frozen portals" }],
           ]
           yAxis = { left = { min = 0, label = "Deployed contracts", showUnits = false } }
         }

@@ -1,0 +1,156 @@
+import { type Address, getAddress, isAddress } from 'viem';
+
+const MANIFEST_SCHEMA_VERSION = '4';
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const AGREED_ADDRESS_FIELDS = ['token', 'sipaFactory', 'accountFactory'] as const;
+
+export interface DeploymentManifest {
+  schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
+  deployments: Deployment[];
+}
+
+export interface Deployment {
+  portal: Address;
+  label: string;
+  chainId: string;
+  token: Address;
+  sipaFactory: Address;
+  accountFactory: Address;
+  nameRegistry: Address;
+  depositSubsidyManager: Address;
+  withdrawalSubsidyManager: Address;
+  fpcFunder: Address;
+}
+
+type DeploymentAddressField = {
+  [K in keyof Deployment]: Deployment[K] extends Address ? K : never;
+}[keyof Deployment];
+
+export async function readManifest(url: string, fetchFn: typeof fetch = fetch): Promise<DeploymentManifest> {
+  const response = await fetchFn(url);
+  if (!response.ok) {
+    throw new Error(`deployment env manifest fetch ${url} returned HTTP ${response.status}`);
+  }
+  return parseManifest(url, await response.json());
+}
+
+export function parseManifest(url: string, value: unknown): DeploymentManifest {
+  const document = asRecord(value);
+  if (document.schemaVersion !== MANIFEST_SCHEMA_VERSION) {
+    throw new Error(
+      `deployment env manifest ${url} has unsupported schemaVersion ${JSON.stringify(document.schemaVersion)} (want "${MANIFEST_SCHEMA_VERSION}")`,
+    );
+  }
+  if (!Array.isArray(document.deployments)) {
+    throw new Error(`deployment env manifest ${url} has no deployments array`);
+  }
+  if (document.deployments.length === 0) {
+    throw new Error(`deployment env manifest ${url} lists no deployments`);
+  }
+  const deployments = document.deployments.map((entry, index) =>
+    parseDeployment(entry, `${url} deployments[${index}]`),
+  );
+  assertUniqueEntries(url, deployments);
+  const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
+  manifestChainId(manifest);
+  for (const field of AGREED_ADDRESS_FIELDS) {
+    singleAddress(manifest, field);
+  }
+  return manifest;
+}
+
+function assertUniqueEntries(url: string, deployments: Deployment[]): void {
+  deployments.forEach((deployment, index) => {
+    const earlier = deployments.slice(0, index);
+    const samePortal = earlier.findIndex(other => other.portal.toLowerCase() === deployment.portal.toLowerCase());
+    if (samePortal !== -1) {
+      throw new Error(
+        `deployment env manifest ${url} lists portal ${deployment.portal} twice: deployments[${samePortal}] (${earlier[samePortal].label}) and deployments[${index}] (${deployment.label})`,
+      );
+    }
+    const sameLabel = earlier.findIndex(other => other.label === deployment.label);
+    if (sameLabel !== -1) {
+      throw new Error(
+        `deployment env manifest ${url} lists label ${deployment.label} twice: deployments[${sameLabel}] (${earlier[sameLabel].portal}) and deployments[${index}] (${deployment.portal})`,
+      );
+    }
+  });
+}
+
+export function manifestChainId(manifest: DeploymentManifest): number {
+  const value = agreedValue(manifest, 'chainId');
+  const chainId = Number(value);
+  if (!Number.isSafeInteger(chainId) || chainId <= 0) {
+    throw new Error(`invalid deployment env manifest chainId: ${value}`);
+  }
+  return chainId;
+}
+
+export function singleAddress(manifest: DeploymentManifest, field: DeploymentAddressField): Address {
+  return agreedValue(manifest, field);
+}
+
+export function distinctAddresses(manifest: DeploymentManifest, field: DeploymentAddressField): Address[] {
+  const addresses = new Set(manifest.deployments.map(deployment => deployment[field]));
+  addresses.delete(ZERO_ADDRESS);
+  return [...addresses];
+}
+
+export function portalAddresses(manifest: DeploymentManifest): Address[] {
+  return manifest.deployments.map(deployment => deployment.portal);
+}
+
+function agreedValue<K extends keyof Deployment>(manifest: DeploymentManifest, field: K): Deployment[K] {
+  const [first, ...rest] = manifest.deployments;
+  const other = rest.find(deployment => deployment[field] !== first[field]);
+  if (other !== undefined) {
+    throw new Error(
+      `deployment env manifest entries disagree on ${field}: ${first.portal} has ${first[field]}, ${other.portal} has ${other[field]}`,
+    );
+  }
+  return first[field];
+}
+
+function parseDeployment(value: unknown, where: string): Deployment {
+  const entry = asRecord(value);
+  return {
+    portal: contractField(entry, 'portal', where),
+    label: stringField(entry, 'label', where),
+    chainId: stringField(entry, 'chainId', where),
+    token: contractField(entry, 'token', where),
+    sipaFactory: contractField(entry, 'sipaFactory', where),
+    accountFactory: contractField(entry, 'accountFactory', where),
+    nameRegistry: contractField(entry, 'nameRegistry', where),
+    depositSubsidyManager: addressField(entry, 'depositSubsidyManager', where),
+    withdrawalSubsidyManager: addressField(entry, 'withdrawalSubsidyManager', where),
+    fpcFunder: addressField(entry, 'fpcFunder', where),
+  };
+}
+
+function contractField(entry: Record<string, unknown>, name: string, where: string): Address {
+  const address = addressField(entry, name, where);
+  if (address === ZERO_ADDRESS) {
+    throw new Error(`${where}.${name} is the zero address`);
+  }
+  return address;
+}
+
+function addressField(entry: Record<string, unknown>, name: string, where: string): Address {
+  const value = stringField(entry, name, where);
+  if (!isAddress(value, { strict: false })) {
+    throw new Error(`${where}.${name} is not an address: ${JSON.stringify(value)}`);
+  }
+  return getAddress(value);
+}
+
+function stringField(entry: Record<string, unknown>, name: string, where: string): string {
+  const value = entry[name];
+  if (typeof value !== 'string' || value === '') {
+    throw new Error(`${where}.${name} is missing: ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
