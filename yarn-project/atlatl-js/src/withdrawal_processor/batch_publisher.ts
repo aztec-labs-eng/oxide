@@ -94,8 +94,8 @@ export class BatchPublisher {
       receipt = await sent.settled;
     } catch (error) {
       batch.forEach(job => this.retryJobIds.add(job.id));
-      // An expired tx costs nothing: the private relay drops it rather than landing it at a loss. So this is a price
-      // event, like a quote below the floor, and not a submission failure - the batch keeps its full retry budget.
+      // An expired tx is a price event, like a quote below the floor, not a submission failure: the batch keeps its
+      // full retry budget. Through a private relay it also costs nothing; on a public mempool it may still land.
       chargeRetry = !(error instanceof TimeoutError);
       if (chargeRetry) {
         this.log.error(`Error publishing batch: ${error}`);

@@ -12,7 +12,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { Chain, FallbackTransport, HDAccount, HttpTransport, LocalAccount, PrivateKeyAccount } from 'viem';
 import { createWalletClient, publicActions } from 'viem';
 
-import { PUBLIC_MEMPOOL_TIMEOUTS, resolveProtectSubmission } from './l1_submission_rpc.js';
+import { resolveSubmission } from './l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI, RELAYER_V1_L1_TX_UTILS_CONFIG } from './l1_tx_utils_config.js';
 
 /** Protect only accepts submissions: `eth_sendRawTransaction`. */
@@ -54,7 +54,10 @@ export function createRelayerL1Client(
 
 export interface RelayerSubmissionOptions {
   chainId: number | bigint;
-  /** The relay's drop window in blocks, which the local expiry derives from (`--flashbots-block-range`). */
+  /**
+   * The block window (`--flashbots-block-range`): Protect's drop window on mainnet, and the source of the local
+   * expiry on any 12s-slot chain.
+   */
   flashbotsBlockRange: number;
   /** The read RPC (`--read-l1-rpc`), which also carries submissions on a chain with no Protect endpoint. */
   readL1RpcUrl: string;
@@ -75,13 +78,12 @@ export interface RelayerSubmission {
 }
 
 /**
- * Resolves the submission endpoint for `chainId` and builds the client and tx config around it. A chain with a
- * Protect endpoint gets the split transport and the drop window's expiry; a chain without one gets a plain
- * client on the read RPC and the static dev/test timeouts.
+ * Resolves the submission route for `chainId` and builds the client and tx config around it. A chain with a
+ * Protect endpoint gets the split transport; a chain without one gets a plain client on the read RPC. Both take
+ * the route's expiry.
  */
 export function createRelayerSubmission(opts: RelayerSubmissionOptions): RelayerSubmission {
-  const protect = resolveProtectSubmission(opts.chainId, opts.flashbotsBlockRange);
-  const { txTimeoutMs, stallTimeMs } = protect ?? PUBLIC_MEMPOOL_TIMEOUTS;
+  const { protect, txTimeoutMs, stallTimeMs } = resolveSubmission(opts.chainId, opts.flashbotsBlockRange);
   return {
     client: createRelayerL1Client(opts.readL1RpcUrl, protect?.submissionL1RpcUrl, opts.account, opts.chain),
     txUtilsConfig: {

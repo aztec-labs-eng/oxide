@@ -1,4 +1,5 @@
 import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
+import { sleep } from '@aztec/foundation/sleep';
 
 import type { L1SubmissionBatchSender, SentL1Tx } from '@atlatl/atlatl-js';
 import { L1SubmissionType, createRelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -385,6 +386,91 @@ describe('Relayer submission through Protect', () => {
     await expect(chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'latest' })).resolves.toBe(
       before + 2 + retriedTransactions.length,
     );
+  }, 30_000);
+});
+
+describe('Relayer submission through the read RPC', () => {
+  let anvil: ChildProcess;
+  let chain: TestClient & PublicClient;
+  let l1TxUtils: ReturnType<typeof createRelayerL1TxUtils>;
+  let batcher: RelayerL1SubmissionBatcher;
+  let sent: SentL1Tx[] = [];
+
+  beforeAll(async () => {
+    const port = await freePort();
+    const anvilUrl = `http://127.0.0.1:${port}`;
+    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    await waitForListening(anvil);
+    chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
+      publicActions,
+    ) as unknown as TestClient & PublicClient;
+    l1TxUtils = createRelayerL1TxUtils(createRelayerL1Client(anvilUrl, undefined, ACCOUNT, foundry), {
+      txTimeoutMs: TX_TIMEOUT_MS,
+      stallTimeMs: TX_TIMEOUT_MS,
+      checkIntervalMs: 25,
+      maxSpeedUpAttempts: 0,
+      gasLimitBufferPercentage: 0,
+      priorityFeeRetryBumpPercentage: 0,
+    });
+    batcher = new RelayerL1SubmissionBatcher({ l1TxUtils, blockWindow: BLOCK_RANGE, statusPollIntervalMs: 10 });
+  }, 30_000);
+
+  afterEach(async () => {
+    await batcher?.stop();
+    l1TxUtils?.interrupt();
+    await Promise.allSettled(sent.map(transaction => transaction.settled));
+    sent = [];
+  });
+
+  afterAll(() => {
+    anvil?.kill('SIGKILL');
+    anvil?.stdout?.destroy();
+    anvil?.stderr?.destroy();
+  });
+
+  it('holds the next batch past the block window and the local expiry until the pending transaction lands', async () => {
+    const submit = (sender: L1SubmissionBatchSender, to: Address) =>
+      sender.sendTransactionWithGasPrice({ to, data: '0x' }, { gasLimit: 100_000n }, GAS_PRICE);
+    const [first, second] = await batcher.enqueue({
+      kind: L1SubmissionType.SipaSweep,
+      submit: sender => Promise.all([submit(sender, SUCCESS_TARGET), submit(sender, LATER_SIPA_TARGETS[0])]),
+    });
+    sent = [first, second];
+    const nextBatch = batcher.enqueue({
+      kind: L1SubmissionType.Withdrawal,
+      submit: sender => submit(sender, LATE_L1_ACTION_TARGET),
+    });
+    const held = Symbol('held');
+    const expectHeld = async () => {
+      await expect(chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'latest' })).resolves.toBe(
+        first.state.nonce,
+      );
+      await expect(Promise.race([nextBatch, sleep(200).then(() => held)])).resolves.toBe(held);
+    };
+
+    // A block gas limit below the tx's gas leaves it pending while the head moves past the window.
+    await chain.setBlockGasLimit({ gasLimit: 30_000n });
+    await chain.mine({ blocks: BLOCK_RANGE + 3 });
+    await expectHeld();
+
+    // The local expiry passes while the tx is still pending: the monitor gives up, the batch does not.
+    const { timestamp } = await chain.getBlock({ blockTag: 'latest' });
+    await chain.setNextBlockTimestamp({ timestamp: timestamp + BigInt(TX_TIMEOUT_MS / 1000 + 1) });
+    await chain.mine({ blocks: 1 });
+    await expect(first.settled).rejects.toThrow();
+    await expect(second.settled).rejects.toThrow();
+    await expectHeld();
+
+    await chain.setBlockGasLimit({ gasLimit: 30_000_000n });
+    await chain.mine({ blocks: 1 });
+    await expect(chain.getTransactionReceipt({ hash: second.txHash })).resolves.toMatchObject({ status: 'success' });
+    const next = await nextBatch;
+    sent.push(next);
+    expect(next.state.nonce).toBe(second.state.nonce + 1);
+    await chain.mine({ blocks: 1 });
+    await expect(next.settled).resolves.toMatchObject({ status: 'success' });
   }, 30_000);
 });
 

@@ -116,6 +116,18 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (balance === 0n) {
     console.error(`WARNING: relayer signer is unfunded — fund ${relayerAddress} or the relayer cannot submit.`);
   }
+  // A restarted relayer holds no memory of a transaction that is still pending, so it re-queues that work at the
+  // next nonce and the duplicate reverts on a public mempool. Stage only while the signer has nothing pending.
+  const [latestNonce, pendingNonce] = await Promise.all([
+    publicClient.getTransactionCount({ address: relayerAddress, blockTag: 'latest' }),
+    publicClient.getTransactionCount({ address: relayerAddress, blockTag: 'pending' }),
+  ]);
+  if (pendingNonce > latestNonce) {
+    throw new Error(
+      `relayer signer ${relayerAddress} has ${pendingNonce - latestNonce} transaction(s) pending on L1; wait for ` +
+        `them to land or drop, then stage again.`,
+    );
+  }
 
   console.error(
     `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +

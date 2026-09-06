@@ -65,7 +65,7 @@ export interface RunConfig {
    * it points at Protect: submission picks its own endpoint and takes no configuration (`l1_submission_rpc.ts`).
    */
   readL1RpcUrl: string;
-  /** Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint. */
+  /** Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia. */
   flashbotsBlockRange: number;
   l1MinPriorityFeeGwei?: number;
   aztecNodeUrl: string;

@@ -227,14 +227,14 @@ export class L1OperationSubmitter {
         error: errMessage(err),
         ...operationLogFields(operation),
       });
-      // An expired tx died for free in the private relay, so no gas is spent to record here.
+      // No receipt, so there is no gas to record here.
       this.deps.telemetry?.l1OperationOutcome('failed');
       this.retryNextBatch = true;
       await this.defer(operation, undefined, summary, { countDeferred: false });
       return;
     }
     if (receipt.status !== 'success') {
-      // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+      // A revert-protected relay drops a reverting tx; a public mempool (Sepolia, dev) mines it and charges the gas.
       this.log.warn('L1 operation tx reverted; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,

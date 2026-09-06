@@ -77,7 +77,8 @@ if [ "$SVC" = oxide-relayer ]; then
   if [ -z "$STATE_PATH" ]; then
     STATE_PATH="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RELAYER_SQLITE_PATH=//p' | head -1)"
   fi
-  STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3}"
+  # A plain assignment: `{portal}` inside a `${VAR:-default}` ends the expansion at its first `}`.
+  [ -n "$STATE_PATH" ] || STATE_PATH='/var/lib/oxide-relayer/oxide-relayer-{portal}.sqlite3'
   DATA_DIR="$(dirname "$STATE_PATH")"
   sudo mkdir -p "$DATA_DIR"
   # Never delete relayer state here. The app expands {portal} to one database per deployment, which preserves

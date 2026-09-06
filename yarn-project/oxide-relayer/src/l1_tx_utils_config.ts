@@ -3,8 +3,8 @@ import type { L1TxUtilsConfig } from '@aztec/ethereum/l1-tx-utils';
 export const DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = 0.1;
 
 /**
- * Submission is through a revert-protecting private relay, so a tx that stops being profitable is not included
- * and costs nothing.
+ * On mainnet submission is through a revert-protecting private relay, so a tx that stops being profitable is not
+ * included and costs nothing. On Sepolia submission is through the public mempool, and a revert is mined and paid.
  *
  * The chain-dependent half of the config is the expiry window, which `createRelayerSubmission` resolves from the
  * submission endpoint and layers on top of the values below. Callers take the config from there, not from here.
@@ -16,7 +16,7 @@ export const DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = 0.1;
  * so the throughput gain is minimal to none.
  *
  * `stallTimeMs` cannot trigger a speed-up while `maxSpeedUpAttempts` is 0, but it is not dead config: `getGasPrice`
- * uses it to size the base-fee growth it builds into `maxFeePerGas`. `resolveProtectSubmission` keeps it equal to
+ * uses it to size the base-fee growth it builds into `maxFeePerGas`. `resolveSubmission` keeps it equal to
  * the expiry window for that reason.
  */
 export const RELAYER_V1_L1_TX_UTILS_CONFIG: Partial<L1TxUtilsConfig> = {
