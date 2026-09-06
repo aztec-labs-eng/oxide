@@ -16,6 +16,8 @@ import type { StepOpts } from '../cli_args.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
+const SEPOLIA_CHAIN_ID = 11155111;
+const SEPOLIA_L1_MIN_PRIORITY_FEE_GWEI = '1';
 
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
@@ -149,6 +151,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     shellEnv.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
   } else {
     console.error(`WARNING: no shared otel/collector-endpoint param — the relayer will export no metrics.`);
+  }
+  if (!shellEnv.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI && Number(chainId) === SEPOLIA_CHAIN_ID) {
+    shellEnv.OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI = SEPOLIA_L1_MIN_PRIORITY_FEE_GWEI;
   }
   if (!shellEnv.OXIDE_RELAYER_STATE_PATH) {
     shellEnv.OXIDE_RELAYER_STATE_PATH = scopedStatePath;

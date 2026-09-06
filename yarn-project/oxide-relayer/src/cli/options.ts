@@ -14,6 +14,7 @@ import {
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
+import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
@@ -30,6 +31,7 @@ export const RELAYER_ENV_VARS = [
   'L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
+  'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
   'AZTEC_NODE_API_KEY',
@@ -110,6 +112,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
+  },
+  {
+    flags: '--l1-min-priority-fee-gwei <gwei>',
+    description: 'floor for the L1 priority fee; a market tip above it still wins',
+    env: 'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
+    defaultValue: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
+    parseVal: value => parsePositiveGwei(value, 'L1 priority fee'),
   },
   {
     flags: '--aztec-node <url>',
@@ -426,6 +435,14 @@ function parsePositiveInteger(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive integer.`);
   }
   return result.data;
+}
+
+function parsePositiveGwei(value: string | boolean, label: string): number {
+  const gwei = typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value.trim()) : NaN;
+  if (!Number.isFinite(gwei) || Math.trunc(gwei * 1e9) < 1) {
+    throw new InvalidArgumentError(`${label} must be a positive decimal gwei amount of at least one wei.`);
+  }
+  return gwei;
 }
 
 function parseNonNegativeInteger(value: string | boolean, label: string): number {
