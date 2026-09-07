@@ -35,7 +35,6 @@ const CYCLES = 10;
  * table: every line left here repeats without a state change behind it.
  */
 const EXPECTED_DEPOSIT_LINES: Record<string, number> = {
-  ['sipa_discovered']: BROADCAST_COUNT * CYCLES,
   ['deposit_poll_cycle']: CYCLES,
   ['deposit_sweep_poll']: CYCLES,
   ['deposit_sweep_deferred']: CYCLES,
