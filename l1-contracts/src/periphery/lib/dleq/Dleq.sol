@@ -19,11 +19,35 @@ error EcOpFailed();
  * @notice Verifies that `V = [a]P` for the `a` behind `A1 = [a]g1`, from the proof `(c, z)` bound to `ctx`.
  * @dev Chaum, Pedersen, "Wallet Databases with Observers", CRYPTO 1992, made non-interactive with the
  * Fiat-Shamir challenge `hash_to_scalar(ctx || g1(T1') || g1(T2'), r, dst)`. The TS reference and prover are
- * yarn-project/resolver-lib/src/dleq.ts, which is also the source of test/fixtures/dleq_vectors.json.
+ * yarn-project/resolver-lib/src/dleq.ts.
+ *
+ * `A1` is the resolver's registered G1 key
+ * `P = HashToG1(msg)`
+ * `V = [a]P` next to `(c, z)`.
+ * `c` = hash_to_scalar(ctx || g1(T1') || g1(T2'))
+ * `z` = t + c*a
+ *
+ * The prover commits to a nonce `t` with `T1 = [t]g1` and `T2 = [t]P`, and answers the challenge `c` with
+ * `z = t + c*a`. Only `(c, z)` travels, so the verifier rebuilds the commitments:
+ *
+ *   T1' = [z]g1 - [c]A1 = [t]g1
+ *   T2' = [z]P  - [c]V  = [t]P
+ *
+ * The identities on the right hold iff `V` and `A1` share the scalar `a`. The verifier recomputes the challenge over
+ * accepts only if it equals `c`.
+ *
+ * `verify` rejects a wrong context length, a non-canonical `c` or `z`, and an invalid or infinity `A1`, `P` or
+ * `V` before it hashes. It also rejects an infinity `T1'` or `T2'`, which `c = z = 0` produces.
+ *
+ * `ctx` and `P` are constructed by the main verifier contract.
  */
 library Dleq {
   /// @dev The exact context length: chainId, registry, node, g1(A1), g2(B2), g1(P), g1(V), day, nonce, SIPA.
   uint256 internal constant CTX_BYTES = 432;
+
+  /// @dev The BN254 G1 generator, `g1`.
+  uint256 private constant G1_X = 1;
+  uint256 private constant G1_Y = 2;
 
   /// @dev The EIP-196 BN254 G1 addition precompile.
   uint256 private constant BN254_ADD = 0x06;
@@ -47,21 +71,21 @@ library Dleq {
     Pairing.requireG1(p);
     Pairing.requireG1(v);
 
-    (uint256 t1x, uint256 t1y) = _commitment(1, 2, z, a1, c);
-    (uint256 t2x, uint256 t2y) = _commitment(p[0], p[1], z, v, c);
+    (uint256 t1x, uint256 t1y) = _commitment(G1_X, G1_Y, z, a1[0], a1[1], c);
+    (uint256 t2x, uint256 t2y) = _commitment(p[0], p[1], z, v[0], v[1], c);
     if (HashToScalar.hashToScalar(bytes.concat(ctx, abi.encode(t1x, t1y, t2x, t2y)), dst, R) != c) {
       revert InvalidDleqProof();
     }
   }
 
-  /// @dev `[z](baseX, baseY) - [c]point`, rejecting an infinity result.
-  function _commitment(uint256 baseX, uint256 baseY, uint256 z, uint256[2] memory point, uint256 c)
+  /// @dev `[z](baseX, baseY) - [c](pointX, pointY)`, rejecting an infinity result.
+  function _commitment(uint256 baseX, uint256 baseY, uint256 z, uint256 pointX, uint256 pointY, uint256 c)
     private
     view
     returns (uint256, uint256)
   {
     (uint256 lx, uint256 ly) = _ecMul(baseX, baseY, z);
-    (uint256 rx, uint256 ry) = _ecMul(point[0], point[1], c);
+    (uint256 rx, uint256 ry) = _ecMul(pointX, pointY, c);
     // G1 has odd prime order, so `y = 0` only encodes infinity and negation is `(x, P - y)` otherwise.
     (uint256 x, uint256 y) = _ecAdd(lx, ly, rx, ry == 0 ? 0 : P - ry);
     if (x == 0 && y == 0) revert CommitmentAtInfinity();
