@@ -403,6 +403,7 @@ data "aws_iam_policy_document" "registrar" {
     resources = [
       "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.deployment_env_name}/tee-registrar-key-*",
       "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.deployment_env_name}/l1-rpc-url-*",
+      "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:oxide/${var.deployment_env_name}/aztec-node-api-key-*",
     ]
   }
   statement {
