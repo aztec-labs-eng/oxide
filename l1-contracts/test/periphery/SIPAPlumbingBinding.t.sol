@@ -232,9 +232,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   // ─── the blessed set ───
 
-  /// @dev The gate runs inside the subsidy's measurement window, through `Pool._requireSIPACaller`, so its cost is a
-  ///      cost the budget pays on every sweep. It reads the implementation out of the clone's own code and looks it
-  ///      up in one slot, so it is flat in the size of the set rather than a scan over it.
+  /// @dev `DepositSubsidyManager.sweepForSubsidy` runs this gate on every sweep, so its cost is one every sweep
+  ///      pays. It reads the implementation out of the clone's own code and looks it up in one slot, so it is flat in
+  ///      the size of the set rather than a scan over it.
   function test_GivenAGrowingBlessedSet_ThenTheGateCostDoesNotGrow() external {
     bytes memory intent = _depositIntent("gate");
     DepositSIPA sipa = _depositSIPA(intent);

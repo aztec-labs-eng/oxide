@@ -16,12 +16,11 @@ import {Errors} from "@periphery/Errors.sol";
 /// Deployment stays ungated: the address commits to the implementation, so a clone of an unblessed implementation
 /// simply never passes `isBlessed`.
 ///
-/// This contract is also the admission gate. The Pool, the deposit subsidy manager and the registration controller
-/// ask it directly rather than through the swappable resolution module. Admission and resolution are different jobs
-/// — one decides what may move funds, the other answers a name — and routing admission through a pointer the
-/// registry owner can re-aim made the resolver an authority over every sweep in the system. It no longer is, so a
-/// resolver update cannot strand a funded SIPA, and adding an intent is still a registration here with no Pool
-/// change.
+/// This contract is also the admission gate. The deposit subsidy manager and the registration controller ask it
+/// directly rather than through the swappable resolution module. Admission and resolution are different jobs — one
+/// decides what may move funds, the other answers a name — and routing admission through a pointer the registry
+/// owner can re-aim made the resolver an authority over every sweep in the system. It no longer is, so a resolver
+/// update cannot strand a funded SIPA, and adding an intent is still a registration here with no Pool change.
 ///
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
@@ -41,9 +40,10 @@ contract SIPAFactory is Ownable {
   uint256 private constant CLONE_RUNTIME_PREFIX = 45;
 
   /// @notice The blessed set. **Add-only**: an implementation is never unblessed, which is what keeps a SIPA funded
-  ///         before a rollup version rolls sweepable after it. One mapping rather than one per family because this is
-  ///         read inside the subsidy's measurement window, through `Pool._requireSIPACaller`, so it costs a single
-  ///         cold slot per sweep however many implementations the set holds.
+  ///         before a rollup version rolls sweepable after it. One mapping rather than one per family because
+  ///         `DepositSubsidyManager.sweepForSubsidy` reads it on every sweep, and a registration reads it again from
+  ///         `RegistrationController.register` inside that sweep's measurement window, so it costs a single cold slot
+  ///         however many implementations the set holds.
   mapping(address implementation => SIPABase.Intent intent) public intentOf;
 
   /// @notice The implementation a new resolution against a deposit pool predicts against, one per intent family.
@@ -109,8 +109,8 @@ contract SIPAFactory is Ownable {
   ///         not cloned from — or one a different deployer created — lands at a different address.
   ///
   ///         Reading the claim first is what makes this O(1): one lookup and one derivation however many versions
-  ///         have shipped. It runs inside the deposit subsidy's measurement window, through
-  ///         `Pool._requireSIPACaller`, so a scan over the blessed set would put a growing cost there.
+  ///         have shipped. `RegistrationController.register` runs it inside the deposit subsidy's measurement window,
+  ///         so a scan over the blessed set would put a growing cost there.
   function sipaIntentOf(address caller) public view returns (SIPABase.Intent) {
     uint256 codeLength = caller.code.length;
     if (codeLength < CLONE_RUNTIME_PREFIX || codeLength > 24_576) return SIPABase.Intent.None;
@@ -127,7 +127,8 @@ contract SIPAFactory is Ownable {
     return derives ? intent : SIPABase.Intent.None;
   }
 
-  /// @notice Whether `caller` is a blessed SIPA of either intent family. The Pool's admission gate.
+  /// @notice Whether `caller` is a blessed SIPA of either intent family. The gate
+  ///         `DepositSubsidyManager.sweepForSubsidy` admits a sweep on.
   function isBlessed(address caller) external view returns (bool) {
     return sipaIntentOf(caller) != SIPABase.Intent.None;
   }

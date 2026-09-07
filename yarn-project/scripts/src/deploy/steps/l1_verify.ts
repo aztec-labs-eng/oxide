@@ -116,9 +116,12 @@ export interface BlessedImplementations {
  * as this Pool's pair, and each carrying that Pool and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
- * an unblessed implementation still deploys clones, and those clones simply never pass the Pool's gate. Throws on
- * the first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to
- * know the tuple is inert before anyone resolves against it.
+ * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
+ * clone still bridges — the Pool admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns no
+ * subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
+ * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
+ * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
+ * before anyone resolves against it.
  */
 export async function assertImplementationsBlessed(
   publicClient: PublicClient,
@@ -139,7 +142,8 @@ export async function assertImplementationsBlessed(
     if (blessed !== intent) {
       throw new Error(
         `SIPAFactory ${expected.sipaFactory} records ${implementation} as intent ${SipaIntent[blessed] ?? blessed}, ` +
-          `expected ${SipaIntent[intent]}. Clones of it will not pass the Pool's gate.`,
+          `expected ${SipaIntent[intent]}. Clones of it earn no deposit subsidy, and a registration clone cannot ` +
+          `settle at all.`,
       );
     }
     const { depositPool, depositFee } = await readSipaPlumbing(publicClient, implementation);
