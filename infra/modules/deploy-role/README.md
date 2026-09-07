@@ -19,7 +19,7 @@ rest are inline.
   `iam:PassRole` on the host role, scoped to `ec2.amazonaws.com`) and drive it
   over SSM Run Command (scoped to hosts tagged `oxide:tier = tee-host`).
 - Read/write the lane's SSM params (`/oxide/<deployment-env>/*`).
-- Sync + invalidate the deployment-env manifest behind its CloudFront origin.
+- Publish the deployment-env manifest and invalidate its CloudFront distribution.
 - Use the app CMK for SSE-KMS / Secrets / ECR.
 
 ## What it can never do
@@ -27,7 +27,9 @@ rest are inline.
 A permissions boundary (`oxide-<name>-boundary`) caps the role's effective
 permissions to the deploy service set and **denies every IAM write action**
 (`CreateRole`, `PutRolePolicy`, `AttachRolePolicy`, `CreateInstanceProfile`,
-`CreateOpenIDConnectProvider`, …) plus `organizations:*` / `account:*`. Even an
+`CreateOpenIDConnectProvider`, …) plus `organizations:*` / `account:*`. The one
+IAM write the boundary admits is `iam:CreateServiceLinkedRole`, scoped by the
+inline policy to the three fleet services. Even an
 over-broad future inline policy cannot let a deploy mint or widen a role.
 
 Blast radius is bounded by this permissions boundary, not by per-statement

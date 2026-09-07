@@ -17,7 +17,8 @@ re-applied, always by hand by an SSO Admin.
   the S3 account public-access block, the GitHub OIDC provider) are owned
   outside oxide-infra by whoever owns the account — see Prerequisites.
 - **IAM** — `oxide-deploy` (the scoped deploy role + a permissions boundary that
-  denies all IAM-write); `oxide-ci-readonly` (read-only, for plan-only CI); the
+  denies every IAM-write but `iam:CreateServiceLinkedRole` for ecs/elb/autoscaling);
+  `oxide-ci-readonly` (read-only, for plan-only CI); the
   `oxide-tee-<deployment-env>-host`, `oxide-svc-<deployment-env>-host`, and `oxide-relayer-<deployment-env>-host` roles +
   instance profiles. Both OIDC roles trust the account's pre-existing GitHub OIDC provider
   (read via a data source, never created here). There is

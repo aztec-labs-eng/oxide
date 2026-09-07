@@ -19,9 +19,9 @@ terraform {
 #     silently 200-ing, and allow_writer_delete = false to withhold DeleteObject
 #     from the writer in the bucket policy.
 # The bucket stays private in both cases — CloudFront-with-OAC is the only
-# reader — and writes are gated on SSE-KMS. The OPA s3.rego whitelist that once
-# let `oxide-env-registry-*` buckets be public was an unused escape hatch; the
-# production path keeps the bucket private regardless of consumer.
+# reader. Objects are SSE-KMS encrypted by two mechanisms: the bucket-policy
+# write grant below carries an `s3:x-amz-server-side-encryption = aws:kms`
+# condition, and secure-bucket default-encrypts the bucket with the same key.
 
 module "bucket" {
   source          = "../secure-bucket"
@@ -146,10 +146,10 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
-  # Writer role (cd-dev) syncs the built assets. PutObject + DeleteObject
-  # (atomic-rename-style syncs need delete). The SSE condition only attaches
-  # to PutObject — DeleteObject doesn't carry an SSE header, and AWS rejects
-  # the condition + action pairing if we try. `s3:PutObjectAcl` is dropped
+  # The writer role uploads the site content. This statement grants PutObject
+  # only; the optional DeleteObject grant is the separate block below. The SSE
+  # condition attaches to PutObject alone — DeleteObject carries no SSE header,
+  # and AWS rejects the condition + action pairing. `s3:PutObjectAcl` is dropped
   # because secure-bucket sets BucketOwnerEnforced (ACLs disabled).
   statement {
     sid     = "AllowWriterPut"
@@ -168,8 +168,9 @@ data "aws_iam_policy_document" "bucket" {
   }
 
   # A sync-style writer (SPA assets) needs DeleteObject; the deployment-env manifest
-  # writer (allow_writer_delete = false) does not. Kept in this position so the
-  # rendered policy is unchanged for delete-enabled consumers.
+  # writer (allow_writer_delete = false) does not. The bucket policy is one of two
+  # inputs to the effective permission — an identity policy on the writer role can
+  # grant DeleteObject independently.
   dynamic "statement" {
     for_each = var.allow_writer_delete ? [1] : []
     content {

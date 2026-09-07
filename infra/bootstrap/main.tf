@@ -410,10 +410,10 @@ module "ecr" {
 #
 # Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.v4.json` — the
 # deployment list every consumer pins into. The scoped deploy role (constructed ARN) is the
-# writer; writes are gated on SSE-KMS. Uses the shared static-site module in its
-# path-served mode: a single well-known file fetched by explicit path, no SPA
-# fallback, no default root object, and a bucket policy that withholds
-# DeleteObject from the writer.
+# writer, and its bucket-policy grant carries the SSE-KMS condition. Uses the
+# shared static-site module in its path-served mode: a single well-known file
+# fetched by explicit path, no SPA fallback, no default root object, and a
+# bucket policy that withholds DeleteObject from the writer.
 module "deployment_env_manifest_bucket" {
   source              = "../modules/static-site"
   deployment_env_name = var.deployment_env_name
