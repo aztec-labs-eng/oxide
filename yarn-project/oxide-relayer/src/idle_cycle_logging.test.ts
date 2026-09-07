@@ -40,9 +40,7 @@ const EXPECTED_DEPOSIT_LINES: Record<string, number> = {};
 const EXPECTED_L1_OPERATION_LINES: Record<string, number> = {};
 
 /** Operator-visible lines the FPC funder writes while its balance stays below the fundable minimum. */
-const EXPECTED_FUNDER_LINES: Record<string, number> = {
-  ['fpc_funding_deferred']: CYCLES,
-};
+const EXPECTED_FUNDER_LINES: Record<string, number> = {};
 
 const FUNDER = EthAddress.random();
 const EXECUTOR = EthAddress.random();

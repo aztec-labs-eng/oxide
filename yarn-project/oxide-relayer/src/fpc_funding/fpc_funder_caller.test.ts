@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
+import type { Logger } from '@aztec/foundation/log';
 
 import { IFPCFunderAbi, OperationExecutorAbi } from '@oxide/l1-contracts';
 
@@ -6,6 +7,7 @@ import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type Relay
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, decodeFunctionData } from 'viem';
 
+import { LogRecorder } from '../log_recorder.js';
 import { FpcFunderCaller } from './fpc_funder_caller.js';
 
 const SENDER = EthAddress.random();
@@ -19,12 +21,20 @@ const identityOracle = {
   weiToUSD: (wei: bigint) => Promise.resolve(wei),
 } as unknown as ChainlinkPriceOracle;
 
+/** A revert shaped the way viem exposes a decoded custom error: the args sit on `cause.data`. */
+function belowMinimumRevert(balance: bigint, minimum: bigint): Error {
+  return Object.assign(new Error('The contract function "execute" reverted.'), {
+    cause: { data: { errorName: 'FPCFunder__BalanceBelowMinimum', args: [balance, minimum] } },
+  });
+}
+
 function buildCaller(
   overrides: {
     /** Simulated `execute` result. Reject to model a funder the call would revert on. */
     quote?: () => Promise<{ result: bigint }>;
     allowUnprofitable?: boolean;
     gasLimit?: bigint;
+    logger?: Logger;
   } = {},
 ) {
   const quote = overrides.quote ?? (() => Promise.resolve({ result: BOUNTY }));
@@ -55,6 +65,7 @@ function buildCaller(
     l1TxUtils,
     priceOracle: identityOracle,
     allowUnprofitable: overrides.allowUnprofitable ?? false,
+    logger: overrides.logger,
   });
 
   return { caller, readContract, simulateContract, sendTransactionWithGasPrice, l1TxUtils };
@@ -118,6 +129,94 @@ describe('FpcFunderCaller', () => {
     await caller.runOnce();
 
     expect(sendTransactionWithGasPrice).not.toHaveBeenCalled();
+  });
+
+  it('logs the balance and the minimum once, then at debug while both hold', async () => {
+    const recorder = new LogRecorder();
+    const { caller } = buildCaller({
+      quote: () => Promise.reject(belowMinimumRevert(5n * 10n ** 17n, 5n * 10n ** 18n)),
+      logger: recorder.logger('fpc-funder-caller'),
+    });
+
+    await caller.runOnce();
+    await caller.runOnce();
+    await caller.runOnce();
+
+    const lines = recorder.lines.filter(line => line.event === 'fpc_funding_deferred');
+    expect(lines.map(line => line.level)).toEqual(['info', 'debug', 'debug']);
+    expect(lines[0].data).toMatchObject({
+      cause: 'balance_below_minimum',
+      balance: '500000000000000000',
+      minimum: '5000000000000000000',
+    });
+    expect(lines[0].data?.error).toBeUndefined();
+  });
+
+  it('logs again when the balance moves below the same minimum', async () => {
+    const recorder = new LogRecorder();
+    let balance = 5n * 10n ** 17n;
+    const { caller } = buildCaller({
+      quote: () => Promise.reject(belowMinimumRevert(balance, 5n * 10n ** 18n)),
+      logger: recorder.logger('fpc-funder-caller'),
+    });
+
+    await caller.runOnce();
+    balance = 10n ** 18n;
+    await caller.runOnce();
+    await caller.runOnce();
+
+    const lines = recorder.lines.filter(line => line.event === 'fpc_funding_deferred');
+    expect(lines.map(line => line.level)).toEqual(['info', 'info', 'debug']);
+  });
+
+  it('logs the same balance again after an undecodable revert between two readings', async () => {
+    const recorder = new LogRecorder();
+    let quote: () => Promise<{ result: bigint }> = () =>
+      Promise.reject(belowMinimumRevert(5n * 10n ** 17n, 5n * 10n ** 18n));
+    const { caller } = buildCaller({ quote: () => quote(), logger: recorder.logger('fpc-funder-caller') });
+
+    await caller.runOnce();
+    quote = () => Promise.reject(new Error('connection refused'));
+    await caller.runOnce();
+    quote = () => Promise.reject(belowMinimumRevert(5n * 10n ** 17n, 5n * 10n ** 18n));
+    await caller.runOnce();
+
+    const lines = recorder.lines.filter(line => line.event === 'fpc_funding_deferred');
+    expect(lines.map(line => line.level)).toEqual(['info', 'info', 'info']);
+  });
+
+  it('keeps an undecodable simulation revert at info on every cycle', async () => {
+    const recorder = new LogRecorder();
+    const { caller } = buildCaller({
+      quote: () => Promise.reject(new Error('connection refused')),
+      logger: recorder.logger('fpc-funder-caller'),
+    });
+
+    await caller.runOnce();
+    await caller.runOnce();
+    await caller.runOnce();
+
+    const lines = recorder.lines.filter(line => line.event === 'fpc_funding_deferred');
+    expect(lines.map(line => line.level)).toEqual(['info', 'info', 'info']);
+    expect(lines[0].data).toMatchObject({ cause: 'simulation_reverted' });
+  });
+
+  it('logs the bounty floor once while the funder stays unprofitable', async () => {
+    const recorder = new LogRecorder();
+    let bounty = 50_000n;
+    const { caller } = buildCaller({
+      quote: () => Promise.resolve({ result: bounty }),
+      logger: recorder.logger('fpc-funder-caller'),
+    });
+
+    await caller.runOnce();
+    // The bounty ramps every block; the funder is still unprofitable, so the line stays at debug.
+    bounty = 60_000n;
+    await caller.runOnce();
+
+    const lines = recorder.lines.filter(line => line.event === 'fpc_funding_deferred');
+    expect(lines.map(line => line.level)).toEqual(['info', 'debug']);
+    expect(lines[0].data).toMatchObject({ cause: 'unprofitable' });
   });
 
   it('submits a below-floor bounty with a zero minPayout when allowUnprofitable is set', async () => {
