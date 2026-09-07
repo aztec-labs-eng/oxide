@@ -1,5 +1,6 @@
 import {
   deployMockDepositPool,
+  deploySIPAImplementations,
   encodeDepositIntentData,
   encodeResolve,
   predictSIPA,
@@ -149,7 +150,15 @@ describe('name resolution', () => {
 
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
+    //
+    // The rotated pool gets its own blessed implementations, so the resolver derives a SIPA for it and finds it
+    // differs. Rotating to a pool with no implementation reverts one gate earlier, on admission, and never reaches
+    // the comparison this is here to cover.
     const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+    await deploySIPAImplementations(deployerWallet, publicClient, {
+      sipaFactory: sipaFactoryAddress,
+      depositPool: rotatedPool,
+    });
     const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
     await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
