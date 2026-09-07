@@ -21,6 +21,14 @@ export type DeploymentEnv = 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
 
+function positiveInteger(value: string, name: string): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive whole number, got '${value}'.`);
+  }
+  return parsed;
+}
+
 /** Per-version deploy outputs that downstream steps consume. Each is optional until its step runs. */
 export interface VersionOutputs {
   portal?: string;
@@ -64,6 +72,12 @@ export interface FleetShared {
   teeHostAmiId: string;
   /** SNS topic the per-version fleet alarms publish to. */
   alarmsTopicArn: string;
+  /** Minutes without a healthy, non-draining TEE that make the availability alarm active. */
+  teeUnavailableMinutes: number;
+  /** TEE target 5xx responses in one evaluation window that make the failure alarm active. */
+  teeFailureCount: number;
+  /** Evaluation window in minutes for TEE target 5xx responses. */
+  teeFailureWindowMinutes: number;
   /** Regional WAF Web ACL associated with each version's ALB (managed geo-block). */
   webAclArn: string;
   /** Public subnets: the ALB and the router tasks. */
@@ -472,6 +486,9 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      teeUnavailableMinutes,
+      teeFailureCount,
+      teeFailureWindowMinutes,
       webAclArn,
       subnetIds,
       privateSubnetIds,
@@ -493,6 +510,9 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
       this.getRequiredShared(this.sharedParam('tee-host/ami')),
       this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/alert-tee-unavailable-minutes')),
+      this.getRequiredShared(this.sharedParam('fleet/alert-tee-failure-count')),
+      this.getRequiredShared(this.sharedParam('fleet/alert-tee-failure-window-minutes')),
       this.getRequiredShared(this.sharedParam('fleet/web-acl-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
@@ -515,6 +535,9 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      teeUnavailableMinutes: positiveInteger(teeUnavailableMinutes, 'fleet alert TEE unavailable minutes'),
+      teeFailureCount: positiveInteger(teeFailureCount, 'fleet alert TEE failure count'),
+      teeFailureWindowMinutes: positiveInteger(teeFailureWindowMinutes, 'fleet alert TEE failure window minutes'),
       webAclArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),

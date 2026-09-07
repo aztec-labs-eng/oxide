@@ -87,3 +87,8 @@ variable "alarm_sns_topic_arn" {
   type        = string
   default     = ""
 }
+
+variable "telemetry_missing_minutes" {
+  description = "Consecutive one-minute periods without relayer telemetry that make the missing-telemetry alarm active."
+  type        = number
+}

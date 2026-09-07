@@ -720,6 +720,8 @@ module "relayer_host" {
   # rights; the fleet alarms use their own topic.
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
 
+  telemetry_missing_minutes = var.alert_thresholds.labs_relayer_missing_minutes
+
   root_volume_kms_key_id = module.app_kms.arn
 }
 
@@ -958,6 +960,13 @@ module "resolver_gateway" {
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
 
+  failed_request_threshold                 = var.alert_thresholds.resolver_failure_count
+  failed_request_window_minutes            = var.alert_thresholds.resolver_failure_window_minutes
+  watcher_stall_threshold_seconds          = var.alert_thresholds.watcher_stall_minutes * 60
+  watcher_telemetry_missing_minutes        = var.alert_thresholds.watcher_missing_minutes
+  watcher_broadcast_failure_threshold      = var.alert_thresholds.watcher_broadcast_failure_count
+  watcher_broadcast_failure_window_minutes = var.alert_thresholds.watcher_broadcast_failure_window_minutes
+
   geo_blocked_countries = var.geo_blocked_countries
 }
 
@@ -1041,7 +1050,8 @@ module "otel_collector" {
     }
   }
 
-  alarm_sns_topic_arn = module.tee_fleet.alarms_topic_arn
+  alarm_sns_topic_arn       = module.tee_fleet.alarms_topic_arn
+  heartbeat_missing_minutes = var.alert_thresholds.collector_missing_minutes
 }
 
 # =============================================================================
@@ -1312,6 +1322,18 @@ module "shared_config" {
     "shared/fleet/alarms-topic-arn" = {
       description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
       value       = module.tee_fleet.alarms_topic_arn
+    }
+    "shared/fleet/alert-tee-unavailable-minutes" = {
+      description = "Minutes without a healthy, non-draining TEE that make the per-version availability alarm active."
+      value       = tostring(var.alert_thresholds.tee_unavailable_minutes)
+    }
+    "shared/fleet/alert-tee-failure-count" = {
+      description = "TEE target 5xx responses in one evaluation window that make the per-version failure alarm active."
+      value       = tostring(var.alert_thresholds.tee_failure_count)
+    }
+    "shared/fleet/alert-tee-failure-window-minutes" = {
+      description = "Evaluation window in minutes for the per-version TEE target 5xx alarm."
+      value       = tostring(var.alert_thresholds.tee_failure_window_minutes)
     }
     "shared/fleet/web-acl-arn" = {
       description = "Regional WAF Web ACL ARN. The per-version deploy associates it with the ALB it creates. The geo-block rule is empty unless tee_fleet_geo_blocked_countries is set."

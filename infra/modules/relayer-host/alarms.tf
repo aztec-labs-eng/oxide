@@ -8,13 +8,14 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sdn_screener_down" {
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0
-  evaluation_periods  = 1
+  evaluation_periods  = var.telemetry_missing_minutes
+  datapoints_to_alarm = var.telemetry_missing_minutes
   treat_missing_data  = "breaching"
 
   metric_query {
     id          = "age"
     expression  = local.relayer_alarm_mi.sdn_list_age
-    period      = 300
+    period      = 60
     return_data = true
   }
 

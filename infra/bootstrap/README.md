@@ -48,6 +48,11 @@ re-applied, always by hand by an SSO Admin.
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
     the per-version relayer step launches one small host per version
     (`oxide-relayer-<deployment-env>-<version>-host`); the version teardown terminates it.
+- **Operational alerting** — public Route 53 checks for the resolver and deployment environment manifest,
+  CloudWatch alarms for resolver availability, failures, latency, watcher liveness, broadcasts, and funding,
+  plus an optional notification-only Amazon Q Developer configuration that sends selected critical alarms to
+  the environment Slack channel.
+  The `alert_thresholds` variable defines the alarm policy in one place. An environment tfvars file can override only the values that must differ for that environment. The same values control Terraform-managed alarms and the condition text in Slack messages. Terraform publishes TEE thresholds to shared SSM parameters; existing per-version TEE alarms use new values when their deploy step next reconciles them.
 - **Shared SSM** — `/oxide/<deployment-env>/l1/chain-id` plus the `/oxide/<deployment-env>/shared/*` handles
   the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
   the resolver/account service URLs, bucket names, the svc/relayer host launch-template

@@ -24,8 +24,12 @@ locals {
 
   # No GROUP BY: one series per deployment env, so one alarm covers every watcher version.
   resolver_alarm_mi = {
-    sdn_list_age = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
-    sipa_blocked = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
+    failed_resolves    = "SELECT SUM(\"oxide.resolver.resolve.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_outcome}) ${local.gateway_where} AND \"oxide.resolver.outcome\" != 'success' AND \"oxide.resolver.outcome\" != 'invalid_request' AND \"oxide.resolver.outcome\" != 'rate_limited' AND \"oxide.resolver.outcome\" != 'unknown_name' AND \"oxide.resolver.outcome\" != 'nonce_exhausted'"
+    watcher_age        = "SELECT MAX(\"oxide.resolver.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
+    sdn_list_age       = "SELECT MAX(\"oxide.resolver.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
+    broadcast_failures = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" != 'sent' AND \"oxide.resolver.broadcast_outcome\" != 'dropped' AND \"oxide.resolver.broadcast_outcome\" != 'blocked'"
+    sipa_blocked       = "SELECT SUM(\"oxide.resolver.broadcast.count\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_broadcast}) ${local.watcher_where} AND \"oxide.resolver.broadcast_outcome\" = 'blocked'"
+    fee_juice          = "SELECT MIN(\"oxide.resolver.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.resolver_dims_base}) ${local.watcher_where}"
   }
 
   # CloudWatch allows one Metrics Insights query per widget; the combined durations widget needs two, so it uses SEARCH.
