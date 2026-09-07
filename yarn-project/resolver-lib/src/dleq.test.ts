@@ -1,5 +1,5 @@
-// Checks the DLEQ prover against the SIPA v2 Appendix A conformance vector (engineering-design-docs/
-// sipa_v2.md) and RFC 6979, and generates the vectors the Solidity verifier is tested against. Run with
+// Checks the DLEQ prover against the SIPA v2 conformance vector and RFC 6979,
+// and generates the vectors the Solidity verifier is tested against. Run with
 // OXIDE_GENERATE_TEST_DATA=1 to rewrite l1-contracts/test/fixtures/dleq_vectors.json.
 import { DST_DLEQ } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
@@ -12,7 +12,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { type G1Affine, R, g1Mul, g2Mul } from './bn254.js';
-import { DST_DLEQ_STRING, type ProofContext, g1Bytes, proveDleq, serializeProofContext, verifyDleq } from './dleq.js';
+import { DST_DLEQ_STRING, type ProofContext, proveDleq, serializeProofContext, verifyDleq } from './dleq.js';
+import { g1 } from './encodings.js';
 import { DST_INDEX_STRING, hashToG1, serializeIndexMessage } from './hash_to_g1.js';
 import { hashToScalar } from './hash_to_scalar.js';
 import { rfc6979Nonce } from './rfc6979.js';
@@ -20,9 +21,9 @@ import { rfc6979Nonce } from './rfc6979.js';
 /** The secp256k1 group order, the second modulus the SIPA v2 derivations hash to. */
 const N_SECP = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
-// The Appendix A conformance vector. `P = [17]g1` is supplied directly, so it is not a hash-to-curve
+// The conformance vector. `P = [17]g1` is supplied directly, so it is not a hash-to-curve
 // vector, and `B2 = g2`.
-const APPENDIX = {
+const CONFORMANCE_VECTOR = {
   a: 42n,
   chainId: 1n,
   registry: Buffer.from('1111111111111111111111111111111111111111', 'hex'),
@@ -60,16 +61,16 @@ const APPENDIX = {
 
 function appendixContext(): ProofContext {
   return {
-    chainId: APPENDIX.chainId,
-    registry: APPENDIX.registry,
-    node: APPENDIX.node,
-    a1: APPENDIX.a1,
+    chainId: CONFORMANCE_VECTOR.chainId,
+    registry: CONFORMANCE_VECTOR.registry,
+    node: CONFORMANCE_VECTOR.node,
+    a1: CONFORMANCE_VECTOR.a1,
     b2: g2Mul(1n),
-    p: APPENDIX.p,
-    v: APPENDIX.v,
-    day: APPENDIX.day,
-    nonce: APPENDIX.nonce,
-    expectedSipa: APPENDIX.expectedSipa,
+    p: CONFORMANCE_VECTOR.p,
+    v: CONFORMANCE_VECTOR.v,
+    day: CONFORMANCE_VECTOR.day,
+    nonce: CONFORMANCE_VECTOR.nonce,
+    expectedSipa: CONFORMANCE_VECTOR.expectedSipa,
   };
 }
 
@@ -100,49 +101,49 @@ describe('the appendix A conformance vector', () => {
   const ctx = serializeProofContext(appendixContext());
 
   it('starts from the stated points', () => {
-    expect(g1Mul(APPENDIX.a)).toEqual(APPENDIX.a1);
-    expect(g1Mul(17n)).toEqual(APPENDIX.p);
-    expect(mulG1(APPENDIX.p, APPENDIX.a)).toEqual(APPENDIX.v);
+    expect(g1Mul(CONFORMANCE_VECTOR.a)).toEqual(CONFORMANCE_VECTOR.a1);
+    expect(g1Mul(17n)).toEqual(CONFORMANCE_VECTOR.p);
+    expect(mulG1(CONFORMANCE_VECTOR.p, CONFORMANCE_VECTOR.a)).toEqual(CONFORMANCE_VECTOR.v);
   });
 
   it('reproduces the 432-byte context', () => {
-    expect(ctx.toString('hex')).toBe(APPENDIX.ctx);
+    expect(ctx.toString('hex')).toBe(CONFORMANCE_VECTOR.ctx);
   });
 
   it('reproduces every intermediate of the proof', () => {
     const h1 = sha256(Buffer.concat([Buffer.from('SIPA-V2-DLEQ-NONCE-v1', 'ascii'), ctx]));
-    expect(Buffer.from(h1).toString('hex')).toBe(APPENDIX.h1);
+    expect(Buffer.from(h1).toString('hex')).toBe(CONFORMANCE_VECTOR.h1);
 
-    const t = rfc6979Nonce(R, APPENDIX.a, h1);
-    expect(t).toBe(APPENDIX.t);
-    expect(g1Mul(t)).toEqual(APPENDIX.t1);
-    expect(mulG1(APPENDIX.p, t)).toEqual(APPENDIX.t2);
+    const t = rfc6979Nonce(R, CONFORMANCE_VECTOR.a, h1);
+    expect(t).toBe(CONFORMANCE_VECTOR.t);
+    expect(g1Mul(t)).toEqual(CONFORMANCE_VECTOR.t1);
+    expect(mulG1(CONFORMANCE_VECTOR.p, t)).toEqual(CONFORMANCE_VECTOR.t2);
 
-    const challengeMsg = Buffer.concat([ctx, g1Bytes(APPENDIX.t1), g1Bytes(APPENDIX.t2)]);
+    const challengeMsg = Buffer.concat([ctx, g1(CONFORMANCE_VECTOR.t1, 'T1'), g1(CONFORMANCE_VECTOR.t2, 'T2')]);
     expect(challengeMsg.length).toBe(560);
     const expanded = nobleExpandMessageXmd(challengeMsg, DST_DLEQ, 48, sha256);
-    expect(Buffer.from(expanded).toString('hex')).toBe(APPENDIX.expand);
-    expect(hashToScalar(challengeMsg, R, DST_DLEQ_STRING)).toBe(APPENDIX.c);
+    expect(Buffer.from(expanded).toString('hex')).toBe(CONFORMANCE_VECTOR.expand);
+    expect(hashToScalar(challengeMsg, R, DST_DLEQ_STRING)).toBe(CONFORMANCE_VECTOR.c);
   });
 
   it('proves and verifies', () => {
-    const proof = proveDleq(APPENDIX.a, APPENDIX.p, ctx);
-    expect(proof.c).toBe(APPENDIX.c);
-    expect(proof.z).toBe(APPENDIX.z);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, proof, ctx)).toBe(true);
+    const proof = proveDleq(CONFORMANCE_VECTOR.a, CONFORMANCE_VECTOR.p, ctx);
+    expect(proof.c).toBe(CONFORMANCE_VECTOR.c);
+    expect(proof.z).toBe(CONFORMANCE_VECTOR.z);
+    expect(verifyDleq(CONFORMANCE_VECTOR.a1, CONFORMANCE_VECTOR.p, CONFORMANCE_VECTOR.v, proof, ctx)).toBe(true);
   });
 });
 
 describe('rejection', () => {
   const ctx = serializeProofContext(appendixContext());
-  const proof = { c: APPENDIX.c, z: APPENDIX.z };
+  const proof = { c: CONFORMANCE_VECTOR.c, z: CONFORMANCE_VECTOR.z };
 
   it('rejects a flipped bit in every context field', () => {
     // One offset inside each field: chainId, registry, node, A1, B2, P, V, day, nonce, expectedSIPA.
     for (const offset of [0, 51, 83, 147, 275, 339, 403, 407, 411, 431]) {
       const mutated = Buffer.from(ctx);
       mutated[offset] ^= 0x01;
-      expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, proof, mutated)).toBe(false);
+      expect(verifyDleq(CONFORMANCE_VECTOR.a1, CONFORMANCE_VECTOR.p, CONFORMANCE_VECTOR.v, proof, mutated)).toBe(false);
     }
   });
 
@@ -150,29 +151,75 @@ describe('rejection', () => {
     const mutated = Buffer.from(ctx);
     ctx.copy(mutated, 148, 180, 212);
     ctx.copy(mutated, 180, 148, 180);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, proof, mutated)).toBe(false);
+    expect(verifyDleq(CONFORMANCE_VECTOR.a1, CONFORMANCE_VECTOR.p, CONFORMANCE_VECTOR.v, proof, mutated)).toBe(false);
   });
 
   it('rejects a truncated and an extended context', () => {
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, proof, ctx.subarray(0, 431))).toBe(false);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, proof, Buffer.concat([ctx, Buffer.from([0])]))).toBe(false);
+    expect(
+      verifyDleq(CONFORMANCE_VECTOR.a1, CONFORMANCE_VECTOR.p, CONFORMANCE_VECTOR.v, proof, ctx.subarray(0, 431)),
+    ).toBe(false);
+    expect(
+      verifyDleq(
+        CONFORMANCE_VECTOR.a1,
+        CONFORMANCE_VECTOR.p,
+        CONFORMANCE_VECTOR.v,
+        proof,
+        Buffer.concat([ctx, Buffer.from([0])]),
+      ),
+    ).toBe(false);
   });
 
   it('rejects non-canonical and mutated scalars', () => {
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, { c: R, z: APPENDIX.z }, ctx)).toBe(false);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, { c: APPENDIX.c, z: R }, ctx)).toBe(false);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, { c: (APPENDIX.c + 1n) % R, z: APPENDIX.z }, ctx)).toBe(
-      false,
-    );
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.v, { c: APPENDIX.c, z: (APPENDIX.z + 1n) % R }, ctx)).toBe(
-      false,
-    );
+    expect(
+      verifyDleq(
+        CONFORMANCE_VECTOR.a1,
+        CONFORMANCE_VECTOR.p,
+        CONFORMANCE_VECTOR.v,
+        { c: R, z: CONFORMANCE_VECTOR.z },
+        ctx,
+      ),
+    ).toBe(false);
+    expect(
+      verifyDleq(
+        CONFORMANCE_VECTOR.a1,
+        CONFORMANCE_VECTOR.p,
+        CONFORMANCE_VECTOR.v,
+        { c: CONFORMANCE_VECTOR.c, z: R },
+        ctx,
+      ),
+    ).toBe(false);
+    expect(
+      verifyDleq(
+        CONFORMANCE_VECTOR.a1,
+        CONFORMANCE_VECTOR.p,
+        CONFORMANCE_VECTOR.v,
+        { c: (CONFORMANCE_VECTOR.c + 1n) % R, z: CONFORMANCE_VECTOR.z },
+        ctx,
+      ),
+    ).toBe(false);
+    expect(
+      verifyDleq(
+        CONFORMANCE_VECTOR.a1,
+        CONFORMANCE_VECTOR.p,
+        CONFORMANCE_VECTOR.v,
+        { c: CONFORMANCE_VECTOR.c, z: (CONFORMANCE_VECTOR.z + 1n) % R },
+        ctx,
+      ),
+    ).toBe(false);
   });
 
   it('rejects an invalid, an infinity and a swapped V', () => {
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, { x: APPENDIX.v.x + 1n, y: APPENDIX.v.y }, proof, ctx)).toBe(false);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, { x: 0n, y: 0n }, proof, ctx)).toBe(false);
-    expect(verifyDleq(APPENDIX.a1, APPENDIX.p, APPENDIX.a1, proof, ctx)).toBe(false);
+    expect(
+      verifyDleq(
+        CONFORMANCE_VECTOR.a1,
+        CONFORMANCE_VECTOR.p,
+        { x: CONFORMANCE_VECTOR.v.x + 1n, y: CONFORMANCE_VECTOR.v.y },
+        proof,
+        ctx,
+      ),
+    ).toBe(false);
+    expect(verifyDleq(CONFORMANCE_VECTOR.a1, CONFORMANCE_VECTOR.p, { x: 0n, y: 0n }, proof, ctx)).toBe(false);
+    expect(verifyDleq(CONFORMANCE_VECTOR.a1, CONFORMANCE_VECTOR.p, CONFORMANCE_VECTOR.a1, proof, ctx)).toBe(false);
   });
 });
 
@@ -193,9 +240,9 @@ describe('rfc6979', () => {
 
 describe('the fixture', () => {
   const hex = (value: bigint) => `0x${value.toString(16).padStart(64, '0')}`;
-  const cases = [
+  const built = [
     {
-      a: APPENDIX.a,
+      a: CONFORMANCE_VECTOR.a,
       context: appendixContext(),
     },
     ...[1, 2, 3].map(i => {
@@ -220,16 +267,17 @@ describe('the fixture', () => {
     }),
   ].map(({ a, context }) => {
     const ctx = serializeProofContext(context);
-    const proof = proveDleq(a, context.p, ctx);
-    return {
-      ctx: `0x${ctx.toString('hex')}`,
-      a1: [hex(context.a1.x), hex(context.a1.y)],
-      p: [hex(context.p.x), hex(context.p.y)],
-      v: [hex(context.v.x), hex(context.v.y)],
-      c: hex(proof.c),
-      z: hex(proof.z),
-    };
+    return { context, ctx, proof: proveDleq(a, context.p, ctx) };
   });
+
+  const cases = built.map(({ context, ctx, proof }) => ({
+    ctx: `0x${ctx.toString('hex')}`,
+    a1: [hex(context.a1.x), hex(context.a1.y)],
+    p: [hex(context.p.x), hex(context.p.y)],
+    v: [hex(context.v.x), hex(context.v.y)],
+    c: hex(proof.c),
+    z: hex(proof.z),
+  }));
 
   const hashToScalarCases = [
     { message: Buffer.alloc(0), dst: DST_DLEQ_STRING, q: R },
@@ -255,8 +303,12 @@ describe('the fixture', () => {
 
   it('holds proofs that verify', () => {
     expect(cases).toHaveLength(4);
-    expect(cases[0].c).toBe(hex(APPENDIX.c));
-    expect(cases[0].z).toBe(hex(APPENDIX.z));
+    expect(cases[0].c).toBe(hex(CONFORMANCE_VECTOR.c));
+    expect(cases[0].z).toBe(hex(CONFORMANCE_VECTOR.z));
+    // `proveDleq` no longer self-verifies, so a generated vector is only sound if the verifier accepts it here.
+    for (const { context, ctx, proof } of built) {
+      expect(verifyDleq(context.a1, context.p, context.v, proof, ctx)).toBe(true);
+    }
   });
 
   it('matches the committed fixture', () => {

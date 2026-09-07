@@ -1,15 +1,13 @@
 // Chaum-Pedersen DLEQ proof over BN254 G1, made non-interactive with Fiat-Shamir over a 432-byte context
-// (engineering-design-docs/sipa_v2.md, section 6.9). The proof shows `log_g1(A1) = log_P(V)`, which ties the
-// resolver's published `V = [a]P` to its registered key `A1`. TS reference and prover for
-// l1-contracts/src/periphery/lib/dleq/Dleq.sol; dleq.test.ts generates the fixture vectors the Solidity
-// tests read.
+// The proof shows `log_g1(A1) = log_P(V)`, which ties the resolver's published `V = [a]P` to its registered key `A1`.
+// TS reference and prover for l1-contracts/src/periphery/lib/dleq/Dleq.sol.
 import { DLEQ_NONCE_LABEL, DST_DLEQ } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { bn254 } from '@noble/curves/bn254.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
-import { type G1Affine, type G2Affine, P, R } from './bn254.js';
-import { address20, node32, u32, u256 } from './encodings.js';
+import { type G1Affine, type G2Affine, R } from './bn254.js';
+import { address20, g1, g2, node32, u32, u256 } from './encodings.js';
 import { hashToScalar } from './hash_to_scalar.js';
 import { rfc6979Nonce } from './rfc6979.js';
 
@@ -33,15 +31,8 @@ export type ProofContext = {
   expectedSipa: Uint8Array;
 };
 
-function requireFp(value: bigint) {
-  if (value < 0n || value >= P) {
-    throw new Error('coordinate is not a canonical base field element');
-  }
-}
-
+/** Loads a point for the scalar multiplications. Rejects a non-canonical coordinate, an off-curve point and infinity. */
 function validG1(point: G1Affine) {
-  requireFp(point.x);
-  requireFp(point.y);
   const projective = bn254.G1.Point.fromAffine(point);
   if (projective.is0()) {
     throw new Error('G1 point is infinity');
@@ -50,35 +41,16 @@ function validG1(point: G1Affine) {
   return projective;
 }
 
-/** `g1(X, Y)`: 64 bytes. Rejects a non-canonical coordinate, an off-curve point and infinity. */
-export function g1Bytes(point: G1Affine): Buffer {
-  validG1(point);
-  return Buffer.concat([u256(point.x), u256(point.y)]);
-}
-
-/** `g2(X, Y)`: 128 bytes, each Fp2 imaginary limb first. Rejects invalid, off-subgroup and infinity points. */
-export function g2Bytes(point: G2Affine): Buffer {
-  for (const limb of [point.x.c0, point.x.c1, point.y.c0, point.y.c1]) {
-    requireFp(limb);
-  }
-  const projective = bn254.G2.Point.fromAffine(point);
-  if (projective.is0()) {
-    throw new Error('G2 point is infinity');
-  }
-  projective.assertValidity();
-  return Buffer.concat([u256(point.x.c1), u256(point.x.c0), u256(point.y.c1), u256(point.y.c0)]);
-}
-
 /** Serializes the exact 432-byte context both the prover and the verifier hash. */
 export function serializeProofContext(ctx: ProofContext): Buffer {
   const out = Buffer.concat([
     u256(ctx.chainId),
     address20(ctx.registry, 'registry'),
     node32(ctx.node),
-    g1Bytes(ctx.a1),
-    g2Bytes(ctx.b2),
-    g1Bytes(ctx.p),
-    g1Bytes(ctx.v),
+    g1(ctx.a1, 'a1'),
+    g2(ctx.b2, 'b2'),
+    g1(ctx.p, 'p'),
+    g1(ctx.v, 'v'),
     u32(ctx.day, 'day'),
     u32(ctx.nonce, 'nonce'),
     address20(ctx.expectedSipa, 'expectedSIPA'),
@@ -91,13 +63,12 @@ export function serializeProofContext(ctx: ProofContext): Buffer {
 
 /** The Fiat-Shamir challenge over the 560-byte message `ctx || g1(T1) || g1(T2)`. */
 function challenge(ctx: Uint8Array, t1: G1Affine, t2: G1Affine): bigint {
-  return hashToScalar(Buffer.concat([Buffer.from(ctx), g1Bytes(t1), g1Bytes(t2)]), R, DST_DLEQ_STRING);
+  return hashToScalar(Buffer.concat([Buffer.from(ctx), g1(t1, 'T1'), g1(t2, 'T2')]), R, DST_DLEQ_STRING);
 }
 
 /**
- * Proves `log_g1([a]g1) = log_P([a]P)` for the caller's 432-byte context. The nonce `t` comes from RFC 6979,
- * so the proof is deterministic, and the prover self-verifies before returning. `c = 0` and `z = 0` are
- * valid outputs and never cause a retry.
+ * Proves `log_g1([a]g1) = log_P([a]P)` for the caller's 432-byte context. The nonce `t` comes from RFC 6979.
+ * The caller MUST `verifyDleq` against its own `a1` and `v` before it responds (section 6.9).
  */
 export function proveDleq(a: bigint, p: G1Affine, ctx: Uint8Array): DleqProof {
   if (a <= 0n || a >= R) {
@@ -110,14 +81,7 @@ export function proveDleq(a: bigint, p: G1Affine, ctx: Uint8Array): DleqProof {
   const h1 = sha256(Buffer.concat([DLEQ_NONCE_LABEL, Buffer.from(ctx)]));
   const t = rfc6979Nonce(R, a, h1);
   const c = challenge(ctx, bn254.G1.Point.BASE.multiply(t).toAffine(), pPoint.multiply(t).toAffine());
-  const z = (t + c * a) % R;
-  const proof = { c, z };
-  const a1 = bn254.G1.Point.BASE.multiply(a).toAffine();
-  const v = pPoint.multiply(a).toAffine();
-  if (!verifyDleq(a1, p, v, proof, ctx)) {
-    throw new Error('self-verification failed');
-  }
-  return proof;
+  return { c, z: (t + c * a) % R };
 }
 
 /** Verifies a proof. Returns false instead of throwing, so a malformed input is a rejection, not a crash. */
