@@ -40,7 +40,6 @@ contract SwapEscrow {
   error SwapEscrow__EmptyBalance();
   error SwapEscrow__EthTransferFailed();
 
-  /// @notice A signed recovery moved the escrow's whole `token` balance (`address(0)` for ETH) to `target`.
   event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount);
 
   uint8 public constant ROUTE_USDC = 0;
