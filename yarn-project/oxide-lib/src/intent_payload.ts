@@ -23,13 +23,6 @@ import {
  * only the generic bytes<->fields packing; it never inspects the intent.
  */
 
-/**
- * The `SIPABroadcaster.broadcast_sipa_*` payload size tiers, smallest first. Each tier's `intent_payload` array
- * holds a fixed field count, so its byte capacity is `fields * 31`: a deposit fits the small tier, registration
- * the large one, and the xlarge tier is headroom for a codec that outgrows both. Every tier enqueues the same
- * `sipa_broadcast_event()`, so a decoder that misses a tier drops its broadcasts silently — keep this list and
- * the Noir entrypoints in step.
- */
 export const SIPA_INTENT_BROADCAST_TIERS = [
   { method: 'broadcast_sipa_small', fields: SIPA_INTENT_PAYLOAD_FIELDS_SMALL },
   { method: 'broadcast_sipa_large', fields: SIPA_INTENT_PAYLOAD_FIELDS_LARGE },
