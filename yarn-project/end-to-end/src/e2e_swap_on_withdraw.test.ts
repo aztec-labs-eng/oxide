@@ -1,8 +1,3 @@
-// E2e of the disposable swap-on-withdraw feature: one L2 tx withdraws DAI (the portal's TestERC20) to a
-// counterfactual `SwapEscrow` and broadcasts the `SwapEscrowFactory.deploy` L1 operation; a stock relayer running
-// the production profit policy (`allowUnprofitable: false`) discovers it, defers it as `unprofitable` while the
-// escrow is unfunded without consuming retry attempts, and completes the swap once `Pool.processWithdrawals`
-// lands the funds — mock-USDT to the recipient, the DAI tip to the relayer.
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
@@ -14,6 +9,8 @@ import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
   SwapRoute,
@@ -61,11 +58,12 @@ const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
  * the withdrawal also runs the swap in the same tx.
  */
 const SWAP_TIP = 100n * 10n ** 18n;
-/** Mock-USDT units the router pays per 1e18 DAI in — off parity so a rate mixup shows in the amounts. */
 const USDT_RATE = 99n * 10n ** 16n;
-const ROUTER_LIQUIDITY = 1_000_000n * 10n ** 18n;
+const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+/** Committed in the escrow address; never exercised here (the swap succeeds), so any nonzero address does. */
+const RECOVERY_ADDRESS = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_swap_on_withdraw', () => {
   let rollupSetup: RollupSetup;
@@ -100,8 +98,8 @@ describe('e2e_swap_on_withdraw', () => {
       const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
-      // The swap side: mock-USDT out through a pre-funded MockUniversalRouter (USDC and WETH only mark the route's
-      // intermediate hops, so plain addresses do for them).
+      // The swap side: the USDT route is one hop through a pre-funded MockCurve3Pool. The router only serves the
+      // ETH route, and USDC and WETH only mark that route's hops, so a bare router and plain addresses do.
       const usdt = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
         'Mock USDT',
         'mUSDT',
@@ -114,23 +112,36 @@ describe('e2e_swap_on_withdraw', () => {
       ]);
       const weth = `0x${'ee'.repeat(20)}` as Address;
       const router = await deploy(l1Client, MockUniversalRouterAbi, MockUniversalRouterBytecode);
+      const threePool = await deploy(l1Client, MockCurve3PoolAbi, MockCurve3PoolBytecode);
       const usdtContract = getContract({ address: usdt, abi: TestERC20Abi, client: l1Client });
-      await waitForL1(l1Client, await usdtContract.write.mint([router, ROUTER_LIQUIDITY]));
+      await waitForL1(l1Client, await usdtContract.write.mint([threePool, POOL_LIQUIDITY]));
       await waitForL1(
         l1Client,
         await l1Client.writeContract({
-          address: router,
-          abi: MockUniversalRouterAbi,
+          address: threePool,
+          abi: MockCurve3PoolAbi,
+          functionName: 'setCoins',
+          args: [dai.toString(), usdc, usdt],
+        }),
+      );
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: threePool,
+          abi: MockCurve3PoolAbi,
           functionName: 'setRate',
           args: [usdt, USDT_RATE],
         }),
       );
+      // The ETH/USD feed stub RollupSetup installs prices the escrow's ETH-route minOut (unused on the USDT route).
       const swapEscrowFactory = await deploySwapEscrowFactory(l1Client, publicClient, {
         dai: dai.toString(),
         usdc,
         usdt,
         weth,
         router,
+        threePool,
+        ethUsdFeed: rollupSetup.priceFeed.toString(),
       });
 
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-swap-withdrawal-e2e-'));
@@ -207,6 +218,7 @@ describe('e2e_swap_on_withdraw', () => {
           proverTip: PROVER_TIP,
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
+          recoveryAddress: RECOVERY_ADDRESS,
           relayerTip: SWAP_TIP,
         });
         const { receipt } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
@@ -215,6 +227,7 @@ describe('e2e_swap_on_withdraw', () => {
         const escrowArgs = {
           route: SwapRoute.USDT,
           recipient: BOB_L1_RECIPIENT.toString(),
+          recoveryAddress: RECOVERY_ADDRESS.toString(),
           relayerTip: SWAP_TIP,
           nonce: swap.nonce,
         };

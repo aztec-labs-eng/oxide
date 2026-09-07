@@ -28,7 +28,8 @@ export interface SwapOnWithdrawArgs {
   route: SwapRoute;
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: EthAddress;
-  /** DAI the escrow pays whoever completes the swap; the relayer's incentive to call `deploy`. */
+  recoveryAddress: EthAddress;
+  /** DAI the escrow pays whoever completes the swap; the relayer's incentive to call `deployAndExecute`. */
   relayerTip: bigint;
 }
 
@@ -45,12 +46,24 @@ export interface SwapOnWithdraw {
 
 /**
  * Build the two halves of a swap-on-withdraw so they ride one L2 tx: a withdrawal to the counterfactual
- * `SwapEscrow` address committed to `(route, l1Recipient, relayerTip, nonce)`, and an L1 operation broadcast telling
- * the permissionless `SwapEscrowFactory` to deploy that escrow and run the swap once the withdrawal lands.
+ * `SwapEscrow` address committed to `(route, l1Recipient, recoveryAddress, relayerTip, nonce)`, and an L1 operation
+ * broadcast telling the permissionless `SwapEscrowFactory` to deploy that escrow and run the swap once the withdrawal
+ * lands.
  */
 export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
-  const { broadcaster, swapEscrowFactory, dai, from, amount, processorTip, proverTip, route, l1Recipient, relayerTip } =
-    args;
+  const {
+    broadcaster,
+    swapEscrowFactory,
+    dai,
+    from,
+    amount,
+    processorTip,
+    proverTip,
+    route,
+    l1Recipient,
+    recoveryAddress,
+    relayerTip,
+  } = args;
 
   // The escrow receives `amount - processorTip - proverTip`; the factory only executes once that balance covers
   // the tip and buys the swap something, so a tip at or above the funding would leave the operation deferring
@@ -64,7 +77,13 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
   }
 
   const nonce = Fr.random().toString();
-  const escrowArgs: SwapEscrowArgs = { route, recipient: l1Recipient.toString(), relayerTip, nonce };
+  const escrowArgs: SwapEscrowArgs = {
+    route,
+    recipient: l1Recipient.toString(),
+    recoveryAddress: recoveryAddress.toString(),
+    relayerTip,
+    nonce,
+  };
   const escrow = EthAddress.fromString(predictSwapEscrowAddressLocally(swapEscrowFactory.toString(), escrowArgs));
 
   const operation: Operation = { kind: 'withdraw', from, l1Recipient: escrow, amount, processorTip, proverTip };
