@@ -40,6 +40,8 @@ contract SwapEscrow {
   error SwapEscrow__EmptyBalance();
   error SwapEscrow__EthTransferFailed();
 
+  event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount);
+
   uint8 public constant ROUTE_USDC = 0;
   uint8 public constant ROUTE_USDT = 1;
   uint8 public constant ROUTE_ETH = 2;
@@ -143,6 +145,7 @@ contract SwapEscrow {
 
     usedNonces[_nonce] = true;
     IERC20(_token).safeTransfer(_target, balance);
+    emit SwapEscrowRecovered(_token, _target, balance);
   }
 
   // Not exactly needed as only DAI is expected to be stuck here but it's a good practice to have it here just in case
@@ -161,6 +164,7 @@ contract SwapEscrow {
     usedNonces[_nonce] = true;
     (bool success,) = _target.call{value: balance}("");
     require(success, SwapEscrow__EthTransferFailed());
+    emit SwapEscrowRecovered(address(0), _target, balance);
   }
 
   function _swap(uint8 _route, address _recipient, uint256 _amountIn) private {

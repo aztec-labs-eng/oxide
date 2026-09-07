@@ -242,6 +242,8 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     assertGt(escrow.code.length, 0);
 
     bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
+    vm.expectEmit(true, true, true, true, escrow);
+    emit SwapEscrow.SwapEscrowRecovered(address(dai), target, AMOUNT);
     vm.prank(makeAddr("anyone"));
     SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
 
@@ -318,6 +320,8 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     vm.deal(escrow, 1 ether);
 
     bytes memory signature = _signRecoverETH(escrow, target, RECOVERY_NONCE, deadline);
+    vm.expectEmit(true, true, true, true, escrow);
+    emit SwapEscrow.SwapEscrowRecovered(address(0), target, 1 ether);
     SwapEscrow(escrow).recoverETH(signature, target, RECOVERY_NONCE, deadline);
 
     assertEq(target.balance, 1 ether);
