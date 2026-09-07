@@ -33,9 +33,9 @@ const BATCHED_SWEEP_INDEX = 1;
 /**
  * Reward a sweep would pay the relayer, denominated in the Portal underlying: the fee plus the subsidy.
  *
- * The subsidy is priced on the gas the sweep burns, so it is only knowable by running the sweep. Simulating the
- * exact call that will be submitted and reading the subsidy `SIPA.sweep` returns is what makes the quote agree
- * with what the Pool goes on to pay.
+ * The subsidy is keyed on the sweep's intent and then clipped by the fee floor, the price feed, the configured
+ * ceiling and the budget on hand. Simulating the exact call that will be submitted and reading the subsidy it
+ * returns is what carries all of that, rather than re-deriving a figure that would have to track every one.
  */
 export async function estimateDepositReward(deps: DepositRewardDeps, params: DepositRewardParams): Promise<bigint> {
   const fee = await deps.publicClient.readContract({

@@ -44,20 +44,16 @@ contract ReentrantSIPA {
   }
 }
 
-/// @notice Coverage for the gas `DepositSubsidyManager.sweepForSubsidy` measures and prices.
+/// @notice Coverage for how `DepositSubsidyManager.sweepForSubsidy` admits a sweep and prices it.
 ///
-///         The window encloses the whole `SIPA.sweep` call, so it covers the intent's own work as well as the
-///         deposit — everything except the manager's gate before it and the payout after.
+///         The quote is keyed on the intent family the factory records for the SIPA's implementation, so the same
+///         entrypoint pays a registration on one constant and a deposit on another.
 ///
 /// @dev    The manager is priced so its quote reads out as a plain gas count: the ETH/USD feed answers $1, the
-///         basefee is 1 wei, and the profit target equals the deposit fee so the two cancel. What a test reads back
-///         is therefore the modeled gas — the measurement with the refund allowance already taken off.
-contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
+///         basefee is two wei against a one-wei floor, and the profit target equals the deposit fee so the two
+///         cancel. What a test reads back is therefore the intent's modeled gas.
+contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
-
-  /// @dev Gas the entrypoint spends outside the window — its gate and the payout — plus the refund allowance the
-  ///      model hands back. The modeled figure must land inside this much of the whole call.
-  uint256 internal constant OUTSIDE_ALLOWANCE = 120_000;
 
   DepositSubsidyManager internal sm;
 
@@ -132,7 +128,11 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
     ReentrantSIPA attacker = new ReentrantSIPA(sm, address(pool), address(feeStore));
     // The stand-in is not a factory clone, so the factory's gate is mocked to admit it. The property under test is
     // the pricing, not the admission.
-    vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.isBlessed.selector), abi.encode(true));
+    vm.mockCall(
+      address(sipaFactory),
+      abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
+      abi.encode(SIPABase.Intent.Deposit)
+    );
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
     sm.sweepForSubsidy(ISIPA(address(attacker)), address(underlying), relayer, _depositIntent("plain"), "");
@@ -160,78 +160,63 @@ contract DepositSubsidyManagerMeasuredGasTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
   }
 
-  // ─── measurement ───
+  // ─── intent-keyed pricing ───
 
-  function test_GivenDepositSweep_ThenModeledGasIsTheSweepMinusWhatSitsOutsideTheWindow() external {
+  function test_GivenADepositSweep_ThenItIsQuotedOnTheDepositConstant() external {
     DepositSIPA sipa = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(sipa), DEPOSIT);
 
-    uint256 before = gasleft();
-    uint256 modeled = _sweep(address(sipa), _depositIntent("plain"), "");
-    uint256 usedByCall = before - gasleft();
-
-    console2.log("deposit sweep: modeled", modeled, "call", usedByCall);
-    assertLe(modeled, usedByCall, "modeled gas cannot exceed the gas the call actually burnt");
-    assertGe(modeled, usedByCall - OUTSIDE_ALLOWANCE, "modeled gas must cover the sweep, not just part of it");
+    assertEq(
+      _sweep(address(sipa), _depositIntent("plain"), ""),
+      sm.SWEEP_GAS_DEPOSIT(),
+      "a deposit sweep must quote off the deposit constant"
+    );
   }
 
-  function test_GivenRegistrationSweep_ThenModeledGasCarriesTheIntentWork() external {
-    DepositSIPA plain = _depositSIPA(_depositIntent("plain"));
-    underlying.mint(address(plain), DEPOSIT);
-    uint256 depositModeled = _sweep(address(plain), _depositIntent("plain"), "");
-
+  function test_GivenARegistrationSweep_ThenItIsQuotedOnTheRegistrationConstant() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
-    uint256 before = gasleft();
-    uint256 registrationModeled = _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms()));
-    uint256 usedByCall = before - gasleft();
-
-    console2.log("registration sweep: modeled", registrationModeled, "call", usedByCall);
-    console2.log("registration over deposit", registrationModeled - depositModeled);
-
-    // The registration writes two registries and deploys a 4337 account, all of it inside `_execute` — which runs
-    // before the deposit pool is reached. Only a window around the whole sweep sees that work.
-    assertGt(registrationModeled, depositModeled * 2, "the intent's work is missing from the measurement");
-    assertLe(registrationModeled, usedByCall, "modeled gas cannot exceed the gas the call actually burnt");
-    assertGe(registrationModeled, usedByCall - OUTSIDE_ALLOWANCE, "modeled gas must cover the whole sweep");
+    assertEq(
+      _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
+      sm.SWEEP_GAS_REGISTRATION(),
+      "a registration sweep must quote off the registration constant"
+    );
   }
 
-  function test_GivenFailedAttemptBeforeIt_ThenTheSweepIsQuotedAsIfItWereTheFirst() external {
-    // A relayer that burns gas on a doomed attempt and retries is quoted on the attempt that landed. The failed
-    // one reverted, so both the state it touched and the gas it burnt are outside the retry's window.
-    DepositSIPA sipa = _depositSIPA(_depositIntent("retry"));
-    // Warm-up sweep, so the comparison runs against steady-state slots either way.
-    underlying.mint(address(sipa), DEPOSIT);
-    _sweep(address(sipa), _depositIntent("retry"), "");
+  /// @dev The reason the two constants exist. One figure serving both under-pays whichever intent it was not sized
+  ///      for, and a registration does enough extra work that the gap makes it unprofitable to relay.
+  function test_GivenBothIntents_ThenTheRegistrationIsQuotedWellAboveTheDeposit() external {
+    DepositSIPA plain = _depositSIPA(_depositIntent("plain"));
+    underlying.mint(address(plain), DEPOSIT);
+    uint256 depositQuote = _sweep(address(plain), _depositIntent("plain"), "");
 
-    uint256 snapshot = vm.snapshotState();
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    uint256 registrationQuote = _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms()));
 
-    underlying.mint(address(sipa), DEPOSIT);
-    uint256 cleanModeled = _sweep(address(sipa), _depositIntent("retry"), "");
+    console2.log("deposit quote", depositQuote, "registration quote", registrationQuote);
+    assertGt(registrationQuote, depositQuote * 2, "the registration's extra work must be priced");
+  }
 
-    vm.revertToState(snapshot);
+  /// @dev A burnt-gas sweep quotes exactly what its intent quotes and not a unit more: with no measurement there is
+  ///      nothing for a caller to inflate.
+  function test_GivenASweepThatBurnsExtraGas_ThenTheQuoteDoesNotMove() external {
+    DepositSIPA lean = _depositSIPA(_depositIntent("lean"));
+    underlying.mint(address(lean), DEPOSIT);
+    uint256 leanQuote = _sweep(address(lean), _depositIntent("lean"), "");
 
-    // A sweep of a balance below the deposit fee reverts inside the Pool, after the token pull and the portal
-    // resolution have already run.
-    underlying.mint(address(sipa), feeStore.depositFee(underlying) - 1);
-    uint256 before = gasleft();
-    (bool ok,) = address(sm)
-      .call(
-        abi.encodeCall(
-          sm.sweepForSubsidy, (ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("retry"), bytes(""))
-        )
-      );
-    uint256 failedAttemptGas = before - gasleft();
-    assertFalse(ok, "the below-fee sweep must fail");
-    assertGt(failedAttemptGas, 20_000, "the failing attempt must cost real gas");
+    // A second sweep of the same shape, driven with a great deal more gas on hand, quotes identically.
+    DepositSIPA same = _depositSIPA(_depositIntent("same"));
+    underlying.mint(address(same), DEPOSIT);
+    uint256 sameQuote = sm.sweepForSubsidy{
+      gas: 3_000_000
+    }(ISIPA(address(same)), address(underlying), relayer, _depositIntent("same"), "");
 
-    underlying.mint(address(sipa), DEPOSIT - feeStore.depositFee(underlying) + 1);
-    uint256 retryModeled = _sweep(address(sipa), _depositIntent("retry"), "");
-
-    console2.log("clean", cleanModeled, "retry after failure", retryModeled);
-    assertApproxEqAbs(retryModeled, cleanModeled, 2500, "failed-attempt gas leaked into the measurement");
+    assertEq(sameQuote, leanQuote, "the quote is the intent's constant, not what the call was given to burn");
   }
 }

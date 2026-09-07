@@ -12,53 +12,39 @@ import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
+import {SIPABase} from "./SIPABase.sol";
+import {USDC, USDT} from "./Pool.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Subsidy manager exists to ensure that deposit relaying stays profitable even in expensive network
-/// conditions (within limits). A relayer earns the subsidy by sweeping through `sweepForSubsidy`, which is the
-/// only thing that measures what a sweep costs; sweeping a SIPA directly still bridges the deposit and still pays
-/// the sender-funded fee, it just earns nothing on top.
+/// @notice Subsidy manager exists to ensure that relaying a sweep stays profitable even in expensive network
+/// conditions (within limits). A relayer earns the subsidy by sweeping through `sweepForSubsidy`; sweeping a SIPA
+/// directly still bridges the deposit and still pays the sender-funded fee, it just earns nothing on top.
 ///
-/// @dev Deposit-subsidy security model — why the quote is priced on measured gas, why the window may hold no
-///      attacker code, and why `approximateMinProfit` must stay below the deposit fee:
+/// @dev Subsidy security model — why the quote is keyed on the intent, and why `approximateMinProfit` must stay
+///      below the fee:
 ///
-///      Anyone can farm the subsidy by being both depositor and relayer: deposit your own funds into your own SIPA
-///      and sweep them yourself. The fee is a wash (paid out of the deposit, received back as the relayer), so the
-///      farmer nets `subsidy - actual gas` per sweep, repeatable until the budget drains. The subsidy pays
-///      `modeled cost + approximateMinProfit - fee`, so three conditions keep the farmer's net non-positive:
-///        1. every unit of gas inside the window must be a unit the farmer really paid for;
-///        2. the modeled gas must not exceed the gas the sweep really burnt;
-///        3. `approximateMinProfit <= fee` — otherwise every self-sweep nets the difference, which is why
+///      Whoever drives a sweep can try to farm the subsidy by being both depositor and relayer: fund your own SIPA
+///      and sweep it yourself. The fee is a wash (paid out of the deposit, received back as the relayer), so the
+///      farmer nets `subsidy - actual gas` per sweep. The subsidy pays `modeled cost + approximateMinProfit - fee`,
+///      so two conditions bound that net:
+///        1. the modeled gas must not exceed what the sweep can be made to cost — `_sweepGasFor` is where that is
+///           decided, and the two intents are bounded by different things, so it is decided differently for each.
+///           The constants carry the argument.
+///        2. `approximateMinProfit <= fee` — otherwise every self-sweep nets the difference, which is why
 ///           `setDepositConfig` refuses a config that breaks it.
 ///
-///      Condition 1 is what the SIPA's shape buys. `SIPAFactory.deploySIPA` is permissionless, so the window may
-///      hold no code the deployer chose. The fee store is the one that mattered: the Pool `STATICCALL`s it from
-///      inside the window with 63/64 of the gas on hand, and while it was a per-SIPA argument an attacker could
-///      point it at a loop. The Pool now reads its own immutable, and `SIPAFactory.bless` refuses an implementation
-///      whose copy disagrees with that Pool's, so the fee this quote prices is the fee the deposit pays and nothing
-///      inside the window answers to the caller.
+///      Padding is not a threat the way it was under a measurement: the quote is the intent's constant, so gas burnt
+///      inside the sweep cannot move the payout at all. `startPriceWei` remains the margin the quote keeps below what
+///      the relayer paid per unit of gas, which is what stops a relayer that recovers its own priority fee — a block
+///      builder including its own sweep — from being paid more per gas than the sweep cost it. That is also why the
+///      quote prices no priority fee at all.
 ///
-///      Condition 2 rests on the measurement, the ceiling, and the refund allowance below. The figure is not a
-///      claim: this contract drives the sweep itself and clocks it with `gasleft()` deltas over code that has
-///      already run. Because the window encloses the whole sweep rather than sitting inside it, an intent that
-///      costs more than a plain bridge — a registration writes two registries and deploys a 4337 account, all of it
-///      before the Pool is reached — prices itself, and so does the 3pool hop a USDC or USDT deposit takes on its
-///      way into DAI. `MAX_PRICED_SWEEP_GAS` bounds what any of that can quote.
-///
-///      Padding is loss-making on top of that: the quote pays for gas at `gasPrice - startPriceWei` while the
-///      relayer pays at least `gasPrice`, so every unit burnt to inflate the measurement earns less than it costs.
-///      The margin is `startPriceWei` per gas against the strongest adversary — a block builder including its own
-///      sweep, whose marginal cost is the basefee alone — and `startPriceWei` plus the tip against everyone else.
-///      That is why the quote prices no priority fee at all: reimbursing a tip the builder pays to itself turns
-///      padding from loss-making into profitable, at any floor smaller than the reimbursed tip.
-///
-///      The measurement is gross, and the relayer pays net: a sweep sets and clears storage inside one transaction,
-///      which EIP-3529 pays part of back at the end of it, long after `gasleft()` has stopped looking. So the model
-///      hands that refund back too — see `REFUND_ALLOWANCE`. The intrinsic 21,000 and the calldata run the other way
-///      and are deliberately not added: a farmer batches sweeps through Multicall3 until they amortize to nothing,
-///      and a model that charged for them anyway would pay the farmer the difference.
+///      The intrinsic 21,000 and the calldata are deliberately not priced: a relayer batches sweeps through
+///      Multicall3 until the intrinsic amortizes to nothing, and a model that charged for it anyway would pay a
+///      batching farmer the difference. The clone deployment a first sweep is submitted alongside is left out for
+///      the same reason — it is a sibling call in the batch, and a warm re-sweep does none of it.
 contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   using SafeERC20 for IERC20;
 
@@ -95,24 +81,51 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
-  /// @notice Ceiling on the gas a single sweep can quote, whatever it measured.
+  /// @notice Modeled gas of a plain deposit sweep, and of the two mainnet stables that reach the portal token
+  ///         through a single Curve 3pool hop.
   ///
-  /// @dev    Sized at roughly double the dearest intent the deposit path runs — a registration, measured on chain at
-  ///         758,812 gas — so no honest sweep meets it. It is defence in depth behind the fixed fee store: should
-  ///         any future path put caller-influenced work back inside the window, this bounds what that work can quote
-  ///         instead of leaving the ceiling at the block gas limit.
-  uint256 public constant MAX_PRICED_SWEEP_GAS = 1_500_000;
+  /// @dev    Pinned at the CHEAPEST achievable deposit sweep, because a deposit farm is bounded by economics and
+  ///         nothing else: SIPA addresses are permissionless, so anyone can derive one, fund it, sweep it and repeat
+  ///         until the budget drains. Pricing any dearer regime would hand that farmer the difference every time.
+  ///         The cheapest regime is a warm batched re-sweep — SIPA already deployed, every slot the sweep touches
+  ///         warmed by an identical earlier sweep — measured at 181,012 gas in
+  /// `DepositSubsidyManager.sweepGas.t.sol`.
+  ///
+  ///         An honest first sweep costs more (some 218,400, before the clone deployment and the intrinsic it is
+  ///         submitted with) and that shortfall is deliberately left to the sender-funded fee: the manager cannot
+  ///         tell a first sweep from a re-sweep, so pricing the dearer one would reopen the farm.
+  ///
+  ///         The stable routes are this base plus the measured marginal of the single 3pool hop into the portal
+  ///         token; that hop is unchanged, so the marginals carry over from the fork measurement that set them.
+  uint256 public constant SWEEP_GAS_DEPOSIT = 174_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_USDC = 224_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_USDT = 223_000;
 
-  /// @notice The EIP-3529 refund a sweep earns, which the measurement counts as spent and the relayer never pays.
+  /// @notice Modeled gas of a registration sweep.
   ///
-  /// @dev    A sweep sets storage from zero and clears it again inside one transaction — the SIPA's allowance to the
-  ///         Pool, and the Pool's holding of the deposit on its way through — each worth 19,900. It also clears the
-  ///         SIPA's own balance, which a relayer meets already funded from an earlier block and so reclaims 4,800 on,
-  ///         for 44,600 in all. The constant rounds that up. The `/5` mirrors the EVM's own cap of a fifth of the gas
-  ///         used, so a small sweep is discounted by what it can actually reclaim rather than by the whole allowance.
-  ///         Erring high is the safe direction here: it under-subsidizes, where erring low pays a farmer the
-  ///         difference.
-  uint256 public constant REFUND_ALLOWANCE = 60_000;
+  /// @dev    Pinned near the TYPICAL registration rather than the cheapest one. That asymmetry against
+  ///         `SWEEP_GAS_DEPOSIT` is deliberate, and it rests on registrations not being freely repeatable.
+  ///
+  ///         Each registration consumes a NameClaim the domain owner signed over `(nameHash, owner)`, and
+  ///         `NameRegistry.claimName` additionally refuses an owner that already holds a name. So the number of
+  ///         registration sweeps that can ever be driven is the number of claims the operator has issued — the bound
+  ///         is issuance, not economics, which is what buys the room to price the typical case instead of the floor.
+  ///
+  ///         That matters because almost every real registration is an owner's first: it deploys their 4337 account
+  ///         and notifies the name portal. A registration whose owner account already exists and which names no L2
+  ///         recipient skips both legs and is measurably cheaper. Pricing that cheaper case would under-pay nearly
+  ///         every registration that actually happens, which is what makes third-party relayers decline them.
+  ///
+  ///         Measured in `DepositSubsidyManager.sweepGas.t.sol`: a typical registration costs some 512,990 gas and
+  ///         the cheapest achievable one some 392,690. 500,000 sits under the first and above the second, so a
+  ///         self-funded registration sweep IS profitable here by roughly the difference — around 1.44 USD at 5 gwei
+  ///         and 3,000 USD/ETH. That is the accepted cost of paying a real registration what it costs, and it is
+  ///         capped at one claim's worth each time.
+  ///
+  ///         THIS DEPENDS ON HOW FREELY NAMECLAIMS ARE ISSUED. Loosening issuance — self-serve claims, an automated
+  ///         signer, or a claim that does not bind a single owner — turns that per-claim cost into an open farm, and
+  ///         this constant must come down to the cheapest achievable figure at the same time.
+  uint256 public constant SWEEP_GAS_REGISTRATION = 500_000;
 
   Config public $depositConfig;
 
@@ -157,18 +170,16 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
    * @notice Sweep `_sipa` and pay `_relayer` the subsidy the sweep earns. Permissionless: anyone may drive a sweep,
    *         and the relayer they name is paid.
    *
-   * @dev    The window encloses the whole sweep, which is the only place it can: an intent's own work runs in
-   *         `SIPABase._execute`, before the deposit pool is reached, so a registration and a plain bridge look
-   *         identical from anywhere further in. Everything before the window is this contract's own gate and is
-   *         deliberately left out of the quote.
+   * @dev    Admission and pricing come from the same lookup. `sipaIntentOf` re-derives the caller's address against
+   *         the implementation its own code names, so a non-clone and a clone of an unblessed implementation both
+   *         come back `None`; the intent it returns for everything else is the family the implementation declared,
+   *         which is what the quote is keyed on.
    *
-   *         Both requires are load-bearing. Without the first, any contract could be handed gas to burn; without
-   *         the second, a clone bound to another rollup version would sweep into that version's pool and bill this
-   *         budget. Neither proves anything about what the SIPA reports — the first is a re-derivation of the
-   *         caller's own address, the second an equality against this manager's own immutable.
+   *         The pool check is the second gate: without it a clone bound to another rollup version would sweep into
+   *         that version's pool and bill this budget.
    *
    *         `nonReentrant` covers the one case the pricing cannot survive: a sweep nested inside a sweep would be
-   *         paid for on its own window and again as part of the enclosing one.
+   *         paid on its own quote and again as part of the enclosing one.
    */
   function sweepForSubsidy(
     ISIPA _sipa,
@@ -177,37 +188,53 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     bytes calldata _intentData,
     bytes calldata _proofs
   ) external nonReentrant returns (uint256 subsidy) {
-    require(SIPA_FACTORY.isBlessed(address(_sipa)), Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
+    SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
+    require(intent != SIPABase.Intent.None, Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
     require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
 
     // The implementation's fee store, which `bless` has already checked against the Pool's, so this is the figure
     // the Pool charges inside the sweep rather than a second opinion about it.
     uint256 fee = IDepositFeeStore(_sipa.depositFeeStore()).depositFee(TOKEN);
 
-    // A SIPA that has no code yet is deployed by a sibling call in the relayer's batch, not from in here, so the
-    // clone deployment falls outside this window and a first sweep is paid less than it cost. That is deliberate:
-    // under-paying is the safe direction, and topping it up with a constant is what a farmer would collect on
-    // every warm re-sweep, where no deployment happens at all.
-    uint256 startGas = gasleft();
     _sipa.sweep(_token, _relayer, _intentData, _proofs);
-    subsidy = quoteSubsidy(fee, startGas - gasleft());
+    subsidy = quoteSubsidy(fee, _sweepGasFor(intent, _token));
 
     if (subsidy > 0) {
       TOKEN.safeTransfer(_relayer, subsidy);
     }
   }
 
-  /// @notice The subsidy a sweep earns, given the `_fee` it paid and the `_measuredGasUsed` it burnt.
-  ///         `sweepForSubsidy` is what supplies a real measurement; an off-chain caller can quote its own figure,
-  ///         which is why the ceiling and the price floor live here rather than at the measurement.
+  /// @dev Modeled gas per intent and sent token; zero means the sweep draws no subsidy rather than reverting.
+  ///      `RegistrationController.register` pins the sent token to its fee token, so a registration needs one entry.
+  ///      The USDC/USDT addresses are mainnet ones, so off mainnet those tokens simply quote nothing.
+  function _sweepGasFor(SIPABase.Intent _intent, address _token) internal view returns (uint256) {
+    if (_intent == SIPABase.Intent.Registration) {
+      return SWEEP_GAS_REGISTRATION;
+    }
+    if (_token == address(TOKEN)) {
+      return SWEEP_GAS_DEPOSIT;
+    }
+    if (_token == address(USDC)) {
+      return SWEEP_GAS_DEPOSIT_USDC;
+    }
+    if (_token == address(USDT)) {
+      return SWEEP_GAS_DEPOSIT_USDT;
+    }
+    return 0;
+  }
+
+  /// @notice The subsidy a sweep of `_sweepGas` modeled gas earns, given the `_fee` it paid. `sweepForSubsidy`
+  ///         supplies the constant its intent is keyed to; an off-chain caller can quote any figure, for sizing and
+  ///         for monitoring.
   ///
   ///         This manager serves one portal, pinned at construction, so it takes no portal argument. Its withdrawal
   ///         sibling does, and needs it: `Pool.processWithdrawals` takes the portal and the manager from its caller.
-  function quoteSubsidy(uint256 _fee, uint256 _measuredGasUsed) public view returns (uint256) {
+  function quoteSubsidy(uint256 _fee, uint256 _sweepGas) public view returns (uint256) {
     Config memory cfg = $depositConfig;
 
-    // The fee floor avoids farming; farm-safe while minFee >= _approximateMinProfit.
-    if (_fee < cfg.minFee) {
+    // A sent token with no gas model draws no subsidy rather than blocking the sweep. The fee floor avoids
+    // farming; farm-safe while minFee >= _approximateMinProfit.
+    if (_sweepGas == 0 || _fee < cfg.minFee) {
       return 0;
     }
 
@@ -220,17 +247,15 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
       return 0;
     }
 
-    // 1. Cost in USD of the gas this sweep burnt, priced a notch under what the relayer pays for it.
+    // 1. Cost in USD of the gas this intent's sweep is modeled at, priced a notch under what the relayer pays.
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
     // Bad reading (negative, dated ahead of the block, or stale): set subsidy to 0. The forward check comes first so
     // a feed answering ahead of the chain quotes nothing rather than reverting the sweep on the subtraction.
     if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
       return 0;
     }
-    uint256 measured = Math.min(_measuredGasUsed, MAX_PRICED_SWEEP_GAS);
-    uint256 sweepGas = measured - Math.min(REFUND_ALLOWANCE, measured / 5);
     uint256 depositGasCostUsd =
-      (sweepGas * (gasPrice - cfg.startPriceWei) * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
+      (_sweepGas * (gasPrice - cfg.startPriceWei) * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
       / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy

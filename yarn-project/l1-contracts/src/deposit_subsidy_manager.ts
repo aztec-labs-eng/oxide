@@ -27,15 +27,15 @@ export class DepositSubsidyManagerContract {
   }
 
   /**
-   * The subsidy this manager would grant a sweep that burnt `measuredGasUsed` of gas.
+   * The subsidy this manager would grant a sweep of `sweepGas` modeled gas.
    *
-   * What a sweep is actually paid comes from the gas it really burns, which only running it can tell you — simulate
-   * `sweepForSubsidy` and read its return value for that. This is the same model reached with a gas figure of the
-   * caller's choosing, for sizing and for monitoring.
+   * What a sweep is actually paid comes from the constant its intent is keyed to, which `sweepForSubsidy` picks —
+   * simulate that and read its return value to quote a specific sweep. This reaches the same model with a gas figure
+   * of the caller's choosing, for sizing and for monitoring.
    *
    * No portal argument: this manager serves the one portal it was constructed against.
    */
-  async quoteSubsidy(fee: bigint, measuredGasUsed: bigint): Promise<bigint> {
-    return await this.manager.read.quoteSubsidy([fee, measuredGasUsed]);
+  async quoteSubsidy(fee: bigint, sweepGas: bigint): Promise<bigint> {
+    return await this.manager.read.quoteSubsidy([fee, sweepGas]);
   }
 }

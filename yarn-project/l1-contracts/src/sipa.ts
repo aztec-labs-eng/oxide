@@ -23,9 +23,8 @@ export function encodeSweep(args: SweepArgs): Hex {
 }
 
 /**
- * `DepositSubsidyManager.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the manager so it is
- * measured and earns the subsidy. A bare `encodeSweep` still bridges the deposit; it just earns nothing on top of
- * the fee.
+ * `DepositSubsidyManager.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the manager so it earns
+ * the subsidy. A bare `encodeSweep` still bridges the deposit; it just earns nothing on top of the fee.
  */
 export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   return encodeFunctionData({

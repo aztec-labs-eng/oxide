@@ -49,8 +49,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   ///      wei so the priced rate is still the round `GAS_LEG_UNIT_FEE` when the basefee sits one wei above it.
   uint128 internal constant START_PRICE = 1;
   uint256 internal constant BASEFEE = GAS_LEG_UNIT_FEE + START_PRICE;
-  /// @dev A measured sweep frame; the refund allowance takes a fifth of it, leaving a round 200k priced.
-  uint256 internal constant MEASURED_GAS = 250_000;
+  /// @dev The modeled sweep gas these quotes are taken at; a round figure so the gas leg reads back exactly.
   uint256 internal constant PRICED_GAS = 200_000;
   uint256 internal constant GAS_LEG = PRICED_GAS * 1e12;
 
@@ -146,35 +145,24 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), GAS_LEG);
   }
 
-  function test_GivenAnExpensiveSweep_WhenDepositSubsidyQueried_ThenTheGasLegGrowsWithIt() external {
-    // The quote tracks what the sweep burnt: an expensive intent draws its own cost, a cheap one draws less. Past
-    // 300k of measured gas the refund allowance is flat, so the leg grows one for one from there.
+  function test_GivenADearerIntent_WhenDepositSubsidyQueried_ThenTheGasLegGrowsWithIt() external {
+    // The quote is linear in the intent's modeled gas, so a dearer intent draws proportionally more.
     _priceGas();
     _newSm(address(feed));
     _setDeposit(FEE, type(uint128).max);
     _fund(1000e18);
 
-    assertEq(sm.quoteSubsidy(FEE, 600_000), (600_000 - 60_000) * 1e12);
-    assertEq(sm.quoteSubsidy(FEE, 700_000), (700_000 - 60_000) * 1e12);
+    assertEq(sm.quoteSubsidy(FEE, 600_000), 600_000 * 1e12);
+    assertEq(sm.quoteSubsidy(FEE, 700_000), 700_000 * 1e12);
   }
 
-  function test_GivenASmallSweep_WhenDepositSubsidyQueried_ThenTheRefundAllowanceIsCappedAtAFifth() external {
-    // Below 300k the EVM would cap the sweep's own refund at a fifth of it, and so does the allowance.
+  function test_GivenZeroSweepGas_WhenDepositSubsidyQueried_ThenNoGasLeg() external {
     _priceGas();
     _newSm(address(feed));
     _setDeposit(FEE, type(uint128).max);
     _fund(100e18);
 
-    assertEq(sm.quoteSubsidy(FEE, 100_000), 80_000 * 1e12);
-  }
-
-  function test_GivenZeroMeasuredGas_WhenDepositSubsidyQueried_ThenNoGasLeg() external {
-    _priceGas();
-    _newSm(address(feed));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(100e18);
-
-    // Nothing burnt leaves only the profit target, which the fee floor already covers by the config invariant.
+    // A token with no gas model draws nothing rather than the bare profit target.
     assertEq(sm.quoteSubsidy(FEE, 0), 0);
     assertEq(sm.quoteSubsidy(2 * FEE, 0), 0);
   }
@@ -227,7 +215,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     token6.mint(address(sm), PRICED_GAS + 10e6);
 
     // Same gas leg as the 18-dec case, scaled to the 6-dec token.
-    assertEq(sm.quoteSubsidy(1e5, MEASURED_GAS), PRICED_GAS);
+    assertEq(sm.quoteSubsidy(1e5, PRICED_GAS), PRICED_GAS);
   }
 
   // ─── depositSubsidy: the start price and the priority-fee cap ───
@@ -278,18 +266,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _fund(100e18);
 
     assertEq(_query(FEE), 0);
-  }
-
-  function test_GivenAMeasurementAboveTheCeiling_WhenQueried_ThenPricedAtTheCeiling() external {
-    _priceGas();
-    _newSm(address(feed));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(1000e18);
-
-    uint256 ceiling = sm.MAX_PRICED_SWEEP_GAS();
-    uint256 atCeiling = (ceiling - 60_000) * 1e12;
-    assertEq(sm.quoteSubsidy(FEE, ceiling), atCeiling);
-    assertEq(sm.quoteSubsidy(FEE, ceiling * 20), atCeiling, "past the ceiling nothing more is priced");
   }
 
   // ─── depositSubsidy: budget rule (capped at balance) ───
@@ -448,6 +424,6 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {
-    return sm.quoteSubsidy(_fee, MEASURED_GAS);
+    return sm.quoteSubsidy(_fee, PRICED_GAS);
   }
 }

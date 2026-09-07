@@ -355,8 +355,8 @@ describe('e2e_deposit_relayer_submission', () => {
         abi: DepositFeeStoreAbi,
         client: l1Client,
       }).read.depositFee([l1.token]);
-      // The subsidy is priced on the gas the sweep measured itself burning, so it is read back off the balances
-      // rather than predicted, and checked against the sweep's own receipt.
+      // The subsidy is keyed on the sweep's intent and then clipped by the budget and the price feed, so it is read
+      // back off the balances rather than predicted, and checked against the sweep's own receipt.
       /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
       const gasCostOf = (gasUsed: bigint, gasPrice: bigint): bigint =>
         (gasUsed * gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
@@ -399,8 +399,17 @@ describe('e2e_deposit_relayer_submission', () => {
         `Warm re-sweep gasUsed=${receipt2.gasUsed}, subsidy=${s2}, cost=${gasCostOf(receipt2.gasUsed, gasPrice2)}`,
       );
       expectNotOverPaid(s2, receipt2.gasUsed, gasPrice2);
-      // A warm re-sweep skips the clone deployment the first one paid for, so it draws less than the first.
-      expect(s2).toBeLessThan(s1);
+      // Both sweeps are deposits, so both quote off the same constant. Undo each quote's own gas price to recover
+      // the gas it was modeled at, and the two must agree: nothing about what a sweep burnt reaches the payout.
+      const modeledGasOf = (subsidy: bigint, gasPrice: bigint): bigint =>
+        ((subsidy + depositFee - SUBSIDY_MIN_PROFIT) * 10n ** 18n * 10n ** BigInt(FEED_DECIMALS)) /
+        ((gasPrice - SUBSIDY_START_PRICE_WEI) * FEED_ANSWER * 10n ** TOKEN_DECIMALS);
+      const modeled1 = modeledGasOf(s1, receipt.effectiveGasPrice);
+      const modeled2 = modeledGasOf(s2, gasPrice2);
+      logger.info(`Modeled gas: first sweep ${modeled1}, warm re-sweep ${modeled2}`);
+      // Integer division on each side, so allow a unit of slack rather than demanding exact equality.
+      expect(modeled1 - modeled2).toBeLessThanOrEqual(1n);
+      expect(modeled2 - modeled1).toBeLessThanOrEqual(1n);
 
       await retryUntil(
         async () => {
