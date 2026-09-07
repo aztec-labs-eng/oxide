@@ -139,15 +139,10 @@ pub contract OxideToken {
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
 
-        // Emit an onchain event to the recipient for discovery
-        self.emit(Transfer { from, to, amount, meta }).deliver_to(to, MessageDelivery::onchain_unconstrained());
-
-        // Emit an onchain event to the sender for future rediscovery
-        // The recipient's copy is encrypted under an ephemeral key discarded at send. This second copy, under
-        // the sender's own keys, lets a wallet rediscover the transfer after a resync using only the MSK.
-        if from != to {
-            self.emit(Transfer { from, to, amount, meta }).deliver_to(from, MessageDelivery::onchain_unconstrained());
-        }
+        // Emit an onchain `Transfer` event and deliver it to both parties.
+        let event_msg = self.emit(Transfer { from, to, amount, meta });
+        event_msg.deliver_to(to, MessageDelivery::onchain_unconstrained());
+        event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
     }
 
     // Withdraws `amount` from `from`'s private balance to L1.
