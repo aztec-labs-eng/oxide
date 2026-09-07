@@ -17,11 +17,13 @@ terraform {
 #     two enclave images to ECR, launch a Nitro host from the shared launch
 #     template (RunInstances + a tightly-scoped PassRole on the host role),
 #     drive the host over SSM Run Command, read/write the lane's SSM params,
-#     and sync + invalidate the deployment-env manifest / static-site CloudFront origins.
-#   - It can never mutate IAM. A permissions boundary attached to the role caps
-#     its effective permissions to the deploy service set and explicitly denies
-#     every IAM write action, so even a future over-broad inline policy cannot
-#     let a deploy mint or alter a role.
+#     and publish the deployment-env manifest and invalidate its CloudFront distribution.
+#   - It can never create or alter a customer-managed IAM identity or policy. A
+#     permissions boundary attached to the role caps its effective permissions to
+#     the deploy service set and denies every IAM write action but
+#     iam:CreateServiceLinkedRole, which the boundary admits for the three fleet
+#     services named below. Even a future over-broad inline policy cannot let a
+#     deploy mint or alter a customer-managed role.
 #
 # Blast radius is bounded by the permissions boundary below, not by per-statement
 # action/resource constraints: several deploy actions require resource "*" by AWS
@@ -29,18 +31,16 @@ terraform {
 # boundary is the real ceiling.
 
 locals {
-  ssm_param_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_path_prefix}/*"
-  secrets_arn    = "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:${var.secrets_name_prefix}/*"
-  run_doc_arn    = "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
-  instance_arn   = "arn:aws:ec2:${var.region}:${var.account_id}:instance/*"
-  volume_arn     = "arn:aws:ec2:${var.region}:${var.account_id}:volume/*"
-  eni_arn        = "arn:aws:ec2:${var.region}:${var.account_id}:network-interface/*"
-  sg_arn         = "arn:aws:ec2:${var.region}:${var.account_id}:security-group/*"
-  subnet_arn     = "arn:aws:ec2:${var.region}:${var.account_id}:subnet/*"
-  keypair_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:key-pair/*"
-  image_arn      = "arn:aws:ec2:${var.region}::image/*"
-  s3_object_arns = [for arn in local.bucket_arns : "${arn}/*"]
-  bucket_arns    = concat([var.manifest_bucket_arn], var.static_site_bucket_arns)
+  ssm_param_arn = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_path_prefix}/*"
+  secrets_arn   = "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:${var.secrets_name_prefix}/*"
+  run_doc_arn   = "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
+  instance_arn  = "arn:aws:ec2:${var.region}:${var.account_id}:instance/*"
+  volume_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:volume/*"
+  eni_arn       = "arn:aws:ec2:${var.region}:${var.account_id}:network-interface/*"
+  sg_arn        = "arn:aws:ec2:${var.region}:${var.account_id}:security-group/*"
+  subnet_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:subnet/*"
+  keypair_arn   = "arn:aws:ec2:${var.region}:${var.account_id}:key-pair/*"
+  image_arn     = "arn:aws:ec2:${var.region}::image/*"
 
   launch_tpl_arn = "arn:aws:ec2:${var.region}:${var.account_id}:launch-template/*"
   asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"
@@ -119,8 +119,9 @@ data "aws_iam_policy_document" "boundary" {
     }
   }
 
-  # Floor: no IAM mutation, no org/account control — ever. This is the invariant
-  # that keeps a deploy from minting or widening a role.
+  # Floor: no org/account control, and no IAM mutation but the
+  # iam:CreateServiceLinkedRole admitted above. This is the invariant that keeps
+  # a deploy from minting or widening a customer-managed role.
   statement {
     sid    = "DenyIamAndOrgWrites"
     effect = "Deny"
@@ -200,14 +201,14 @@ data "aws_iam_policy_document" "artifacts" {
       "s3:GetObject",
       "s3:DeleteObject",
     ]
-    resources = local.s3_object_arns
+    resources = ["${var.manifest_bucket_arn}/*"]
   }
 
   statement {
     sid       = "S3ListBuckets"
     effect    = "Allow"
     actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = local.bucket_arns
+    resources = [var.manifest_bucket_arn]
   }
 
   statement {

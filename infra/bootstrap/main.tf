@@ -12,8 +12,6 @@ locals {
   # state isolated from the legacy `oxide-tfstate-*` bucket during migration.
   state_bucket_name = var.state_bucket_name != "" ? var.state_bucket_name : "oxide-infra-tfstate-${var.account_id}"
 
-  registration_ui_bucket_name = var.registration_ui_bucket_name != "" ? var.registration_ui_bucket_name : "oxide-registration-ui-${var.deployment_env_name}"
-
   # Naming.
   host_name         = "tee-${var.deployment_env_name}"     # → oxide-tee-<deployment-env>-host
   svc_host_name     = "svc-${var.deployment_env_name}"     # → oxide-svc-<deployment-env>-host
@@ -226,7 +224,7 @@ resource "aws_dynamodb_table" "tfstate_locks" {
 # =============================================================================
 #
 # App-level customer-managed KMS key. Distinct from the tfstate key. Encrypts:
-#   - deployment-env manifest + static-site S3 buckets
+#   - the deployment-env manifest S3 bucket
 #   - ECR repos (CMK upgrade from the default alias/aws/ecr)
 #   - Secrets Manager secrets
 #   - the TEE host root EBS volume
@@ -249,7 +247,7 @@ moved {
   to   = module.app_kms.aws_kms_alias.this
 }
 
-# CloudFront serves the static-site + deployment-env manifest objects, which are SSE-KMS
+# CloudFront serves the deployment-env manifest objects, which are SSE-KMS
 # encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
 # service principal, which the default root-only key policy doesn't cover — so
 # every KMS-encrypted object would 403 at the edge. Grant Decrypt to CloudFront,
@@ -284,7 +282,6 @@ data "aws_iam_policy_document" "app_kms" {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
       values = [
-        module.registration_ui.cloudfront_distribution_arn,
         module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
       ]
     }
@@ -413,9 +410,10 @@ module "ecr" {
 #
 # Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.v4.json` — the
 # deployment list every consumer pins into. The scoped deploy role (constructed ARN) is the
-# writer; writes are gated on SSE-KMS. Uses the shared static-site module in its
-# path-served mode: a single well-known file fetched by explicit path, no SPA
-# fallback, no default root object, and an overwrite-only (never-delete) writer.
+# writer, and its bucket-policy grant carries the SSE-KMS condition. Uses the
+# shared static-site module in its path-served mode: a single well-known file
+# fetched by explicit path, no SPA fallback, no default root object, and a
+# bucket policy that withholds DeleteObject from the writer.
 module "deployment_env_manifest_bucket" {
   source              = "../modules/static-site"
   deployment_env_name = var.deployment_env_name
@@ -459,23 +457,6 @@ moved {
 #          s3://oxide-deployment-env-manifest-<deployment-env>/ \
 #          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-<deployment-env>
 #   4. Delete the orphaned oxide-env-registry-<deployment-env> bucket by hand once the new URL serves.
-
-# =============================================================================
-#  Static sites
-# =============================================================================
-#
-# Static site: registration UI. Aliases + ACM cert are deliberately unset until a
-# root-domain decision lands; it serves from its auto-generated *.cloudfront.net
-# domain for now. The scoped deploy role (constructed ARN) syncs it.
-
-module "registration_ui" {
-  source              = "../modules/static-site"
-  deployment_env_name = var.deployment_env_name
-  purpose             = "registration-ui"
-  bucket_name         = local.registration_ui_bucket_name
-  kms_key_arn         = module.app_kms.arn
-  writer_role_arn     = local.deploy_role_arn
-}
 
 # =============================================================================
 #  Secrets
@@ -1098,12 +1079,8 @@ module "deploy_role" {
   l1_observer_execution_role_arn      = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
-  static_site_bucket_arns = [
-    module.registration_ui.bucket_arn,
-  ]
   cloudfront_distribution_arns = [
     module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
-    module.registration_ui.cloudfront_distribution_arn,
   ]
 
   host_role_arn = module.tee_host.host_role_arn
@@ -1202,14 +1179,6 @@ module "shared_config" {
     "shared/deployment-env-manifest-url" = {
       description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
       value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.v4.json"
-    }
-    "shared/registration-ui-bucket" = {
-      description = "S3 bucket for the registration UI static site."
-      value       = module.registration_ui.bucket_id
-    }
-    "shared/registration-ui-cloudfront-id" = {
-      description = "CloudFront distribution fronting the registration UI."
-      value       = module.registration_ui.cloudfront_distribution_id
     }
 
     "shared/tee-host/instance-profile-arn" = {

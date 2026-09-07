@@ -61,7 +61,7 @@ output "ecr_repository_urls" {
   value = module.ecr.repository_urls
 }
 
-# ---------- Deployment-env manifest + static sites ----------
+# ---------- Deployment-env manifest ----------
 
 output "deployment_env_manifest_bucket_id" {
   value = module.deployment_env_manifest_bucket.bucket_id
@@ -69,10 +69,6 @@ output "deployment_env_manifest_bucket_id" {
 
 output "deployment_env_manifest_cloudfront_distribution_id" {
   value = module.deployment_env_manifest_bucket.cloudfront_distribution_id
-}
-
-output "registration_ui_url" {
-  value = module.registration_ui.site_url
 }
 
 output "operational_alerting" {

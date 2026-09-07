@@ -17,19 +17,19 @@ re-applied, always by hand by an SSO Admin.
   the S3 account public-access block, the GitHub OIDC provider) are owned
   outside oxide-infra by whoever owns the account — see Prerequisites.
 - **IAM** — `oxide-deploy` (the scoped deploy role + a permissions boundary that
-  denies all IAM-write); `oxide-ci-readonly` (read-only, for plan-only CI); the
+  denies every IAM-write but `iam:CreateServiceLinkedRole` for ecs/elb/autoscaling);
+  `oxide-ci-readonly` (read-only, for plan-only CI); the
   `oxide-tee-<deployment-env>-host`, `oxide-svc-<deployment-env>-host`, and `oxide-relayer-<deployment-env>-host` roles +
   instance profiles. Both OIDC roles trust the account's pre-existing GitHub OIDC provider
   (read via a data source, never created here). There is
   **no Admin OIDC role** — this root is applied by hand (see below).
 - **App KMS key** `alias/oxide-<deployment-env>` — encrypts the S3 buckets, ECR repos,
   Secrets Manager secrets, and the host root volumes. Its key policy grants
-  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the two S3-backed distributions.
+  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the S3-backed distribution.
 - **ECR** — `oxide-tee`, `oxide-tee-proxy`, `oxide-account-service`,
   `oxide-resolver-service`, `oxide-relayer` (immutable tags, CMK-encrypted).
-- **Deployment-env manifest + static site** — `oxide-deployment-env-manifest-<deployment-env>` and
-  `oxide-registration-ui-<deployment-env>`, each private behind CloudFront with OAC;
-  `oxide-deploy` is the writer.
+- **Deployment-env manifest static site** — `oxide-deployment-env-manifest-<deployment-env>`,
+  private behind CloudFront with OAC; `oxide-deploy` is the writer.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
   `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
