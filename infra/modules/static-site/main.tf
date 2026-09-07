@@ -65,8 +65,8 @@ resource "aws_cloudfront_distribution" "this" {
     allowed_methods        = var.cors ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     compress               = true
-    # AWS-managed "CachingOptimized" policy. CloudFront invalidates after
-    # every cd-dev deploy, so longer TTLs are fine.
+    # AWS-managed "CachingOptimized" policy. The writer invalidates the
+    # distribution after every publish, so longer TTLs are fine.
     cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
     # CORS mode: the AWS-managed "CORS-S3Origin" origin-request policy forwards Origin +
     # Access-Control-Request-* to S3 (which answers the preflight, see the bucket CORS config below),

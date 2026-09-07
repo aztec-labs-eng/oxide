@@ -31,18 +31,16 @@ terraform {
 # boundary is the real ceiling.
 
 locals {
-  ssm_param_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_path_prefix}/*"
-  secrets_arn    = "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:${var.secrets_name_prefix}/*"
-  run_doc_arn    = "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
-  instance_arn   = "arn:aws:ec2:${var.region}:${var.account_id}:instance/*"
-  volume_arn     = "arn:aws:ec2:${var.region}:${var.account_id}:volume/*"
-  eni_arn        = "arn:aws:ec2:${var.region}:${var.account_id}:network-interface/*"
-  sg_arn         = "arn:aws:ec2:${var.region}:${var.account_id}:security-group/*"
-  subnet_arn     = "arn:aws:ec2:${var.region}:${var.account_id}:subnet/*"
-  keypair_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:key-pair/*"
-  image_arn      = "arn:aws:ec2:${var.region}::image/*"
-  s3_object_arns = [for arn in local.bucket_arns : "${arn}/*"]
-  bucket_arns    = [var.manifest_bucket_arn]
+  ssm_param_arn = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${var.ssm_path_prefix}/*"
+  secrets_arn   = "arn:aws:secretsmanager:${var.region}:${var.account_id}:secret:${var.secrets_name_prefix}/*"
+  run_doc_arn   = "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
+  instance_arn  = "arn:aws:ec2:${var.region}:${var.account_id}:instance/*"
+  volume_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:volume/*"
+  eni_arn       = "arn:aws:ec2:${var.region}:${var.account_id}:network-interface/*"
+  sg_arn        = "arn:aws:ec2:${var.region}:${var.account_id}:security-group/*"
+  subnet_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:subnet/*"
+  keypair_arn   = "arn:aws:ec2:${var.region}:${var.account_id}:key-pair/*"
+  image_arn     = "arn:aws:ec2:${var.region}::image/*"
 
   launch_tpl_arn = "arn:aws:ec2:${var.region}:${var.account_id}:launch-template/*"
   asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"
@@ -203,14 +201,14 @@ data "aws_iam_policy_document" "artifacts" {
       "s3:GetObject",
       "s3:DeleteObject",
     ]
-    resources = local.s3_object_arns
+    resources = ["${var.manifest_bucket_arn}/*"]
   }
 
   statement {
     sid       = "S3ListBuckets"
     effect    = "Allow"
     actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = local.bucket_arns
+    resources = [var.manifest_bucket_arn]
   }
 
   statement {
