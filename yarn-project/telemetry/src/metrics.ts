@@ -157,6 +157,16 @@ export const RELAYER_SWEEP_PENDING = defineMetric({
   optionalAttributes: [],
 });
 
+export const RELAYER_KNOWN_SIPAS = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.relayer.known_sipas',
+  description: 'SIPAs the relayer acts on, excluding retired and blocked ones.',
+  unit: '{sipa}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const RELAYER_L1_OPERATION_PENDING = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.relayer.l1_operation.pending',
@@ -544,6 +554,7 @@ export const METRIC_DEFINITIONS = [
   RELAYER_L1_OPERATION_COUNT,
   RELAYER_WITHDRAWAL_COUNT,
   RELAYER_SWEEP_PENDING,
+  RELAYER_KNOWN_SIPAS,
   RELAYER_L1_OPERATION_PENDING,
   RELAYER_WITHDRAWAL_JOBS,
   RELAYER_WATCHER_AGE,

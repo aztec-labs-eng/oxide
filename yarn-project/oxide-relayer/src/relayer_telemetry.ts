@@ -130,6 +130,12 @@ export class RelayerTelemetry {
     });
   }
 
+  observeKnownSipas(countKnown: () => Promise<number>): void {
+    this.meter.createObservableGauge(Metrics.RELAYER_KNOWN_SIPAS, async result => {
+      result.observe(await countKnown());
+    });
+  }
+
   observeSdnListAge(lastRefreshedAt: () => Date): void {
     this.meter.createObservableGauge(Metrics.RELAYER_SDN_LIST_AGE, result => {
       result.observe((this.clock() - lastRefreshedAt().getTime()) / 1000);

@@ -237,6 +237,7 @@ export class DepositSweepSubmitter {
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
       const changed = await this.defer(target, undefined, summary, {
         cause: 'pool_out_of_scope',
+        deferReason: 'pool_out_of_scope',
       });
       const write = changed ? this.log.info : this.log.debug;
       write.call(this.log, 'Deposit pool out of resolver scope; deferring sweep', {
@@ -262,6 +263,7 @@ export class DepositSweepSubmitter {
       });
       await this.defer(target, undefined, summary, {
         cause: 'rollup_version_mismatch',
+        deferReason: 'rollup_version_mismatch',
       });
       return;
     }
@@ -305,6 +307,7 @@ export class DepositSweepSubmitter {
         });
         await this.defer(target, undefined, summary, {
           cause: 'gas_estimate_failed',
+          deferReason: 'gas_estimate_failed',
         });
       }
       return;
@@ -352,6 +355,7 @@ export class DepositSweepSubmitter {
       });
       await this.defer(target, undefined, summary, {
         cause: 'profitability_error',
+        deferReason: 'profitability_error',
       });
       return;
     }
@@ -388,7 +392,10 @@ export class DepositSweepSubmitter {
         sweepPath: deployed ? 'direct' : 'multicall',
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary, { cause: 'broadcast_failed' });
+      await this.defer(target, undefined, summary, {
+        cause: 'broadcast_failed',
+        deferReason: 'broadcast_failed',
+      });
       return;
     }
     const { txHash, state, settled } = sent;

@@ -358,6 +358,22 @@ describe('DepositSweepSubmitter deferral logging', () => {
     });
   });
 
+  it('records the defer cause on the counter', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const sweepOutcome = jest.fn();
+      const submitter = makeSubmitter(store, {
+        resolver: outOfScopeResolver(),
+        config: makeConfig({ retryBackoffMs: 0 }),
+        telemetry: { sweepOutcome } as unknown as RelayerTelemetry,
+      });
+
+      await submitter.runOnce();
+
+      expect(sweepOutcome).toHaveBeenCalledWith('deferred', 'pool_out_of_scope');
+    });
+  });
+
   it('counts a held cause out of the summary that opens the cycle line', async () => {
     await withStore(async store => {
       await seedTarget(store);

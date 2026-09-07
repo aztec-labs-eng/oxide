@@ -18,7 +18,7 @@ import { type Hex, type TransactionReceipt, encodeFunctionData } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { RelayerTelemetry } from '../relayer_telemetry.js';
+import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
@@ -192,7 +192,10 @@ export class L1OperationSubmitter {
         error: errMessage(err),
         ...operationLogFields(operation),
       });
-      await this.defer(operation, undefined, summary, { cause: 'broadcast_failed' });
+      await this.defer(operation, undefined, summary, {
+        cause: 'broadcast_failed',
+        deferReason: 'broadcast_failed',
+      });
       return;
     }
     const { txHash, state, settled } = sent;
@@ -354,7 +357,7 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     reason: PendingL1OperationReason | undefined,
     summary: L1OperationRunSummary,
-    opts: { cause: string; countDeferred?: boolean; incrementAttempts?: boolean },
+    opts: { cause: string; countDeferred?: boolean; incrementAttempts?: boolean; deferReason?: RelayerDeferReason },
   ): Promise<boolean> {
     const now = this.now();
     const updated = await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
@@ -371,7 +374,7 @@ export class L1OperationSubmitter {
     summary.deferred++;
     // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
     if (opts.countDeferred !== false) {
-      this.deps.telemetry?.l1OperationOutcome('deferred', reason ?? 'other');
+      this.deps.telemetry?.l1OperationOutcome('deferred', opts.deferReason ?? reason ?? 'other');
     }
     const changed = this.deferrals.changed(operation.operationId, opts.cause);
     if (changed) {
