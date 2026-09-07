@@ -10,6 +10,7 @@ import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
@@ -293,7 +294,7 @@ contract FPCFunderDAITest is FPCFunderBase {
   function test_GivenStaleFeed_WhenSwapAndDepositIsCalled() external {
     MintableToken(DAI).mint(address(funder), 200e18);
     vm.warp(10 days);
-    uint256 updatedAt = block.timestamp - 1 hours - 1;
+    uint256 updatedAt = block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE - 1;
     ethUsdFeed.setUpdatedAt(updatedAt);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.EthUsdMinOut__StalePrice.selector, updatedAt));

@@ -8,8 +8,9 @@ import {Errors} from "@periphery/Errors.sol";
 ///         be sandwiched.
 library EthUsdMinOutLib {
   uint256 internal constant BPS_DENOMINATOR = 10_000;
-  /// @notice Oldest answer accepted. The mainnet ETH/USD feed heartbeat is one hour.
-  uint256 internal constant MAX_PRICE_AGE = 1 hours;
+  /// @notice Oldest answer accepted: the mainnet ETH/USD feed heartbeat plus a 5 minutes extra for the new price to
+  /// land onchain.
+  uint256 internal constant MAX_PRICE_AGE = 1 hours + 5 minutes;
 
   /// @notice Minimum ETH output (wei) for `_usdIn` (18-decimal USD units) priced by `_feed`, less `_slippageBps`.
   function ethMinOut(AggregatorV3Interface _feed, uint256 _usdIn, uint256 _slippageBps)
