@@ -112,7 +112,7 @@ export class L1OperationRelayer {
     const activity =
       discovered > 0 ||
       (summary !== undefined &&
-        (summary.submitted > 0 || summary.confirmed > 0 || summary.deferred > 0 || summary.dropped > 0));
+        (summary.submitted > 0 || summary.confirmed > 0 || summary.deferredChanged > 0 || summary.dropped > 0));
     if (activity) {
       this.log.info('L1 operation poll cycle finished', {
         event: 'l1_operation_poll_cycle',

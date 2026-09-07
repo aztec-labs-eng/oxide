@@ -2,6 +2,7 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { TimeoutError } from '@aztec/foundation/error';
+import type { Logger } from '@aztec/foundation/log';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
@@ -15,6 +16,7 @@ import path from 'node:path';
 import type { Hex, TransactionReceipt } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import { LogRecorder } from '../log_recorder.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
@@ -257,6 +259,7 @@ function makeSubmitter(
     sipaScreener?: SipaScreener;
     maxSweepsPerPoll?: number;
     telemetry?: RelayerTelemetry;
+    logger?: Logger;
   } = {},
 ): DepositSweepSubmitter {
   const l1 = opts.l1 ?? fakeL1TxUtils();
@@ -277,6 +280,7 @@ function makeSubmitter(
     sipaScreener: opts.sipaScreener ?? CLEAN_SCREENER,
     maxSweepsPerPoll: opts.maxSweepsPerPoll,
     telemetry: opts.telemetry,
+    logger: opts.logger,
   });
 }
 
@@ -284,6 +288,92 @@ async function seedTarget(store: StateStore): Promise<void> {
   await store.upsertKnownSIPA(KNOWN_SIPA);
   await store.upsertPendingSIPASweep(SWEEP_TARGET);
 }
+
+describe('DepositSweepSubmitter deferral logging', () => {
+  /** A resolver that serves no pool, so every sweep defers with `pool_out_of_scope`. */
+  const outOfScopeResolver = () =>
+    ({
+      inScopePools: () => Promise.resolve({ match: () => ({ inScope: false }) }),
+    }) as unknown as ResolverRegistryReader;
+
+  it('logs a held cause once, then at debug', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const recorder = new LogRecorder();
+      const submitter = makeSubmitter(store, {
+        resolver: outOfScopeResolver(),
+        config: makeConfig({ retryBackoffMs: 0 }),
+        logger: recorder.logger('deposit-submitter'),
+      });
+
+      await submitter.runOnce();
+      await submitter.runOnce();
+      await submitter.runOnce();
+
+      const lines = recorder.lines.filter(line => line.event === 'deposit_sweep_deferred');
+      expect(lines.map(line => line.level)).toEqual(['info', 'debug', 'debug']);
+    });
+  });
+
+  it('reports the same cause again for a target that is deleted and recreated', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const recorder = new LogRecorder();
+      const submitter = makeSubmitter(store, {
+        resolver: outOfScopeResolver(),
+        config: makeConfig({ retryBackoffMs: 0 }),
+        logger: recorder.logger('deposit-submitter'),
+      });
+
+      await submitter.runOnce();
+      await store.deletePendingSIPASweepsForTarget(SWEEP_TARGET);
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      await submitter.runOnce();
+
+      const lines = recorder.lines.filter(line => line.event === 'deposit_sweep_deferred');
+      expect(lines.map(line => line.level)).toEqual(['info', 'info']);
+    });
+  });
+
+  it('counts nothing when the target is gone before the deferral is written', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const recorder = new LogRecorder();
+      const submitter = makeSubmitter(store, {
+        resolver: outOfScopeResolver(),
+        config: makeConfig({ retryBackoffMs: 0 }),
+        logger: recorder.logger('deposit-submitter'),
+      });
+      const updateRetry = store.updatePendingSIPASweepRetry.bind(store);
+      store.updatePendingSIPASweepRetry = async (target, retry) => {
+        await store.deletePendingSIPASweepsForTarget(target);
+        return await updateRetry(target, retry);
+      };
+
+      const summary = await submitter.runOnce();
+
+      expect(summary).toMatchObject({ deferred: 0, deferredChanged: 0 });
+      const lines = recorder.lines.filter(line => line.event === 'deposit_sweep_deferred');
+      expect(lines.map(line => line.level)).toEqual(['debug']);
+    });
+  });
+
+  it('counts a held cause out of the summary that opens the cycle line', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const submitter = makeSubmitter(store, {
+        resolver: outOfScopeResolver(),
+        config: makeConfig({ retryBackoffMs: 0 }),
+      });
+
+      const first = await submitter.runOnce();
+      const second = await submitter.runOnce();
+
+      expect(first).toMatchObject({ deferred: 1, deferredChanged: 1 });
+      expect(second).toMatchObject({ deferred: 1, deferredChanged: 0 });
+    });
+  });
+});
 
 describe('DepositSweepSubmitter', () => {
   it('deploys and sweeps an undeployed SIPA via Multicall3, then confirms', async () => {

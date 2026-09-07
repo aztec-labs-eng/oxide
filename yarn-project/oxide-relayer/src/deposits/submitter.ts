@@ -19,6 +19,7 @@ import {
 } from '@atlatl/atlatl-js';
 import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
 
+import { CauseTransitions } from '../cause_transitions.js';
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
@@ -81,6 +82,8 @@ export interface SweepRunSummary {
   submitted: number;
   deleted: number;
   deferred: number;
+  /** Deferrals whose cause differs from the one the target was last deferred with. The cycle summary reads this. */
+  deferredChanged: number;
 }
 
 interface PreparedSweep {
@@ -105,7 +108,15 @@ interface BroadcastSweep {
 export class DepositSweepSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
-  private readonly backgroundSummary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
+  private readonly backgroundSummary: SweepRunSummary = {
+    confirmed: 0,
+    submitted: 0,
+    deleted: 0,
+    deferred: 0,
+    deferredChanged: 0,
+  };
+  /** The cause each target was last deferred with, so a held cause logs once. */
+  private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
 
   constructor(private readonly deps: DepositSweepSubmitterDeps) {
@@ -133,7 +144,7 @@ export class DepositSweepSubmitter {
       return summary;
     }
 
-    this.log.info('Processing due deposit sweeps', {
+    this.log.debug('Processing due deposit sweeps', {
       event: 'deposit_sweep_poll',
       dueCount: due.length,
     });
@@ -166,6 +177,7 @@ export class DepositSweepSubmitter {
     this.backgroundSummary.submitted = 0;
     this.backgroundSummary.deleted = 0;
     this.backgroundSummary.deferred = 0;
+    this.backgroundSummary.deferredChanged = 0;
     return summary;
   }
 
@@ -204,6 +216,7 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.deps.store.retireKnownSIPA(target.sipa);
+      this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
       return;
     }
@@ -222,14 +235,17 @@ export class DepositSweepSubmitter {
 
     // The cached scope check costs nothing; the screen behind it can scan the chain. Cheap gate first.
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
-      this.log.info('Deposit pool out of resolver scope; deferring sweep', {
+      const changed = await this.defer(target, undefined, summary, {
+        cause: 'pool_out_of_scope',
+      });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
         depositPool: known.depositPool.toString().toLowerCase(),
         depositFeeStore: known.depositFeeStore.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
       return;
     }
 
@@ -244,7 +260,9 @@ export class DepositSweepSubmitter {
         expectedRollupVersion: known.rollupVersion.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, {
+        cause: 'rollup_version_mismatch',
+      });
       return;
     }
 
@@ -285,7 +303,9 @@ export class DepositSweepSubmitter {
           sweepPath: deployed ? 'direct' : 'multicall',
           ...sweepLogFields(target),
         });
-        await this.defer(target, undefined, summary);
+        await this.defer(target, undefined, summary, {
+          cause: 'gas_estimate_failed',
+        });
       }
       return;
     }
@@ -330,17 +350,20 @@ export class DepositSweepSubmitter {
         error: errMessage(err),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, {
+        cause: 'profitability_error',
+      });
       return;
     }
     if (!profit.ok) {
-      this.log.info('Sweep deferred by profitability gate', {
+      const changed = await this.defer(target, profit.reason, summary, { cause: profit.reason ?? 'unprofitable' });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'Sweep deferred by profitability gate', {
         event: 'deposit_sweep_deferred',
         cause: profit.reason,
         balance: balance.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, profit.reason, summary);
       return;
     }
 
@@ -365,7 +388,7 @@ export class DepositSweepSubmitter {
         sweepPath: deployed ? 'direct' : 'multicall',
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, { cause: 'broadcast_failed' });
       return;
     }
     const { txHash, state, settled } = sent;
@@ -412,6 +435,7 @@ export class DepositSweepSubmitter {
       this.deps.telemetry?.sweepOutcome('failed');
       this.retryNextBatch = true;
       await this.defer(target, undefined, summary, {
+        cause: 'send_failed',
         countDeferred: false,
         backoffMs: err instanceof TimeoutError ? 0 : undefined,
       });
@@ -429,6 +453,7 @@ export class DepositSweepSubmitter {
       this.deps.telemetry?.gasSpentWei('deposit_sweep', receipt.gasUsed * receipt.effectiveGasPrice);
       this.deps.telemetry?.sweepOutcome('failed');
       await this.defer(target, undefined, summary, {
+        cause: 'tx_reverted',
         countDeferred: false,
         backoffMs: 0,
       });
@@ -461,6 +486,7 @@ export class DepositSweepSubmitter {
         });
       }
       await this.deps.store.retireKnownSIPA(target.sipa);
+      this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
     } else if (remainingBalance === 0n) {
       await this.deleteTarget(target);
@@ -471,7 +497,7 @@ export class DepositSweepSubmitter {
         remainingBalance: remainingBalance.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, { cause: 'requeued' });
     }
   }
 
@@ -495,6 +521,7 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.defer(target, 'screening_error', summary, {
+        cause: unscreenable ? 'unscreenable' : 'screening_error',
         deferReason: unscreenable ? 'unscreenable' : 'screening_error',
       });
       return false;
@@ -507,6 +534,7 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
+      this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
       this.deps.telemetry?.sweepOutcome('blocked');
       return false;
@@ -576,16 +604,18 @@ export class DepositSweepSubmitter {
       sipa: target.sipa,
       token: target.token,
     });
+    this.deferrals.forget(sweepKey(target));
   }
 
+  /** Records the deferral and returns whether its cause is new for this target. */
   private async defer(
     target: PendingSIPASweep,
     reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
-    opts: { countDeferred?: boolean; backoffMs?: number; deferReason?: RelayerDeferReason } = {},
-  ): Promise<void> {
+    opts: { cause: string; countDeferred?: boolean; backoffMs?: number; deferReason?: RelayerDeferReason },
+  ): Promise<boolean> {
     const now = this.now();
-    await this.deps.store.updatePendingSIPASweepRetry(
+    const updated = await this.deps.store.updatePendingSIPASweepRetry(
       { sipa: target.sipa, token: target.token },
       {
         lastCheckedAt: now,
@@ -593,11 +623,21 @@ export class DepositSweepSubmitter {
         lastReason: reason,
       },
     );
+    // Another path deleted or blocked the target while this one ran. Nothing was deferred, so nothing is counted.
+    if (!updated) {
+      this.deferrals.forget(sweepKey(target));
+      return false;
+    }
     summary.deferred++;
     // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
     if (opts.countDeferred !== false) {
       this.deps.telemetry?.sweepOutcome('deferred', opts.deferReason ?? reason ?? 'other');
     }
+    const changed = this.deferrals.changed(sweepKey(target), opts.cause);
+    if (changed) {
+      summary.deferredChanged++;
+    }
+    return changed;
   }
 
   private txSenderAddress(): EthAddress {
@@ -641,6 +681,20 @@ function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' 
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * One deferral-memory key for each sweep target. `createdAt` is part of it: a deleted target that a later transfer
+ * recreates is a new work item, and it must report its cause again even when the cause is the same one.
+ */
+function sweepKey(target: PendingSIPASweep): string {
+  const token = target.token.toString().toLowerCase();
+  return `${sipaKeyPrefix(target.sipa)}${token}:${target.createdAt?.toISOString() ?? ''}`;
+}
+
+/** Every sweep key of one SIPA starts with this, so retiring or blocking the SIPA evicts all of its tokens. */
+function sipaKeyPrefix(sipa: EthAddress): string {
+  return `${sipa.toString().toLowerCase()}:`;
 }
 
 function sweepLogFields(target: { sipa: EthAddress; token: EthAddress }): { sipa: string; token: string } {

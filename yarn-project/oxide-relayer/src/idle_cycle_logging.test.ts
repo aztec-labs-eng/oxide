@@ -34,18 +34,10 @@ const CYCLES = 10;
  * Operator-visible lines the measurement expects, keyed by event. A steady-state idle cycle must reach an empty
  * table: every line left here repeats without a state change behind it.
  */
-const EXPECTED_DEPOSIT_LINES: Record<string, number> = {
-  ['deposit_poll_cycle']: CYCLES,
-  ['deposit_sweep_poll']: CYCLES,
-  ['deposit_sweep_deferred']: CYCLES,
-};
+const EXPECTED_DEPOSIT_LINES: Record<string, number> = {};
 
 /** Operator-visible lines the L1 operation loop writes while one pending operation stays unprofitable. */
-const EXPECTED_L1_OPERATION_LINES: Record<string, number> = {
-  ['l1_operation_poll']: CYCLES,
-  ['l1_operation_deferred']: CYCLES,
-  ['l1_operation_poll_cycle']: CYCLES,
-};
+const EXPECTED_L1_OPERATION_LINES: Record<string, number> = {};
 
 /** Operator-visible lines the FPC funder writes while its balance stays below the fundable minimum. */
 const EXPECTED_FUNDER_LINES: Record<string, number> = {
