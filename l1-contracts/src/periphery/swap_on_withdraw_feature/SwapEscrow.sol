@@ -36,6 +36,7 @@ contract SwapEscrow {
   error SwapEscrow__FeedWithoutCode();
   error SwapEscrow__InvalidSignature();
   error SwapEscrow__NonceAlreadyUsed();
+  error SwapEscrow__RecoveryExpired(uint256 deadline);
   error SwapEscrow__EmptyBalance();
   error SwapEscrow__EthTransferFailed();
 
@@ -127,13 +128,16 @@ contract SwapEscrow {
     DAI.safeTransfer(_tipRecipient, args.relayerTip);
   }
 
-  function recoverERC20(bytes calldata _signature, address _target, address _token, bytes32 _nonce) external {
+  function recoverERC20(bytes calldata _signature, address _target, address _token, bytes32 _nonce, uint256 _deadline)
+    external
+  {
     uint256 balance = IERC20(_token).balanceOf(address(this));
     require(balance > 0, SwapEscrow__EmptyBalance());
     require(!usedNonces[_nonce], SwapEscrow__NonceAlreadyUsed());
+    require(block.timestamp <= _deadline, SwapEscrow__RecoveryExpired(_deadline));
 
     bytes32 digest = MessageHashUtils.toEthSignedMessageHash(
-      keccak256(abi.encode(address(this), block.chainid, _target, _token, _nonce))
+      keccak256(abi.encode(address(this), block.chainid, _target, _token, _nonce, _deadline))
     );
     require(ECDSA.recover(digest, _signature) == _args().recoveryAddress, SwapEscrow__InvalidSignature());
 
@@ -143,13 +147,15 @@ contract SwapEscrow {
 
   // Not exactly needed as only DAI is expected to be stuck here but it's a good practice to have it here just in case
   // someone sends funds here by mistake.
-  function recoverETH(bytes calldata _signature, address _target, bytes32 _nonce) external {
+  function recoverETH(bytes calldata _signature, address _target, bytes32 _nonce, uint256 _deadline) external {
     uint256 balance = address(this).balance;
     require(balance > 0, SwapEscrow__EmptyBalance());
     require(!usedNonces[_nonce], SwapEscrow__NonceAlreadyUsed());
+    require(block.timestamp <= _deadline, SwapEscrow__RecoveryExpired(_deadline));
 
-    bytes32 digest =
-      MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(address(this), block.chainid, _target, _nonce)));
+    bytes32 digest = MessageHashUtils.toEthSignedMessageHash(
+      keccak256(abi.encode(address(this), block.chainid, _target, _nonce, _deadline))
+    );
     require(ECDSA.recover(digest, _signature) == _args().recoveryAddress, SwapEscrow__InvalidSignature());
 
     usedNonces[_nonce] = true;

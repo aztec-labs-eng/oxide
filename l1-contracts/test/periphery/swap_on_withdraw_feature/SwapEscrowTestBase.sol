@@ -93,17 +93,21 @@ abstract contract SwapEscrowTestBase is Test {
   }
 
   /// @dev Signature the escrow's `recoverERC20` accepts, mirroring its digest construction.
-  function _signRecoverERC20(address _escrow, address _target, address _token, bytes32 _nonce)
+  function _signRecoverERC20(address _escrow, address _target, address _token, bytes32 _nonce, uint256 _deadline)
     internal
     view
     returns (bytes memory)
   {
-    return _sign(recoveryKey, keccak256(abi.encode(_escrow, block.chainid, _target, _token, _nonce)));
+    return _sign(recoveryKey, keccak256(abi.encode(_escrow, block.chainid, _target, _token, _nonce, _deadline)));
   }
 
   /// @dev Signature the escrow's `recoverETH` accepts, mirroring its digest construction.
-  function _signRecoverETH(address _escrow, address _target, bytes32 _nonce) internal view returns (bytes memory) {
-    return _sign(recoveryKey, keccak256(abi.encode(_escrow, block.chainid, _target, _nonce)));
+  function _signRecoverETH(address _escrow, address _target, bytes32 _nonce, uint256 _deadline)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return _sign(recoveryKey, keccak256(abi.encode(_escrow, block.chainid, _target, _nonce, _deadline)));
   }
 
   function _sign(uint256 _key, bytes32 _messageHash) internal pure returns (bytes memory) {

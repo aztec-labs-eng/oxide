@@ -22,6 +22,12 @@ contract SwapEscrowTest is SwapEscrowTestBase {
 
   bytes32 internal constant RECOVERY_NONCE = keccak256("recovery-nonce");
   address internal target = makeAddr("recovery-target");
+  uint256 internal deadline;
+
+  function setUp() public override {
+    super.setUp();
+    deadline = block.timestamp + 1 days;
+  }
 
   function test_UsdcRouteIsOneThreePoolHopPaidToRecipient() external {
     address escrow = _fundAndDeploy(_args(0), AMOUNT);
@@ -235,9 +241,9 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     assertEq(factory.deploy(args), escrow);
     assertGt(escrow.code.length, 0);
 
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
     vm.prank(makeAddr("anyone"));
-    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT);
     assertEq(dai.balanceOf(escrow), 0);
@@ -246,79 +252,117 @@ contract SwapEscrowTest is SwapEscrowTestBase {
 
   function test_RecoverERC20RejectsReplayedNonce() external {
     address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE);
-    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
 
     dai.mint(escrow, AMOUNT);
     vm.expectRevert(SwapEscrow.SwapEscrow__NonceAlreadyUsed.selector);
-    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
   }
 
   function test_RecoverERC20RejectsWrongSigner() external {
     address escrow = _deployedEscrowWithDai(AMOUNT);
     (, uint256 malloryKey) = makeAddrAndKey("mallory");
     bytes memory signature =
-      _sign(malloryKey, keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE)));
+      _sign(malloryKey, keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline)));
 
     vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
   }
 
   function test_RecoverERC20RejectsSignatureForAnotherTarget() external {
     address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
 
     vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow).recoverERC20(signature, makeAddr("thief"), address(dai), RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverERC20(signature, makeAddr("thief"), address(dai), RECOVERY_NONCE, deadline);
+  }
+
+  function test_RecoverERC20AcceptsSignatureExactlyAtDeadline() external {
+    address escrow = _deployedEscrowWithDai(AMOUNT);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
+
+    vm.warp(deadline);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
+    assertEq(dai.balanceOf(target), AMOUNT);
+  }
+
+  /// @dev An unsubmitted signature cannot divert a balance that arrives after its deadline.
+  function test_RecoverERC20RejectsExpiredSignature() external {
+    address escrow = _deployedEscrowWithDai(AMOUNT);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
+
+    vm.warp(deadline + 1);
+    vm.expectRevert(abi.encodeWithSelector(SwapEscrow.SwapEscrow__RecoveryExpired.selector, deadline));
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
+  }
+
+  function test_RecoverERC20RejectsSignatureForAnotherDeadline() external {
+    address escrow = _deployedEscrowWithDai(AMOUNT);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
+
+    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline + 1);
   }
 
   function test_RecoverERC20RevertsOnEmptyBalance() external {
     address escrow = _deployedEscrowWithDai(0);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
 
     vm.expectRevert(SwapEscrow.SwapEscrow__EmptyBalance.selector);
-    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
   }
 
   function test_RecoverETHSendsBalanceToTarget() external {
     address escrow = _deployedEscrowWithDai(0);
     vm.deal(escrow, 1 ether);
 
-    bytes memory signature = _signRecoverETH(escrow, target, RECOVERY_NONCE);
-    SwapEscrow(escrow).recoverETH(signature, target, RECOVERY_NONCE);
+    bytes memory signature = _signRecoverETH(escrow, target, RECOVERY_NONCE, deadline);
+    SwapEscrow(escrow).recoverETH(signature, target, RECOVERY_NONCE, deadline);
 
     assertEq(target.balance, 1 ether);
     assertEq(escrow.balance, 0);
     assertTrue(SwapEscrow(escrow).usedNonces(RECOVERY_NONCE));
   }
 
+  function test_RecoverETHRejectsExpiredSignature() external {
+    address escrow = _deployedEscrowWithDai(0);
+    vm.deal(escrow, 1 ether);
+    bytes memory signature = _signRecoverETH(escrow, target, RECOVERY_NONCE, deadline);
+
+    vm.warp(deadline + 1);
+    vm.expectRevert(abi.encodeWithSelector(SwapEscrow.SwapEscrow__RecoveryExpired.selector, deadline));
+    SwapEscrow(escrow).recoverETH(signature, target, RECOVERY_NONCE, deadline);
+  }
+
   function test_RecoverETHRejectsErc20Digest() external {
     address escrow = _deployedEscrowWithDai(0);
     vm.deal(escrow, 1 ether);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
 
     vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow).recoverETH(signature, target, RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverETH(signature, target, RECOVERY_NONCE, deadline);
   }
 
   function test_RecoverETHRevertsWhenTargetRejectsEth() external {
     address escrow = _deployedEscrowWithDai(0);
     vm.deal(escrow, 1 ether);
     address rejecting = address(new NonPayableRecipient());
-    bytes memory signature = _signRecoverETH(escrow, rejecting, RECOVERY_NONCE);
+    bytes memory signature = _signRecoverETH(escrow, rejecting, RECOVERY_NONCE, deadline);
 
     vm.expectRevert(SwapEscrow.SwapEscrow__EthTransferFailed.selector);
-    SwapEscrow(escrow).recoverETH(signature, rejecting, RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverETH(signature, rejecting, RECOVERY_NONCE, deadline);
   }
 
   function test_RecoveryNonceIsSharedAcrossTokenAndEth() external {
     address escrow = _deployedEscrowWithDai(AMOUNT);
     vm.deal(escrow, 1 ether);
-    SwapEscrow(escrow).recoverETH(_signRecoverETH(escrow, target, RECOVERY_NONCE), target, RECOVERY_NONCE);
+    SwapEscrow(escrow)
+      .recoverETH(_signRecoverETH(escrow, target, RECOVERY_NONCE, deadline), target, RECOVERY_NONCE, deadline);
 
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE);
+    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
     vm.expectRevert(SwapEscrow.SwapEscrow__NonceAlreadyUsed.selector);
-    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE);
+    SwapEscrow(escrow).recoverERC20(signature, target, address(dai), RECOVERY_NONCE, deadline);
   }
 
   /// @dev A clone deployed through `deploy` (no execution) holding `_daiBalance`.
