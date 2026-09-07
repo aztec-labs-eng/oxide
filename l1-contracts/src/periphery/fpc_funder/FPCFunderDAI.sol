@@ -132,6 +132,7 @@ contract FPCFunderDAI is IFPCFunder {
   function _swapToFeeAsset(uint256 _amountIn) private {
     uint256 ethMinOut = EthUsdMinOutLib.ethMinOut(ETH_USD_FEED, _amountIn, ETH_MAX_SLIPPAGE_BPS);
 
+    // Zero min out is fine: `ethMinOut` on the next leg covers this hop transitively.
     THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDC_IDX, _amountIn, 0);
     uint256 usdcAmount = USDC.balanceOf(address(this));
     // The v3 leg spends from the router's balance (the lib sets payerIsUser to false), so a plain transfer funds it.
