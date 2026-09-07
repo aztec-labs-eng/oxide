@@ -188,6 +188,7 @@ describe('e2e_deposit_relayer_submission', () => {
     process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = relayerPrivateKey;
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal: l1.portal,
+      pool: l1.depositPool,
       rollupVersion,
       nameRegistry: l1.nameRegistry,
       accountMetadataRegistry: l1.accountMetadataRegistry,

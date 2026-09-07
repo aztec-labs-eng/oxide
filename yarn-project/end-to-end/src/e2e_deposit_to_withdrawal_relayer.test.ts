@@ -101,6 +101,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             chainId,
             label: 'local',
             portal: portal.portal.address.toString(),
+            pool: portal.pool.address.toString(),
             l2Token: portal.contract.address.toString(),
             rollupVersion: BigInt(rollupVersion),
             nameRegistry: rollupSetup.nameRegistry.toString(),
