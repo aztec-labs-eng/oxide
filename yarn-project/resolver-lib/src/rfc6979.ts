@@ -1,6 +1,4 @@
-// RFC 6979 section 3.2 deterministic nonce generation, instantiated with HMAC-SHA256. The DLEQ prover draws
-// its commitment scalar `t` from it, so one proof context always yields one proof and no ambient RNG can
-// weaken the proof (engineering-design-docs/sipa_v2.md, section 6.9).
+// RFC 6979 section 3.2 deterministic nonce generation, instantiated with HMAC-SHA256.
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 
 import { hmac } from '@noble/hashes/hmac.js';
