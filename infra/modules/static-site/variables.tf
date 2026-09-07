@@ -31,7 +31,7 @@ variable "kms_key_arn" {
 }
 
 variable "writer_role_arn" {
-  description = "IAM role ARN allowed to sync content to the bucket. Writes are gated on `s3:x-amz-server-side-encryption = aws:kms`."
+  description = "IAM role ARN the bucket policy grants write access. That grant is conditional on `s3:x-amz-server-side-encryption = aws:kms`; a request that carries no encryption choice is covered by the bucket default encryption instead."
   type        = string
   validation {
     condition     = can(regex("^arn:aws:iam::[0-9]{12}:role/", var.writer_role_arn))

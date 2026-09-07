@@ -18,10 +18,10 @@ terraform {
 #     = false, default_root_object = "" so a request to bare `/` 404s instead of
 #     silently 200-ing, and allow_writer_delete = false to withhold DeleteObject
 #     from the writer in the bucket policy.
-# The bucket stays private in both cases — CloudFront-with-OAC is the only
-# reader. Objects are SSE-KMS encrypted by two mechanisms: the bucket-policy
-# write grant below carries an `s3:x-amz-server-side-encryption = aws:kms`
-# condition, and secure-bucket default-encrypts the bucket with the same key.
+# The bucket is private in both cases: no public access, and the bucket policy
+# grants read to CloudFront through the OAC alone. Objects are SSE-KMS encrypted
+# by the bucket default encryption; the bucket-policy write grant below is
+# additionally conditional on the caller sending the aws:kms header.
 
 module "bucket" {
   source          = "../secure-bucket"

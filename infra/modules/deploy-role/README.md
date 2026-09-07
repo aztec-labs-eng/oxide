@@ -29,8 +29,8 @@ permissions to the deploy service set and **denies every IAM write action**
 (`CreateRole`, `PutRolePolicy`, `AttachRolePolicy`, `CreateInstanceProfile`,
 `CreateOpenIDConnectProvider`, …) plus `organizations:*` / `account:*`. The one
 IAM write the boundary admits is `iam:CreateServiceLinkedRole`, scoped by the
-inline policy to the three fleet services. Even an
-over-broad future inline policy cannot let a deploy mint or widen a role.
+inline policy to the three fleet services. Even an over-broad future inline
+policy cannot let a deploy mint or widen a customer-managed role.
 
 Blast radius is bounded by this permissions boundary, not by per-statement
 action/resource constraints: several deploy actions (`ecr:GetAuthorizationToken`,

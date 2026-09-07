@@ -23,7 +23,7 @@ terraform {
 #     the deploy service set and denies every IAM write action but
 #     iam:CreateServiceLinkedRole, which the boundary admits for the three fleet
 #     services named below. Even a future over-broad inline policy cannot let a
-#     deploy mint or alter a role.
+#     deploy mint or alter a customer-managed role.
 #
 # Blast radius is bounded by the permissions boundary below, not by per-statement
 # action/resource constraints: several deploy actions require resource "*" by AWS
