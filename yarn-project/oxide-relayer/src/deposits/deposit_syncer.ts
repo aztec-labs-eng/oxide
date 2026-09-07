@@ -91,6 +91,9 @@ export class DepositSyncer {
           continue;
         }
         const target = this.pendingTarget(token, address);
+        // Revalidation runs on a long interval, so a funded SIPA that is already queued arrives here again with
+        // nothing changed. Only a target the store did not hold is news.
+        const scheduled = (await this.deps.store.getPendingSIPASweep(target)) === undefined;
         await this.deps.store.upsertPendingSIPASweep(target);
         await this.deps.store.recordSIPASweepTrigger({
           triggerId: this.balanceTriggerId(token, address),
@@ -100,13 +103,18 @@ export class DepositSyncer {
           chainId: this.deps.chainId,
           balance,
         });
-        this.log.info('SIPA holds tokens on L1; scheduling deposit sweep', {
+        const fields = {
           event: 'deposit_sweep_queued',
           source: 'balance',
           balance: balance.toString(),
           sipa: target.sipa.toString().toLowerCase(),
           token: target.token.toString().toLowerCase(),
-        });
+        };
+        if (!scheduled) {
+          this.log.debug('SIPA still holds tokens on L1; the sweep is already scheduled', fields);
+          continue;
+        }
+        this.log.info('SIPA holds tokens on L1; scheduling deposit sweep', fields);
         observed++;
       }
       await this.deps.store.markSIPABalanceChecked(address);
