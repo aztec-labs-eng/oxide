@@ -17,7 +17,7 @@ Ownable contract that stores:
 - The consumed NameClaim nonces.
 - The current pointers: `accountMetadataRegistry`, `resolver`, and `registrationController`. Updatable by the Owner.
 
-A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address (see [the SIPA design doc](./sipa.md#accountregistry)). 
+A name claim, at signup or on a name change, requires a domain-owner authorization: an EIP-712 signature by the `domainOwner` that binds the `nameHash` to the claiming address. 
 
 The `NameRegistry` has two write methods. Both consume a NameClaim signature, and they are callable only by the current `registrationController`:
 
@@ -56,7 +56,7 @@ Write methods for resolver operators:
 
 ## Resolver
 
-The resolver module is the contract that does the CCIP resolution described in [the SIPA design doc](./sipa.md#resolver), the one the zk.money ENS record points at. 
+The resolver module is the contract that does the CCIP resolution, the one the zk.money ENS record points at. 
 
 The resolver doesn't hold state: it holds the NameRegistry address as an immutable to go from `nameHash -> user`, and reads the current AccountMetadataRegistry pointer from the NameRegistry at call time to go from `user -> record` and `user -> resolver operator entry`.
 

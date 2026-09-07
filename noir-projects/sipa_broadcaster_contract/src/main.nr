@@ -42,8 +42,7 @@ pub contract SIPABroadcaster {
     // `(intentData, proofs)` the relayer sweeps with (`abi.encode(recipientCommitment)` for a deposit, the record
     // plus proofs for registration), packed into 31-byte field chunks. Everything the relayer reads is public: the
     // sweep re-verifies every field on-chain, so a forged broadcast only wastes the caller's gas. Unconstrained note
-    // delivery is sufficient: the resolver is trusted to broadcast honestly - see the trust model in
-    // engineering-design-docs/sipa.md#resolver.
+    // delivery is sufficient: the resolver is trusted to broadcast honestly.
     //
     // The payload comes in size tiers so a broadcast only pays the DA its intent needs: the declared array size is
     // what rides the enqueued call's arguments, used or not. A deposit fits the small tier, registration the large
