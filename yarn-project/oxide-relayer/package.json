@@ -9,6 +9,7 @@
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest",
+    "test:node-diagnostics": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --config jest.diag.config.cjs --runInBand",
     "start": "yarn build && node ./dest/bin/oxide-relayer.js run"
   },
   "exports": {

@@ -74,3 +74,6 @@ bench-out/
 
 # Measurement artifacts written by tests.
 test-artifacts/
+
+# Measurement artifact written by `yarn workspace @oxide/oxide-relayer run test:node-diagnostics`.
+yarn-project/oxide-relayer/node-call-rates.json
