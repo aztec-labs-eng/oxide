@@ -399,6 +399,66 @@ describe('PortalJobBuilder', () => {
     expect(jobs[0].tx.blockNumber).toBe(5);
   });
 
+  it('reads the proven tip from the node once before the first proven event', async () => {
+    const runSpy = jest.spyOn(builder as any, 'runProcessProven');
+    await builder.processDiscovered();
+    await builder.processDiscovered();
+    expect(node.getBlockNumber).toHaveBeenCalledTimes(1);
+    expect(node.getBlockNumber).toHaveBeenCalledWith('proven');
+    expect(runSpy).toHaveBeenCalledTimes(2);
+    expect(runSpy).toHaveBeenLastCalledWith(BlockNumber(100));
+  });
+
+  it('scans to the tip the last proven event delivered without a node read', async () => {
+    const runSpy = jest.spyOn(builder as any, 'runProcessProven');
+    await builder.processProven({ toBlock: BlockNumber(40) });
+    await builder.processProven({ toBlock: BlockNumber(30) });
+    await builder.processDiscovered();
+    expect(node.getBlockNumber).not.toHaveBeenCalled();
+    expect(runSpy).toHaveBeenLastCalledWith(BlockNumber(40));
+  });
+
+  it('keeps a proven tip that arrived while the first node read was pending', async () => {
+    let release!: (value: BlockNumber) => void;
+    node.getBlockNumber.mockReturnValueOnce(new Promise<BlockNumber>(resolve => (release = resolve)));
+    const runSpy = jest.spyOn(builder as any, 'runProcessProven');
+    const discovered = builder.processDiscovered();
+    await builder.processProven({ toBlock: BlockNumber(120) });
+    release(BlockNumber(100));
+    await discovered;
+    expect(runSpy).toHaveBeenLastCalledWith(BlockNumber(120));
+  });
+
+  it('keeps the proven frontier of a prune that arrived while the first node read was pending', async () => {
+    let release!: (value: BlockNumber) => void;
+    node.getBlockNumber.mockReturnValueOnce(new Promise<BlockNumber>(resolve => (release = resolve)));
+    const runSpy = jest.spyOn(builder as any, 'runProcessProven');
+    const discovered = builder.processDiscovered();
+    await builder.processPruned({ number: BlockNumber(90) }, { number: BlockNumber(80) });
+    release(BlockNumber(100));
+    await discovered;
+    expect(runSpy).toHaveBeenLastCalledWith(BlockNumber(80));
+  });
+
+  it('takes the proven frontier the prune event carries, and falls back to the agreed block', async () => {
+    const runSpy = jest.spyOn(builder as any, 'runProcessProven');
+    await builder.processProven({ toBlock: BlockNumber(40) });
+    await builder.processPruned({ number: BlockNumber(50) }, { number: BlockNumber(38) });
+    await builder.processDiscovered();
+    expect(runSpy).toHaveBeenLastCalledWith(BlockNumber(38));
+    await builder.processPruned({ number: BlockNumber(25) });
+    await builder.processDiscovered();
+    expect(node.getBlockNumber).not.toHaveBeenCalled();
+    expect(runSpy).toHaveBeenLastCalledWith(BlockNumber(25));
+  });
+
+  it('shares one first node read between concurrent discoveries and retries it after a failure', async () => {
+    node.getBlockNumber.mockReturnValueOnce(Promise.reject(new Error('node down')));
+    await expect(builder.processDiscovered()).rejects.toThrow('node down');
+    await Promise.all([builder.processDiscovered(), builder.processDiscovered()]);
+    expect(node.getBlockNumber).toHaveBeenCalledTimes(2);
+  });
+
   it('coalesces concurrent processProven triggers onto a single run', async () => {
     const runSpy = jest.spyOn(builder as any, 'runProcessProven');
 

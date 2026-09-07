@@ -21,4 +21,5 @@ export {
 export { ProfitablePartialEpochPolicy } from './profitable_partial_epoch_policy/index.js';
 export { ProverClaimRewardCollector } from './prover_claim_reward_collector/index.js';
 export { WithdrawalProcessor } from './withdrawal_processor/index.js';
+export { BlockStreamClock, type BlockStreamTicker } from './withdrawal_processor/block_stream_clock.js';
 export { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from './types.js';

@@ -382,6 +382,24 @@ describe('createCliProgram', () => {
     expect(fromEnv.depositPollIntervalMs).toBe(30_000);
   });
 
+  it('defaults the withdrawal poll interval, accepts CLI/env overrides, and rejects a timer overflow', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.withdrawalPollIntervalMs).toBe(12_000);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--withdrawal-poll-interval-ms', '1000'], {});
+    expect(fromFlag.withdrawalPollIntervalMs).toBe(1_000);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_WITHDRAWAL_POLL_INTERVAL_MS: '30000' });
+    expect(fromEnv.withdrawalPollIntervalMs).toBe(30_000);
+
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--withdrawal-poll-interval-ms', '0'], {})).rejects.toThrow(
+      /positive integer/,
+    );
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_WITHDRAWAL_POLL_INTERVAL_MS: '2147483648' }),
+    ).rejects.toThrow(/at most 2147483647/);
+  });
+
   it('defaults the SDN list URL to the OFAC export and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
     expect(defaults.sdnUrl).toBe(OFAC_SDN_LIST_URL);

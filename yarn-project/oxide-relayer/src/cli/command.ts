@@ -124,6 +124,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
+    withdrawalPollIntervalMs: opts.withdrawalPollIntervalMs!,
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,

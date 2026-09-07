@@ -4,12 +4,15 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+import { coalesceNodeReads } from '@oxide/oxide-lib/coalesced_node_reads.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList, type SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import {
+  BlockStreamClock,
+  type BlockStreamTicker,
   ChainlinkPriceOracle,
   type L1SubmissionBatcher,
   type RelayerL1TxUtils,
@@ -39,7 +42,7 @@ import { statePathForPortal } from './state/path.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { HistoricalWithdrawalSupervisor } from './withdrawals/historical_withdrawal_supervisor.js';
-import { startWithdrawalProcessor } from './withdrawals/index.js';
+import { DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS, startWithdrawalProcessor } from './withdrawals/index.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -72,6 +75,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   }));
 
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: config.aztecNodeApiKey });
+  const withdrawalNode = coalesceNodeReads(node);
+  const streamClock = new BlockStreamClock(config.withdrawalPollIntervalMs ?? DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS);
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
 
   let signer: LoadedSigner | undefined;
@@ -224,7 +229,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             state,
             l1TxUtils,
             l1SubmissionBatcher,
-            node,
+            withdrawalNode,
+            streamClock,
             priceOracle,
             telemetry,
             opts.teeSigner,
@@ -283,7 +289,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           chainId,
           l1TxUtils,
           l1SubmissionBatcher,
-          node,
+          node: withdrawalNode,
+          clock: streamClock,
           priceOracle,
           telemetry,
           teeSigner: opts.teeSigner,
@@ -297,6 +304,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   } finally {
     await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.stop()));
     await Promise.allSettled(currentServices.map(service => service.stop()));
+    await Promise.allSettled([streamClock.stop()]);
     if (l1SubmissionBatcher) {
       await Promise.allSettled([l1SubmissionBatcher.stop()]);
     }
@@ -321,6 +329,7 @@ function createHistoricalWithdrawalSupervisor(opts: {
   l1TxUtils: RelayerL1TxUtils;
   l1SubmissionBatcher: L1SubmissionBatcher;
   node: AztecNode;
+  clock: BlockStreamTicker;
   priceOracle: ChainlinkPriceOracle;
   telemetry: RelayerTelemetry;
   teeSigner?: TeeSigner;
@@ -349,6 +358,7 @@ function createHistoricalWithdrawalSupervisor(opts: {
           opts.l1TxUtils,
           opts.l1SubmissionBatcher,
           opts.node,
+          opts.clock,
           opts.priceOracle,
           opts.telemetry,
           opts.teeSigner,

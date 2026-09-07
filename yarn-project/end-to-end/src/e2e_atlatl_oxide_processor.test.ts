@@ -10,6 +10,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { OxideTippedWithdrawalProcessor, OxideTippedWithdrawalProcessorConfig } from '@oxide/atlatl-oxide/index.js';
 import { deployOperationExecutor } from '@oxide/l1-contracts';
 
+import { BlockStreamClock } from '@atlatl/atlatl-js';
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { type RelayerL1TxUtils, createRelayerL1TxUtils } from '@atlatl/atlatl-js/relayer_l1_tx_utils.js';
 import { InMemoryWithdrawalJobStore } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
@@ -99,6 +100,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
   jest.setTimeout(TIMEOUT);
 
+  const streamClock = new BlockStreamClock(500);
   const createProcessor = (
     portalUnderTest: Portal,
     l1TxUtils: RelayerL1TxUtils,
@@ -115,7 +117,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       priceOracle,
       allowUnprofitable: false,
       // Poll quickly so the test finalizes without waiting on the production cadence.
-      txSourceOptions: { pollingIntervalMS: 500 },
+      txSourceOptions: { clock: streamClock },
       jobBatchSubmitterOptions: { intervalMs: 500 },
       onError: error => logger.error(`Processor error: ${error}`),
       ...overrides,
@@ -191,6 +193,7 @@ describe('e2e_atlatl_oxide_processor', () => {
   }, TIMEOUT);
 
   afterAll(async () => {
+    await streamClock.stop();
     await Promise.all(
       [...processors, profitProcessor, frozenProcessor]
         .filter((p): p is OxideTippedWithdrawalProcessor => p !== undefined)

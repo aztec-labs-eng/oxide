@@ -38,6 +38,7 @@ export interface RelayerBootOptions {
   aztecNodeApiKey?: string;
   depositPollIntervalMs?: number;
   l1OperationsPollIntervalMs?: number;
+  withdrawalPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   rollupAnswers?: Record<string, unknown>;
 }
@@ -195,6 +196,7 @@ export async function bootRelayer(options: RelayerBootOptions): Promise<BootedRe
       leaseTtlMs: 30_000,
       depositPollIntervalMs: options.depositPollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS,
       l1OperationsPollIntervalMs: options.l1OperationsPollIntervalMs,
+      withdrawalPollIntervalMs: options.withdrawalPollIntervalMs,
       fpcFundingPollIntervalMs: options.fpcFundingPollIntervalMs,
       sdnUrl: `http://127.0.0.1:${sdnPort}/SDN.XML`,
       disableSubmission: false,
