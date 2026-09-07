@@ -79,18 +79,15 @@ const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
-// profit and fee legs cancel and the subsidy is exactly the priced gas leg, nonzero at any gas price above the
-// start price; the manager's `release` transfer then lands inside the measured warm sweep. The max cap and budget
-// are generous so neither binds across the two sweeps.
+// profit and fee legs cancel and the subsidy is exactly the priced gas leg; the manager's `release` transfer then
+// lands inside the measured warm sweep. The max cap and budget are generous so neither binds across the two sweeps.
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
-/** The quote pays for gas at this much under what the relayer pays, so padding it is always loss-making. */
-const SUBSIDY_START_PRICE_WEI = 10_000_000n; // 0.01 gwei
 /**
- * Basefee the sweeps are priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks,
- * and a sweep mined down there quotes no subsidy at all: the whole priced-gas leg sits below the start price. One
- * gwei is the regime the model is written for, and it is low enough that the sender-funded fee still covers a first
- * sweep's shortfall over the cheapest-path gas the quote is pinned to.
+ * Basefee the sweeps are priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks, and
+ * a sweep mined down there draws a gas leg too small to read a modeled gas figure back out of. One gwei is the regime
+ * the model is written for, and it is low enough that the sender-funded fee still covers a first sweep's shortfall
+ * over the cheapest-path gas the quote is pinned to.
  */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
@@ -421,7 +418,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
       const modeledGasOf = (subsidy: bigint, gasPrice: bigint): bigint =>
         ((subsidy + depositFee - SUBSIDY_MIN_PROFIT) * 10n ** 18n * 10n ** BigInt(FEED_DECIMALS)) /
-        ((gasPrice - SUBSIDY_START_PRICE_WEI) * FEED_ANSWER * 10n ** TOKEN_DECIMALS);
+        (gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS);
       const modeled1 = modeledGasOf(s1, await basefeeOf(receipt.blockNumber));
       const modeled2 = modeledGasOf(s2, await basefeeOf(receipt2.blockNumber));
       logger.info(`Modeled gas: first sweep ${modeled1}, warm re-sweep ${modeled2}`);
@@ -592,7 +589,7 @@ async function deployDepositL1(
       address: depositSubsidyManager,
       abi: DepositSubsidyManagerAbi,
       functionName: 'setDepositConfig',
-      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT, SUBSIDY_START_PRICE_WEI],
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX, SUBSIDY_MIN_PROFIT],
     }),
   );
   await waitForL1(l1Client, await tokenContract.write.mint([depositSubsidyManager, SUBSIDY_BUDGET]));

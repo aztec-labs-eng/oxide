@@ -198,13 +198,7 @@ contract DeployOxide is Script {
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE)),
-        // The quote pays for gas at this much under what the relayer pays for it, so burning gas to inflate the
-        // measurement always loses money — including for a relayer that gets its own priority fee back, which is the
-        // only margin left now that the quote prices no tip at all. 0.01 gwei costs a registration sweep about 0.017
-        // USD at 3,000 USD/ETH; a floor large enough to read as a headline number (0.05 gwei and up) takes a
-        // registration below break-even at every basefee.
-        uint128(vm.envOr("OXIDE_DEPOSIT_START_PRICE_WEI", uint256(0.01 gwei)))
+        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
       // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {

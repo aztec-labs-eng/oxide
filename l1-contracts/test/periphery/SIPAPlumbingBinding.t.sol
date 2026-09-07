@@ -175,7 +175,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
-    sm.setDepositConfig(0.1e18, 12e18, fee, 0.01 gwei);
+    sm.setDepositConfig(0.1e18, 12e18, fee);
     vm.fee(1 gwei);
     vm.txGasPrice(1 gwei);
 
@@ -216,7 +216,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
-    sm.setDepositConfig(0.1e18, type(uint128).max, fee, 0.01 gwei);
+    sm.setDepositConfig(0.1e18, type(uint128).max, fee);
     vm.fee(1 gwei);
     vm.txGasPrice(1 gwei);
 

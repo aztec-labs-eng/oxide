@@ -63,9 +63,9 @@ contract GasBurningSIPA {
  *         inside the same transaction. Funding in the test body inflates the refund by 15,100 and reports a cost
  *         the chain would never charge.
  *
- * @dev    The manager is priced so its quote reads out as a plain gas count: the ETH/USD feed answers $1, the
- *         basefee is two wei against a one-wei floor, and the profit target equals the deposit fee so the two
- *         cancel. The cap is lifted out of reach so it never clamps the number under test.
+ * @dev    The manager is priced so its quote reads out as a plain gas count: the rate the feed and the basefee make
+ *         between them is a round power of ten, and the profit target equals the deposit fee so the two cancel. The
+ *         cap is lifted out of reach so it never clamps the number under test.
  *
  *         The harness understates a real sweep — its mock rollup and registry reads are cheaper than the deployed
  *         ones — so a constant that clears the invariant here clears it on chain by more. What the harness costs
@@ -90,7 +90,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     underlying.mint(address(fm), 1_000_000 ether);
 
     vm.prank(OWNER);
-    fm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, PRICED_START_PRICE);
+    fm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
     vm.fee(PRICED_BASEFEE);
     // The quote is capped by `tx.gasprice`, so the harness has to charge one.
     vm.txGasPrice(PRICED_BASEFEE);
@@ -187,14 +187,13 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   // ─── padding ───
 
   function test_GivenASweepThatBurnsMoreGas_ThenItEarnsNothingExtra() external {
-    // With the quote keyed on the intent rather than on a measurement, burning gas inside the sweep cannot move the
-    // payout at all — the hole the start price used to be the only guard against is closed by construction.
+    // The quote is the intent's constant, so burning gas inside the sweep cannot move the payout at all.
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
     vm.fee(2 gwei);
     vm.txGasPrice(2 gwei);
     vm.prank(OWNER);
-    fm.setDepositConfig(fee, type(uint128).max, fee, 0.01 gwei);
+    fm.setDepositConfig(fee, type(uint128).max, fee);
 
     GasBurningSIPA lean = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 400_000);
     GasBurningSIPA padded = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 700_000);
@@ -205,18 +204,6 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     console2.log("lean", leanGas, "padded", paddedGas);
     assertGt(paddedGas, leanGas, "the padded sweep must really have burnt more");
     assertEq(paddedSubsidy, leanSubsidy, "burning gas must not move the payout");
-  }
-
-  // ─── the start price ───
-
-  function test_GivenGasBelowTheStartPrice_ThenNoSubsidy() external {
-    uint128 fee = uint128(DEPOSIT_FEE);
-    vm.prank(OWNER);
-    fm.setDepositConfig(fee, type(uint128).max, fee, 1 gwei);
-    vm.fee(0.5 gwei);
-    vm.txGasPrice(0.5 gwei);
-
-    assertEq(_submit(_sweepCalldata(address(firstSipa), _depositIntent("first"), "")), 0);
   }
 
   /// @dev Sweep `_sipa` and report both the subsidy it drew and the gas the whole entrypoint call burnt.

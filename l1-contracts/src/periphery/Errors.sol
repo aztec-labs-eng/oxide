@@ -138,7 +138,6 @@ library Errors {
   error DepositSubsidyManager__SIPABoundToAnotherPool(address sipa);
   error DepositSubsidyManager__FeedWithoutCode();
   error DepositSubsidyManager__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
-  error DepositSubsidyManager__ZeroStartPrice();
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();

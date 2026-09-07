@@ -64,7 +64,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     underlying.mint(address(sm), 1_000_000 ether);
 
     vm.prank(OWNER);
-    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, PRICED_START_PRICE);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
     vm.fee(PRICED_BASEFEE);
     // The quote is capped by `tx.gasprice`, so the harness has to charge one.
     vm.txGasPrice(PRICED_BASEFEE);
@@ -163,7 +163,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     uint128 cap = 1 ether;
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, cap, fee, PRICED_START_PRICE);
+    sm.setDepositConfig(fee, cap, fee);
     // As one product this is `sweepGas * pricedGas * answer * 1e18`, which leaves a uint256 well below this answer.
     feed.setAnswer(1e60);
 
@@ -188,7 +188,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     underlying.mint(address(sm), 1_000_000 ether);
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee, PRICED_START_PRICE);
+    sm.setDepositConfig(fee, type(uint128).max, fee);
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("wide"));
     underlying.mint(address(sipa), DEPOSIT);

@@ -77,13 +77,11 @@ abstract contract SweepGasFixture is RegistrationTestBase {
   // measurement directly. The two intents charge different fees, so the fee comes back out per sweep rather than
   // being cancelled once in the config.
 
-  /// @dev Basefee one wei above the unit fee, against a one-wei floor: the priced rate is a round 4 gwei, which
-  ///      with a 2500e8 feed answer and an 18-decimal token makes the gas leg `modeled gas * 1e13`. It is priced
-  ///      this high so the gas leg clears the registration sweep fee — below that the quote clamps to zero and
-  ///      carries no gas figure to read back.
+  /// @dev A round 4 gwei basefee, which with a 2500e8 feed answer and an 18-decimal token makes the gas leg
+  ///      `modeled gas * 1e13`. It is priced this high so the gas leg clears the registration sweep fee — below that
+  ///      the quote clamps to zero and carries no gas figure to read back.
   uint256 internal constant PRICED_UNIT_FEE = 4e9;
-  uint128 internal constant PRICED_START_PRICE = 1;
-  uint256 internal constant PRICED_BASEFEE = PRICED_UNIT_FEE + PRICED_START_PRICE;
+  uint256 internal constant PRICED_BASEFEE = PRICED_UNIT_FEE;
   int256 internal constant PRICED_FEED_ANSWER = 2500e8;
   /// @dev Also the fee floor, which `setDepositConfig` requires it not to exceed.
   uint128 internal constant PRICED_MIN_PROFIT = uint128(DEPOSIT_FEE);

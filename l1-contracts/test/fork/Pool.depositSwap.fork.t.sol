@@ -104,7 +104,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator, sipaFactory);
     vm.prank(OWNER);
-    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee), 1);
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
     deal(address(DAI), address(sm), 100e18);
 
     uint256 direct = _sweepForSubsidy(_sipa(), DAI, AMOUNT_18DEC, address(sm));

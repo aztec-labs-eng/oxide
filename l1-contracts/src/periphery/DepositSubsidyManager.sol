@@ -34,11 +34,9 @@ import {Errors} from "@periphery/Errors.sol";
 ///        2. `approximateMinProfit <= fee` — otherwise every self-sweep nets the difference, which is why
 ///           `setDepositConfig` refuses a config that breaks it.
 ///
-///      Padding is not a threat the way it was under a measurement: the quote is the intent's constant, so gas burnt
-///      inside the sweep cannot move the payout at all. `startPriceWei` remains the margin the quote keeps below what
-///      the relayer paid per unit of gas, which is what stops a relayer that recovers its own priority fee — a block
-///      builder including its own sweep — from being paid more per gas than the sweep cost it. That is also why the
-///      quote prices no priority fee at all.
+///      Padding is not a threat: the quote is the intent's constant, so gas burnt inside the sweep cannot move the
+///      payout at all. The quote prices no priority fee either, so a relayer that recovers its own tip — a block
+///      builder including its own sweep — is never paid more per unit of gas than the sweep cost it.
 ///
 ///      The intrinsic 21,000 and the calldata are deliberately not priced: a relayer batches sweeps through
 ///      Multicall3 until the intrinsic amortizes to nothing, and a model that charged for it anyway would pay a
@@ -57,10 +55,6 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     uint128 max;
     /// @notice Fee floor below which a deposit gets no subsidy.
     uint128 minFee;
-    /// @notice Gas price at which the subsidy starts, and the per-gas margin the quote keeps below what the sweep
-    ///         cost. It is the whole margin against a relayer that gets its own priority fee back, so it must be
-    ///         non-zero; `setDepositConfig` enforces that.
-    uint128 startPriceWei;
   }
 
   /// @notice The portal this manager serves. Read by the relayer to check it is quoting the right manager; the
@@ -91,7 +85,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   ///         nothing else: SIPA addresses are permissionless, so anyone can derive one, fund it, sweep it and repeat
   ///         until the budget drains. Pricing any dearer regime would hand that farmer the difference every time.
   ///         The cheapest regime is a warm batched re-sweep — SIPA already deployed, every slot the sweep touches
-  ///         warmed by an identical earlier sweep — measured at 179,588 gas in `sweepGas.t.sol`.
+  ///         warmed by an identical earlier sweep — measured at 179,507 gas in `sweepGas.t.sol`.
   ///
   ///         An honest first sweep costs more (some 216,900, before the clone deployment and the intrinsic it is
   ///         submitted with) and that shortfall is deliberately left to the sender-funded fee: the manager cannot
@@ -135,7 +129,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   Config public $depositConfig;
 
-  event DepositConfigSet(uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 startPriceWei);
+  event DepositConfigSet(uint128 approximateMinProfit, uint128 max, uint128 minFee);
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
     Ownable(_owner)
@@ -153,23 +147,17 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     PRICE_FEED = _priceFeed;
   }
 
-  /// @notice Set the deposit pricing. Both requires are the farm-safety invariants the model rests on, so they are
-  ///         enforced here rather than left to the deploy: a profit target above the fee floor is collectable on
-  ///         every self-sweep, and a zero start price hands a relayer that recovers its own priority fee a free
-  ///         measurement to pad.
-  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee, uint128 _startPriceWei)
-    external
-    onlyOwner
-  {
+  /// @notice Set the deposit pricing. The require is one half of the farm-safety invariant, enforced here rather
+  ///         than left to the deploy: a profit target above the fee floor is collectable on every self-sweep. The
+  ///         other half is what `_sweepGasFor` models each intent at, which the contract's own docs argue.
+  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max, uint128 _minFee) external onlyOwner {
     require(
       _approximateMinProfit <= _minFee,
       Errors.DepositSubsidyManager__ProfitAboveFeeFloor(_approximateMinProfit, _minFee)
     );
-    require(_startPriceWei > 0, Errors.DepositSubsidyManager__ZeroStartPrice());
 
-    $depositConfig =
-      Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee, startPriceWei: _startPriceWei});
-    emit DepositConfigSet(_approximateMinProfit, _max, _minFee, _startPriceWei);
+    $depositConfig = Config({approximateMinProfit: _approximateMinProfit, max: _max, minFee: _minFee});
+    emit DepositConfigSet(_approximateMinProfit, _max, _minFee);
   }
 
   /**
@@ -248,16 +236,12 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     // otherwise be paid more per gas than the sweep cost it, which is padding at a profit. The tip an ordinary
     // relayer pays is absorbed by `approximateMinProfit`.
     uint256 gasPrice = Math.min(tx.gasprice, block.basefee);
-    if (gasPrice <= cfg.startPriceWei) {
-      // Gas is cheap enough that the sender-funded fee covers the sweep on its own.
-      return 0;
-    }
 
-    // 1. Cost in USD of the gas this intent's sweep is modeled at, priced a notch under what the relayer pays.
+    // 1. Cost in USD of the gas this intent's sweep is modeled at.
     // A bad feed reading prices the rate at zero, which leaves the quote at the profit target the fee floor above
     // already covers, rather than reverting the sweep. The gas leg divides the rate back down inside `mulDiv`'s
     // 512-bit intermediate, so an answer far above any real ETH price costs the subsidy rather than the deposit.
-    uint256 depositGasCostUsd = Math.mulDiv(_sweepGas * (gasPrice - cfg.startPriceWei), _tokenWeiPerEth(), 1e18);
+    uint256 depositGasCostUsd = Math.mulDiv(_sweepGas * gasPrice, _tokenWeiPerEth(), 1e18);
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;

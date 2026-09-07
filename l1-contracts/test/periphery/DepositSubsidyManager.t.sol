@@ -45,10 +45,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     // At 0.4 gwei basefee, the 8-dec 2500e8 feed and an 18-dec token make the gas leg equal
     // `priced gas * 1e12` exactly.
   uint256 internal constant GAS_LEG_UNIT_FEE = 4e8;
-  /// @dev The floor the quote keeps below what the relayer paid. Non-zero because the config demands it, and one
-  ///      wei so the priced rate is still the round `GAS_LEG_UNIT_FEE` when the basefee sits one wei above it.
-  uint128 internal constant START_PRICE = 1;
-  uint256 internal constant BASEFEE = GAS_LEG_UNIT_FEE + START_PRICE;
+  uint256 internal constant BASEFEE = GAS_LEG_UNIT_FEE;
   /// @dev The modeled sweep gas these quotes are taken at; a round figure so the gas leg reads back exactly.
   uint256 internal constant PRICED_GAS = 200_000;
   uint256 internal constant GAS_LEG = PRICED_GAS * 1e12;
@@ -95,20 +92,19 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit DepositSubsidyManager.DepositConfigSet(FEE, 5e18, FEE, START_PRICE);
+    emit DepositSubsidyManager.DepositConfigSet(FEE, 5e18, FEE);
     vm.prank(OWNER);
-    sm.setDepositConfig(FEE, 5e18, FEE, START_PRICE);
+    sm.setDepositConfig(FEE, 5e18, FEE);
 
-    (uint128 approximateMinProfit, uint128 max, uint128 minFee, uint128 startPriceWei) = sm.$depositConfig();
+    (uint128 approximateMinProfit, uint128 max, uint128 minFee) = sm.$depositConfig();
     assertEq(approximateMinProfit, FEE);
     assertEq(max, 5e18);
-    assertEq(startPriceWei, START_PRICE);
     assertEq(minFee, FEE);
   }
 
   function test_GivenNonOwner_WhenSetDepositConfig_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setDepositConfig(FEE, 5e18, FEE, START_PRICE);
+    sm.setDepositConfig(FEE, 5e18, FEE);
   }
 
   /// @dev A profit target above the fee floor is collectable on every self-sweep: deposit into your own SIPA, sweep
@@ -117,15 +113,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   function test_GivenProfitAboveTheFeeFloor_WhenSetDepositConfig_ThenReverts() external {
     vm.prank(OWNER);
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidyManager__ProfitAboveFeeFloor.selector, FEE + 1, FEE));
-    sm.setDepositConfig(FEE + 1, 5e18, FEE, START_PRICE);
-  }
-
-  /// @dev A zero floor pays gas at exactly what it cost, so padding the measurement is free for a relayer that
-  ///      recovers its own priority fee. The floor is the whole margin, so it may not be zero.
-  function test_GivenAZeroStartPrice_WhenSetDepositConfig_ThenReverts() external {
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.DepositSubsidyManager__ZeroStartPrice.selector);
-    sm.setDepositConfig(FEE, 5e18, FEE, 0);
+    sm.setDepositConfig(FEE + 1, 5e18, FEE);
   }
 
   // ─── depositSubsidy: computation ───
@@ -211,35 +199,14 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _priceGas();
     sm = new DepositSubsidyManager(OWNER, address(portal6), AggregatorV3Interface(address(feed)), sipaFactory);
     vm.prank(OWNER);
-    sm.setDepositConfig(1e5, type(uint128).max, 1e5, START_PRICE); // 0.1 of the 6-dec token
+    sm.setDepositConfig(1e5, type(uint128).max, 1e5); // 0.1 of the 6-dec token
     token6.mint(address(sm), PRICED_GAS + 10e6);
 
     // Same gas leg as the 18-dec case, scaled to the 6-dec token.
     assertEq(sm.quoteSubsidy(1e5, PRICED_GAS), PRICED_GAS);
   }
 
-  // ─── depositSubsidy: the start price and the priority-fee cap ───
-
-  function test_GivenGasPriceAtTheStartPrice_WhenQueried_ThenZero() external {
-    _priceGas();
-    _newSm(address(feed));
-    vm.prank(OWNER);
-    sm.setDepositConfig(FEE, type(uint128).max, FEE, uint128(BASEFEE));
-    _fund(GAS_LEG + 10e18);
-
-    assertEq(_query(FEE), 0);
-  }
-
-  function test_GivenGasPriceAboveTheStartPrice_WhenQueried_ThenOnlyTheMarginIsPriced() external {
-    // Half the gas price sits under the floor, so the leg is half what it would be without one.
-    _priceGas();
-    _newSm(address(feed));
-    vm.prank(OWNER);
-    sm.setDepositConfig(FEE, type(uint128).max, FEE, uint128(BASEFEE - GAS_LEG_UNIT_FEE / 2));
-    _fund(GAS_LEG + 10e18);
-
-    assertEq(_query(FEE), GAS_LEG / 2);
-  }
+  // ─── depositSubsidy: the priority-fee cap ───
 
   function test_GivenAPriorityFee_WhenQueried_ThenNoneOfItIsPriced() external {
     // The tip is the relayer's own, and a relayer that builds its own block gets it straight back. Reimbursing it
@@ -316,7 +283,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     _priceGas();
     _newSm(address(feed));
     vm.prank(OWNER);
-    sm.setDepositConfig(0, type(uint128).max, 0, START_PRICE);
+    sm.setDepositConfig(0, type(uint128).max, 0);
     _fund(GAS_LEG + 10e18);
 
     assertEq(_query(0), GAS_LEG);
@@ -442,10 +409,10 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   /// @dev Min fee mirrors the deploy default: the profit target.
   function _setDeposit(uint128 _approximateMinProfit, uint128 _max) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit, START_PRICE);
+    sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit);
   }
 
-  /// @dev Basefee one wei above the unit fee, so the quote prices the round unit fee once the floor comes off.
+  /// @dev Basefee at the unit fee, so the gas leg is a round `1e12` per unit of modeled gas.
   function _priceGas() internal {
     vm.fee(BASEFEE);
     vm.txGasPrice(BASEFEE);
