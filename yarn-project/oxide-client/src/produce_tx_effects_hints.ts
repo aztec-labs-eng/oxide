@@ -1,7 +1,7 @@
-import { SpongeBlob } from '@aztec/blob-lib';
 import { encodeBlockBlobData } from '@aztec/blob-lib/encoding';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { BlockNumber } from '@aztec/foundation/branded-types';
+import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import { BlockHash, L2Block } from '@aztec/stdlib/block';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
@@ -54,8 +54,8 @@ export async function produceTxEffectsAtAnchorHints(
     anchorRelation = { kind: 'txBlockIsAncestorOfAnchor', archiveMembershipWitness };
   }
 
-  // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
-  const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
+  // 4. Collect preceding blob fields and the predecessor header with its archive proof.
+  const { previousBlocksBlobFields, previousBlockHeader, previousBlockArchiveMembershipWitness } =
     await computePreviousBlockHints(chain, txBlock, anchorBlockHash);
 
   return {
@@ -64,10 +64,10 @@ export async function produceTxEffectsAtAnchorHints(
       anchorRelation,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
-        previousBlockEndSpongeBlob,
         previousBlockHeader,
         previousBlockArchiveMembershipWitness,
-        blockBlobFields: encodeBlockBlobData(txBlock.toBlockBlobData()),
+        checkpointBlobFields: [...previousBlocksBlobFields, ...encodeBlockBlobData(txBlock.toBlockBlobData())],
+        txBlockStartOffset: previousBlocksBlobFields.length,
         txIndexInBlock: indexedTxEffect.txIndexInBlock,
       },
     },
@@ -106,33 +106,33 @@ export async function produceArchivedTxEffectsHints(
     throw new Error(`Tx block ${txBlockHash} is not in the archive ${archive.root}`);
   }
 
-  // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
-  const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
+  // 4. Collect preceding blob fields and the predecessor header with its archive proof.
+  const { previousBlocksBlobFields, previousBlockHeader, previousBlockArchiveMembershipWitness } =
     await computePreviousBlockHints(chain, txBlock, archive.witnessReferenceBlockNumber);
 
   return {
     archiveMembershipWitness,
     txEffectsHints: {
       txBlockHeader: txBlock.header,
-      previousBlockEndSpongeBlob,
       previousBlockHeader,
       previousBlockArchiveMembershipWitness,
-      blockBlobFields: encodeBlockBlobData(txBlock.toBlockBlobData()),
+      checkpointBlobFields: [...previousBlocksBlobFields, ...encodeBlockBlobData(txBlock.toBlockBlobData())],
+      txBlockStartOffset: previousBlocksBlobFields.length,
       txIndexInBlock: indexedTxEffect.txIndexInBlock,
     },
   };
 }
 
 /**
- * Computes the sponge state absorbed into by the target block and gathers the immediate predecessor's
- * header + archive membership witness (so the checker can authenticate the sponge).
+ * Collects blob fields from checkpoint start up to the target block, plus the predecessor header and archive proof.
+ * The enclave uses these fields to reconstruct the sponge and uses the predecessor proof to check the boundary.
  */
 async function computePreviousBlockHints(
   chain: AnchoredNodeReads,
   txBlock: L2Block,
   archiveReferenceBlock: BlockNumber | BlockHash,
 ): Promise<{
-  previousBlockEndSpongeBlob: SpongeBlob;
+  previousBlocksBlobFields: Fr[];
   previousBlockHeader: BlockHeader;
   previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }> {
@@ -140,10 +140,9 @@ async function computePreviousBlockHints(
     throw new PermanentError('Target block is genesis block, which is not supported as a target.');
   }
 
-  // Compute the sponge state at the start of the target block
-  const sponge = SpongeBlob.init();
+  const previousBlocksBlobFields: Fr[] = [];
   if (txBlock.indexWithinCheckpoint > 0) {
-    // Target is not first in its checkpoint → replay the sponge through all prior blocks in the same checkpoint
+    // Collect all prior blocks in this checkpoint in order.
     const firstBlockInCheckpoint = BlockNumber(txBlock.number - txBlock.indexWithinCheckpoint);
     const previousBlocks = await chain.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint, {
       includeTransactions: true,
@@ -154,13 +153,13 @@ async function computePreviousBlockHints(
       );
     }
     for (const block of previousBlocks) {
-      await sponge.absorb(encodeBlockBlobData(blockResponseToL2Block(block).toBlockBlobData()));
+      previousBlocksBlobFields.push(...encodeBlockBlobData(blockResponseToL2Block(block).toBlockBlobData()));
     }
   }
 
   // Fetch the immediate predecessor (target.blockNumber - 1) and its archive membership witness.
-  // This is needed to authenticate the sponge (via slot comparison + squeeze-against-spongeBlobHash) or,
-  // for cross-checkpoint boundaries, to prove that target is genuinely first-in-checkpoint.
+  // Its sponge hash authenticates the boundary between the preceding fields and the target block.
+  // A different slot proves that the target block starts a new checkpoint.
   const prevBlockNumber = BlockNumber(txBlock.number - 1);
   const previousBlockData = await chain.getBlockData(prevBlockNumber);
   if (!previousBlockData) {
@@ -177,7 +176,7 @@ async function computePreviousBlockHints(
   }
 
   return {
-    previousBlockEndSpongeBlob: sponge,
+    previousBlocksBlobFields,
     previousBlockHeader,
     previousBlockArchiveMembershipWitness,
   };

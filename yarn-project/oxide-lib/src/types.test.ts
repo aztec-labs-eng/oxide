@@ -13,6 +13,7 @@ import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -79,10 +80,10 @@ describe('attacker-controlled array caps', () => {
     );
   });
 
-  it('rejects an over-length blockBlobFields array before validating elements', async () => {
+  it('rejects an over-length checkpointBlobFields array before validating elements', async () => {
     const over = new Array(SpongeBlob.MAX_FIELDS + 1).fill(null);
-    await expect(TxEffectsHintsSchema.parseAsync({ blockBlobFields: over })).rejects.toThrow(
-      `blockBlobFields has ${SpongeBlob.MAX_FIELDS + 1} entries, exceeds max ${SpongeBlob.MAX_FIELDS}`,
+    await expect(TxEffectsHintsSchema.parseAsync({ checkpointBlobFields: over })).rejects.toThrow(
+      `checkpointBlobFields has ${SpongeBlob.MAX_FIELDS + 1} entries, exceeds max ${SpongeBlob.MAX_FIELDS}`,
     );
   });
 
