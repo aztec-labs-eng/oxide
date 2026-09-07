@@ -90,14 +90,18 @@ describe('assertImplementationsBlessed', () => {
   const POOL = `0x${'22'.repeat(20)}` as const;
   const DEPOSIT = `0x${'44'.repeat(20)}` as const;
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
+  const NAME_REGISTRY = `0x${'66'.repeat(20)}` as const;
+  const CONTROLLER = `0x${'77'.repeat(20)}` as const;
   const expected = {
     sipaFactory: FACTORY,
     pool: POOL,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
+    nameRegistry: NAME_REGISTRY,
   };
 
-  /** A chain where every read answers as a correct deploy would; `overrides` breaks one answer at a time. */
+  /** A chain where every read answers as a correct deploy would; `overrides` breaks one answer at a time. A
+   *  mapping read is keyed by its first argument, a plain getter by the contract it is asked of. */
   function client(overrides: Record<string, unknown> = {}): any {
     const answers: Record<string, unknown> = {
       [`intentOf:${DEPOSIT}`]: 1,
@@ -108,13 +112,13 @@ describe('assertImplementationsBlessed', () => {
       [`DEPOSIT_POOL:${REGISTRATION}`]: POOL,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
+      [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
+      [`REGISTRATION_FEE:${CONTROLLER}`]: 5_000_000_000_000_000_000n,
       ...overrides,
     };
     return {
       readContract: ({ address, functionName, args }: any) =>
-        Promise.resolve(
-          answers[`${functionName}:${functionName.startsWith('DEPOSIT') ? address : (args ?? []).join(':')}`],
-        ),
+        Promise.resolve(answers[`${functionName}:${args?.length ? args.join(':') : address}`]),
     };
   }
 
@@ -143,5 +147,31 @@ describe('assertImplementationsBlessed', () => {
         expected,
       ),
     ).rejects.toThrow(new RegExp(`registration implementation for pool ${POOL}`));
+  });
+
+  // The relayer's cut comes out of the registration fee, so a schedule under it reverts every registration. The
+  // two are set in different places and nothing on chain relates them, which is why the deploy compares them.
+  it('fails when the registration fee cannot cover the implementation relayer cut', async () => {
+    await expect(
+      assertImplementationsBlessed(
+        client({ [`REGISTRATION_FEE:${CONTROLLER}`]: REGISTRATION_SWEEP_FEE - 1n }),
+        expected,
+      ),
+    ).rejects.toThrow(/every registration on this schedule would revert/);
+  });
+
+  it('passes when the registration fee exactly covers the relayer cut, leaving the funder nothing', async () => {
+    await expect(
+      assertImplementationsBlessed(client({ [`REGISTRATION_FEE:${CONTROLLER}`]: REGISTRATION_SWEEP_FEE }), expected),
+    ).resolves.toBeUndefined();
+  });
+
+  it('skips the fee check on a registry that blesses no controller', async () => {
+    await expect(
+      assertImplementationsBlessed(
+        client({ [`registrationController:${NAME_REGISTRY}`]: `0x${'00'.repeat(20)}` }),
+        expected,
+      ),
+    ).resolves.toBeUndefined();
   });
 });

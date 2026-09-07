@@ -5,6 +5,7 @@ import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTes
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The permissionless one-transaction registration helper. It holds no authority: the controller re-verifies
@@ -42,7 +43,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
 
-    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 callerBefore = underlying.balanceOf(caller);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -51,10 +51,10 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
     // Name registered to the owner from the signed record.
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    // The fee reached the beneficiary; the caller, as relayer, got the deposit fee back; the remainder bridged.
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
-    assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + depositFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
+    // One fee: the funder took its share, the caller as relayer got the rest back, and the remainder bridged.
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
+    assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + REGISTRATION_SWEEP_FEE);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
     assertEq(underlying.balanceOf(sipa), 0);
   }
 

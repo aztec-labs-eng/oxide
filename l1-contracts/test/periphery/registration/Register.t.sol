@@ -9,6 +9,7 @@ import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice End-to-end registration-intent tests over the real Pool + Portal rail: happy path, the SIPA's commitment to
@@ -30,9 +31,11 @@ contract RegisterTest is RegistrationTestBase {
 
   // ── happy path ──
 
-  function test_registersWritesNameAndRecordPaysFeeAndBridges() external {
+  /// @dev The whole point of the split: a registration is charged one fee, `REGISTRATION_FEE`. The relayer takes
+  ///      the registration implementation's own `REGISTRATION_SWEEP_FEE` out of it and the funder takes the rest,
+  ///      so exactly `DEPOSIT - REGISTRATION_FEE` bridges. Nothing is charged on top.
+  function test_registersWritesNameAndRecordPaysOneFeeAndBridges() external {
     uint256 portalBefore = underlying.balanceOf(address(portal));
-    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
 
     (SIPABase sipa,) = _sweepDefault();
 
@@ -45,9 +48,14 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(r.publicKey.y, G_Y);
     assertEq(r.resolverOperator, resolverOperatorAddr);
 
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
-    assertEq(underlying.balanceOf(relayer), depositFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "the funder takes the fee's remainder");
+    assertEq(underlying.balanceOf(relayer), REGISTRATION_SWEEP_FEE, "the relayer's cut comes out of the same fee");
+    assertEq(
+      underlying.balanceOf(FEE_BENEFICIARY) + underlying.balanceOf(relayer),
+      REGISTRATION_FEE,
+      "the two shares are the whole fee and nothing more"
+    );
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
@@ -279,47 +287,99 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
+  /// @dev What the floor is worth. `balance >= minDeposit + fee` is `balance - fee >= minDeposit`, and the relayer
+  ///      is paid out of the fee rather than on top of it, so `balance - fee` is exactly what bridges: a
+  ///      registration funded to the floor to the wei bridges the floor to the wei. The amount the controller tests
+  ///      is the amount that arrives, with no fee left to come out of it afterwards.
+  function test_atTheFloorExactlyTheFloorBridges() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN);
+  }
+
   // ── operator-signed terms ──
 
-  // A zero fee commits no beneficiary: nothing is paid, so nothing has to be allowlisted.
-  function test_signedZeroFeeTermsSkipFee() external {
-    bytes memory registrationData = _registrationDataFor(0, address(0), NAME_HASH, defaultOwner);
+  // A fully waived grant floors at the relayer's cut: the operator gives up its own share, the relayer still gets
+  // paid, and the beneficiary receives nothing.
+  function test_signedFullyWaivedTermsFloorAtTheRelayerFee() external {
+    bytes memory registrationData =
+      _registrationDataFor(REGISTRATION_SWEEP_FEE, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, REGISTRATION_MIN, nextNonce++, _deadline());
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_SWEEP_FEE, REGISTRATION_MIN, nextNonce++, _deadline());
 
-    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - depositFee);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0, "a waived share pays the funder nothing");
+    assertEq(underlying.balanceOf(relayer), REGISTRATION_SWEEP_FEE, "the relayer is still paid");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_SWEEP_FEE);
+  }
+
+  /// @dev And the rule behind it: an operator may waive its own share, never the relayer's cost. Signed terms below
+  ///      the sweeping implementation's cut are refused rather than settled at a loss.
+  function test_signedTermsBelowTheRelayerFeeRevert() external {
+    uint256 waived = REGISTRATION_SWEEP_FEE - 1;
+    bytes memory registrationData = _registrationDataFor(waived, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, waived, REGISTRATION_MIN, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowRelayerFee.selector, waived, REGISTRATION_SWEEP_FEE)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, terms);
+  }
+
+  /// @dev The immutable schedule is held to the same floor, so a controller deployed with a fee under the sweeping
+  ///      implementation's cut refuses every registration rather than settling one at a loss.
+  function test_immutableScheduleBelowTheRelayerFeeReverts() external {
+    uint256 tooLow = REGISTRATION_SWEEP_FEE - 1;
+    _setController(address(_deployController(REGISTRATION_MIN, tooLow, FEE_BENEFICIARY)));
+
+    bytes memory registrationData = _registrationDataFor(tooLow, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowRelayerFee.selector, tooLow, REGISTRATION_SWEEP_FEE)
+    );
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
   function test_signedReducedTermsRegisterBelowImmutableFloor() external {
-    bytes memory registrationData = _registrationDataFor(0, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
-    // Still under the immutable floor, but over the sweep fee the Pool takes out of it.
+    bytes memory registrationData =
+      _registrationDataFor(REGISTRATION_SWEEP_FEE, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
     uint256 amount = 4 ether;
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, 0, nextNonce++, _deadline());
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_SWEEP_FEE, 0, nextNonce++, _deadline());
 
-    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, amount - depositFee);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, amount - REGISTRATION_SWEEP_FEE);
   }
 
   function test_signedLowerFloorAdmitsBalanceBetweenFloors() external {
-    uint256 signedFee = 0.5 ether;
+    uint256 signedFee = 3.5 ether;
     uint256 signedMin = 5 ether;
-    uint256 amount = 8 ether;
+    uint256 amount = 9 ether;
     assertLt(amount, REGISTRATION_MIN + REGISTRATION_FEE);
 
     bytes memory registrationData = _registrationDataFor(signedFee, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
@@ -331,7 +391,7 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), signedFee);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), signedFee - REGISTRATION_SWEEP_FEE);
   }
 
   function test_signedHigherFloorRejectsBalanceBetweenFloors() external {
@@ -361,24 +421,27 @@ contract RegisterTest is RegistrationTestBase {
     SignedTerms memory terms =
       _signedTerms(NAME_HASH, defaultOwner, signedFee, REGISTRATION_MIN, nextNonce++, _deadline());
 
-    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), signedFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - signedFee - depositFee);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), signedFee - REGISTRATION_SWEEP_FEE);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - signedFee);
   }
 
   function test_signedTermsStillEnforceSignedMinDeposit() external {
-    bytes memory registrationData = _registrationDataFor(0, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
-    uint256 amount = REGISTRATION_MIN - 1;
+    bytes memory registrationData =
+      _registrationDataFor(REGISTRATION_SWEEP_FEE, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
+    uint256 amount = REGISTRATION_MIN + REGISTRATION_SWEEP_FEE - 1;
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, REGISTRATION_MIN, nextNonce++, _deadline());
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_SWEEP_FEE, REGISTRATION_MIN, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN)
+      abi.encodeWithSelector(
+        Errors.RegistrationController__BalanceBelowFloor.selector, amount, REGISTRATION_MIN + REGISTRATION_SWEEP_FEE
+      )
     );
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
   }
@@ -428,23 +491,23 @@ contract RegisterTest is RegistrationTestBase {
     uint256 termsNonce = nextNonce++;
 
     {
-      bytes memory data1 = _registrationDataFor(0, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
+      bytes memory data1 = _registrationDataFor(REGISTRATION_SWEEP_FEE, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
       SIPABase sipa1 = _deployAndFund(data1, DEPOSIT);
       _sweepRegistration(
         sipa1,
         data1,
         _consentSig(bootstrapKey, data1),
         _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()),
-        _signedTerms(NAME_HASH, defaultOwner, 0, 0, termsNonce, _deadline())
+        _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_SWEEP_FEE, 0, termsNonce, _deadline())
       );
     }
 
     (, uint256 bootstrapKey2) = makeAddrAndKey("bootstrap2");
     address owner2 = _ownerOf(bootstrapKey2);
     bytes32 name2 = keccak256("bob.oxide.eth");
-    bytes memory data2 = _registrationDataFor(0, FEE_BENEFICIARY, name2, owner2);
+    bytes memory data2 = _registrationDataFor(REGISTRATION_SWEEP_FEE, FEE_BENEFICIARY, name2, owner2);
     SIPABase sipa2 = _deployAndFund(data2, DEPOSIT);
-    SignedTerms memory replayTerms = _signedTerms(name2, owner2, 0, 0, termsNonce, _deadline());
+    SignedTerms memory replayTerms = _signedTerms(name2, owner2, REGISTRATION_SWEEP_FEE, 0, termsNonce, _deadline());
     bytes memory consent2 = _consentSig(bootstrapKey2, data2);
     DomainAuth memory auth2 = _domainAuth(name2, owner2, nextNonce++, _deadline());
 
@@ -466,7 +529,7 @@ contract RegisterTest is RegistrationTestBase {
 
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
-    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(funder2), REGISTRATION_FUNDER_CUT);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
@@ -518,7 +581,7 @@ contract RegisterTest is RegistrationTestBase {
 
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
 
-    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(funder2), REGISTRATION_FUNDER_CUT);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
@@ -644,7 +707,6 @@ contract RegisterTest is RegistrationTestBase {
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     RegistrationController next = _deployController(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY);
@@ -654,13 +716,52 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
   function test_addBeneficiaryOnlyDomainOwner() external {
     vm.expectRevert(Errors.RegistrationController__NotDomainOwner.selector);
     registrationController.addBeneficiary(makeAddr("funder2"));
+  }
+}
+
+/// @notice The registration schedule against a portal that takes its FPC funding cut, which is the arithmetic a real
+///         registrant meets. The broad suite above runs a zero cut so its amount assertions stay flat.
+contract RegisterFpcCutTest is RegistrationTestBase {
+  uint256 internal constant CUT = 25e16;
+
+  function setUp() public override {
+    fpcFundingCut = CUT;
+    super.setUp();
+  }
+
+  /// @dev What the floor guarantees and what the registrant actually receives are two different numbers, and this is
+  ///      the gap between them. The floor is exact on the bridged amount — funded to `REGISTRATION_MIN +
+  ///      REGISTRATION_FEE` to the wei, 5 is charged (0.5 to the relayer, 4.5 to the funder) and 10 reaches the
+  ///      portal.
+  ///      The portal then takes its own FPC funding cut out of that 10, so 9.75 is credited on L2. The floor bounds
+  ///      the deposit, not the credit; nothing downstream of the controller is inside its guarantee.
+  function test_atTheFloorTheCreditIsTheFloorLessTheFpcCut() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    inbox.primeNext(bytes32(uint256(0x1234)), 42);
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit Deposit(RECIPIENT_COMMITMENT, REGISTRATION_MIN - CUT, bytes32(uint256(0x1234)), 42);
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
+
+    assertEq(underlying.balanceOf(relayer), REGISTRATION_SWEEP_FEE, "0.5 of the 5 is the relayer's");
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT, "4.5 of the 5 is the funder's");
+    assertEq(underlying.balanceOf(FPC_FUNDER), CUT, "the portal takes its cut out of the bridged floor");
+    assertEq(
+      underlying.balanceOf(address(portal)) - portalBefore,
+      REGISTRATION_MIN - CUT,
+      "9.75 of the 15 deposited is what the registrant is credited"
+    );
   }
 }

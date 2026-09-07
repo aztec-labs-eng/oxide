@@ -55,9 +55,10 @@ abstract contract SIPABase {
     bool resweepable;
   }
 
-  /// @notice The fund-movement plan `_execute` returns. The base transfers `fee` of the swept token to `feeRecipient`
-  ///         (skipped when `fee` is zero) and bridges the remainder to the L2 `remainderRecipient` commitment through
-  ///         the pool's `relayedDeposit`.
+  /// @notice The fund-movement plan `_execute` returns. `fee` is the whole fee the sweep charges, out of which the
+  ///         relayer's `DEPOSIT_FEE` is paid and `feeRecipient` takes the rest; `balance - fee` bridges to the L2
+  ///         `remainderRecipient` commitment. A zero `fee` is a plain deposit: no `feeRecipient` leg, and the pool
+  ///         takes the relayer's cut out of the whole balance.
   struct Routing {
     address feeRecipient;
     uint256 fee;
@@ -122,8 +123,8 @@ abstract contract SIPABase {
 
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
-  ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
-  ///         paid the fee this implementation pins.
+  ///         returns: the fee split between the relayer and the routing's fee recipient, the remainder into the
+  ///         portal via the deposit pool.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
   ///         non-committed data the intent's `_execute` consumes (empty for a plain deposit).
@@ -142,17 +143,26 @@ abstract contract SIPABase {
     _route(token, relayer, routing);
   }
 
-  /// @dev Move the funds per `routing`: transfer the fee (when nonzero), then bridge the remainder to its L2 recipient
-  ///      through the deposit pool. A private frame keeps `sweep` off the stack-too-deep edge.
+  /// @dev Move the funds per `routing`. `routing.fee` is the single fee the payer is charged: the relayer's
+  ///      `DEPOSIT_FEE` comes out of it and `feeRecipient` takes the remainder of it, so exactly `balance - fee`
+  ///      bridges however the two shares divide. One path serves both intents — a plain deposit routes a zero fee,
+  ///      the `feeRecipient` leg does not fire, and the pool takes `DEPOSIT_FEE` out of the whole balance.
+  ///
+  ///      A fee below the relayer's cut would underflow, so it is refused here rather than trusted from `_execute`.
+  ///      A private frame keeps `sweep` off the stack-too-deep edge.
   function _route(address token, address relayer, Routing memory routing) private {
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
     if (routing.fee > 0) {
-      IERC20(token).safeTransfer(routing.feeRecipient, routing.fee);
+      require(routing.fee >= DEPOSIT_FEE, Errors.SIPA__FeeBelowDepositFee(routing.fee, DEPOSIT_FEE));
+      uint256 feeRecipientCut = routing.fee - DEPOSIT_FEE;
+      if (feeRecipientCut > 0) {
+        IERC20(token).safeTransfer(routing.feeRecipient, feeRecipientCut);
+        balance -= feeRecipientCut;
+      }
     }
 
-    balance -= routing.fee;
     IERC20(token).forceApprove(address(DEPOSIT_POOL), balance);
     (, uint256 index, uint256 creditedAmount) =
       DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient, DEPOSIT_FEE);

@@ -7,7 +7,7 @@ import {
   encodeFunctionData,
 } from 'viem';
 
-import { NameRegistryAbi } from './artifacts.js';
+import { NameRegistryAbi, RegistrationControllerAbi } from './artifacts.js';
 
 export type DomainAuthArg = {
   nonce: bigint;
@@ -106,6 +106,15 @@ export function readAccountMetadataRegistry(publicClient: PublicClient, nameRegi
 
 export function readRegistrationController(publicClient: PublicClient, nameRegistry: Address): Promise<Address> {
   return read<Address>(publicClient, nameRegistry, 'registrationController', []);
+}
+
+/** A controller's immutable registration fee: the whole fee a registration charges when no signed terms apply. */
+export async function readRegistrationFee(publicClient: PublicClient, controller: Address): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'REGISTRATION_FEE',
+  })) as bigint;
 }
 
 // Owner-gated pointer and role updates; `walletClient` must sign as the registry's `Ownable` owner.

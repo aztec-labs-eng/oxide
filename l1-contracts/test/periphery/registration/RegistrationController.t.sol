@@ -175,7 +175,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(funder2), REGISTRATION_FEE);
+    assertEq(underlying.balanceOf(funder2), REGISTRATION_FUNDER_CUT);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 }

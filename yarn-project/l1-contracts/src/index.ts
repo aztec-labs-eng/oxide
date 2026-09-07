@@ -135,6 +135,7 @@ export {
   readResolver,
   readNameOf,
   readRegistrationController,
+  readRegistrationFee,
   readUserAddress,
   updateAccountMetadataRegistry,
   updateDomainOwner,

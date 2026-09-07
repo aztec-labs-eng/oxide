@@ -8,6 +8,7 @@ import { retryUntil } from '@aztec/foundation/retry';
 import {
   EMPTY_SIGNED_TERMS,
   ErrorsAbi,
+  REGISTRATION_SWEEP_FEE,
   SIPAAbi,
   SIPAFactoryAbi,
   type UserRecordArg,
@@ -44,7 +45,6 @@ import {
   createPublicClient,
   encodeAbiParameters,
   getAddress,
-  getContract,
   http,
   keccak256,
   toBytes,
@@ -62,10 +62,13 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
-/// Clears `REGISTRATION_MIN + REGISTRATION_FEE` with room for the pool's deposit fee.
+/// Clears `REGISTRATION_MIN + REGISTRATION_FEE`.
 const REGISTRATION_DEPOSIT = 100n * 10n ** 18n;
 const REGISTRATION_MIN = 10n * 10n ** 18n;
-const REGISTRATION_FEE = 10n ** 18n;
+/// The whole fee a registration is charged, the schedule every deployment env carries: the registration
+/// implementation's `REGISTRATION_SWEEP_FEE` (0.5) to the relayer, the remaining 4.5 to the funder.
+const REGISTRATION_FEE = 5n * 10n ** 18n;
+const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 /// The controller's allowlisted funder (seeded as id 0), and the beneficiary every intent here commits; a plain EOA
 /// stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
@@ -122,7 +125,6 @@ describe('e2e_registration_relayer_submission', () => {
   let resolverOperator: EthAddress;
   let recoveryAddress: EthAddress;
   let rollupVersion: bigint;
-  let depositFee: bigint;
   let nextDomainNonce = 1n;
 
   jest.setTimeout(TIMEOUT);
@@ -157,12 +159,6 @@ describe('e2e_registration_relayer_submission', () => {
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
     resolverOperator = periphery.resolverOperator;
-    // A registration sweep charges its implementation's own fee, which is also what the subsidy quotes against.
-    depositFee = await getContract({
-      address: registrationImplementation.toString() as Address,
-      abi: SIPAAbi,
-      client: l1Client,
-    }).read.DEPOSIT_FEE();
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
     // same pool a plain deposit does.
@@ -401,10 +397,11 @@ describe('e2e_registration_relayer_submission', () => {
       await expectContractCode(l1Client, fixture.owner);
       expect(await getBootstrapOwner(publicClient, fixture.owner)).toBe(fixture.bootstrap.address);
 
-      // (c) the funds moved as the committed routing said: fee to the allowlisted beneficiary, remainder bridged.
-      expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FEE);
+      // (c) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
+      // allowlisted beneficiary took the rest, and the whole remainder bridged.
+      expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
-      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE - depositFee);
+      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
     },
     TIMEOUT,
   );
@@ -476,7 +473,7 @@ describe('e2e_registration_relayer_submission', () => {
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
       // A controller back on the quoted schedule accepts the same intent: the relayer's deferred re-attempt settles
-      // it, and the funder receives exactly the committed fee.
+      // it, and the funder receives exactly its share of the committed fee.
       await setController(REGISTRATION_FEE);
       const sweep = await retryUntil(
         async () => {
@@ -490,9 +487,9 @@ describe('e2e_registration_relayer_submission', () => {
       );
 
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(fixture.owner);
-      expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(feeBefore + REGISTRATION_FEE);
+      expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(feeBefore + REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
-      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE - depositFee);
+      expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
     },
     TIMEOUT,
   );

@@ -79,6 +79,28 @@ contract MockDepositPool is IDepositPool {
   }
 }
 
+/// @dev An intent that routes whatever fee the test asks for. `DepositSIPA` always routes zero and
+///      `RegistrationController` refuses a short fee before the base ever sees one, so this is what reaches
+///      `SIPABase`'s own guard against a fee that cannot cover the relayer's cut.
+contract FeeRoutingSIPA is SIPABase {
+  constructor(IDepositPool pool, uint256 fee) SIPABase(pool, fee) {}
+
+  function INTENT() external pure override returns (Intent) {
+    return Intent.Deposit;
+  }
+
+  function _execute(address, bytes calldata intentData, bytes calldata)
+    internal
+    pure
+    override
+    returns (Routing memory)
+  {
+    (bytes32 recipientCommitment, address feeRecipient, uint256 fee) =
+      abi.decode(intentData, (bytes32, address, uint256));
+    return Routing({feeRecipient: feeRecipient, fee: fee, remainderRecipient: recipientCommitment});
+  }
+}
+
 /// @notice The deposit intent (`DepositSIPA`) and the shared `SIPABase` custody/recovery. The equivalence gate proves a
 ///         deposit sweep is behaviorally the old plain sweep: the whole balance bridges to the recipient with zero fee,
 ///         same routing, same event, same balances.
@@ -227,6 +249,31 @@ contract DepositSIPATest is Test {
     assertEq(deposit.depositFee(), fee);
     assertEq(address(implementation.DEPOSIT_POOL()), address(pool));
     assertEq(implementation.DEPOSIT_FEE(), fee);
+  }
+
+  /// @dev The relayer's cut comes out of the routed fee, so a fee that cannot cover it would underflow. The base
+  ///      refuses rather than trusting the figure an intent hands back.
+  function test_sweepRevertsWhenTheRoutedFeeCannotCoverTheRelayerCut() public {
+    uint256 relayerCut = 100;
+    FeeRoutingSIPA feeImplementation = new FeeRoutingSIPA(IDepositPool(address(pool)), relayerCut);
+    bytes memory intentData = abi.encode(RECIPIENT_HASH, makeAddr("funder"), relayerCut - 1);
+    SIPABase sipa = SIPABase(
+      Clones.cloneWithImmutableArgs(
+        address(feeImplementation),
+        abi.encode(
+          SIPABase.Args({
+            intentHash: keccak256(intentData),
+            recoveryAddress: makeAddr("recovery"),
+            rollupVersion: ROLLUP_VERSION,
+            resweepable: true
+          })
+        )
+      )
+    );
+    token.mint(address(sipa), DEPOSIT_AMOUNT);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__FeeBelowDepositFee.selector, relayerCut - 1, relayerCut));
+    sipa.sweep(address(token), relayer, intentData, "");
   }
 
   function test_implementationRejectsZeroPlumbing() public {

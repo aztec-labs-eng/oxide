@@ -87,12 +87,16 @@ abstract contract OxidePortalBase is Test {
   address internal constant USER = address(0xA11CE);
   address internal constant FPC_FUNDER = address(0xF9C);
 
-  // Registration parameters wired into `registrationController`. The fee token is the portal underlying so registration
-  // deposits flow through the real pool; the floor and fee sit above the pool's deposit fee. `FEE_BENEFICIARY` is the
-  // registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its fee to.
+  // Registration parameters wired into `registrationController`, the same schedule every deployment env carries.
+  // The fee token is the portal underlying so registration deposits flow through the real pool. `FEE_BENEFICIARY` is
+  // the registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its share
+  // of the fee to.
   address internal constant FEE_BENEFICIARY = address(0xD819);
   uint256 internal constant REGISTRATION_MIN = 10 ether;
-  uint256 internal constant REGISTRATION_FEE = 1 ether;
+  uint256 internal constant REGISTRATION_FEE = 5 ether;
+  /// @dev The funder's share of `REGISTRATION_FEE`: what is left once the relayer's `REGISTRATION_SWEEP_FEE` cut
+  ///      comes out. 5 charged, 0.5 to the relayer, 4.5 to the funder.
+  uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 
   /// @dev Zero by default so amount math in the broad suites stays flat; cut suites override it before setUp.
   uint256 internal fpcFundingCut;

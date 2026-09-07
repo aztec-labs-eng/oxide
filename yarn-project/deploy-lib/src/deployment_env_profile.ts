@@ -23,6 +23,17 @@ export interface DeploymentEnvProfile {
   requiresRelayer: boolean;
   /** The portal's per-operation FPC funding cut, in underlying base units (decimal string). */
   fpcFundingCut: string;
+  /** The registration fee schedule the RegistrationController is deployed with, in fee-token base units (decimal
+   *  strings). `fee` is the WHOLE fee a registration is charged: the sweeping SIPA's relayer cut comes out of it
+   *  and the FPC funder takes the rest, so it must clear that cut or every registration reverts. `min` is what has
+   *  to bridge after it.
+   *
+   *  One schedule on every deployment env, so the test envs exercise the arithmetic a real registrant meets rather
+   *  than a scaled-down version of it. */
+  registrationSchedule: { min: string; fee: string };
+  /** Whether a deploy has to restate the schedule on the command line. Prod does: real money, so the operator types
+   *  the numbers and the profile is what checks the typing — a flag that disagrees with it is refused. */
+  requiresExplicitRegistrationSchedule: boolean;
   /** TEE fleet sizing. `instanceType` is the enclave host EC2 type (the `OXIDE_FLEET_INSTANCE_TYPE` env var
    *  overrides it per deploy). `minCapacity` is applied by 04-register (never before the PCR0 approval);
    *  `maxSize` clamps what any capacity change can reach; `routerCount` is the Fargate router task
@@ -47,6 +58,14 @@ export interface DeploymentEnvProfile {
   };
 }
 
+/**
+ * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 3.00 of it is the
+ * registration SIPA implementation's relayer cut, paid through the Pool, and the FPC funder takes the remaining
+ * 2.00. 10.00 has to bridge on top, so a registration at the floor deposits 15.00 — of which the portal's own FPC
+ * funding cut then takes 0.25, crediting 9.75 on L2.
+ */
+const REGISTRATION_SCHEDULE = { min: '10000000000000000000', fee: '5000000000000000000' } as const;
+
 const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
   dev: {
     deploymentEnv: 'dev',
@@ -57,6 +76,8 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
+    registrationSchedule: REGISTRATION_SCHEDULE,
+    requiresExplicitRegistrationSchedule: false,
     teeFleet: {
       httpsRequired: false,
       instanceType: 'c5.xlarge',
@@ -77,6 +98,8 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     doesEns: true,
     requiresRelayer: true,
     fpcFundingCut: '250000000000000000',
+    registrationSchedule: REGISTRATION_SCHEDULE,
+    requiresExplicitRegistrationSchedule: false,
     teeFleet: {
       httpsRequired: true,
       instanceType: 'c5.xlarge',
@@ -97,6 +120,10 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     doesEns: false,
     requiresRelayer: false,
     fpcFundingCut: '250000000000000000',
+    registrationSchedule: REGISTRATION_SCHEDULE,
+    // Real money: a prod deploy must pass --registration-min and --registration-fee matching the schedule above, so
+    // the numbers are restated deliberately rather than inherited by running the same command as a test env.
+    requiresExplicitRegistrationSchedule: true,
     teeFleet: {
       httpsRequired: true,
       instanceType: 'c5.4xlarge',

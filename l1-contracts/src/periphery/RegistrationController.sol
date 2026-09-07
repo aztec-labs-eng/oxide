@@ -53,11 +53,12 @@ contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so the
   ///         fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
-  /// @notice The minimum balance that must remain after the fee to fund the bridge; sized above the pool's deposit fee
-  ///         so the registration fee never eats what `relayedDeposit` must bridge. Applies when no signed terms are
-  ///         presented; signed terms carry their own `minDeposit`.
+  /// @notice The minimum that must bridge after the fee. Applies when no signed terms are presented; signed terms
+  ///         carry their own `minDeposit`.
   uint256 public immutable REGISTRATION_MIN;
-  /// @notice The fee a paid registration sends to the selected beneficiary when no signed terms are presented.
+  /// @notice The whole fee a paid registration charges when no signed terms are presented: the sweeping SIPA's
+  ///         `DEPOSIT_FEE` to the relayer and the remainder to the selected beneficiary. It must clear that
+  ///         relayer cut or every registration under this schedule reverts, which the per-version deploy checks.
   uint256 public immutable REGISTRATION_FEE;
 
   /// @notice Operator-curated allowlist of fee beneficiaries (the FPC funders), keyed by an incrementing id so a
@@ -145,20 +146,24 @@ contract RegistrationController is IRegistrationController, EIP712 {
         fee: fee,
         beneficiary: beneficiary,
         namePortalRecipient: namePortalRecipient,
-        balance: balance
+        balance: balance,
+        relayerFee: SIPABase(msg.sender).depositFee()
       }),
       proofs
     );
   }
 
   /// @dev The decoded intent plus the swept balance, bundled so `_register` stays under the stack limit. `fee` and
-  ///      `beneficiary` are the payment the SIPA base performs; this contract only verifies them.
+  ///      `beneficiary` are the payment the SIPA base performs; this contract only verifies them. `relayerFee` is the
+  ///      caller's own pinned `DEPOSIT_FEE` — read off the clone step 1 already authenticated, so it is the exact
+  ///      figure the base will hand the pool and cannot drift from a copy held here.
   struct RegisterArgs {
     bytes recordData;
     uint256 fee;
     address beneficiary;
     bytes32 namePortalRecipient;
     uint256 balance;
+    uint256 relayerFee;
   }
 
   /// @dev Steps 3–7 of `register`, split out to keep `register`'s stack shallow.
@@ -212,6 +217,15 @@ contract RegistrationController is IRegistrationController, EIP712 {
   ///      back) — the balance must clear that schedule's floor, and a nonzero fee must go to an allowlisted
   ///      beneficiary. The SIPA base pays the committed values; this only verifies them, so it can refuse a
   ///      registration but never re-price one.
+  ///
+  ///      The fee is one fee: the relayer's cut comes out of it and the beneficiary takes the rest, so a schedule
+  ///      below the relayer's cut asks the sweep to pay out more than it charges. Both schedules are held to that
+  ///      floor, which is where the operator's authority stops — it may waive its own share down to nothing, never
+  ///      the relayer's cost. A fully waived grant is `fee == relayerFee`, not `fee == 0`.
+  ///
+  ///      That is also what makes the floor exact. `balance >= minDeposit + fee` is `balance - fee >= minDeposit`,
+  ///      and `balance - fee` is precisely what bridges once the relayer is paid out of the fee rather than on top
+  ///      of it, so the amount tested here is the amount that arrives.
   function _checkPayment(bytes32 nameHash, address owner, RegisterArgs memory a, SignedTerms memory terms) internal {
     uint256 expectedFee;
     uint256 minDeposit;
@@ -222,6 +236,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
       expectedFee = REGISTRATION_FEE;
       minDeposit = REGISTRATION_MIN;
     }
+    require(expectedFee >= a.relayerFee, Errors.RegistrationController__FeeBelowRelayerFee(expectedFee, a.relayerFee));
     require(a.fee == expectedFee, Errors.RegistrationController__FeeMismatch(a.fee, expectedFee));
     uint256 floor = minDeposit + a.fee;
     require(a.balance >= floor, Errors.RegistrationController__BalanceBelowFloor(a.balance, floor));

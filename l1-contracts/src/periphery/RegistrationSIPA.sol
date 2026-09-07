@@ -25,8 +25,8 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 uint256 constant REGISTRATION_SWEEP_FEE = 5e17;
 
 /// @notice The registration intent: register the name committed in `intentData` (the `registrationData` payload)
-///         with the current controller, then pay exactly the fee the payload commits to exactly the beneficiary it
-///         commits, and bridge the remainder to the owner's L2 recipient.
+///         with the current controller, then charge exactly the fee the payload commits — the relayer's cut out of
+///         it, the rest to exactly the beneficiary it commits — and bridge the remainder to the owner's L2 recipient.
 ///
 ///         `intentData` is the full registration payload — the identity record plus the payment: `fee`,
 ///         `beneficiary`, `recipientCommitment` and `namePortalRecipient` — and MUST hash to this SIPA's
