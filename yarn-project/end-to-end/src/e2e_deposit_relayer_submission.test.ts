@@ -86,6 +86,13 @@ const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 /** The quote pays for gas at this much under what the relayer pays, so padding it is always loss-making. */
 const SUBSIDY_START_PRICE_WEI = 10_000_000n; // 0.01 gwei
+/**
+ * Basefee the sweeps are priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks,
+ * and a sweep mined down there quotes no subsidy at all: the whole priced-gas leg sits below the start price. One
+ * gwei is the regime the model is written for, and it is low enough that the sender-funded fee still covers a first
+ * sweep's shortfall over the cheapest-path gas the quote is pinned to.
+ */
+const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -268,6 +275,13 @@ describe('e2e_deposit_relayer_submission', () => {
     return { sharedSecretSalt, intentData, intentHash, sipa, resweepable };
   };
 
+  /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
+  const fundSipa = async (sipa: Address) => {
+    const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(readL1RpcUrl) });
+    await anvil.setNextBlockBaseFeePerGas({ baseFeePerGas: SWEEP_BASE_FEE_WEI });
+    await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
+  };
+
   const broadcastSipa = async (prepared: Awaited<ReturnType<typeof prepareSipa>>): Promise<KnownSIPA> => {
     // The intent hash rides the broadcast as two big-endian u128 limbs, and the opaque payload rides it for the
     // sweep.
@@ -336,7 +350,7 @@ describe('e2e_deposit_relayer_submission', () => {
       expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
       await expectNoContractCode(l1Client, known.sipa.toString());
 
-      await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
+      await fundSipa(known.sipa.toString());
       const receipt = await retryUntil(
         () => findSweepReceipt(known.sipa, MULTI_CALL_3_ADDRESS),
         'SIPA sweep confirmation',
@@ -380,7 +394,7 @@ describe('e2e_deposit_relayer_submission', () => {
       // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
       // nonzero steady state, so this re-sweep (through the manager, without the Multicall3 deploy leg) is the
       // cheapest regime there is — the one a farmer would operate in, and the one the invariant has to hold in.
-      await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
+      await fundSipa(known.sipa.toString());
       const receipt2 = await retryUntil(
         () => findSweepReceipt(known.sipa, l1.depositSubsidyManager),
         'warm SIPA re-sweep confirmation',
@@ -401,11 +415,15 @@ describe('e2e_deposit_relayer_submission', () => {
       expectNotOverPaid(s2, receipt2.gasUsed, gasPrice2);
       // Both sweeps are deposits, so both quote off the same constant. Undo each quote's own gas price to recover
       // the gas it was modeled at, and the two must agree: nothing about what a sweep burnt reaches the payout.
+      //
+      // The quote prices `min(tx.gasprice, block.basefee)`, which is the basefee for any transaction carrying a tip,
+      // so the basefee of the block each sweep landed in is what undoes it.
+      const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
       const modeledGasOf = (subsidy: bigint, gasPrice: bigint): bigint =>
         ((subsidy + depositFee - SUBSIDY_MIN_PROFIT) * 10n ** 18n * 10n ** BigInt(FEED_DECIMALS)) /
         ((gasPrice - SUBSIDY_START_PRICE_WEI) * FEED_ANSWER * 10n ** TOKEN_DECIMALS);
-      const modeled1 = modeledGasOf(s1, receipt.effectiveGasPrice);
-      const modeled2 = modeledGasOf(s2, gasPrice2);
+      const modeled1 = modeledGasOf(s1, await basefeeOf(receipt.blockNumber));
+      const modeled2 = modeledGasOf(s2, await basefeeOf(receipt2.blockNumber));
       logger.info(`Modeled gas: first sweep ${modeled1}, warm re-sweep ${modeled2}`);
       // Integer division on each side, so allow a unit of slack rather than demanding exact equality.
       expect(modeled1 - modeled2).toBeLessThanOrEqual(1n);
