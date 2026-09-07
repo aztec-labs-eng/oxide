@@ -11,7 +11,7 @@ error InvalidContextLength(uint256 length);
 error CommitmentAtInfinity();
 /// @dev The recomputed challenge does not equal `c`.
 error InvalidDleqProof();
-/// @dev The `0x06` addition or `0x07` multiplication precompile call failed.
+/// @dev The `BN254_ADD` addition or `BN254_MUL` multiplication precompile call failed.
 error EcOpFailed();
 
 /**
@@ -24,6 +24,11 @@ error EcOpFailed();
 library Dleq {
   /// @dev The exact context length: chainId, registry, node, g1(A1), g2(B2), g1(P), g1(V), day, nonce, SIPA.
   uint256 internal constant CTX_BYTES = 432;
+
+  /// @dev The EIP-196 BN254 G1 addition precompile.
+  uint256 private constant BN254_ADD = 0x06;
+  /// @dev The EIP-196 BN254 G1 scalar multiplication precompile.
+  uint256 private constant BN254_MUL = 0x07;
 
   /// @notice Reverts unless `(c, z)` proves `log_g1(a1) = log_p(v)` for the challenge bound to `ctx` and `dst`.
   function verify(
@@ -63,13 +68,13 @@ library Dleq {
     return (x, y);
   }
 
-  /// @dev `[k](x, y)` with the `0x07` precompile, which accepts `k = 0` and returns `(0, 0)` for infinity.
+  /// @dev `[k](x, y)` with the `BN254_MUL` precompile, which accepts `k = 0` and returns `(0, 0)` for infinity.
   function _ecMul(uint256 x, uint256 y, uint256 k) private view returns (uint256, uint256) {
     uint256[3] memory input = [x, y, k];
     uint256[2] memory out;
     bool ok;
     assembly ("memory-safe") {
-      ok := staticcall(gas(), 0x07, input, 0x60, out, 0x40)
+      ok := staticcall(gas(), BN254_MUL, input, /* argsSize = */ 0x60, out, /* retSize = */ 0x40)
     }
     if (!ok) revert EcOpFailed();
     return (out[0], out[1]);
@@ -80,7 +85,7 @@ library Dleq {
     uint256[2] memory out;
     bool ok;
     assembly ("memory-safe") {
-      ok := staticcall(gas(), 0x06, input, 0x80, out, 0x40)
+      ok := staticcall(gas(), BN254_ADD, input, /* argsSize = */ 0x80, out, /* retSize = */ 0x40)
     }
     if (!ok) revert EcOpFailed();
     return (out[0], out[1]);
