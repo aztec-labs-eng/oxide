@@ -150,6 +150,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
     if (config.modes.includes('deposits')) {
       telemetry.observeSweepBacklog(async () => (await state.listPendingSIPASweeps()).length);
+      telemetry.observeKnownSipas(() => state.countKnownSIPAs());
     }
     if (config.modes.includes('l1-operations')) {
       telemetry.observeL1OperationBacklog(async () => (await state.listPendingL1Operations()).length);

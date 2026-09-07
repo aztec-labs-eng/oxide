@@ -226,7 +226,7 @@ export class DepositRelayer {
       (sweepSummary !== undefined &&
         (sweepSummary.submitted > 0 ||
           sweepSummary.confirmed > 0 ||
-          sweepSummary.deferred > 0 ||
+          sweepSummary.deferredChanged > 0 ||
           sweepSummary.deleted > 0));
     if (activity) {
       this.log.info('Deposit poll cycle finished', {

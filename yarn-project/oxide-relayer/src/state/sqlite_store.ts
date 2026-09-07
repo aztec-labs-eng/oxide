@@ -255,6 +255,15 @@ export class SqliteStateStore implements StateStore {
     return row ? knownSIPAFromRow(row) : undefined;
   }
 
+  async countKnownSIPAs(): Promise<number> {
+    const row = await this.db.get<Row>(
+      `SELECT COUNT(*) AS count FROM known_sipas ks
+       WHERE ks.retired_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM blocked_sipas bs WHERE bs.sipa = ks.sipa)`,
+    );
+    return row ? numberField(row, 'count') : 0;
+  }
+
   async listKnownSIPAs(): Promise<KnownSIPA[]> {
     const rows = await this.db.all<Row[]>('SELECT * FROM known_sipas ORDER BY created_at ASC, sipa ASC');
     return rows.map(knownSIPAFromRow);
