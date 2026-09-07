@@ -65,11 +65,6 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     relayerTip,
   } = args;
 
-  // A zero recovery address has no key, so funds the route cannot deliver would be stuck at the escrow.
-  if (recoveryAddress.isZero()) {
-    throw new Error('buildSwapOnWithdraw: recoveryAddress must be nonzero');
-  }
-
   // The escrow receives `amount - processorTip - proverTip`; the factory only executes once that balance covers
   // the tip and buys the swap something, so a tip at or above the funding would leave the operation deferring
   // forever.

@@ -13,6 +13,7 @@ import {
   pad,
   size,
   toHex,
+  zeroAddress,
 } from 'viem';
 
 import { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './artifacts.js';
@@ -41,8 +42,16 @@ export interface SwapEscrowArgs {
   nonce: Hex;
 }
 
+/** A zero recovery address has no key, so funds the route cannot deliver would be stuck at the escrow. */
+export function assertSwapEscrowArgs(args: SwapEscrowArgs): void {
+  if (args.recoveryAddress.toLowerCase() === zeroAddress) {
+    throw new Error('SwapEscrowArgs: recoveryAddress must be nonzero');
+  }
+}
+
 /** Must match `abi.encode(_args)` in `SwapEscrowFactory` exactly: it is the CREATE2 commitment. */
 export function encodeSwapEscrowArgs(args: SwapEscrowArgs): Hex {
+  assertSwapEscrowArgs(args);
   return encodeAbiParameters(
     [{ type: 'uint8' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }],
     [args.route, args.recipient, args.recoveryAddress, args.relayerTip, args.nonce],
@@ -78,6 +87,7 @@ export function predictSwapEscrowAddressLocally(factory: Address, args: SwapEscr
 }
 
 export function encodeSwapEscrowDeploy(args: SwapEscrowArgs): Hex {
+  assertSwapEscrowArgs(args);
   return encodeFunctionData({ abi: SwapEscrowFactoryAbi, functionName: 'deployAndExecute', args: [args] });
 }
 
