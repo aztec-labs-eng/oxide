@@ -66,7 +66,7 @@ writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
-  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
+  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point,ens-domain,ens-registry,ens-node}`,
   launches the service host, and associates its EIP.
 - The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.

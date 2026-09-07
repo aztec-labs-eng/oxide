@@ -3,7 +3,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { encodeDepositIntentData, predictSIPA, readDepositSIPAImplementation, readResolver } from '@oxide/l1-contracts';
+import {
+  SipaIntent,
+  encodeDepositIntentData,
+  predictSIPA,
+  readResolver,
+  readSIPAImplementation,
+} from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -68,10 +74,11 @@ async function depositImplementation(deps: GatewayDeps, depositPool: Address): P
   if (cached) {
     return cached;
   }
-  const implementation = await readDepositSIPAImplementation(
+  const implementation = await readSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
     depositPool,
+    SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
     throw new Error(`SIPAFactory has no deposit implementation blessed for pool ${depositPool}`);

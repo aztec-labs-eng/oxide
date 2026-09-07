@@ -30,33 +30,20 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   });
 }
 
-/** The deposit-intent implementation new resolutions against `depositPool` predict against. Zero where that pool has
- *  no implementation yet — a client must not fall back to another pool's. Written once per pool, so a caller may
- *  memoize the answer for as long as the pool lives. */
-export async function readDepositSIPAImplementation(
+/** The implementation new resolutions against `depositPool` predict against for `intent`. Zero where that pool has
+ *  none blessed for that intent — a client must not fall back to another pool's or another intent's. The factory
+ *  writes each `(pool, intent)` pointer once, so a caller may memoize the answer for as long as the pool lives. */
+export async function readSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
   depositPool: Address,
+  intent: SipaIntent,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
-    functionName: 'depositImplementationFor',
-    args: [depositPool],
-  } as any)) as Address;
-}
-
-/** The registration-intent implementation serving `depositPool`. Zero where that pool has none. */
-export async function readRegistrationSIPAImplementation(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  depositPool: Address,
-): Promise<Address> {
-  return (await publicClient.readContract({
-    address: sipaFactory,
-    abi: SIPAFactoryAbi,
-    functionName: 'registrationImplementationFor',
-    args: [depositPool],
+    functionName: 'implementationFor',
+    args: [depositPool, intent],
   } as any)) as Address;
 }
 

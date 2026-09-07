@@ -3,8 +3,7 @@ import {
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
   readBlessedIntent,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
+  readSIPAImplementation,
   readSipaPlumbing,
 } from '@oxide/l1-contracts';
 
@@ -159,8 +158,8 @@ export async function assertImplementationsBlessed(
   }
 
   const [deposit, registration] = await Promise.all([
-    readDepositSIPAImplementation(publicClient, expected.sipaFactory, expected.pool),
-    readRegistrationSIPAImplementation(publicClient, expected.sipaFactory, expected.pool),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.pool, SipaIntent.Deposit),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.pool, SipaIntent.Registration),
   ]);
   assertSameAddress(
     `deposit implementation for pool ${expected.pool}`,

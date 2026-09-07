@@ -50,11 +50,12 @@ export function deployRegistrationSIPA(
 }
 
 /**
- * Add one implementation to the factory's blessed set, and point new resolutions of its rollup version at it.
+ * Add one implementation to the factory's blessed set, and point new resolutions against its `(pool, intent)` pair
+ * at it.
  *
  * Add-only, so this never takes an earlier version's implementation out of the set and never strands a SIPA already
- * funded against one. `walletClient` must sign as the factory's owner. The version key is not passed: the factory
- * reads it off the implementation's own pinned pool.
+ * funded against one. `walletClient` must sign as the factory's owner. Neither key is passed: the factory reads the
+ * pool and the intent off the implementation itself.
  */
 export async function blessSIPAImplementation(
   walletClient: WalletClient,

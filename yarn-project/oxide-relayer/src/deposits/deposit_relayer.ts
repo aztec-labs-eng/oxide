@@ -5,12 +5,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import {
-  OxidePortalContract,
-  depositTokensFor,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
-} from '@oxide/l1-contracts';
+import { OxidePortalContract, SipaIntent, depositTokensFor, readSIPAImplementation } from '@oxide/l1-contracts';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -132,8 +127,8 @@ export class DepositRelayer {
     const pool = config.pool.toString();
     const blessedSIPAImplementations = (
       await Promise.all([
-        readDepositSIPAImplementation(config.publicClient, factory, pool),
-        readRegistrationSIPAImplementation(config.publicClient, factory, pool),
+        readSIPAImplementation(config.publicClient, factory, pool, SipaIntent.Deposit),
+        readSIPAImplementation(config.publicClient, factory, pool, SipaIntent.Registration),
       ])
     ).map(EthAddress.fromString);
 

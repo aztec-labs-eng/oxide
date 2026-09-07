@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
-import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
+import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
@@ -55,7 +55,7 @@ export class ResolverService {
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositPool =>
-      depositImplementationFor(publicClient, config.sipaFactoryAddress.toString(), depositPool),
+      depositImplementation(publicClient, config.sipaFactoryAddress.toString(), depositPool),
     );
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
@@ -146,7 +146,7 @@ export class ResolverService {
  *  so the cache can never go stale against it. A pool with none blessed yet has no address a sweep can reach, so this
  *  refuses rather than broadcasting against the zero address. */
 const depositImplementations = new Map<string, EthAddress>();
-async function depositImplementationFor(
+async function depositImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
   depositPool: EthAddress,
@@ -157,7 +157,9 @@ async function depositImplementationFor(
   if (cached) {
     return cached;
   }
-  const implementation = EthAddress.fromString(await readDepositSIPAImplementation(publicClient, sipaFactory, pool));
+  const implementation = EthAddress.fromString(
+    await readSIPAImplementation(publicClient, sipaFactory, pool, SipaIntent.Deposit),
+  );
   if (implementation.isZero()) {
     throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for pool ${pool}`);
   }

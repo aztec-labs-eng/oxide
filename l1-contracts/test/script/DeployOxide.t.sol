@@ -95,8 +95,8 @@ contract DeployOxideTest is OxidePortalBase {
 
     assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
     assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
-    assertEq(sipaFactory.depositImplementationFor(d.pool), d.depositSIPAImplementation);
-    assertEq(sipaFactory.registrationImplementationFor(d.pool), d.registrationSIPAImplementation);
+    assertEq(sipaFactory.implementationFor(d.pool, SIPABase.Intent.Deposit), d.depositSIPAImplementation);
+    assertEq(sipaFactory.implementationFor(d.pool, SIPABase.Intent.Registration), d.registrationSIPAImplementation);
 
     assertEq(address(SIPABase(d.depositSIPAImplementation).DEPOSIT_POOL()), d.pool);
     assertEq(address(SIPABase(d.registrationSIPAImplementation).DEPOSIT_POOL()), d.pool);

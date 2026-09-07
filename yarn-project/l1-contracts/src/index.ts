@@ -160,8 +160,7 @@ export {
   encodeDeploySIPA,
   predictSIPA,
   readBlessedIntent,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
+  readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.

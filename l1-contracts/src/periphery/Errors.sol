@@ -59,7 +59,8 @@ library Errors {
 
   // ── SIPAFactory ──
   error SIPAFactory__ZeroImplementation();
-  error SIPAFactory__PoolAlreadyPointed(address pool, address implementation);
+  /// @dev `intent` is a `SIPABase.Intent`.
+  error SIPAFactory__PoolIntentAlreadyPointed(address pool, uint8 intent, address implementation);
 
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);

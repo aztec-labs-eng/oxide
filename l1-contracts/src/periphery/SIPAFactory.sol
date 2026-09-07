@@ -17,10 +17,9 @@ import {Errors} from "@periphery/Errors.sol";
 /// simply never passes `isBlessed`.
 ///
 /// This contract is also the admission gate. The deposit subsidy manager and the registration controller ask it
-/// directly rather than through the swappable resolution module. Admission and resolution are different jobs — one
-/// decides what may move funds, the other answers a name — and routing admission through a pointer the registry
-/// owner can re-aim made the resolver an authority over every sweep in the system. It no longer is, so a resolver
-/// update cannot strand a funded SIPA, and adding an intent is still a registration here with no Pool change.
+/// directly, not through the swappable resolution module. Admission and resolution are different jobs — one decides
+/// what may move funds, the other answers a name — so no pointer the registry owner can re-aim stands between a
+/// funded SIPA and its sweep, and a resolver update cannot strand one.
 ///
 /// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
 /// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
@@ -31,7 +30,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// The immutable-args blob is `abi.encode(SIPABase.Args)` — four 32-byte words in this order:
 /// `intentHash, recoveryAddress, rollupVersion, resweepable`. A client mirrors the address as
 /// `predictDeterministicAddressWithImmutableArgs(implementation, blob, bytes32(0), sipaFactory)`. The deposit pool
-/// and the fee store are not among them and never were a caller's to choose: they are immutables of the
+/// and the sweep fee are not among them and are not a caller's to choose: they are immutables of the
 /// implementation, so they follow from the implementation the address already commits to.
 contract SIPAFactory is Ownable {
   /// @dev Byte offset of the implementation inside an ERC-1167-with-immutable-args clone's runtime code, and the
@@ -46,18 +45,19 @@ contract SIPAFactory is Ownable {
   ///         however many implementations the set holds.
   mapping(address implementation => SIPABase.Intent intent) public intentOf;
 
-  /// @notice The implementation a new resolution against a deposit pool predicts against, one per intent family.
-  ///         **Write-once per pool**: a pool's pointer is set by the first `bless` that names it and can never be
-  ///         moved, so an address a payer was sent to derives from the same implementation for as long as the pool
-  ///         lives, and a reader may memoize it. Keying on the pool rather than the rollup version is what makes
-  ///         that possible: a generation roll deploys a new pool and gets a fresh pair of slots, while the version
-  ///         it reports stays the same and would have collided.
+  /// @notice The implementation a new resolution against a pool predicts against, one slot per `(pool, intent)`.
+  ///         **Write-once per pair**: the first `bless` that names a pair sets it and nothing can move it, so an
+  ///         address a payer was sent to derives from the same implementation for as long as the pool lives, and a
+  ///         reader may memoize it. The pool is the key, not the rollup version: a generation roll deploys a new
+  ///         pool but reports the same version, so version keys would collide.
   ///
-  ///         Consequence: a fee change now requires a new pool, i.e. a generation roll. The fee is an
-  ///         implementation immutable, and a second implementation over the same pool can never become its pointer.
-  ///         That is the price of the pointer being immovable, and it is deliberate.
-  mapping(address pool => address implementation) public depositImplementationFor;
-  mapping(address pool => address implementation) public registrationImplementationFor;
+  ///         The intent is a key of this mapping, not a mapping of its own, so a new intent is a new `Intent`
+  ///         member and nothing else — no new storage slot, no new getter, no factory redeploy.
+  ///
+  ///         A fee change therefore needs a new pool, that is a generation roll: the fee is an implementation
+  ///         immutable, and a second implementation over the same pair can never take the pointer. That is the
+  ///         price of an immovable pointer, and it is deliberate.
+  mapping(address pool => mapping(SIPABase.Intent intent => address implementation)) public implementationFor;
 
   /// @dev `rollupVersion` is a property of `pool` and carried unindexed for off-chain indexers; `pool` is the key.
   event ImplementationBlessed(
@@ -66,16 +66,15 @@ contract SIPAFactory is Ownable {
 
   constructor(address owner) Ownable(owner) {}
 
-  /// @notice Bless `implementation`, and point new resolutions against its pool at it.
+  /// @notice Bless `implementation`, and point new resolutions against its `(pool, intent)` pair at it.
   ///
   /// @dev    **Add-only**: this records a blessing and never removes one, so a SIPA funded against an earlier
   ///         pool's implementation stays admissible after a roll. Nothing here can take a funded SIPA's ability
   ///         to settle away, which is the property that makes the gate safe to consult on every sweep.
   ///
-  ///         The pointer half is **write-once**: the pool's slot must be empty. The owner therefore cannot re-aim a
-  ///         live pool at an implementation of its own choosing, and a reader that memoized the pointer cannot go
-  ///         stale against one that reads it live — the mismatch that made every resolution revert until both
-  ///         resolver processes restarted.
+  ///         The pointer half is **write-once**: the pair's slot must be empty. The owner therefore cannot re-aim
+  ///         a live pair at an implementation of its own choosing, and a reader that memoized the pointer cannot
+  ///         disagree with one that reads it live.
   ///
   ///         Owner-gated. The owner is the deploy key that already controls `NameRegistry`'s pointers, so this is
   ///         a relocation of an authority it held rather than a new one — and a narrower one, because it only adds.
@@ -91,12 +90,13 @@ contract SIPAFactory is Ownable {
 
     IDepositPool depositPool = SIPABase(implementation).DEPOSIT_POOL();
     address pool = address(depositPool);
-    mapping(address => address) storage pointer =
-      intent == SIPABase.Intent.Deposit ? depositImplementationFor : registrationImplementationFor;
-    require(pointer[pool] == address(0), Errors.SIPAFactory__PoolAlreadyPointed(pool, pointer[pool]));
+    require(
+      implementationFor[pool][intent] == address(0),
+      Errors.SIPAFactory__PoolIntentAlreadyPointed(pool, uint8(intent), implementationFor[pool][intent])
+    );
 
     intentOf[implementation] = intent;
-    pointer[pool] = implementation;
+    implementationFor[pool][intent] = implementation;
     emit ImplementationBlessed(pool, implementation, depositPool.rollupVersion(), intent);
   }
 
@@ -127,7 +127,7 @@ contract SIPAFactory is Ownable {
     return derives ? intent : SIPABase.Intent.None;
   }
 
-  /// @notice Whether `caller` is a blessed SIPA of either intent family. The gate
+  /// @notice Whether `caller` is a blessed SIPA of any intent family. The gate
   ///         `DepositSubsidyManager.sweepForSubsidy` admits a sweep on.
   function isBlessed(address caller) external view returns (bool) {
     return sipaIntentOf(caller) != SIPABase.Intent.None;

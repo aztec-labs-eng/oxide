@@ -1,4 +1,4 @@
-import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
+import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -102,8 +102,8 @@ describe('assertImplementationsBlessed', () => {
     const answers: Record<string, unknown> = {
       [`intentOf:${DEPOSIT}`]: 1,
       [`intentOf:${REGISTRATION}`]: 2,
-      [`depositImplementationFor:${POOL}`]: DEPOSIT,
-      [`registrationImplementationFor:${POOL}`]: REGISTRATION,
+      [`implementationFor:${POOL}:${SipaIntent.Deposit}`]: DEPOSIT,
+      [`implementationFor:${POOL}:${SipaIntent.Registration}`]: REGISTRATION,
       [`DEPOSIT_POOL:${DEPOSIT}`]: POOL,
       [`DEPOSIT_POOL:${REGISTRATION}`]: POOL,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
@@ -112,7 +112,9 @@ describe('assertImplementationsBlessed', () => {
     };
     return {
       readContract: ({ address, functionName, args }: any) =>
-        Promise.resolve(answers[`${functionName}:${functionName.startsWith('DEPOSIT') ? address : (args?.[0] ?? '')}`]),
+        Promise.resolve(
+          answers[`${functionName}:${functionName.startsWith('DEPOSIT') ? address : (args ?? []).join(':')}`],
+        ),
     };
   }
 
@@ -136,7 +138,10 @@ describe('assertImplementationsBlessed', () => {
   it('fails when the pool is not pointed at the pair the deploy produced', async () => {
     const other = `0x${'99'.repeat(20)}`;
     await expect(
-      assertImplementationsBlessed(client({ [`registrationImplementationFor:${POOL}`]: other }), expected),
+      assertImplementationsBlessed(
+        client({ [`implementationFor:${POOL}:${SipaIntent.Registration}`]: other }),
+        expected,
+      ),
     ).rejects.toThrow(new RegExp(`registration implementation for pool ${POOL}`));
   });
 });

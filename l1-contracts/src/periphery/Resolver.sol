@@ -9,6 +9,7 @@ import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
+import {SIPABase} from "./SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The swappable, stateless CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the
@@ -161,7 +162,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     // the same one every later resolution against that pool derives, and a gateway that memoized it cannot drift
     // from what this reads live.
     address pool = resolverOperator.oxidePortal;
-    address implementation = SIPA_FACTORY.depositImplementationFor(pool);
+    address implementation = SIPA_FACTORY.implementationFor(pool, SIPABase.Intent.Deposit);
     if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPool(pool);
 
     address sipa = SIPA_FACTORY.predictSIPA(

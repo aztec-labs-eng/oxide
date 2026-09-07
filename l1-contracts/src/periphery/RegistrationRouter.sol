@@ -59,7 +59,7 @@ contract RegistrationRouter {
 
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
-    address implementation = factory.registrationImplementationFor(p.pool);
+    address implementation = factory.implementationFor(p.pool, SIPABase.Intent.Registration);
     require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForPool(p.pool));
     sipa = factory.deploySIPA(
       implementation,
