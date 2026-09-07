@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {deployTestNameRegistry} from "@test/helpers/TestNameRegistry.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -130,11 +129,7 @@ contract OxidePortalRegisterTEETest is Test {
 
     portal = new OxidePortal(
       OWNER,
-      address(
-        new Pool(
-          IRollup(address(rollup)), OWNER, address(deployTestNameRegistry(OWNER)), address(new DepositFeeStore())
-        )
-      ),
+      address(new Pool(IRollup(address(rollup)), OWNER, address(deployTestNameRegistry(OWNER)))),
       OxidePortal.FpcFunding({funder: address(0xF9C), cut: 0}),
       testCertManager,
       INitroValidator(address(nitroValidator)),

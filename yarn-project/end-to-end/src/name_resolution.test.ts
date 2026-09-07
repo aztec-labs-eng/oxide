@@ -72,7 +72,6 @@ describe('name resolution', () => {
 
     const {
       depositPoolAddress,
-      depositFeeStoreAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
       sipaFactoryAddress,
@@ -92,7 +91,6 @@ describe('name resolution', () => {
       nameRegistryAddress,
       accountMetadataRegistryAddress,
       depositPoolAddress,
-      depositFeeStoreAddress,
       resolverUrl: RESOLVER_URL,
     });
 

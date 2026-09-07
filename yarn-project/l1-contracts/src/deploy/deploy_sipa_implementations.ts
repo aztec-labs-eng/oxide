@@ -9,31 +9,44 @@ import {
 } from '../artifacts.js';
 import { deployContract } from './deploy_contract.js';
 
+/**
+ * The sender-funded sweep fee each intent implementation pins, mirroring the Solidity file-level constants in
+ * `DepositSIPA.sol` and `RegistrationSIPA.sol`. They are constructor arguments rather than ABI members, so a
+ * deployer has to supply them; `l1_verify` reads `depositFee()` back off each implementation to catch drift.
+ *
+ * The two differ because the two sweeps do: a registration writes two registries, deploys the owner's 4337 account
+ * and notifies the name portal, where a plain bridge does none of it. The registration figure is the relayer's cut
+ * of the registration fee; the remainder reaches the FPC funder.
+ */
+export const DEPOSIT_SWEEP_FEE = 250_000_000_000_000_000n;
+export const REGISTRATION_SWEEP_FEE = 500_000_000_000_000_000n;
+
 /** One rollup version's intent implementations, as deployed and blessed. */
 export interface SIPAImplementations {
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
 }
 
-/** The deposit-intent implementation for one rollup version. `pool` is that version's Pool; both addresses become
- *  implementation immutables, so every clone settles through them and no caller names either. */
+/** The deposit-intent implementation for one rollup version. `pool` is that version's Pool; the pool and the fee
+ *  both become implementation immutables, so every clone settles through the one and charges the other. */
 export function deployDepositSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
   pool: Address,
-  feeStore: Address,
+  fee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [pool, feeStore]);
+  return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [pool, fee]);
 }
 
-/** The registration-intent implementation for one rollup version; the deposit one's sibling over the same pair. */
+/** The registration-intent implementation for one rollup version; the deposit one's sibling over the same pool, on
+ *  its own fee. */
 export function deployRegistrationSIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,
   pool: Address,
-  feeStore: Address,
+  fee: bigint = REGISTRATION_SWEEP_FEE,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, RegistrationSIPAAbi, RegistrationSIPABytecode, [pool, feeStore]);
+  return deployContract(walletClient, publicClient, RegistrationSIPAAbi, RegistrationSIPABytecode, [pool, fee]);
 }
 
 /**
@@ -64,25 +77,25 @@ export async function blessSIPAImplementation(
 /**
  * Deploy both intent implementations serving one rollup version and bless them on the permanent factory.
  *
- * Each pins that version's deposit pool and the deployment's fee store, which is what makes the pair version-scoped
- * while the factory stays environment-level: the factory constructs neither, so it can predate both.
+ * Each pins that version's deposit pool and its own sweep fee, which is what makes the pair version-scoped while
+ * the factory stays environment-level: the factory constructs neither, so it can predate both.
  */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  args: { sipaFactory: Address; depositPool: Address; depositFeeStore: Address },
+  args: { sipaFactory: Address; depositPool: Address; depositFee?: bigint; registrationFee?: bigint },
 ): Promise<SIPAImplementations> {
   const depositSIPAImplementation = await deployDepositSIPA(
     walletClient,
     publicClient,
     args.depositPool,
-    args.depositFeeStore,
+    args.depositFee ?? DEPOSIT_SWEEP_FEE,
   );
   const registrationSIPAImplementation = await deployRegistrationSIPA(
     walletClient,
     publicClient,
     args.depositPool,
-    args.depositFeeStore,
+    args.registrationFee ?? REGISTRATION_SWEEP_FEE,
   );
 
   for (const implementation of [depositSIPAImplementation, registrationSIPAImplementation]) {

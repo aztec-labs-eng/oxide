@@ -1,3 +1,5 @@
+import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
+
 import { describe, expect, it } from '@jest/globals';
 
 import { assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
@@ -86,14 +88,12 @@ describe('verifyTargets', () => {
 describe('assertImplementationsBlessed', () => {
   const FACTORY = `0x${'11'.repeat(20)}` as const;
   const POOL = `0x${'22'.repeat(20)}` as const;
-  const FEE_STORE = `0x${'33'.repeat(20)}` as const;
   const DEPOSIT = `0x${'44'.repeat(20)}` as const;
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
   const expected = {
     sipaFactory: FACTORY,
     rollupVersion: 7n,
     pool: POOL,
-    depositFeeStore: FEE_STORE,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
   };
@@ -107,8 +107,8 @@ describe('assertImplementationsBlessed', () => {
       [`registrationImplementationFor:7`]: REGISTRATION,
       [`DEPOSIT_POOL:${DEPOSIT}`]: POOL,
       [`DEPOSIT_POOL:${REGISTRATION}`]: POOL,
-      [`DEPOSIT_FEE_STORE:${DEPOSIT}`]: FEE_STORE,
-      [`DEPOSIT_FEE_STORE:${REGISTRATION}`]: FEE_STORE,
+      [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
+      [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
       ...overrides,
     };
     return {

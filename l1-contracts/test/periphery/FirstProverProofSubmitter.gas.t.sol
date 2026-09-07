@@ -5,7 +5,6 @@ import {Test} from "forge-std/Test.sol";
 import {console2} from "forge-std/console2.sol";
 
 import {Pool} from "@periphery/Pool.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {deployTestNameRegistry} from "@test/helpers/TestNameRegistry.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
@@ -108,8 +107,7 @@ contract FirstProverProofSubmitterGasTest is Test {
 
   function setUp() external {
     rollup = new StubRollup();
-    pool =
-      new Pool(IRollup(address(rollup)), OWNER, address(deployTestNameRegistry(OWNER)), address(new DepositFeeStore()));
+    pool = new Pool(IRollup(address(rollup)), OWNER, address(deployTestNameRegistry(OWNER)));
     submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), IFirstProverCapture(address(pool)));
 
     _configRange(START_A);

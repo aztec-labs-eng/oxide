@@ -228,7 +228,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
       depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
-      depositFeeStore: EthAddress.fromString(resolverOperator.depositFeeStore),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

@@ -33,7 +33,6 @@ import {
   MockVerifierBytecode,
   PoolContract,
   deployContract,
-  deployDepositFeeStore,
   deployFirstProverProofSubmitter,
   deployNameRegistryStack,
   deployPool,
@@ -91,8 +90,6 @@ export class RollupSetup {
     public readonly nameRegistry: EthAddress,
     /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
-    /** The one DepositFeeStore every Pool deployed here pins, and every intent implementation must match. */
-    public readonly depositFeeStore: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
   ) {
@@ -177,20 +174,9 @@ export class RollupSetup {
       5,
     );
     const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
-    // Before the Pool: the Pool pins the store, and every intent implementation blessed against that Pool has to
-    // carry the same one.
-    const depositFeeStore = await deployDepositFeeStore(ctx.deployL1ContractsValues.l1Client);
-    const pool = await RollupSetup.deployPoolFor(ctx, nameRegistry, depositFeeStore);
+    const pool = await RollupSetup.deployPoolFor(ctx, nameRegistry);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(
-      ctx,
-      fundedAccounts,
-      pool,
-      nameRegistry,
-      sipaFactory,
-      depositFeeStore,
-      priceFeed,
-    );
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, nameRegistry, sipaFactory, priceFeed);
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();
     }
@@ -214,18 +200,13 @@ export class RollupSetup {
     return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
   }
 
-  private static async deployPoolFor(
-    ctx: EndToEndContext,
-    nameRegistry: EthAddress,
-    depositFeeStore: EthAddress,
-  ): Promise<PoolContract> {
+  private static async deployPoolFor(ctx: EndToEndContext, nameRegistry: EthAddress): Promise<PoolContract> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const address = await deployPool(
       l1Client,
       EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
       EthAddress.fromString(l1Client.account.address),
       nameRegistry,
-      depositFeeStore,
     );
     return new PoolContract(l1Client, address);
   }
@@ -234,7 +215,7 @@ export class RollupSetup {
    * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's NameRegistry.
    */
   deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, this.nameRegistry, this.depositFeeStore);
+    return RollupSetup.deployPoolFor(this.context, this.nameRegistry);
   }
 
   /**

@@ -32,7 +32,6 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
-  depositFeeStore: EthAddress.random(),
   resweepable: true,
   sipa,
 });

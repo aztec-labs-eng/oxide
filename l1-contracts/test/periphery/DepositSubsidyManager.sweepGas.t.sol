@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -53,16 +53,13 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
 
   function setUp() public virtual override {
     super.setUp();
-    // $1 per ETH on an 8-decimal feed and an 18-decimal token, one wei of floor under a two-wei basefee: a quote
-    // reads out as a plain gas count, so a test can compare it against a gas measurement directly.
-    MockV3Aggregator feed = new MockV3Aggregator(8, 1e8);
+    MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
-    uint128 fee = uint128(feeStore.depositFee(underlying));
     vm.prank(OWNER);
-    sm.setDepositConfig(fee, type(uint128).max, fee, 1);
-    vm.fee(2);
-    vm.txGasPrice(2);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, PRICED_START_PRICE);
+    vm.fee(PRICED_BASEFEE);
+    vm.txGasPrice(PRICED_BASEFEE);
 
     // Deployed and funded here, in setUp's own transaction, so a measured sweep clears a balance slot that was
     // already non-zero when the transaction began and reclaims 4,800 on it rather than 19,900.
@@ -209,10 +206,11 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     );
   }
 
-  function _submit(bytes memory _callData) internal {
+  function _submit(bytes memory _callData) internal returns (uint256 quote) {
     vm.prank(relayer);
-    (bool ok,) = address(sm).call(_callData);
+    (bool ok, bytes memory ret) = address(sm).call(_callData);
     require(ok, "sweep reverted");
+    quote = abi.decode(ret, (uint256));
   }
 
   /// @dev Push the Inbox tree past its cold-start leaves so a measured insert meets the frontier a live Inbox has.
@@ -228,14 +226,13 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   /// @dev Cold every account the sweep touches, so a measurement taken mid-test costs what a standalone transaction
   ///      would rather than inheriting warm state from the sweeps that set the fixture up.
   function _coolAll(address _sipa) internal {
-    address[17] memory a = [
+    address[16] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
       address(registrationSIPAImplementation),
       address(pool),
       address(portal),
-      address(feeStore),
       address(wiredInbox),
       address(rollup),
       address(registry),

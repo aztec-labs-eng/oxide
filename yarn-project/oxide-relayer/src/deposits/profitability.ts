@@ -1,9 +1,9 @@
-// Deposit-sweep profitability. The reward is the sender-funded fee read from the SIPA's own fee store plus the
-// subsidy the Pool would pay, both quoted on-chain immediately before submission.
+// Deposit-sweep profitability. The reward is the sender-funded fee the SIPA's own implementation pins plus the
+// subsidy the manager would pay, both quoted on-chain immediately before submission.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { DepositFeeStoreAbi } from '@oxide/l1-contracts';
+import { SIPAAbi } from '@oxide/l1-contracts';
 
 import { type Hex, decodeAbiParameters, decodeFunctionResult, maxUint256, multicall3Abi } from 'viem';
 
@@ -15,10 +15,8 @@ export interface DepositRewardDeps {
 }
 
 export interface DepositRewardParams {
-  /** The Portal underlying. The fee is charged on the post-swap amount, and the whole reward is paid in it. */
-  portalToken: EthAddress;
-  /** The SIPA's own fee store; third-party stores can serve a different value than the canonical constant. */
-  depositFeeStore: EthAddress;
+  /** The SIPA being swept. Its implementation pins the fee, which is also what the manager quotes against. */
+  sipa: EthAddress;
   /** The exact call the sweep will be submitted as, simulated here to read the subsidy out of it. */
   sweep: SweepCall;
   /** Account the simulation runs as, so it matches the transaction that will be sent. */
@@ -39,10 +37,9 @@ const BATCHED_SWEEP_INDEX = 1;
  */
 export async function estimateDepositReward(deps: DepositRewardDeps, params: DepositRewardParams): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
-    address: params.depositFeeStore.toString(),
-    abi: DepositFeeStoreAbi,
+    address: params.sipa.toString(),
+    abi: SIPAAbi,
     functionName: 'depositFee',
-    args: [params.portalToken.toString()],
   });
 
   return fee + (await simulateSweepSubsidy(deps.publicClient, params.sweep, params.sender, params.gasPriceWei));

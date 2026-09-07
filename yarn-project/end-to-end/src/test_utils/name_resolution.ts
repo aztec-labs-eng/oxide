@@ -3,13 +3,9 @@ import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
-  MockDepositPoolAbi,
   type UserRecordArg,
   buildNameClaimTypedData,
   claimName,
-  deployContract,
   deployMockDepositPool,
   deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
@@ -66,7 +62,6 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 export type ResolverStack = {
   verifierAddress: Address;
   depositPoolAddress: Address;
-  depositFeeStoreAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
   sipaFactoryAddress: Address;
@@ -76,7 +71,7 @@ export type ResolverStack = {
   depositSIPAImplementation: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, the name-resolution stack
+/** Deploys the resolver verifier, a mock deposit pool, the name-resolution stack
  * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), and the pool's intent
  * implementations, blessed on the factory. */
 export async function deployResolverStack(params: {
@@ -88,13 +83,6 @@ export async function deployResolverStack(params: {
   const { deployerWallet, publicClient, domainOwner } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
-  const depositFeeStoreAddress = await deployContract(
-    deployerWallet,
-    publicClient,
-    DepositFeeStoreAbi,
-    DepositFeeStoreBytecode,
-    [],
-  );
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
@@ -103,24 +91,13 @@ export async function deployResolverStack(params: {
     verifierAddress,
     domainOwner.address,
   );
-  // `bless` checks the implementation's fee store against its pool's, so the stand-in pool has to name the same one.
-  await deployerWallet.writeContract({
-    address: depositPoolAddress,
-    abi: MockDepositPoolAbi,
-    functionName: 'setFeeStore',
-    args: [depositFeeStoreAddress],
-    chain: null,
-    account: deployerWallet.account!,
-  });
   const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
     sipaFactory,
     depositPool: depositPoolAddress,
-    depositFeeStore: depositFeeStoreAddress,
   });
   return {
     verifierAddress,
     depositPoolAddress,
-    depositFeeStoreAddress,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
     sipaFactoryAddress: sipaFactory,
@@ -142,7 +119,6 @@ export async function registerResolverOperatorAndUser(params: {
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
   depositPoolAddress: Address;
-  depositFeeStoreAddress: Address;
   resolverUrl: string;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
@@ -153,7 +129,6 @@ export async function registerResolverOperatorAndUser(params: {
     l2Address: RESOLVER_OPERATOR_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     oxidePortal: params.depositPoolAddress,
-    depositFeeStore: params.depositFeeStoreAddress,
   });
 
   const record: UserRecordArg = {

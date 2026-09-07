@@ -1,4 +1,6 @@
 import {
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
   SipaIntent,
   readBlessedIntent,
   readDepositSIPAImplementation,
@@ -106,14 +108,13 @@ export interface BlessedImplementations {
   /** The rollup version this deploy serves; the key the factory files each implementation under. */
   rollupVersion: bigint;
   pool: Address;
-  depositFeeStore: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
 }
 
 /**
  * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this rollup version's pair, and each carrying this version's Pool and the deployment's fee store.
+ * as this rollup version's pair, and each carrying this version's Pool and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and those clones simply never pass the Pool's gate. Throws on
@@ -129,6 +130,11 @@ export async function assertImplementationsBlessed(
     [SipaIntent.Registration, expected.registrationSIPAImplementation],
   ];
 
+  const expectedFee = new Map([
+    [SipaIntent.Deposit, DEPOSIT_SWEEP_FEE],
+    [SipaIntent.Registration, REGISTRATION_SWEEP_FEE],
+  ]);
+
   for (const [intent, implementation] of pairs) {
     const blessed = await readBlessedIntent(publicClient, expected.sipaFactory, implementation);
     if (blessed !== intent) {
@@ -137,9 +143,16 @@ export async function assertImplementationsBlessed(
           `expected ${SipaIntent[intent]}. Clones of it will not pass the Pool's gate.`,
       );
     }
-    const { depositPool, depositFeeStore } = await readSipaPlumbing(publicClient, implementation);
+    const { depositPool, depositFee } = await readSipaPlumbing(publicClient, implementation);
     assertSameAddress('deposit pool', implementation, depositPool, expected.pool);
-    assertSameAddress('deposit fee store', implementation, depositFeeStore, expected.depositFeeStore);
+    // The fee is a constructor argument rather than an ABI member, so a deployer supplying the wrong one is only
+    // catchable here. It is also what the subsidy quotes against, so drift under-pays or over-pays every sweep.
+    if (depositFee !== expectedFee.get(intent)) {
+      throw new Error(
+        `${SipaIntent[intent]} implementation ${implementation} pins a sweep fee of ${depositFee}, ` +
+          `expected ${expectedFee.get(intent)}.`,
+      );
+    }
   }
 
   const [deposit, registration] = await Promise.all([

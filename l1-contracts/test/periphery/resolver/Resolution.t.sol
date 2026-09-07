@@ -7,11 +7,10 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "@test/periphery/registries/mocks/MockDepositPool.sol";
 
 contract ResolutionTest is RegistriesTestBase {
@@ -340,7 +339,6 @@ contract ResolutionTest is RegistriesTestBase {
 
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
     updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION));
-    updated.depositFeeStore = new DepositFeeStore();
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(updated);
 
@@ -355,9 +353,8 @@ contract ResolutionTest is RegistriesTestBase {
     // the drift. The new version brings its own implementations, blessed beside the old ones rather than replacing
     // them, which is what keeps a SIPA funded against the old pair sweepable.
     depositPool.setRollupVersion(ROLLUP_VERSION + 1);
-    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(depositPool)), address(depositFeeStore));
-    RegistrationSIPA nextRegistration =
-      new RegistrationSIPA(IDepositPool(address(depositPool)), address(depositFeeStore));
+    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(depositPool)), DEPOSIT_FEE);
+    RegistrationSIPA nextRegistration = new RegistrationSIPA(IDepositPool(address(depositPool)), REGISTRATION_SWEEP_FEE);
     vm.startPrank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
     sipaFactory.bless(address(nextRegistration));

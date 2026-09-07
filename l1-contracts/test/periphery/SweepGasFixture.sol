@@ -8,6 +8,8 @@ import {Inbox} from "@aztec/core/messagebridge/Inbox.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
+import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 
 /// @notice Shared fixture for the suites that reason about what a sweep really costs, rather than about what the
@@ -66,5 +68,29 @@ abstract contract SweepGasFixture is RegistrationTestBase {
   /// @dev The same cost, corrected onto the chain.
   function _lastCallChainCost(bytes memory _callData) internal returns (uint256) {
     return _lastCallCost(_callData) + HARNESS_TO_CHAIN;
+  }
+
+  // ── reading a quote back as gas ──
+  //
+  // The quote is `modeled gas x rate + approximateMinProfit - fee`. Pricing the rate at exactly 1e12 and holding the
+  // profit target at `PRICED_MIN_PROFIT` makes that invertible, so a test can compare a quote against a gas
+  // measurement directly. The two intents charge different fees, so the fee comes back out per sweep rather than
+  // being cancelled once in the config.
+
+  /// @dev Basefee one wei above the unit fee, against a one-wei floor: the priced rate is a round 4 gwei, which
+  ///      with a 2500e8 feed answer and an 18-decimal token makes the gas leg `modeled gas * 1e13`. It is priced
+  ///      this high so the gas leg clears the registration sweep fee — below that the quote clamps to zero and
+  ///      carries no gas figure to read back.
+  uint256 internal constant PRICED_UNIT_FEE = 4e9;
+  uint128 internal constant PRICED_START_PRICE = 1;
+  uint256 internal constant PRICED_BASEFEE = PRICED_UNIT_FEE + PRICED_START_PRICE;
+  int256 internal constant PRICED_FEED_ANSWER = 2500e8;
+  /// @dev Also the fee floor, which `setDepositConfig` requires it not to exceed.
+  uint128 internal constant PRICED_MIN_PROFIT = uint128(DEPOSIT_FEE);
+
+  /// @dev The modeled gas a quote of `_quote` on a sweep charging `_fee` was taken at.
+  function _modeledGas(uint256 _quote, uint256 _fee) internal pure returns (uint256) {
+    require(_quote > 0, "quote clamped to zero: it carries no gas figure to read back");
+    return (_quote + _fee - PRICED_MIN_PROFIT) / 1e13;
   }
 }

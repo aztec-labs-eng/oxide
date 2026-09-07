@@ -31,7 +31,6 @@ library Errors {
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
   error Pool__MissingNameRegistry();
   error Pool__MissingSubsidyManager();
-  error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
@@ -60,7 +59,6 @@ library Errors {
 
   // ── SIPAFactory ──
   error SIPAFactory__ZeroImplementation();
-  error SIPAFactory__ImplementationPlumbingMismatch();
 
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
@@ -96,7 +94,6 @@ library Errors {
   error AccountMetadataRegistry__InvalidPublicKey();
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
   error AccountMetadataRegistry__EmptyOxidePortal();
-  error AccountMetadataRegistry__EmptyDepositFeeStore();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   // ── RegistrationController ──
@@ -127,7 +124,7 @@ library Errors {
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();
   error SIPA__ZeroDepositPool();
-  error SIPA__ZeroDepositFeeStore();
+  error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();

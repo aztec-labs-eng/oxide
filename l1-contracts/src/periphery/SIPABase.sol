@@ -25,11 +25,11 @@ import {Errors} from "@periphery/Errors.sol";
 /// addresses. `intentHash` does not do that job — a byte string can hash-commit to a `bytes32` recipient and to a
 /// registration payload at the same time — it only binds the revealed `intentData` to the address.
 ///
-/// The deposit plumbing is not in `Args`. The pool a sweep settles into and the fee store it is charged by are
-/// immutables of the intent implementation, set when it is deployed, so every clone of a blessed implementation
-/// shares them by construction. No caller names either, nothing downstream has to check them, and — because they are
-/// implementation immutables rather than a pointer someone owns — nobody can move them once a payer has funded an
-/// address. A new deposit pool is a new implementation cloned through the same permanent factory.
+/// The deposit plumbing is not in `Args`. The pool a sweep settles into and the fee it charges are immutables of the
+/// intent implementation, set when it is deployed, so every clone of a blessed implementation shares them by
+/// construction. No caller names either, nothing downstream has to check them, and — because they are implementation
+/// immutables rather than a pointer someone owns — nobody can move them once a payer has funded an address. A new
+/// pool, or a new fee, is a new implementation cloned through the same permanent factory.
 abstract contract SIPABase {
   using SafeERC20 for IERC20;
 
@@ -67,18 +67,23 @@ abstract contract SIPABase {
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
 
-  /// @notice The deposit pool every clone of this implementation settles into, and the fee store that pool charges
-  ///         them by. The pool is per rollup version and the fee store per deployment; both are pinned when the
-  ///         implementation is deployed. The pool reads the fee from its own copy — this one is what the subsidy
-  ///         quotes against, and `SIPAFactory.bless` refuses an implementation whose copy disagrees with its pool's.
+  /// @notice The deposit pool every clone of this implementation settles into, and the sender-funded fee its sweeps
+  ///         pay the relayer. Both are pinned when the implementation is deployed, so every clone carries the same
+  ///         pair and a payer who funded an address cannot have either moved under them.
+  ///
+  ///         The fee is a number rather than a pointer to one. `_route` hands it to the pool, which charges exactly
+  ///         it, and the subsidy manager reads it back off the clone to size its quote — one value, so the figure
+  ///         the deposit paid and the figure the subsidy prices cannot diverge.
+  ///
+  ///         Each intent implementation sets its own: a plain bridge is cheap to sweep, a registration is not.
   IDepositPool public immutable DEPOSIT_POOL;
-  address public immutable DEPOSIT_FEE_STORE;
+  uint256 public immutable DEPOSIT_FEE;
 
-  constructor(IDepositPool pool, address feeStore) {
+  constructor(IDepositPool pool, uint256 fee) {
     require(address(pool) != address(0), Errors.SIPA__ZeroDepositPool());
-    require(feeStore != address(0), Errors.SIPA__ZeroDepositFeeStore());
+    require(fee > 0, Errors.SIPA__ZeroDepositFee());
     DEPOSIT_POOL = pool;
-    DEPOSIT_FEE_STORE = feeStore;
+    DEPOSIT_FEE = fee;
   }
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
@@ -107,8 +112,8 @@ abstract contract SIPABase {
     return DEPOSIT_POOL;
   }
 
-  function depositFeeStore() external view returns (address) {
-    return DEPOSIT_FEE_STORE;
+  function depositFee() external view returns (uint256) {
+    return DEPOSIT_FEE;
   }
 
   function resweepable() external view returns (bool) {
@@ -118,7 +123,7 @@ abstract contract SIPABase {
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
   ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
-  ///         paid the per-token fee this implementation's own fee store sets.
+  ///         paid the fee this implementation pins.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
   ///         non-committed data the intent's `_execute` consumes (empty for a plain deposit).
@@ -150,7 +155,7 @@ abstract contract SIPABase {
     balance -= routing.fee;
     IERC20(token).forceApprove(address(DEPOSIT_POOL), balance);
     (, uint256 index, uint256 creditedAmount) =
-      DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient);
+      DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient, DEPOSIT_FEE);
 
     emit Sweep(index, creditedAmount);
   }

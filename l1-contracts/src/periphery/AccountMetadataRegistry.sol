@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract AccountMetadataRegistry {
@@ -30,7 +29,6 @@ contract AccountMetadataRegistry {
     bytes32 l2Address; // L2 account the resolver operator broadcasts SIPA notes from
     string url; // CCIP gateway URL of the operator's resolver service
     address oxidePortal;
-    IDepositFeeStore depositFeeStore;
   }
 
   INameRegistry public immutable NAME_REGISTRY;
@@ -113,7 +111,6 @@ contract AccountMetadataRegistry {
   function setResolverOperator(ResolverOperator calldata entry) external {
     if (bytes(entry.url).length == 0) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorURL();
     if (entry.oxidePortal == address(0)) revert Errors.AccountMetadataRegistry__EmptyOxidePortal();
-    if (address(entry.depositFeeStore) == address(0)) revert Errors.AccountMetadataRegistry__EmptyDepositFeeStore();
     if (entry.l2Address == bytes32(0)) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorL2Address();
     _isValidPublicKey(entry.publicKey);
 

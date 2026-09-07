@@ -50,7 +50,6 @@
           "accountMetadataRegistry",
           "sipaFactory",
           "sipaResolver",
-          "depositFeeStore",
           "token",
           "resolverProofVerifier",
           "zkTranscriptLib",
@@ -182,7 +181,7 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "depositSIPAImplementation": {
-            "description": "L1 DepositSIPA implementation serving this rollup version. A deposit SIPA address commits to it, and it fixes which Pool and DepositFeeStore that SIPA settles through. Version-scoped because it binds this version's Pool; blessed on the entry's `sipaFactory`, which is add-only, so an earlier version's implementation stays sweepable. Not required, so entries that predate the version-scoped implementations stay valid; every new publish carries it.",
+            "description": "L1 DepositSIPA implementation serving this rollup version. A deposit SIPA address commits to it, and it fixes which Pool that SIPA settles through and the sweep fee it pays. Version-scoped because it binds this version's Pool; blessed on the entry's `sipaFactory`, which is add-only, so an earlier version's implementation stays sweepable. Not required, so entries that predate the version-scoped implementations stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -242,7 +241,7 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "depositFeeStore": {
-            "description": "L1 DepositFeeStore (resolver-owned, version-independent). Baked into each version's intent implementations as an immutable, so nothing points at it and nobody can re-point it.",
+            "description": "Retired. L1 DepositFeeStore an entry published before the sweep fee moved onto the intent implementation carries. Nothing writes it and nothing reads it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },

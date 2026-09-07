@@ -8,7 +8,6 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
@@ -88,10 +87,9 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   ///         nothing else: SIPA addresses are permissionless, so anyone can derive one, fund it, sweep it and repeat
   ///         until the budget drains. Pricing any dearer regime would hand that farmer the difference every time.
   ///         The cheapest regime is a warm batched re-sweep — SIPA already deployed, every slot the sweep touches
-  ///         warmed by an identical earlier sweep — measured at 181,012 gas in
-  /// `DepositSubsidyManager.sweepGas.t.sol`.
+  ///         warmed by an identical earlier sweep — measured at 179,588 gas in `sweepGas.t.sol`.
   ///
-  ///         An honest first sweep costs more (some 218,400, before the clone deployment and the intrinsic it is
+  ///         An honest first sweep costs more (some 216,900, before the clone deployment and the intrinsic it is
   ///         submitted with) and that shortfall is deliberately left to the sender-funded fee: the manager cannot
   ///         tell a first sweep from a re-sweep, so pricing the dearer one would reopen the farm.
   ///
@@ -116,16 +114,20 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   ///         recipient skips both legs and is measurably cheaper. Pricing that cheaper case would under-pay nearly
   ///         every registration that actually happens, which is what makes third-party relayers decline them.
   ///
-  ///         Measured in `DepositSubsidyManager.sweepGas.t.sol`: a typical registration costs some 512,990 gas and
-  ///         the cheapest achievable one some 392,690. 500,000 sits under the first and above the second, so a
-  ///         self-funded registration sweep IS profitable here by roughly the difference — around 1.44 USD at 5 gwei
-  ///         and 3,000 USD/ETH. That is the accepted cost of paying a real registration what it costs, and it is
-  ///         capped at one claim's worth each time.
+  ///         Measured in `DepositSubsidyManager.sweepGas.t.sol`: a typical registration costs some 511,200 gas and
+  ///         the cheapest achievable one some 390,900. 511,000 sits just under the first, which is what keeps a
+  ///         relayer whole up to the deposit config's ceiling — pricing the cheapest case instead would put a
+  ///         registration under water above about 2 gwei and relayers would decline them.
+  ///
+  ///         Pricing above the cheapest case is what the issuance bound buys. At the registration sweep fee it does
+  ///         not currently cost anything: the fee is subtracted from the quote, so a self-funded registration sweep
+  ///         is loss-making even in the cheapest regime. Should that fee fall, the gap reopens and the bound is all
+  ///         that closes it.
   ///
   ///         THIS DEPENDS ON HOW FREELY NAMECLAIMS ARE ISSUED. Loosening issuance — self-serve claims, an automated
   ///         signer, or a claim that does not bind a single owner — turns that per-claim cost into an open farm, and
   ///         this constant must come down to the cheapest achievable figure at the same time.
-  uint256 public constant SWEEP_GAS_REGISTRATION = 500_000;
+  uint256 public constant SWEEP_GAS_REGISTRATION = 511_000;
 
   Config public $depositConfig;
 
@@ -192,9 +194,9 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
     require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
 
-    // The implementation's fee store, which `bless` has already checked against the Pool's, so this is the figure
-    // the Pool charges inside the sweep rather than a second opinion about it.
-    uint256 fee = IDepositFeeStore(_sipa.depositFeeStore()).depositFee(TOKEN);
+    // The blessed implementation's own fee, which is the very number `_route` hands the Pool inside the sweep —
+    // one immutable read twice, so the figure the deposit pays and the figure this quote prices cannot diverge.
+    uint256 fee = _sipa.depositFee();
 
     _sipa.sweep(_token, _relayer, _intentData, _proofs);
     subsidy = quoteSubsidy(fee, _sweepGasFor(intent, _token));

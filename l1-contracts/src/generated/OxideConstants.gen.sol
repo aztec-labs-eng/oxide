@@ -24,7 +24,6 @@ library OxideConstants {
   uint256 internal constant PORTAL_CONSTANT_SECRET = 0;
   bytes32 internal constant PORTAL_CONSTANT_SECRET_HASH = bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
   uint128 internal constant TX_AMOUNT_CAP = 0x8c06536eadf1fc0000;
-  uint32 internal constant CHEAPEST_SIPA_SWEEP_GAS = 174000;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;
   uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 18;
   uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
@@ -45,7 +44,7 @@ library OxideConstants {
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_32K = 1058;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_64K = 2115;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_128K = 4229;
-  uint32 internal constant SIPA_INTENT_BROADCAST_METADATA_FIELDS = 6;
+  uint32 internal constant SIPA_INTENT_BROADCAST_METADATA_FIELDS = 5;
   uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS_SMALL = 8;
   uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS_LARGE = 80;
   uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS_XLARGE = 800;

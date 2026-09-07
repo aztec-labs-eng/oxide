@@ -18,7 +18,6 @@ import { extractSipaBroadcasts, sipaBroadcastEventSelector } from './sipa_broadc
 const IMPLEMENTATION = EthAddress.random();
 const RECOVERY = EthAddress.random();
 const POOL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
 
 /** The largest `intentData` (with no proofs) whose frame still fits `tier`, so the packer cannot pick a smaller one. */
 function intentDataFilling(tier: SipaIntentBroadcastTier): Hex {
@@ -42,7 +41,6 @@ async function broadcastTx(payload: Hex): Promise<Tx> {
     IMPLEMENTATION.toField(),
     RECOVERY.toField(),
     POOL.toField(),
-    FEE_STORE.toField(),
     new Fr(1n),
     new Fr(bytesLen),
     ...fields,
@@ -77,7 +75,6 @@ describe('SIPA broadcast extraction', () => {
     expect(broadcast.intentData).toBe(intentData);
     expect(broadcast.recoveryAddress).toEqual(RECOVERY);
     expect(broadcast.depositPool).toEqual(POOL);
-    expect(broadcast.depositFeeStore).toEqual(FEE_STORE);
   });
 
   it('skips a call whose argument count matches no tier', async () => {

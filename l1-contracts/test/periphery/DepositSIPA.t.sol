@@ -9,7 +9,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -54,26 +54,25 @@ contract MockDepositPool is IDepositPool {
 
   address public lastRelayer;
   address public lastToken;
+  uint256 public lastFee;
 
-  address public immutable DEPOSIT_FEE_STORE;
-
-  constructor(IOxidePortalDeposit _portal, uint256 _version, address _feeStore) {
+  constructor(IOxidePortalDeposit _portal, uint256 _version) {
     PORTAL = _portal;
     VERSION = _version;
-    DEPOSIT_FEE_STORE = _feeStore;
   }
 
   function rollupVersion() external view override returns (uint256) {
     return VERSION;
   }
 
-  function relayedDeposit(address token, address relayer, uint256 amount, bytes32 recipientCommitment)
+  function relayedDeposit(address token, address relayer, uint256 amount, bytes32 recipientCommitment, uint256 fee)
     external
     override
     returns (bytes32 key, uint256 index, uint256 forwardedAmount)
   {
     lastRelayer = relayer;
     lastToken = token;
+    lastFee = fee;
     IERC20(token).transferFrom(msg.sender, address(this), amount);
     IERC20(token).approve(address(PORTAL), amount);
     (key, index, forwardedAmount) = PORTAL.deposit(recipientCommitment, amount);
@@ -92,7 +91,7 @@ contract DepositSIPATest is Test {
   MockDepositPool internal pool;
   MockDepositPortal internal portal;
   DepositSIPA internal implementation;
-  address internal feeStore = makeAddr("feeStore");
+  uint256 internal fee = DEPOSIT_FEE;
 
   address internal relayer = makeAddr("relayer");
   address internal subsidyManager = makeAddr("subsidyManager");
@@ -100,8 +99,8 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
-    pool = new MockDepositPool(portal, ROLLUP_VERSION, feeStore);
-    implementation = new DepositSIPA(IDepositPool(address(pool)), feeStore);
+    pool = new MockDepositPool(portal, ROLLUP_VERSION);
+    implementation = new DepositSIPA(IDepositPool(address(pool)), fee);
   }
 
   /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
@@ -147,10 +146,10 @@ contract DepositSIPATest is Test {
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT);
     assertEq(portal.lastRecipientCommitment(), RECIPIENT_HASH);
     assertEq(portal.lastAmount(), DEPOSIT_AMOUNT);
-    // Same passthrough of relayer and token as a plain sweep; the fee store is the pool's own.
+    // Same passthrough of relayer and token as a plain sweep, and the fee is the implementation's own.
     assertEq(pool.lastRelayer(), relayer);
     assertEq(pool.lastToken(), address(token));
-    assertEq(pool.DEPOSIT_FEE_STORE(), feeStore);
+    assertEq(pool.lastFee(), fee);
     // Same balances: nothing lingers in the SIPA or the pool (bare forwarder keeps no fee).
     assertEq(token.balanceOf(address(deposit)), 0);
     assertEq(token.balanceOf(address(pool)), 0);
@@ -225,17 +224,17 @@ contract DepositSIPATest is Test {
   function test_plumbingIsTheImplementationsNotTheClones() public {
     DepositSIPA deposit = _deploy(makeAddr("recovery"));
     assertEq(address(deposit.depositPool()), address(pool));
-    assertEq(deposit.depositFeeStore(), feeStore);
+    assertEq(deposit.depositFee(), fee);
     assertEq(address(implementation.DEPOSIT_POOL()), address(pool));
-    assertEq(implementation.DEPOSIT_FEE_STORE(), feeStore);
+    assertEq(implementation.DEPOSIT_FEE(), fee);
   }
 
   function test_implementationRejectsZeroPlumbing() public {
     vm.expectRevert(Errors.SIPA__ZeroDepositPool.selector);
-    new DepositSIPA(IDepositPool(address(0)), feeStore);
+    new DepositSIPA(IDepositPool(address(0)), fee);
 
-    vm.expectRevert(Errors.SIPA__ZeroDepositFeeStore.selector);
-    new DepositSIPA(IDepositPool(address(pool)), address(0));
+    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
+    new DepositSIPA(IDepositPool(address(pool)), 0);
   }
 
   // The bare implementation has no immutable args and must stay inert.

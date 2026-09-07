@@ -4,8 +4,8 @@ import { SIPAFactoryAbi } from './artifacts.js';
 
 /** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
  *  plus the recovery address, the rollup version, and the single-sweep flag; `implementation` is the intent type
- *  (deposit, registration, ...). The deposit pool and fee store are deliberately absent: they are immutables of the
- *  implementation, so they follow from the implementation the address already commits to. */
+ *  (deposit, registration, ...). The deposit pool is deliberately absent: it is an immutable of the implementation,
+ *  so it follows from the implementation the address already commits to. */
 export interface SipaDeployArgs {
   implementation: Address;
   /** `keccak256(intentData)` — the single word the clone commits to. */

@@ -220,12 +220,11 @@ export class DepositSweepSubmitter {
     }
 
     // The cached scope check costs nothing; the screen behind it can scan the chain. Cheap gate first.
-    if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
+    if (!pools.match(known.depositPool).inScope) {
       this.log.info('Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
         depositPool: known.depositPool.toString().toLowerCase(),
-        depositFeeStore: known.depositFeeStore.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
@@ -300,8 +299,7 @@ export class DepositSweepSubmitter {
         const reward = await estimateDepositReward(
           { publicClient: this.deps.publicClient },
           {
-            portalToken: this.deps.portalToken,
-            depositFeeStore: known.depositFeeStore,
+            sipa: target.sipa,
             sweep: call,
             sender,
             gasPriceWei: gasPrice.maxFeePerGas,

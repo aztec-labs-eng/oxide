@@ -7,7 +7,6 @@ import { ResolverRegistryReader } from './resolver_registry.js';
 interface ResolverEntry {
   url: string;
   oxidePortal: string;
-  depositFeeStore: string;
 }
 
 type FakeClientOpts = {
@@ -17,11 +16,10 @@ type FakeClientOpts = {
   latest?: { block: bigint };
 };
 
-function entry(oxidePortal: EthAddress, depositFeeStore: EthAddress): ResolverEntry {
+function entry(oxidePortal: EthAddress): ResolverEntry {
   return {
     url: 'https://resolver.example',
     oxidePortal: oxidePortal.toString(),
-    depositFeeStore: depositFeeStore.toString(),
   };
 }
 
@@ -30,7 +28,6 @@ const METADATA_REGISTRY = EthAddress.random().toString();
 const EMPTY: ResolverEntry = {
   url: '',
   oxidePortal: EthAddress.ZERO.toString(),
-  depositFeeStore: EthAddress.ZERO.toString(),
 };
 
 const REGISTRY_CREATION_BLOCK = 40n;
@@ -45,7 +42,7 @@ function fakeClient(opts: FakeClientOpts) {
       }
       // `resolverOperators` mapping getter: the struct as a tuple.
       const e = opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY;
-      return Promise.resolve([{ x: 0n, y: 0n }, `0x${'00'.repeat(32)}`, e.url, e.oxidePortal, e.depositFeeStore]);
+      return Promise.resolve([{ x: 0n, y: 0n }, `0x${'00'.repeat(32)}`, e.url, e.oxidePortal]);
     }),
     getBlockNumber: jest.fn(() => Promise.resolve(latest.block)),
     getCode: jest.fn(({ blockNumber }: { blockNumber: bigint }) =>
@@ -67,11 +64,10 @@ function fakeClient(opts: FakeClientOpts) {
 describe('ResolverRegistryReader', () => {
   const registry = EthAddress.random();
   const poolA = EthAddress.random();
-  const feeStoreA = EthAddress.random();
 
   it('allowlist scope serves only configured resolvers and reports the unique resolver', async () => {
     const r1 = EthAddress.random();
-    const client = fakeClient({ resolvers: { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) } });
+    const client = fakeClient({ resolvers: { [r1.toString().toLowerCase()]: entry(poolA) } });
     const reader = new ResolverRegistryReader({
       publicClient: client,
       registry,
@@ -81,8 +77,8 @@ describe('ResolverRegistryReader', () => {
     });
 
     const pools = await reader.inScopePools();
-    expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-    expect(pools.match(poolA, EthAddress.random())).toEqual({ inScope: false });
+    expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+    expect(pools.match(EthAddress.random())).toEqual({ inScope: false });
   });
 
   it('omits the resolver when several map to the same pair', async () => {
@@ -90,8 +86,8 @@ describe('ResolverRegistryReader', () => {
     const r2 = EthAddress.random();
     const client = fakeClient({
       resolvers: {
-        [r1.toString().toLowerCase()]: entry(poolA, feeStoreA),
-        [r2.toString().toLowerCase()]: entry(poolA, feeStoreA),
+        [r1.toString().toLowerCase()]: entry(poolA),
+        [r2.toString().toLowerCase()]: entry(poolA),
       },
     });
     const reader = new ResolverRegistryReader({
@@ -102,7 +98,7 @@ describe('ResolverRegistryReader', () => {
       allowlist: [r1, r2],
     });
 
-    expect(await reader.inScopePools().then(t => t.match(poolA, feeStoreA))).toEqual({
+    expect(await reader.inScopePools().then(t => t.match(poolA))).toEqual({
       inScope: true,
       resolver: undefined,
     });
@@ -111,7 +107,7 @@ describe('ResolverRegistryReader', () => {
   it('all scope discovers resolvers from ResolverOperatorUpdated events, deduped', async () => {
     const r1 = EthAddress.random();
     const client = fakeClient({
-      resolvers: { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) },
+      resolvers: { [r1.toString().toLowerCase()]: entry(poolA) },
       resolverList: [r1],
     });
     const reader = new ResolverRegistryReader({
@@ -122,7 +118,7 @@ describe('ResolverRegistryReader', () => {
     });
 
     const pools = await reader.inScopePools();
-    expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+    expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
     expect(client.getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'ResolverOperatorUpdated', fromBlock: REGISTRY_CREATION_BLOCK }),
     );
@@ -139,8 +135,7 @@ describe('ResolverRegistryReader', () => {
     const r1 = EthAddress.random();
     const r2 = EthAddress.random();
     const poolB = EthAddress.random();
-    const feeStoreB = EthAddress.random();
-    const resolvers: Record<string, ResolverEntry> = { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) };
+    const resolvers: Record<string, ResolverEntry> = { [r1.toString().toLowerCase()]: entry(poolA) };
     const resolverList: Array<EthAddress | [EthAddress, bigint]> = [r1];
     const latest = { block: LATEST_BLOCK };
     const client = fakeClient({
@@ -159,22 +154,22 @@ describe('ResolverRegistryReader', () => {
     const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
 
     try {
-      expect(await reader.inScopePools().then(t => t.match(poolA, feeStoreA))).toEqual({
+      expect(await reader.inScopePools().then(t => t.match(poolA))).toEqual({
         inScope: true,
         resolver: r1.toString().toLowerCase(),
       });
 
-      resolvers[r2.toString().toLowerCase()] = entry(poolB, feeStoreB);
+      resolvers[r2.toString().toLowerCase()] = entry(poolB);
       resolverList.push([r2, 2_500n]);
       latest.block = 3_000n;
 
-      expect(await reader.inScopePools().then(t => t.match(poolB, feeStoreB))).toEqual({ inScope: false });
+      expect(await reader.inScopePools().then(t => t.match(poolB))).toEqual({ inScope: false });
 
       now = 1_000;
       const callsBeforeRefresh = client.getContractEvents.mock.calls.length;
       const pools = await reader.inScopePools();
-      expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-      expect(pools.match(poolB, feeStoreB)).toEqual({ inScope: true, resolver: r2.toString().toLowerCase() });
+      expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+      expect(pools.match(poolB)).toEqual({ inScope: true, resolver: r2.toString().toLowerCase() });
       // The refresh scans only the blocks since the first pass (less the reorg holdback), not the full history.
       const refreshCalls = client.getContractEvents.mock.calls.slice(callsBeforeRefresh) as Array<
         [{ fromBlock: bigint; toBlock: bigint }]

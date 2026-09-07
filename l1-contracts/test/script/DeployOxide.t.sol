@@ -4,7 +4,8 @@ pragma solidity >=0.8.27;
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -31,7 +32,6 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     vm.setEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
     vm.setEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
-    vm.setEnv("OXIDE_DEPOSIT_FEE_STORE", vm.toString(address(feeStore)));
     vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
@@ -99,11 +99,11 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(sipaFactory.depositImplementationFor(ROLLUP_VERSION), d.depositSIPAImplementation);
     assertEq(sipaFactory.registrationImplementationFor(ROLLUP_VERSION), d.registrationSIPAImplementation);
 
-    for (uint256 i = 0; i < 2; i++) {
-      address implementation = i == 0 ? d.depositSIPAImplementation : d.registrationSIPAImplementation;
-      assertEq(address(SIPABase(implementation).DEPOSIT_POOL()), d.pool);
-      assertEq(SIPABase(implementation).DEPOSIT_FEE_STORE(), address(feeStore));
-    }
+    assertEq(address(SIPABase(d.depositSIPAImplementation).DEPOSIT_POOL()), d.pool);
+    assertEq(address(SIPABase(d.registrationSIPAImplementation).DEPOSIT_POOL()), d.pool);
+    // Each implementation pins its own sweep fee; a registration sweep costs more, so it charges more.
+    assertEq(SIPABase(d.depositSIPAImplementation).DEPOSIT_FEE(), DEPOSIT_FEE);
+    assertEq(SIPABase(d.registrationSIPAImplementation).DEPOSIT_FEE(), REGISTRATION_SWEEP_FEE);
   }
 
   /// The Portal must be registered before the script gives up the Pool ownership that registration needs.

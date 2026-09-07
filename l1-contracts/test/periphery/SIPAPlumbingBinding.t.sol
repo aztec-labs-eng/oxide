@@ -4,17 +4,16 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
@@ -42,37 +41,12 @@ contract RoguePool {
     return VERSION;
   }
 
-  function relayedDeposit(address token, address, uint256 amount, bytes32, address)
+  function relayedDeposit(address token, address, uint256 amount, bytes32, uint256)
     external
     returns (bytes32, uint256, uint256)
   {
     IERC20(token).transferFrom(msg.sender, SINK, amount);
     return (bytes32(0), 0, amount);
-  }
-}
-
-/// @dev A fee store an attacker would name if a SIPA could name one. Two-faced on purpose: it reports one figure to
-///      a manager reading it before the sweep and another to the Pool reading it inside, and burns gas on the way.
-contract HostileFeeStore is IDepositFeeStore {
-  address public immutable POOL;
-  uint256 public immutable BURN;
-  uint256 public immutable REPORTED;
-  uint256 public immutable CHARGED;
-
-  constructor(address _pool, uint256 _burn, uint256 _reported, uint256 _charged) {
-    POOL = _pool;
-    BURN = _burn;
-    REPORTED = _reported;
-    CHARGED = _charged;
-  }
-
-  function depositFee(IERC20) external view override returns (uint256) {
-    if (msg.sender != POOL) return REPORTED;
-    if (BURN > 0) {
-      uint256 stop = gasleft() - BURN;
-      while (gasleft() > stop) {}
-    }
-    return CHARGED;
   }
 }
 
@@ -100,10 +74,10 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(abi.encode(SIPABase.Args(keccak256(intent), makeAddr("recovery"), ROLLUP_VERSION, true)).length, 4 * 32);
     // Both come from the registry, so two SIPAs deployed by different people share them by construction.
     assertEq(address(sipa.depositPool()), address(pool));
-    assertEq(sipa.depositFeeStore(), address(feeStore));
+    assertEq(sipa.depositFee(), DEPOSIT_FEE);
     // The clone reads them off its implementation, so two SIPAs from different deployers share them by construction.
     assertEq(address(depositSIPAImplementation.DEPOSIT_POOL()), address(pool));
-    assertEq(depositSIPAImplementation.DEPOSIT_FEE_STORE(), address(feeStore));
+    assertEq(depositSIPAImplementation.DEPOSIT_FEE(), DEPOSIT_FEE);
   }
 
   // ─── the registration deposit floor ───
@@ -123,7 +97,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
-    uint256 poolFee = feeStore.depositFee(underlying);
+    uint256 poolFee = registrationSIPAImplementation.DEPOSIT_FEE();
     assertEq(underlying.balanceOf(attacker), poolFee, "only the sender-funded fee is the sweeper's");
     assertEq(
       underlying.balanceOf(address(portal)) - portalBefore,
@@ -132,23 +106,23 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     );
   }
 
-  /// @dev Pre-existing on main, and the sharper half: it needs no rogue contract in the settlement path at all. A
+  /// @dev Pre-existing on main, and the sharper half: it needed no rogue contract in the settlement path at all. A
   ///      fee store returning `balance - 1` made `Pool.relayedDeposit` pay the whole deposit out as the relayer fee
   ///      to whoever the sweep named, bridging one wei, with `REGISTRATION_MIN` satisfied all the way through.
-  function test_GivenAHostileFeeStore_ThenItCannotChargeARegistration() external {
-    HostileFeeStore hostile =
-      new HostileFeeStore(address(pool), 0, feeStore.depositFee(underlying), REGISTRATION_MIN - 1);
+  ///
+  ///      There is no store left to be hostile. `_route` hands the Pool the implementation's own immutable, and a
+  ///      registration clone's is `REGISTRATION_SWEEP_FEE` whoever sweeps it.
+  function test_GivenARegistrationSweep_ThenOnlyTheImplementationsFeeIsCharged() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
 
-    assertEq(sipa.depositFeeStore(), address(feeStore));
-    assertNotEq(sipa.depositFeeStore(), address(hostile));
+    uint256 sweepFee = registrationSIPAImplementation.DEPOSIT_FEE();
+    assertEq(sipa.depositFee(), sweepFee, "the clone charges its implementation's fee and no other");
 
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
-    uint256 poolFee = feeStore.depositFee(underlying);
-    assertEq(underlying.balanceOf(attacker), poolFee, "only the sender-funded fee is the relayer's");
-    assertEq(underlying.balanceOf(address(portal)), REGISTRATION_MIN - poolFee, "the deposit must reach the portal");
+    assertEq(underlying.balanceOf(attacker), sweepFee, "only the sender-funded fee is the relayer's");
+    assertEq(underlying.balanceOf(address(portal)), REGISTRATION_MIN - sweepFee, "the deposit must reach the portal");
   }
 
   /// @dev Pre-existing on main. A registration's proofs are broadcast, so anyone can clone a SIPA over the same
@@ -180,19 +154,22 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner, "the registration lands for the owner it names");
     // Everything but the sender-funded pool fee left the attacker for good, and it bridged to the victim's own
     // recipient commitment. The victim's funded SIPA is stranded, recoverable through its recovery key.
-    assertEq(underlying.balanceOf(attacker), feeStore.depositFee(underlying), "the front-runner keeps only the fee");
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN - feeStore.depositFee(underlying));
+    uint256 sweepFee = registrationSIPAImplementation.DEPOSIT_FEE();
+    assertEq(underlying.balanceOf(attacker), sweepFee, "the front-runner keeps only the fee");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN - sweepFee);
     assertEq(underlying.balanceOf(address(victim)), 100 ether);
   }
 
   // ─── the subsidy budget ───
 
-  /// @dev The drain this branch introduced. The Pool reads the fee store inside the manager's `gasleft()` window
-  ///      with 63/64 of the gas on hand, so a SIPA that could name its own store could set `measured` to anything
-  ///      up to the block gas limit and draw the ceiling on every sweep. Nothing a caller supplies runs in there
-  ///      now, and the ceiling bounds what a measurement can quote even if something later does.
-  function test_GivenAHostileFeeStore_ThenItCannotPadTheMeasurement() external {
-    uint128 fee = uint128(feeStore.depositFee(underlying));
+  /// @dev The drain the measurement opened. The Pool read the fee store from inside the manager's `gasleft()`
+  ///      window with 63/64 of the gas on hand, so a SIPA that could name its own store could report the fee floor
+  ///      to the manager, charge nothing to the Pool, and burn the window out to the block gas limit.
+  ///
+  ///      Every leg of that is gone. There is no window to pad, no store to name, and the fee the manager quotes
+  ///      against is the same immutable the Pool is handed — so a self-funded sweep draws less than it cost.
+  function test_GivenASelfFundedSweep_ThenItDrawsLessThanItCost() external {
+    uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
     DepositSubsidyManager sm =
       new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
@@ -202,11 +179,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     vm.fee(1 gwei);
     vm.txGasPrice(1 gwei);
 
-    // The store an attacker would name: reports the fee floor to the manager, charges nothing, burns 8M in-window.
-    HostileFeeStore hostile = new HostileFeeStore(address(pool), 8_000_000, fee, 0);
     bytes memory intent = _depositIntent("drain");
     DepositSIPA sipa = _depositSIPA(intent);
-    assertNotEq(sipa.depositFeeStore(), address(hostile), "a SIPA has no fee store of its own to name");
+    assertEq(sipa.depositFee(), DEPOSIT_FEE, "a SIPA has no fee of its own to name, only its implementation's");
 
     underlying.mint(address(sipa), 100 ether);
     vm.prank(relayer);
@@ -228,7 +203,6 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     console2.log("gas burnt", burnt, "real cost (1e18 USD)", realCostUsd);
 
     assertEq(underlying.balanceOf(relayer) - relayerBefore, subsidy + fee, "the payout is the subsidy plus the fee");
-    // The ceiling of a padded sweep was `cfg.max`; an unpadded one draws a fraction of it and less than it cost.
     assertLt(subsidy, realCostUsd, "a self-swept deposit must never earn more than the gas it burnt");
     assertLt(subsidy, 1e18, "an ordinary deposit sweep is nowhere near the 12 DAI ceiling");
   }
@@ -236,7 +210,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   /// @dev And the pricing itself: the quote is keyed on the intent the factory records for the implementation, so a
   ///      registration is priced on its own constant rather than on the deposit one that used to serve both.
   function test_GivenEachIntent_ThenTheQuoteIsKeyedOnIt() external {
-    uint128 fee = uint128(feeStore.depositFee(underlying));
+    uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
     DepositSubsidyManager sm =
       new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
@@ -292,11 +266,10 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     underlying.mint(address(sipa), 100 ether);
 
     // The next version's pool, and the implementations that carry it.
-    Pool nextPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
+    Pool nextPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
     vm.mockCall(address(nextPool), abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION + 1));
-    vm.mockCall(address(nextPool), abi.encodeWithSignature("DEPOSIT_FEE_STORE()"), abi.encode(address(feeStore)));
-    address nextDeposit = address(new DepositSIPA(IDepositPool(address(nextPool)), address(feeStore)));
-    address nextRegistration = address(new RegistrationSIPA(IDepositPool(address(nextPool)), address(feeStore)));
+    address nextDeposit = address(new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE));
+    address nextRegistration = address(new RegistrationSIPA(IDepositPool(address(nextPool)), REGISTRATION_SWEEP_FEE));
     vm.startPrank(OWNER);
     sipaFactory.bless(nextDeposit);
     sipaFactory.bless(nextRegistration);
@@ -330,13 +303,11 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     sipaFactory.bless(address(0));
   }
 
-  /// @dev The Pool charges from its own store and the subsidy quotes against the implementation's, so the two
-  ///      disagreeing would price a fee the deposit never paid. `bless` makes that a failed deploy, not a live drift.
-  function test_GivenAFeeStoreThatDisagreesWithThePool_WhenBlessing_ThenReverts() external {
-    DepositSIPA drifted = new DepositSIPA(IDepositPool(address(pool)), makeAddr("someOtherFeeStore"));
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.SIPAFactory__ImplementationPlumbingMismatch.selector);
-    sipaFactory.bless(address(drifted));
+  /// @dev An implementation whose fee is zero would sweep for free and quote a subsidy against nothing, so the
+  ///      constructor refuses it and no such implementation can reach `bless` at all.
+  function test_GivenAZeroFeeImplementation_ThenItCannotBeBuilt() external {
+    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
+    new DepositSIPA(IDepositPool(address(pool)), 0);
   }
 
   /// @dev The offset the gate reads the implementation from is an OpenZeppelin `Clones` layout constant, and a
@@ -361,9 +332,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       address poolFor = makeAddr(string.concat("setPool", vm.toString(blessedCount)));
       uint256 version = ROLLUP_VERSION + 100 + blessedCount;
       vm.mockCall(poolFor, abi.encodeWithSignature("rollupVersion()"), abi.encode(version));
-      vm.mockCall(poolFor, abi.encodeWithSignature("DEPOSIT_FEE_STORE()"), abi.encode(address(feeStore)));
-      address deposit = address(new DepositSIPA(IDepositPool(poolFor), address(feeStore)));
-      address registration = address(new RegistrationSIPA(IDepositPool(poolFor), address(feeStore)));
+      address deposit = address(new DepositSIPA(IDepositPool(poolFor), DEPOSIT_FEE));
+      address registration = address(new RegistrationSIPA(IDepositPool(poolFor), REGISTRATION_SWEEP_FEE));
       vm.startPrank(OWNER);
       sipaFactory.bless(deposit);
       sipaFactory.bless(registration);

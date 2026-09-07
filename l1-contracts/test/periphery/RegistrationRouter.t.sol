@@ -42,7 +42,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 callerBefore = underlying.balanceOf(caller);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 

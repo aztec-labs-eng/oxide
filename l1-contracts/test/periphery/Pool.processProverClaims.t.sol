@@ -363,7 +363,7 @@ contract PoolProcessProverClaimsTest is ProverClaimBase {
   {
     // Build a sibling Pool with this portal *unregistered* → the registration gate fires first.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x9);
-    Pool fresh = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
+    Pool fresh = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;

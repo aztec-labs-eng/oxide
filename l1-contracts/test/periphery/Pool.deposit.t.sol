@@ -2,13 +2,12 @@
 pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
@@ -18,16 +17,8 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @dev The canonical store's fee is a nonzero constant; the Pool's zero-fee branch stays reachable through
-///      third-party stores like this one.
-contract ZeroFeeStore is IDepositFeeStore {
-  function depositFee(IERC20) external pure returns (uint256) {
-    return 0;
-  }
-}
-
-/// @notice Pool's deposit entrypoint: deducts the flat fee its own pinned store sets, forwards the remainder into
-///         the registered Portal, and pays the relayer that fee — the Pool keeps nothing. Exercises the real
+/// @notice Pool's deposit entrypoint: deducts the fee its caller names, forwards the remainder into the registered
+///         Portal, and pays the relayer that fee — the Pool keeps nothing. Exercises the real
 ///         `OxidePortal.deposit` rail end to end. What an arbitrary caller can and cannot do here is
 ///         `Pool.ungatedDeposit.t.sol`.
 contract PoolDepositTest is OxidePortalBase {
@@ -39,29 +30,24 @@ contract PoolDepositTest is OxidePortalBase {
   function setUp() public override {
     super.setUp();
     _initialize();
-    fee = feeStore.depositFee(IERC20(address(underlying)));
+    fee = DEPOSIT_FEE;
   }
 
-  function test_depositFeeIsFlatQuarterOfDai() external view {
-    assertEq(feeStore.depositFee(IERC20(address(underlying))), 25e16);
+  function test_depositFeeIsFlatQuarterOfDai() external pure {
+    assertEq(DEPOSIT_FEE, 25e16);
   }
 
-  function test_zeroFeeStoreForwardsFullBalanceAndPaysNoFee() external {
-    // The fee is the Pool's own store's answer, so the zero branch is reached by that store answering zero — there
-    // is no second store a SIPA could name.
-    vm.mockCall(address(feeStore), abi.encodeWithSelector(IDepositFeeStore.depositFee.selector), abi.encode(uint256(0)));
-    DepositSIPA sipa = _sipa();
-    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+  function test_aZeroFeeForwardsTheFullBalanceAndPaysNoFee() external {
+    // Nothing pins the fee at the Pool: a caller naming zero simply bridges the lot and pays its relayer nothing.
+    underlying.mint(address(this), DEPOSIT_AMOUNT);
+    underlying.approve(address(pool), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    vm.expectEmit(true, true, true, true, address(sipa));
-    emit SIPABase.Sweep(0, DEPOSIT_AMOUNT);
-    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+    pool.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, 0);
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
     assertEq(underlying.balanceOf(address(pool)), 0);
     assertEq(underlying.balanceOf(relayer), 0);
-    assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
   function test_feePaidEntirelyToRelayerPoolKeepsNothing() external {
@@ -143,14 +129,14 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  /// @dev Both ends refuse a zero fee store at construction, which is what keeps a missing store from ever being a
-  ///      runtime condition.
-  function test_bothEndsRefuseAZeroFeeStore() external {
-    vm.expectRevert(Errors.SIPA__ZeroDepositFeeStore.selector);
-    new DepositSIPA(IDepositPool(address(pool)), address(0));
+  /// @dev An implementation refuses a zero fee at construction, so no blessed clone can sweep for free. The Pool
+  ///      takes whatever its caller names, which is `Pool.ungatedDeposit.t.sol`'s business.
+  function test_anImplementationRefusesAZeroFee() external {
+    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
+    new DepositSIPA(IDepositPool(address(pool)), 0);
 
-    vm.expectRevert(Errors.Pool__MissingDepositFeeStore.selector);
-    new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(0));
+    vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
+    new RegistrationSIPA(IDepositPool(address(pool)), 0);
   }
 
   function test_relayedDepositRevertsForUnregisteredToken() external {

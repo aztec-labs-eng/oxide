@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {MockDepositPool} from "@test/periphery/registries/mocks/MockDepositPool.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
@@ -16,7 +14,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     AccountMetadataRegistry.ResolverOperator memory stored = metadataRegistry.getResolverOperator(resolverOperatorAddr);
     assertEq(stored.url, RESOLVER_OPERATOR_URL);
     assertEq(stored.oxidePortal, address(depositPool));
-    assertEq(address(stored.depositFeeStore), address(depositFeeStore));
     assertEq(stored.publicKey.x, RESOLVER_OPERATOR_PUBLIC_KEY_X);
     assertEq(stored.publicKey.y, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
     assertEq(stored.l2Address, RESOLVER_OPERATOR_L2_ADDRESS);
@@ -54,7 +51,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     updated.url = "https://new.example.com";
     updated.l2Address = keccak256("resolverOperator-l2-address-2");
     updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION + 1));
-    updated.depositFeeStore = new DepositFeeStore();
     updated.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
 
     vm.expectEmit(address(metadataRegistry));
@@ -66,7 +62,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     assertEq(stored.url, updated.url);
     assertEq(stored.l2Address, updated.l2Address);
     assertEq(stored.oxidePortal, updated.oxidePortal);
-    assertEq(address(stored.depositFeeStore), address(updated.depositFeeStore));
     assertEq(stored.publicKey.x, updated.publicKey.x);
     assertEq(stored.publicKey.y, updated.publicKey.y);
   }
@@ -92,14 +87,6 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     entry.oxidePortal = address(0);
     vm.prank(resolverOperatorAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__EmptyOxidePortal.selector);
-    metadataRegistry.setResolverOperator(entry);
-  }
-
-  function test_revertsOnEmptyDepositFeeStore() public {
-    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
-    entry.depositFeeStore = IDepositFeeStore(address(0));
-    vm.prank(resolverOperatorAddr);
-    vm.expectRevert(Errors.AccountMetadataRegistry__EmptyDepositFeeStore.selector);
     metadataRegistry.setResolverOperator(entry);
   }
 

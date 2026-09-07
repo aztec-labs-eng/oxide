@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {Pool, DAI, USDC, USDT} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -19,7 +18,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {ZeroFeeStore} from "@test/periphery/Pool.deposit.t.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -53,7 +51,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     daiPortal.initialize(L2_PORTAL);
     vm.stopPrank();
 
-    fee = feeStore.depositFee(DAI);
+    fee = DEPOSIT_FEE;
   }
 
   function test_GivenUsdc_WhenDeposited_ThenSwappedAmountMinusFeeForwarded() external {
@@ -132,10 +130,10 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     // The manipulated pool now pays less than 99 DAI per 100 USDC.
     assertLt(DAI.balanceOf(attacker), (frontRun * 1e12 * 9900) / 10_000);
 
-    DepositSIPA sipa = _sipa(address(pool), address(feeStore));
+    DepositSIPA sipa = _sipa();
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
     vm.expectRevert("Exchange resulted in fewer coins than expected");
-    sipa.sweep(address(USDC), relayer, address(zeroSubsidy), _depositIntent(), "");
+    sipa.sweep(address(USDC), relayer, _depositIntent(), "");
   }
 
   function test_GivenSwapOutputBelowFee_WhenDeposited_ThenReverts() external {
@@ -167,26 +165,29 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
   function test_GivenPortalForUsdc_WhenDeposited_ThenDirectPathWins() external {
     OxidePortal usdcPortal = _buildPortal(address(USDC));
-    // The canonical fee is denominated in the 18-decimal portal token, so a 6-decimal direct deposit is priced
-    // against a zero answer from the Pool's own store. There is no second store a SIPA could name.
-    vm.mockCall(address(feeStore), abi.encodeWithSelector(IDepositFeeStore.depositFee.selector), abi.encode(uint256(0)));
     vm.startPrank(OWNER);
     pool.registerPortal(ITippedPortal(address(usdcPortal)));
     usdcPortal.initialize(L2_PORTAL);
     vm.stopPrank();
     uint256 threePoolUsdcBefore = USDC.balanceOf(address(pool.THREE_POOL()));
 
-    _sweep(_sipa(), USDC, AMOUNT_6DEC);
+    // An implementation pins one fee whatever token it sweeps, and the canonical one is denominated in the
+    // 18-decimal portal token. A direct 6-decimal deposit is therefore swept by an implementation whose fee is
+    // sized in those decimals.
+    DepositSIPA sixDecImplementation = new DepositSIPA(IDepositPool(address(pool)), 25e4);
+    vm.prank(OWNER);
+    sipaFactory.bless(address(sixDecImplementation));
+    _sweep(_sipaOf(address(sixDecImplementation)), USDC, AMOUNT_6DEC);
 
-    assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC);
+    assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC - 25e4);
     assertEq(USDC.balanceOf(address(pool.THREE_POOL())), threePoolUsdcBefore);
     assertEq(DAI.balanceOf(address(daiPortal)), 0);
   }
 
   function test_GivenNoDaiPortal_WhenUsdcDeposited_ThenReverts() external {
     // An implementation carrying a pool with no DAI portal registered.
-    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
-    DepositSIPA freshImplementation = new DepositSIPA(IDepositPool(address(freshPool)), address(feeStore));
+    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
+    DepositSIPA freshImplementation = new DepositSIPA(IDepositPool(address(freshPool)), DEPOSIT_FEE);
     DepositSIPA sipa = _sipaOf(address(freshImplementation));
     deal(address(USDC), address(sipa), AMOUNT_6DEC);
 
@@ -206,7 +207,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
     vm.startPrank(caller);
     USDC.approve(address(pool), AMOUNT_6DEC);
-    pool.relayedDeposit(address(USDC), caller, AMOUNT_6DEC, RECIPIENT);
+    pool.relayedDeposit(address(USDC), caller, AMOUNT_6DEC, RECIPIENT, fee);
     vm.stopPrank();
 
     assertEq(DAI.balanceOf(address(pool)), donation, "the donation must be untouched");
@@ -247,7 +248,7 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     _sipaContract.sweep(address(_token), relayer, _depositIntent(), "");
   }
 
-  /// @dev The subsidised route: the Pool drives the sweep, so it can time it and pay for what it measured.
+  /// @dev The subsidised route: the manager drives the sweep, so the sweep earns the subsidy its intent quotes.
   function _sweepForSubsidy(DepositSIPA _sipaContract, IERC20 _token, uint256 _amount, address _subsidyManager)
     internal
     returns (uint256)

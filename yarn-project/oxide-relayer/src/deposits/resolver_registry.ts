@@ -43,16 +43,24 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
  */
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
-/** The deposit pool / fee-store pairs currently served, and which resolver each came from. */
+/**
+ * The deposit pools currently served, and which resolver each came from.
+ *
+ * This used to key on the `(pool, fee store)` pair, which made the fee store a second leg a squatting operator had
+ * to match before its records would be swept. The fee store is gone — it is an implementation immutable now — so
+ * only the pool is left, and the operator record carries nothing to put in its place: it holds a pool, a gateway
+ * URL, a public key and an L2 address, but no implementation. The filter is therefore genuinely narrower than it
+ * was, not renamed. Restoring a second leg means adding the implementation to `ResolverOperator`.
+ */
 export class ResolverPoolSet {
-  constructor(private readonly byPair: Map<string, Set<string>>) {}
+  constructor(private readonly byPool: Map<string, Set<string>>) {}
 
   /**
-   * Whether the pair is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a pair leave
-   * `resolver` undefined so the watcher records no single source.
+   * Whether the pool is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a pool
+   * leave `resolver` undefined so the watcher records no single source.
    */
-  match(depositPool: EthAddress, depositFeeStore: EthAddress): { inScope: boolean; resolver?: string } {
-    const resolvers = this.byPair.get(resolverPairKey(depositPool, depositFeeStore));
+  match(depositPool: EthAddress): { inScope: boolean; resolver?: string } {
+    const resolvers = this.byPool.get(addressKey(depositPool));
     if (!resolvers || resolvers.size === 0) {
       return { inScope: false };
     }
@@ -61,8 +69,8 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA resolver registry, sourcing resolvers per
- * the configured scope, then reading each resolver's current entry.
+ * Builds the set of in-scope deposit pools from the SIPA resolver registry, sourcing resolvers per the configured
+ * scope, then reading each resolver's current entry.
  */
 // TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
 export class ResolverRegistryReader {
@@ -78,18 +86,18 @@ export class ResolverRegistryReader {
     const resolvers =
       deps.scope === 'allowlist' ? deps.allowlist.map(addressKey) : await this.readResolvers(deps, metadataRegistry);
 
-    const byPair = new Map<string, Set<string>>();
+    const byPool = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
       const entry = await this.readResolver(metadataRegistry, resolver as ViemAddress);
       if (!entry) {
         continue;
       }
-      const key = resolverPairKey(entry.depositPool, entry.depositFeeStore);
-      const set = byPair.get(key) ?? new Set<string>();
+      const key = addressKey(entry.depositPool);
+      const set = byPool.get(key) ?? new Set<string>();
       set.add(resolver);
-      byPair.set(key, set);
+      byPool.set(key, set);
     }
-    return new ResolverPoolSet(byPair);
+    return new ResolverPoolSet(byPool);
   }
 
   private async readResolvers(deps: ResolverRegistryAllDeps, metadataRegistry: ViemAddress): Promise<string[]> {
@@ -133,19 +141,12 @@ export class ResolverRegistryReader {
   private async readResolver(
     metadataRegistry: ViemAddress,
     resolver: ViemAddress,
-  ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
+  ): Promise<{ depositPool: EthAddress } | undefined> {
     const entry = await readResolverOperator(this.deps.publicClient, metadataRegistry, resolver);
     if (entry.url.length === 0) {
       return undefined;
     }
     // TODO(benesjan): the record field is now `oxidePortal`; the relayer-side "depositPool" naming is stale.
-    return {
-      depositPool: EthAddress.fromString(entry.oxidePortal),
-      depositFeeStore: EthAddress.fromString(entry.depositFeeStore),
-    };
+    return { depositPool: EthAddress.fromString(entry.oxidePortal) };
   }
-}
-
-function resolverPairKey(depositPool: EthAddress, depositFeeStore: EthAddress): string {
-  return `${addressKey(depositPool)}:${addressKey(depositFeeStore)}`;
 }

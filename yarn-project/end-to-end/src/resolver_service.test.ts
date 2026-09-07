@@ -77,7 +77,6 @@ describe('resolver service e2e', () => {
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let depositPoolAddress: Address;
-  let depositFeeStoreAddress: Address;
   let depositToken: Address;
   let service: ResolverService;
   let rollupSetup: RollupSetup;
@@ -133,7 +132,6 @@ describe('resolver service e2e', () => {
 
     ({
       depositPoolAddress,
-      depositFeeStoreAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
       sipaFactoryAddress,
@@ -191,7 +189,6 @@ describe('resolver service e2e', () => {
       nameRegistryAddress,
       accountMetadataRegistryAddress,
       depositPoolAddress,
-      depositFeeStoreAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
 

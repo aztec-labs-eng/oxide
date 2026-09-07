@@ -238,7 +238,7 @@ export interface VersionDeployment {
    *  status in the Pool. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
   /** The version's deposit-intent SIPA implementation. New resolutions of this rollup version are predicted
-   *  against it, and it fixes which Pool and fee store those SIPAs settle through. Absent on versions deployed
+   *  against it, and it fixes which Pool those SIPAs settle through and the sweep fee they pay. Absent on versions deployed
    *  before the implementations became version-scoped. */
   depositSIPAImplementation?: string;
   /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
@@ -436,11 +436,6 @@ export class VersionState {
    *  of the blessed set this version's implementations are added to. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
-  }
-  /** The deployment-env-level DepositFeeStore. Version-independent, but baked into each version's intent
-   *  implementations as an immutable, so the version deploy needs it. */
-  depositFeeStore(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('deposit-fee-store'));
   }
   /** The deployment-env-level NameRegistry whose `resolver` authenticates the Pool's SIPA callers. */
   nameRegistry(): Promise<string> {
@@ -890,7 +885,7 @@ export class VersionState {
     return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
   /** This version's deposit-intent SIPA implementation: the one new resolutions of this rollup version predict
-   *  against, carrying this version's Pool and the deployment's fee store as immutables. */
+   *  against, carrying this version's Pool and its sweep fee as immutables. */
   getDepositSIPAImplementation(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-sipa-implementation'));
   }

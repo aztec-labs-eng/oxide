@@ -6,7 +6,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
-  DepositFeeStoreAbi,
+  SIPAAbi,
   deployDepositSubsidyManager,
   deployOperationExecutor,
   encodeDepositIntentData,
@@ -80,7 +80,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         nameRegistry: rollupSetup.nameRegistry,
         sipaFactory: rollupSetup.sipaFactory,
         depositPool: portal.pool.address,
-        depositFeeStore: rollupSetup.depositFeeStore,
         resolverUrl: RESOLVER_URL,
       });
       const depositSubsidyManager = await deployDepositSubsidyManager(
@@ -168,7 +167,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           implementation,
           recoveryAddress,
           portal.pool.address,
-          depositPeriphery.depositFeeStore,
           false,
           bytesLen,
           fields,
@@ -190,7 +188,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(portal.pool.address)).toBe(true);
-        expect(known.depositFeeStore.equals(depositPeriphery.depositFeeStore)).toBe(true);
 
         const sweep = await retryUntil(
           async () => {
@@ -204,10 +201,10 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         );
 
         const depositFee = await getContract({
-          address: depositPeriphery.depositFeeStore.toString() as Address,
-          abi: DepositFeeStoreAbi,
+          address: depositPeriphery.depositSIPAImplementation.toString() as Address,
+          abi: SIPAAbi,
           client: l1Client,
-        }).read.depositFee([portal.token.address]);
+        }).read.DEPOSIT_FEE();
         expect(sweep.amount).toBe(DEPOSIT_AMOUNT - depositFee);
         await expectContractCode(l1Client, sipa);
         expect(await portal.token.read.balanceOf([sipa])).toBe(0n);

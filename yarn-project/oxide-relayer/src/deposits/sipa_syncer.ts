@@ -139,8 +139,7 @@ export class SIPASyncer {
     index: number,
     discoveryL1Block: bigint,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } =
-      broadcast;
+    const { implementation, recoveryAddress, depositPool, resweepable, intentData, proofs } = broadcast;
 
     // The sweep runs the implementation's code, so an unblessed one can take the funds without paying the relayer.
     if (!this.deps.blessedSIPAImplementations.some(blessed => blessed.equals(implementation))) {
@@ -153,12 +152,11 @@ export class SIPASyncer {
       return false;
     }
 
-    const match = pools.match(depositPool, depositFeeStore);
+    const match = pools.match(depositPool);
     if (!match.inScope) {
       this.log.debug('SIPA broadcast out of resolver scope', {
         event: 'sipa_broadcast_out_of_scope',
         depositPool: depositPool.toString().toLowerCase(),
-        depositFeeStore: depositFeeStore.toString().toLowerCase(),
         l2Block: Number(l2BlockNumber),
         l2TxHash,
       });
@@ -167,8 +165,8 @@ export class SIPASyncer {
 
     // The SIPA address commits to `intentHash`, so a swapped intent lands at a different address the payer never
     // funded. The sweep re-checks `keccak256(intentData) == intentHash`, so a wrong recompute only reverts. The
-    // broadcast's pool and fee store scope which SIPAs this relayer serves; neither reaches the address, because a
-    // SIPA reads both from the name registry rather than carrying them.
+    // broadcast's pool scopes which SIPAs this relayer serves; it does not reach the address, because a SIPA reads
+    // it from its implementation rather than carrying it.
     const intentHash = keccak256(intentData) as Hex;
     const sipa = await predictSIPA(this.deps.publicClient, this.deps.sipaFactory, {
       implementation,
@@ -189,7 +187,6 @@ export class SIPASyncer {
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
       depositPool,
-      depositFeeStore,
       resweepable,
       sipa,
       discoveryL1Block,
@@ -200,7 +197,6 @@ export class SIPASyncer {
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
       depositPool: depositPool.toString().toLowerCase(),
-      depositFeeStore: depositFeeStore.toString().toLowerCase(),
       recoveryAddress: recoveryAddress.toString().toLowerCase(),
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,

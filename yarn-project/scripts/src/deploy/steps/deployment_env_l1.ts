@@ -5,9 +5,6 @@ import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deploym
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
-  deployContract,
   deployNamePortal,
   deployNameRegistryStack,
   deployOxideAccountFactory,
@@ -34,7 +31,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
  * ZKTranscriptLib, SIPAFactory + NameRegistry + AccountMetadataRegistry + SIPAResolver, with the NameRegistry
- * pointing at the last two, NamePortal + RegistrationController, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
+ * pointing at the last two, NamePortal + RegistrationController) on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
  * zero-address sentinels otherwise.
  *
@@ -133,11 +130,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
   await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
 
-  // One fee store per deployment, shared across every rollup version. It is recorded here and handed to the
-  // `01-l1` step, which bakes it into that version's intent implementations as an immutable — nothing points at
-  // it, so nobody can re-point it once a payer has funded an address.
-  const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
-
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
@@ -172,7 +164,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster,
     accountFactory,
     resolverProofVerifier,
-    depositFeeStore,
     entryPoint,
     sipaFactory,
     sipaResolver,
@@ -183,7 +174,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     `\nEnv contracts deployed: nameRegistry=${nameRegistry} accountMetadataRegistry=${accountMetadataRegistry} ` +
       `registrationController=${registrationController} namePortal=${namePortal} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
-      `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
+      `resolverProofVerifier=${resolverProofVerifier} ` +
       `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
   );
 
@@ -276,7 +267,6 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
       'src/periphery/OxideAccountFactory.sol:OxideAccountFactory',
     );
   }
-  forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
   // NamePortal: bound to the NameRegistry and the Aztec Registry recorded by the shared L1 deploy.
   if (contracts.namePortal) {

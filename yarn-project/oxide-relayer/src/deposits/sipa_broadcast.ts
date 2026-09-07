@@ -26,7 +26,6 @@ export interface BroadcastSIPA {
   implementation: EthAddress;
   recoveryAddress: EthAddress;
   depositPool: EthAddress;
-  depositFeeStore: EthAddress;
   resweepable: boolean;
   intentData: Hex;
   proofs: Hex;
@@ -44,16 +43,8 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
     if (!SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS.has(values.length)) {
       continue;
     }
-    const [
-      calldataSelector,
-      implementation,
-      recoveryAddress,
-      depositPool,
-      depositFeeStore,
-      resweepable,
-      bytesLen,
-      ...payloadFields
-    ] = values;
+    const [calldataSelector, implementation, recoveryAddress, depositPool, resweepable, bytesLen, ...payloadFields] =
+      values;
     if (!calldataSelector.equals(selectorField)) {
       continue;
     }
@@ -64,7 +55,6 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
         implementation: EthAddress.fromField(implementation),
         recoveryAddress: EthAddress.fromField(recoveryAddress),
         depositPool: EthAddress.fromField(depositPool),
-        depositFeeStore: EthAddress.fromField(depositFeeStore),
         resweepable: resweepable.toBigInt() === 1n,
         intentData,
         proofs,

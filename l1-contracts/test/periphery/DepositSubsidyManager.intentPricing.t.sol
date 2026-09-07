@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -16,27 +16,27 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
-import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
+import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 /// @dev A "SIPA" whose sweep calls straight back into the entrypoint that is sweeping it.
 contract ReentrantSIPA {
   DepositSubsidyManager internal immutable MANAGER;
   address internal immutable POOL;
-  address internal immutable FEE_STORE;
+  uint256 internal immutable FEE;
 
-  constructor(DepositSubsidyManager _manager, address _pool, address _feeStore) {
+  constructor(DepositSubsidyManager _manager, address _pool, uint256 _fee) {
     MANAGER = _manager;
     POOL = _pool;
-    FEE_STORE = _feeStore;
+    FEE = _fee;
   }
 
   function depositPool() external view returns (address) {
     return POOL;
   }
 
-  function depositFeeStore() external view returns (address) {
-    return FEE_STORE;
+  function depositFee() external view returns (uint256) {
+    return FEE;
   }
 
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
@@ -49,32 +49,28 @@ contract ReentrantSIPA {
 ///         The quote is keyed on the intent family the factory records for the SIPA's implementation, so the same
 ///         entrypoint pays a registration on one constant and a deposit on another.
 ///
-/// @dev    The manager is priced so its quote reads out as a plain gas count: the ETH/USD feed answers $1, the
-///         basefee is two wei against a one-wei floor, and the profit target equals the deposit fee so the two
-///         cancel. What a test reads back is therefore the intent's modeled gas.
-contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
+/// @dev    The manager is priced so a quote inverts back to the gas it was taken at — see `SweepGasFixture` — so a
+///         test can assert the constant the sweep was quoted on rather than a currency figure.
+contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
   DepositSubsidyManager internal sm;
 
   function setUp() public virtual override {
     super.setUp();
-    // $1 per ETH on an 8-decimal feed and an 18-decimal token: the quote reads out as gas.
-    MockV3Aggregator feed = new MockV3Aggregator(8, 1e8);
+    MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
 
-    uint128 fee = uint128(feeStore.depositFee(underlying));
     vm.prank(OWNER);
-    // One wei of floor under a two-wei basefee: the priced rate is one, so a quote reads out as a plain gas count.
-    sm.setDepositConfig(fee, type(uint128).max, fee, 1);
-    vm.fee(2);
+    sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, PRICED_START_PRICE);
+    vm.fee(PRICED_BASEFEE);
     // The quote is capped by `tx.gasprice`, so the harness has to charge one.
-    vm.txGasPrice(2);
+    vm.txGasPrice(PRICED_BASEFEE);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
-    return abi.encode(_salt);
+    return abi.encode(_field(_salt));
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
@@ -101,9 +97,8 @@ contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
     // budget, so the manager checks the pool the SIPA settles into against its own.
     address foreign = makeAddr("otherPool");
     vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION));
-    vm.mockCall(foreign, abi.encodeWithSignature("DEPOSIT_FEE_STORE()"), abi.encode(address(feeStore)));
-    DepositSIPA foreignImplementation = new DepositSIPA(IDepositPool(foreign), address(feeStore));
-    RegistrationSIPA foreignRegistration = new RegistrationSIPA(IDepositPool(foreign), address(feeStore));
+    DepositSIPA foreignImplementation = new DepositSIPA(IDepositPool(foreign), DEPOSIT_FEE);
+    RegistrationSIPA foreignRegistration = new RegistrationSIPA(IDepositPool(foreign), DEPOSIT_FEE);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(foreignImplementation));
     sipaFactory.bless(address(foreignRegistration));
@@ -125,7 +120,7 @@ contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
   function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
     // A sweep inside a sweep would be paid on its own window and again as part of the enclosing one. Only a
     // blessed implementation can reach the entrypoint, so the check runs against a resolver that blesses anything.
-    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(pool), address(feeStore));
+    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(pool), DEPOSIT_FEE);
     // The stand-in is not a factory clone, so the factory's gate is mocked to admit it. The property under test is
     // the pricing, not the admission.
     vm.mockCall(
@@ -150,7 +145,7 @@ contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
     underlying.mint(address(sipa), DEPOSIT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
     uint256 relayerBefore = underlying.balanceOf(relayer);
-    uint256 fee = feeStore.depositFee(underlying);
+    uint256 fee = DEPOSIT_FEE;
 
     uint256 subsidy = _sweep(address(sipa), _depositIntent("unfunded"), "");
 
@@ -167,7 +162,7 @@ contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
     underlying.mint(address(sipa), DEPOSIT);
 
     assertEq(
-      _sweep(address(sipa), _depositIntent("plain"), ""),
+      _modeledGas(_sweep(address(sipa), _depositIntent("plain"), ""), DEPOSIT_FEE),
       sm.SWEEP_GAS_DEPOSIT(),
       "a deposit sweep must quote off the deposit constant"
     );
@@ -180,7 +175,10 @@ contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
     assertEq(
-      _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
+      _modeledGas(
+        _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
+        registrationSIPAImplementation.DEPOSIT_FEE()
+      ),
       sm.SWEEP_GAS_REGISTRATION(),
       "a registration sweep must quote off the registration constant"
     );
@@ -191,13 +189,16 @@ contract DepositSubsidyManagerIntentPricingTest is RegistrationTestBase {
   function test_GivenBothIntents_ThenTheRegistrationIsQuotedWellAboveTheDeposit() external {
     DepositSIPA plain = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(plain), DEPOSIT);
-    uint256 depositQuote = _sweep(address(plain), _depositIntent("plain"), "");
+    uint256 depositQuote = _modeledGas(_sweep(address(plain), _depositIntent("plain"), ""), DEPOSIT_FEE);
 
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-    uint256 registrationQuote = _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms()));
+    uint256 registrationQuote = _modeledGas(
+      _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
+      registrationSIPAImplementation.DEPOSIT_FEE()
+    );
 
     console2.log("deposit quote", depositQuote, "registration quote", registrationQuote);
     assertGt(registrationQuote, depositQuote * 2, "the registration's extra work must be priced");

@@ -15,7 +15,6 @@ const SECP256K1_G = {
 };
 
 export interface DepositPeriphery {
-  depositFeeStore: EthAddress;
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
   /** The intent implementations serving `depositPool`'s rollup version, deployed against it and blessed. */
@@ -29,13 +28,10 @@ export async function deployDepositPeriphery(
     nameRegistry: EthAddress;
     sipaFactory: EthAddress;
     depositPool: EthAddress;
-    /** The store `depositPool` was constructed with. `bless` refuses an implementation that disagrees with it. */
-    depositFeeStore: EthAddress;
     resolverUrl: string;
   },
 ): Promise<DepositPeriphery> {
-  const depositFeeStore = args.depositFeeStore;
-  // The fee store reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
+  // The pool reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
   // path — and they only sweep once blessed.
   const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
     l1Client,
@@ -43,7 +39,6 @@ export async function deployDepositPeriphery(
     {
       sipaFactory: args.sipaFactory.toString() as Address,
       depositPool: args.depositPool.toString() as Address,
-      depositFeeStore: depositFeeStore.toString() as Address,
     },
   );
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
@@ -65,14 +60,12 @@ export async function deployDepositPeriphery(
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
           oxidePortal: args.depositPool.toString() as Address,
-          depositFeeStore: depositFeeStore.toString() as Address,
         },
       ],
     }),
   );
 
   return {
-    depositFeeStore,
     resolverOperator,
     accountMetadataRegistry: EthAddress.fromString(accountMetadataRegistry),
     depositSIPAImplementation: EthAddress.fromString(depositSIPAImplementation),

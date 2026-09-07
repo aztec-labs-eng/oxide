@@ -11,8 +11,6 @@ import {
 } from './profitability.js';
 import type { SweepCall } from './sweep_calldata.js';
 
-const PORTAL_TOKEN = EthAddress.random();
-const FEE_STORE = EthAddress.random();
 const SENDER = EthAddress.random();
 const SIPA = EthAddress.random();
 
@@ -51,8 +49,7 @@ describe('estimateDepositReward', () => {
     const reward = await estimateDepositReward(
       { publicClient: client },
       {
-        portalToken: PORTAL_TOKEN,
-        depositFeeStore: FEE_STORE,
+        sipa: SIPA,
         sweep: DIRECT_SWEEP,
         sender: SENDER,
         gasPriceWei: GAS_PRICE,
@@ -70,8 +67,7 @@ describe('estimateDepositReward', () => {
     await estimateDepositReward(
       { publicClient: client },
       {
-        portalToken: PORTAL_TOKEN,
-        depositFeeStore: FEE_STORE,
+        sipa: SIPA,
         sweep: DIRECT_SWEEP,
         sender: SENDER,
         gasPriceWei: GAS_PRICE,
@@ -83,21 +79,20 @@ describe('estimateDepositReward', () => {
     ]);
   });
 
-  it('quotes the fee on the portal token', async () => {
+  it("quotes the fee off the SIPA's own implementation", async () => {
     const client = fakeClient({ fee: 100_000n });
 
     await estimateDepositReward(
       { publicClient: client },
       {
-        portalToken: PORTAL_TOKEN,
-        depositFeeStore: FEE_STORE,
+        sipa: SIPA,
         sweep: DIRECT_SWEEP,
         sender: SENDER,
         gasPriceWei: GAS_PRICE,
       },
     );
 
-    expect(client.readContract.mock.calls[0][0].args).toEqual([PORTAL_TOKEN.toString()]);
+    expect(client.readContract.mock.calls[0][0].address).toEqual(SIPA.toString());
   });
 });
 

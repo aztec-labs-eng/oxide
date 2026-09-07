@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Vm} from "forge-std/Vm.sol";
 import {console2} from "forge-std/console2.sol";
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -18,12 +18,12 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 /// @dev A "SIPA" whose sweep does nothing but burn a fixed amount of gas, so a test can price padding on its own.
 contract GasBurningSIPA {
   address internal immutable POOL;
-  address internal immutable FEE_STORE;
+  uint256 internal immutable FEE;
   uint256 internal immutable BURN;
 
-  constructor(address _pool, address _feeStore, uint256 _burn) {
+  constructor(address _pool, uint256 _fee, uint256 _burn) {
     POOL = _pool;
-    FEE_STORE = _feeStore;
+    FEE = _fee;
     BURN = _burn;
   }
 
@@ -31,8 +31,8 @@ contract GasBurningSIPA {
     return POOL;
   }
 
-  function depositFeeStore() external view returns (address) {
-    return FEE_STORE;
+  function depositFee() external view returns (uint256) {
+    return FEE;
   }
 
   function sweep(address, address, bytes calldata, bytes calldata) external view {
@@ -74,11 +74,6 @@ contract GasBurningSIPA {
  */
 contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
-  /// @dev One wei of floor under a two-wei basefee: the smallest config the setter accepts, and the priced rate is
-  ///      still one, so a quote reads out as a plain gas count.
-  uint128 internal constant START_PRICE = 1;
-  uint256 internal constant BASEFEE = 2;
-
   DepositSubsidyManager internal fm;
 
   /// @dev Deployed and funded here, in setUp's own transaction, so a measured sweep clears a balance slot that was
@@ -90,17 +85,15 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
 
   function setUp() public virtual override {
     super.setUp();
-    // $1 per ETH on an 8-decimal feed and an 18-decimal token: the quote reads out as gas.
-    MockV3Aggregator feed = new MockV3Aggregator(8, 1e8);
+    MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     fm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(fm), 1_000_000 ether);
 
-    uint128 fee = uint128(feeStore.depositFee(underlying));
     vm.prank(OWNER);
-    fm.setDepositConfig(fee, type(uint128).max, fee, START_PRICE);
-    vm.fee(BASEFEE);
+    fm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT, PRICED_START_PRICE);
+    vm.fee(PRICED_BASEFEE);
     // The quote is capped by `tx.gasprice`, so the harness has to charge one.
-    vm.txGasPrice(BASEFEE);
+    vm.txGasPrice(PRICED_BASEFEE);
 
     firstSipa = _depositSIPA(_depositIntent("first"));
     underlying.mint(address(firstSipa), DEPOSIT);
@@ -126,7 +119,9 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   // ─── plain deposits ───
 
   function test_GivenFirstDepositSweep_ThenModelStaysUnderTheRealCost() external {
-    _assertUnderRealCost(_sweepCalldata(address(firstSipa), _depositIntent("first"), ""), "first deposit sweep");
+    _assertUnderRealCost(
+      _sweepCalldata(address(firstSipa), _depositIntent("first"), ""), DEPOSIT_FEE, "first deposit sweep"
+    );
   }
 
   function test_GivenWarmResweep_ThenModelStaysUnderTheRealCost() external {
@@ -139,7 +134,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     _submit(callData);
 
     underlying.mint(address(warmSipa), DEPOSIT);
-    _assertUnderRealCost(callData, "warm re-sweep");
+    _assertUnderRealCost(callData, DEPOSIT_FEE, "warm re-sweep");
   }
 
   function test_GivenRevertedSweep_ThenNothingIsPaidOut() external {
@@ -147,7 +142,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     // the release unwind with everything else, so gas burnt on a doomed attempt buys the relayer nothing.
     bytes memory intent = _depositIntent("reverting");
     DepositSIPA sipa = _depositSIPA(intent);
-    underlying.mint(address(sipa), feeStore.depositFee(underlying) - 1);
+    underlying.mint(address(sipa), DEPOSIT_FEE - 1);
     uint256 managerBefore = underlying.balanceOf(address(fm));
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
@@ -167,6 +162,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
 
     _assertUnderRealCost(
       _sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms())),
+      registrationSIPAImplementation.DEPOSIT_FEE(),
       "typical registration sweep"
     );
   }
@@ -178,8 +174,10 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
-    uint256 modeled =
-      _submit(_sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms())));
+    uint256 modeled = _modeledGas(
+      _submit(_sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms()))),
+      registrationSIPAImplementation.DEPOSIT_FEE()
+    );
     console2.log("registration modeled gas", modeled);
 
     assertEq(modeled, fm.SWEEP_GAS_REGISTRATION(), "a registration is quoted on its own constant");
@@ -191,15 +189,15 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   function test_GivenASweepThatBurnsMoreGas_ThenItEarnsNothingExtra() external {
     // With the quote keyed on the intent rather than on a measurement, burning gas inside the sweep cannot move the
     // payout at all — the hole the start price used to be the only guard against is closed by construction.
-    uint128 fee = uint128(feeStore.depositFee(underlying));
+    uint128 fee = uint128(DEPOSIT_FEE);
     vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
     vm.fee(2 gwei);
     vm.txGasPrice(2 gwei);
     vm.prank(OWNER);
     fm.setDepositConfig(fee, type(uint128).max, fee, 0.01 gwei);
 
-    GasBurningSIPA lean = new GasBurningSIPA(address(pool), address(feeStore), 400_000);
-    GasBurningSIPA padded = new GasBurningSIPA(address(pool), address(feeStore), 700_000);
+    GasBurningSIPA lean = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 400_000);
+    GasBurningSIPA padded = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 700_000);
 
     (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(lean);
     (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(padded);
@@ -212,7 +210,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   // ─── the start price ───
 
   function test_GivenGasBelowTheStartPrice_ThenNoSubsidy() external {
-    uint128 fee = uint128(feeStore.depositFee(underlying));
+    uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);
     fm.setDepositConfig(fee, type(uint128).max, fee, 1 gwei);
     vm.fee(0.5 gwei);
@@ -248,8 +246,8 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     subsidy = abi.decode(ret, (uint256));
   }
 
-  function _assertUnderRealCost(bytes memory _callData, string memory _label) internal {
-    uint256 modeledGas = _submit(_callData);
+  function _assertUnderRealCost(bytes memory _callData, uint256 _fee, string memory _label) internal {
+    uint256 modeledGas = _modeledGas(_submit(_callData), _fee);
     Vm.Gas memory g = vm.lastCallGas();
     uint256 refund = uint256(int256(g.gasRefunded));
     uint256 realCost = _lastCallChainCost(_callData);

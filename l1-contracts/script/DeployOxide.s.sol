@@ -10,11 +10,11 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -71,7 +71,6 @@ contract DeployOxide is Script {
     uint256 rollupVersion;
     address nameRegistry;
     address sipaFactory;
-    address depositFeeStore;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -93,10 +92,8 @@ contract DeployOxide is Script {
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = vm.envAddress("OXIDE_NAME_REGISTRY");
-    // The permanent factory and the deployment's fee store; this script deploys the version's intent
-    // implementations against them and blesses the pair.
+    // The permanent factory; this script deploys the version's intent implementations against it and blesses them.
     i.sipaFactory = vm.envAddress("OXIDE_SIPA_FACTORY");
-    i.depositFeeStore = vm.envAddress("OXIDE_DEPOSIT_FEE_STORE");
     // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
     i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
@@ -128,14 +125,12 @@ contract DeployOxide is Script {
   /**
    * @notice Deploys one rollup version's L1 tuple against the environment's permanent handles.
    *
-   *         Order matters at the head: the Pool pins the environment's DepositFeeStore
-   *         (`OXIDE_DEPOSIT_FEE_STORE`), then the two intent implementations bind that Pool and the same fee store,
-   *         then both are blessed on the permanent factory (`OXIDE_SIPA_FACTORY`). Nothing is circular: the factory
-   *         constructs no implementation, so it can predate every version it serves.
+   *         Order matters at the head: the Pool first, then the two intent implementations bind it and each pin
+   *         their own sweep fee, then both are blessed on the permanent factory (`OXIDE_SIPA_FACTORY`). Nothing is
+   *         circular: the factory constructs no implementation, so it can predate every version it serves.
    *
    *         `bless` is owner-gated on the factory, so the broadcast key must be the factory owner — the same
-   *         `portal-deployer-key` the environment deploy used. It also refuses an implementation whose fee store
-   *         disagrees with its pool's, which is why both read the one `i.depositFeeStore` here.
+   *         `portal-deployer-key` the environment deploy used.
    */
   function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
@@ -144,15 +139,18 @@ contract DeployOxide is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry, i.depositFeeStore);
+    Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry);
     d.pool = address(poolContract);
 
-    // The intent implementations carry this version's pool and the deployment's fee store as immutables, so every
-    // clone of them settles there and no SIPA names either. That is what makes them version-scoped: they follow the
-    // pool, and the factory they are blessed on is the environment's permanent one. Blessing is add-only, so a SIPA
-    // funded against an earlier version's implementations stays sweepable after this one lands.
-    d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.pool), i.depositFeeStore));
-    d.registrationSIPAImplementation = address(new RegistrationSIPA(IDepositPool(d.pool), i.depositFeeStore));
+    // The intent implementations carry this version's pool and their own sweep fee as immutables, so every clone of
+    // them settles there and charges that, and no SIPA names either. That is what makes them version-scoped: they
+    // follow the pool, and the factory they are blessed on is the environment's permanent one. Blessing is add-only,
+    // so a SIPA funded against an earlier version's implementations stays sweepable after this one lands.
+    //
+    // The two fees differ because the two sweeps do: a registration writes two registries, deploys the owner's 4337
+    // account and notifies the name portal, where a plain bridge does none of it.
+    d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.pool), DEPOSIT_FEE));
+    d.registrationSIPAImplementation = address(new RegistrationSIPA(IDepositPool(d.pool), REGISTRATION_SWEEP_FEE));
     SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
     SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
 
@@ -188,11 +186,10 @@ contract DeployOxide is Script {
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        // Sized on the dearest sweep the deposit path runs, a registration. Measured on chain at 758,812 gas,
-        // which after the refund it earns back and the intrinsic and calldata the model does not price is some
-        // 709,000 of modeled gas. At 5 gwei and ETH at 3,000 USD that pays out 10.58 USD, so 12 clears it, and the
-        // ceiling starts clipping at about 5.67 gwei; above that a registration defers until gas calms down, as
-        // expensive sweeps always have.
+        // Sized on the dearest sweep the deposit path runs, a registration, modeled at SWEEP_GAS_REGISTRATION.
+        // At 5 gwei and ETH at 3,000 USD that quotes 4.75 USD once the sender-funded fee is netted off, so 12
+        // clears it, and the ceiling starts clipping at about 9.7 gwei; above that a registration defers until gas
+        // calms down, as expensive sweeps always have.
         //
         // It is not sized higher because it is also the bound on a bad-but-valid price-feed answer: the staleness
         // and negative-answer guards reject a broken feed, but an inflated one would otherwise convert real gas

@@ -129,7 +129,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     priceFeed,
     nameRegistry,
     sipaFactory,
-    depositFeeStore,
     chainId,
     aztecNodeUrl,
     aztecNodeApiKey,
@@ -145,7 +144,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.priceFeed(),
     state.nameRegistry(),
     state.sipaFactory(),
-    state.depositFeeStore(),
     state.chainId(),
     state.aztecNodeUrl(),
     state.aztecNodeApiKey(),
@@ -172,7 +170,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
       `validator=${nitroValidator} priceFeed=${priceFeed} sipaFactory=${sipaFactory} ` +
-      `depositFeeStore=${depositFeeStore} rollupVer=${aztecDeployment.rollupVersion}` +
+      `rollupVer=${aztecDeployment.rollupVersion}` +
       `${pin ? ' (pinned)' : ''}`,
   );
 
@@ -186,11 +184,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_NAME_REGISTRY: nameRegistry,
-    // The environment's permanent factory and its one fee store. The script deploys this version's intent
-    // implementations against the Pool it just created plus this fee store, then blesses them on this factory —
-    // which is owner-gated, and the owner is this same deployer key.
+    // The environment's permanent factory. The script deploys this version's intent implementations against the
+    // Pool it just created, then blesses them on this factory — which is owner-gated, and the owner is this same
+    // deployer key.
     OXIDE_SIPA_FACTORY: sipaFactory,
-    OXIDE_DEPOSIT_FEE_STORE: depositFeeStore,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
     OXIDE_FPC_FUNDING_CUT: profile.fpcFundingCut,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
@@ -344,7 +341,6 @@ export async function run(opts?: StepOpts): Promise<void> {
       sipaFactory: sipaFactory as `0x${string}`,
       rollupVersion: BigInt(aztecDeployment.rollupVersion),
       pool: manifest.pool as `0x${string}`,
-      depositFeeStore: depositFeeStore as `0x${string}`,
       depositSIPAImplementation: manifest.depositSIPAImplementation as `0x${string}`,
       registrationSIPAImplementation: manifest.registrationSIPAImplementation as `0x${string}`,
     });
@@ -523,11 +519,7 @@ async function verifyRecordedBlessing(
     );
     return;
   }
-  const [sipaFactory, depositFeeStore, aztecDeployment] = await Promise.all([
-    state.sipaFactory(),
-    state.depositFeeStore(),
-    state.getAztecDeployment(),
-  ]);
+  const [sipaFactory, aztecDeployment] = await Promise.all([state.sipaFactory(), state.getAztecDeployment()]);
   if (!aztecDeployment) {
     throw new Error(`no aztec deployment recorded for '${state.version}' — deploy first.`);
   }
@@ -535,7 +527,6 @@ async function verifyRecordedBlessing(
     sipaFactory: sipaFactory as `0x${string}`,
     rollupVersion: BigInt(aztecDeployment.rollupVersion),
     pool: recorded.pool as `0x${string}`,
-    depositFeeStore: depositFeeStore as `0x${string}`,
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
   });

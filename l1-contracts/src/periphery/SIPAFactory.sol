@@ -68,24 +68,16 @@ contract SIPAFactory is Ownable {
   ///         Owner-gated. The owner is the deploy key that already controls `NameRegistry`'s pointers, so this is
   ///         a relocation of an authority it held rather than a new one — and a narrower one, because it only adds.
   ///
-  ///         The implementation is asked which family, pool and fee store it carries. That is self-description, but
-  ///         it is validation of an address the owner has already chosen rather than a trust decision: a caller
-  ///         cannot reach this function at all.
+  ///         The implementation is asked which family and pool it carries. That is self-description, but it is
+  ///         validation of an address the owner has already chosen rather than a trust decision: a caller cannot
+  ///         reach this function at all.
   function bless(address implementation) external onlyOwner {
     require(implementation != address(0), Errors.SIPAFactory__ZeroImplementation());
 
     SIPABase.Intent intent = SIPABase(implementation).INTENT();
     require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
 
-    // The pool charges from its own pinned fee store and the subsidy quotes against this one, so a disagreement
-    // would price a fee the deposit never paid. Catch it here, where it is a failed deploy rather than a live drift.
-    IDepositPool pool = SIPABase(implementation).DEPOSIT_POOL();
-    require(
-      SIPABase(implementation).DEPOSIT_FEE_STORE() == pool.DEPOSIT_FEE_STORE(),
-      Errors.SIPAFactory__ImplementationPlumbingMismatch()
-    );
-
-    uint256 rollupVersion = pool.rollupVersion();
+    uint256 rollupVersion = SIPABase(implementation).DEPOSIT_POOL().rollupVersion();
     intentOf[implementation] = intent;
     if (intent == SIPABase.Intent.Deposit) {
       depositImplementationFor[rollupVersion] = implementation;

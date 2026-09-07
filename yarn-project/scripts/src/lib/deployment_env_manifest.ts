@@ -34,7 +34,6 @@ export interface SharedConfig {
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
-  depositFeeStore: string;
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
    *  implementations each version's deploy adds its pair to. */
@@ -55,7 +54,7 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
   const contracts = await state.getContracts();
   if (!contracts) {
     throw new Error(
-      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
+      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,resolver-proof-verifier,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
     );
   }
   const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
@@ -77,7 +76,6 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
     paymaster: contracts.paymaster,
     accountFactory: contracts.accountFactory,
     resolverProofVerifier: contracts.resolverProofVerifier,
-    depositFeeStore: contracts.depositFeeStore,
     entryPoint: contracts.entryPoint,
     sipaFactory: contracts.sipaFactory,
     sipaResolver: contracts.sipaResolver,
@@ -151,6 +149,10 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 /** The fields the env provisions after the first publish: a stored zero address or empty string may take a real
  *  value once, and is frozen from then on. */
 const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
+
+/** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
+ *  frozen, not mutable — and a new entry never gains one. */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore']);
 
 function normalize(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;
@@ -230,8 +232,13 @@ export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, 
     return { ...doc, deployments: [...doc.deployments, { ...entry, deployedAt: now, updatedAt: now }] };
   }
   const stored = doc.deployments[index];
+  const retired: Record<string, unknown> = {};
   for (const key of Object.keys(stored) as (keyof Deployment)[]) {
     if (key === 'deployedAt' || key === 'updatedAt' || MUTABLE_FIELDS.has(key)) {
+      continue;
+    }
+    if (RETIRED_FIELDS.has(key)) {
+      retired[key] = stored[key];
       continue;
     }
     if (LATE_FIELDS.has(key) && isUnset(stored[key])) {
@@ -241,7 +248,7 @@ export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, 
       throw new Error(`${key} changed for portal ${stored.portal}; deploy under a new label`);
     }
   }
-  const replaced = { ...entry, deployedAt: stored.deployedAt, updatedAt: now };
+  const replaced = { ...entry, ...retired, deployedAt: stored.deployedAt, updatedAt: now };
   return { ...doc, deployments: doc.deployments.map((d, i) => (i === index ? replaced : d)) };
 }
 

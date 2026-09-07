@@ -10,12 +10,11 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
   AccountMetadataRegistryAbi,
-  DepositFeeStoreAbi,
   DepositSubsidyManagerAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
   PoolContract,
-  deployDepositFeeStore,
+  SIPAAbi,
   deployDepositSubsidyManager,
   deployNameRegistryStack,
   deployOxidePortal,
@@ -108,7 +107,6 @@ interface DeployedDepositL1 {
   accountMetadataRegistry: Address;
   sipaFactory: Address;
   depositPool: Address;
-  depositFeeStore: Address;
   depositSIPAImplementation: Address;
   portal: Address;
   resolverOperator: Address;
@@ -284,7 +282,6 @@ describe('e2e_deposit_relayer_submission', () => {
       implementation,
       recoveryAddress,
       EthAddress.fromString(l1.depositPool),
-      EthAddress.fromString(l1.depositFeeStore),
       prepared.resweepable,
       bytesLen,
       fields,
@@ -350,11 +347,13 @@ describe('e2e_deposit_relayer_submission', () => {
       expect(receipt.to?.toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
       await expectContractCode(l1Client, known.sipa.toString());
       expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
+      // The fee a sweep charges is its implementation's own immutable, and the same number the subsidy quotes
+      // against — read it off the implementation the broadcast named.
       const depositFee = await getContract({
-        address: l1.depositFeeStore,
-        abi: DepositFeeStoreAbi,
+        address: l1.depositSIPAImplementation,
+        abi: SIPAAbi,
         client: l1Client,
-      }).read.depositFee([l1.token]);
+      }).read.DEPOSIT_FEE();
       // The subsidy is keyed on the sweep's intent and then clipped by the budget and the price feed, so it is read
       // back off the balances rather than predicted, and checked against the sweep's own receipt.
       /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
@@ -523,23 +522,18 @@ async function deployDepositL1(
     l1Client.account.address,
   );
   const owner = EthAddress.fromString(l1Client.account.address);
-  // The fee store comes first: the Pool pins it, and `bless` refuses an implementation carrying a different one.
-  const depositFeeStore = await deployDepositFeeStore(l1Client);
-  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const depositPool = await deployPool(
     l1Client,
     EthAddress.fromString(args.aztec.rollup),
     owner,
     EthAddress.fromString(nameRegistry),
-    depositFeeStore,
   );
   const depositPoolAddress = depositPool.toString() as Address;
-  // The pool and the fee store reach a SIPA as implementation immutables, so deploying the implementations against
-  // them and blessing them is what puts them in the sweep path.
+  // The pool reaches a SIPA as an implementation immutable, so deploying the implementations against it and
+  // blessing them is what puts it in the sweep path.
   const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
     sipaFactory,
     depositPool: depositPoolAddress,
-    depositFeeStore: depositFeeStoreAddress,
   });
   const portal = await deployOxidePortal(l1Client, {
     owner,
@@ -597,7 +591,6 @@ async function deployDepositL1(
           // The entry's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
           // relayer's scope check must agree on it.
           oxidePortal: depositPoolAddress,
-          depositFeeStore: depositFeeStoreAddress,
         },
       ],
     }),
@@ -610,7 +603,6 @@ async function deployDepositL1(
     accountMetadataRegistry,
     sipaFactory,
     depositPool: depositPoolAddress,
-    depositFeeStore: depositFeeStoreAddress,
     depositSIPAImplementation,
     portal: portalAddress,
     resolverOperator: l1Client.account.address,

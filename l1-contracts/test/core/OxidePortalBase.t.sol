@@ -11,9 +11,8 @@ import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
@@ -54,7 +53,6 @@ abstract contract OxidePortalBase is Test {
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
   /// @dev The one fee store the implementations carry; every SIPA in the fixture is charged by it.
-  DepositFeeStore internal feeStore;
   DepositSIPA internal depositSIPAImplementation;
   RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
@@ -195,11 +193,10 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
-    feeStore = new DepositFeeStore();
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry), address(feeStore));
-    // The intent implementations carry this version's pool and the fee store; the factory blesses the pair.
-    depositSIPAImplementation = new DepositSIPA(IDepositPool(address(pool)), address(feeStore));
-    registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(pool)), address(feeStore));
+    pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
+    // Each intent implementation carries this version's pool and its own sweep fee; the factory blesses the pair.
+    depositSIPAImplementation = new DepositSIPA(IDepositPool(address(pool)), DEPOSIT_FEE);
+    registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(pool)), REGISTRATION_SWEEP_FEE);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));

@@ -33,7 +33,6 @@ const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const POOL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
@@ -53,7 +52,6 @@ const KNOWN_SIPA: KnownSIPA = {
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: POOL,
-  depositFeeStore: FEE_STORE,
   resweepable: true,
   sipa: SIPA,
 };

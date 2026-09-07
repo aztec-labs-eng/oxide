@@ -10,7 +10,6 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -53,11 +52,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice The registry the periphery reads its replaceable pointers from. The Pool itself only exposes it, so
   ///         a SIPA's intent can reach the registration controller the registry blesses.
   address public immutable NAME_REGISTRY;
-
-  /// @notice The store the sender-funded deposit fee is read from. One per deployment, and pinned here rather than
-  ///         handed in by the caller: it is the same address for every depositor, and a parameter carrying a
-  ///         constant is a parameter someone eventually gets to choose.
-  address public immutable DEPOSIT_FEE_STORE;
 
   // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
@@ -109,10 +103,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 failedAttemptGas;
   }
 
-  constructor(IRollup _rollup, address _owner, address _nameRegistry, address _depositFeeStore) Ownable(_owner) {
+  constructor(IRollup _rollup, address _owner, address _nameRegistry) Ownable(_owner) {
     require(_nameRegistry != address(0), Errors.Pool__MissingNameRegistry());
-    require(_depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
-    DEPOSIT_FEE_STORE = _depositFeeStore;
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
@@ -152,19 +144,21 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /// @inheritdoc IDepositPool
-  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment)
+  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment, uint256 fee)
     external
     override
     returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
     IERC20 depositToken;
-    uint256 fee;
     {
       IOxidePortalDeposit portal;
       uint256 depositAmount;
       (portal, depositToken, depositAmount) = _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
-      fee = IDepositFeeStore(DEPOSIT_FEE_STORE).depositFee(depositToken);
+      // The fee is the caller's own, and the Pool has no caller gate, so nothing here trusts it beyond this bound.
+      // It is strictly under what `_pullDepositAndResolvePortal` just took from the caller, so the split is between
+      // the bridge and the relayer the same caller named: the Pool pays out no more than it took in, whatever is
+      // passed. A blessed SIPA passes its own immutable, which is also what the subsidy manager quotes against.
       require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
 
       (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
