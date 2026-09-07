@@ -166,12 +166,13 @@ contract SettlingAddressTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(rival), 0, "no fee was diverted");
 
     // And the payment check really did accept the diversion: with a consent naming that address it settles, and the
-    // rival takes the fee. Only the consent stood between them.
+    // rival takes the fee. Only the consent stood between them. The rival is both the diverted beneficiary and the
+    // relayer, so it collects the funder's share and the relayer's cut, which the base pays out of that same fee.
     underlying.mint(address(divertedSipa), REGISTRATION_MIN + REGISTRATION_FEE);
     bytes memory forDiverted = _consentSigAt(bootstrapKey, diverted, address(divertedSipa));
     vm.prank(rival);
     divertedSipa.sweep(address(underlying), rival, diverted, _regProofs(forDiverted, auth, _noTerms()));
-    assertEq(underlying.balanceOf(rival), REGISTRATION_FEE + registrationSIPAImplementation.DEPOSIT_FEE());
+    assertEq(underlying.balanceOf(rival), REGISTRATION_FEE);
   }
 
   // ── the digest ──
