@@ -65,6 +65,9 @@ export class SimulatedChain implements Pick<AztecNode, ServedNodeMethods> {
   private readonly publicLogs = new Map<string, StoredPublicLog[]>();
   private readonly blocksPerCheckpoint: number;
   private readonly provenLagCheckpoints: number;
+  private readonly checkpointAddedAt = new Map<number, number>();
+  private readonly checkpointProvenAt = new Map<number, number>();
+  lastLogAddedAt?: number;
   private readonly txsPerBlock: number;
   private readonly l1ChainId: number;
   private readonly rollupVersion: number;
@@ -120,7 +123,21 @@ export class SimulatedChain implements Pick<AztecNode, ServedNodeMethods> {
         this.blocks.push(block);
         this.hashes.push(await block.hash());
       }
+      const now = Date.now();
+      this.checkpointAddedAt.set(checkpoint.number, now);
+      const proven = this.checkpoints.length - this.provenLagCheckpoints;
+      if (proven > 0 && !this.checkpointProvenAt.has(proven)) {
+        this.checkpointProvenAt.set(proven, now);
+      }
     }
+  }
+
+  addedAt(checkpointNumber: number): number | undefined {
+    return this.checkpointAddedAt.get(checkpointNumber);
+  }
+
+  provenAt(checkpointNumber: number): number | undefined {
+    return this.checkpointProvenAt.get(checkpointNumber);
   }
 
   addTx(tx: Tx, txHash: TxHash): void {
@@ -128,6 +145,7 @@ export class SimulatedChain implements Pick<AztecNode, ServedNodeMethods> {
   }
 
   addPublicLog(emitter: AztecAddress, tag: Fr, log: LogResult): void {
+    this.lastLogAddedAt = Date.now();
     const key = tag.toString();
     this.publicLogs.set(key, [...(this.publicLogs.get(key) ?? []), { emitter: emitter.toString(), log }]);
   }

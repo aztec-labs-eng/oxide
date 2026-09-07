@@ -4,6 +4,20 @@ import { type AztecNode, AztecNodeApiSchema } from '@aztec/stdlib/interfaces/cli
 
 import type { SimulatedChain } from './simulated_chain.js';
 
+/** The largest number of calls inside any half-open 60 s window that starts at a call. */
+export function maxCallsInAnyMinute(calls: NodeCall[]): number {
+  const at = calls.map(call => call.at).sort((a, b) => a - b);
+  let max = 0;
+  let tail = 0;
+  for (let head = 0; head < at.length; head++) {
+    while (at[tail] < at[head] - 59_999) {
+      tail++;
+    }
+    max = Math.max(max, head - tail + 1);
+  }
+  return max;
+}
+
 export interface NodeCall {
   method: string;
   at: number;

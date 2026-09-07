@@ -58,4 +58,16 @@ describe('SimulatedChain', () => {
     ]);
     await expect(chain.advance(1)).rejects.toThrow('multiple of blocksPerCheckpoint');
   });
+
+  it('timestamps when a checkpoint lands and when the proven tip reaches it', async () => {
+    const chain = await SimulatedChain.create({ provenLagCheckpoints: 2 });
+    const before = Date.now();
+    await chain.advance(1);
+    expect(chain.addedAt(1)).toBeGreaterThanOrEqual(before);
+    expect(chain.provenAt(1)).toBeUndefined();
+    await chain.advance(2);
+    expect(chain.provenAt(1)).toBeGreaterThanOrEqual(chain.addedAt(1)!);
+    expect(chain.provenAt(1)).toBeLessThanOrEqual(chain.addedAt(3)!);
+    expect(chain.provenAt(2)).toBeUndefined();
+  });
 });

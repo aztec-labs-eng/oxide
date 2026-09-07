@@ -28,7 +28,7 @@ import { sipaBroadcastEventSelector } from '../deposits/sipa_broadcast.js';
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS } from '../withdrawals/index.js';
-import { type NodeCall, type NodeFault, startCountingNodeServer } from './node_server.js';
+import { type NodeCall, type NodeFault, maxCallsInAnyMinute, startCountingNodeServer } from './node_server.js';
 import { CURRENT_PORTAL, L2_PORTAL, bootRelayer } from './relayer_boot.js';
 import { SimulatedChain, type SimulatedChainOptions } from './simulated_chain.js';
 
@@ -47,11 +47,11 @@ const METRIC =
   'wireMethodAttempts: one count per JSON-RPC method in every HTTP request the node received, retries included';
 
 const MEASURED_ON_2026_09_07 = {
-  steadyIdleAllModesPerSecond: 1.66,
-  withdrawalsAlonePerSecond: 1.16,
-  historical14PerSecond: 17.48,
-  coldStart10000Calls: 1429,
-  withdrawalBurstCallsPerWithdrawal: 13,
+  steadyIdleAllModesPerSecond: 0.64,
+  withdrawalsAlonePerSecond: 0.07,
+  coldStart10000Calls: 1237,
+  withdrawalBurstCallsPerWithdrawal: 10,
+  eventToActionMarginMs: 2_000,
 };
 const BOUND_MARGIN = 1.5;
 
@@ -67,6 +67,7 @@ interface Condition {
   latencyMs?: number;
   rateLimit?: boolean;
   drive?: (chain: SimulatedChain, elapsedMs: number, fired: Set<string>) => Promise<void>;
+  eventToAction?: (chain: SimulatedChain, calls: NodeCall[]) => number | undefined;
   note?: string;
 }
 
@@ -89,6 +90,7 @@ interface Measurement {
   perMinute: number;
   max60s: number;
   perSlot: number;
+  eventToActionMs?: number;
   dominant: string;
   dominantShare: number;
   note?: string;
@@ -234,7 +236,8 @@ const CONDITIONS: Condition[] = [
         await chain.advance(1);
         await sipaBroadcastLogs(chain, BURST_SIZE);
       }),
-    note: `${BURST_SIZE} SIPA broadcast logs and txs in one block at 1 s of one slot; node-side discovery only`,
+    eventToAction: (chain, calls) => firstActionAfter(calls, 'getTxByHash', chain.lastLogAddedAt),
+    note: `${BURST_SIZE} SIPA broadcast logs and txs in one block at 1 s of one slot; node-side discovery only; event to action is the last log injected to the first getTxByHash`,
   }),
   steady('withdrawal-burst', ['withdrawals'], 0, {
     windowMs: L2_SLOT_MS,
@@ -243,7 +246,9 @@ const CONDITIONS: Condition[] = [
       await once(fired, 'proven-1', 4_000, elapsed, () => chain.advance(1));
       await once(fired, 'proven-2', 7_000, elapsed, () => chain.advance(1));
     },
-    note: `${BURST_SIZE} tagged withdrawals in one block at 1 s of one slot, proven by two later blocks; the fake TEE signer refuses the finalization`,
+    eventToAction: (chain, calls) =>
+      firstActionAfter(calls, 'getL2ToL1MembershipWitness', chain.provenAt(BURST_CHECKPOINT)),
+    note: `${BURST_SIZE} tagged withdrawals in one block at 1 s of one slot, proven by two later blocks; the fake TEE signer refuses the finalization; event to action is proven to the first getL2ToL1MembershipWitness`,
   }),
   steady('deposit-and-withdrawal-burst', ['deposits', 'withdrawals'], 0, {
     windowMs: L2_SLOT_MS,
@@ -260,6 +265,15 @@ const CONDITIONS: Condition[] = [
   steady('historical-withdrawals-1', ['withdrawals'], 1, { windowMs: BOUNDED_WINDOW_MS }),
   steady('historical-withdrawals-5', ['withdrawals'], 5, { windowMs: BOUNDED_WINDOW_MS }),
   steady('historical-withdrawals-14', ['withdrawals'], 14, { windowMs: BOUNDED_WINDOW_MS }),
+  steady('all-modes-historical-14-one-block-per-slot', ALL_MODES, 14, {
+    windowMs: BOUNDED_WINDOW_MS,
+    drive: async (chain, elapsed, fired) => {
+      for (let slot = 0; slot * L2_SLOT_MS + 1_000 < BOUNDED_WINDOW_MS; slot++) {
+        await once(fired, `block-${slot}`, slot * L2_SLOT_MS + 1_000, elapsed, () => chain.advance(1));
+      }
+    },
+    note: 'the staging shape on a moving chain: every mode, fourteen historical entries, one block per slot',
+  }),
   steady('mode-deposits-alone', ['deposits']),
   steady('mode-withdrawals-alone', ['withdrawals'], 0, { note: 'the same as historical-withdrawals-0' }),
   steady('mode-l1-operations-alone', ['l1-operations']),
@@ -289,23 +303,32 @@ const BOUNDS: Record<string, (row: Measurement) => void> = {
     expect(row.perSecond).toBeLessThanOrEqual(MEASURED_ON_2026_09_07.steadyIdleAllModesPerSecond * BOUND_MARGIN);
   },
   'one-block-per-slot': underCap,
+  'all-modes-historical-14-one-block-per-slot': underCap,
+  'rate-limit-storm-keyed': underCap,
   'stalled-node': underCap,
   'node-latency-250ms': underCap,
   'mode-withdrawals-alone': row =>
     expect(row.perSecond).toBeLessThanOrEqual(MEASURED_ON_2026_09_07.withdrawalsAlonePerSecond * BOUND_MARGIN),
-  'historical-withdrawals-14': row => {
-    underCap(row);
-    expect(row.perSecond).toBeLessThanOrEqual(MEASURED_ON_2026_09_07.historical14PerSecond * BOUND_MARGIN);
-  },
+  'historical-withdrawals-1': underCap,
+  'historical-withdrawals-5': underCap,
+  'historical-withdrawals-14': underCap,
   'cold-start-behind-10000': row =>
     expect(row.calls).toBeLessThanOrEqual(MEASURED_ON_2026_09_07.coldStart10000Calls * BOUND_MARGIN),
   'mode-fpc-funding-alone': row => expect(row.calls).toBe(0),
-  'sipa-broadcast-burst': row => expect(row.byMethod.getTxByHash).toBeGreaterThanOrEqual(BURST_SIZE),
+  'sipa-broadcast-burst': row => {
+    expect(row.byMethod.getTxByHash).toBeGreaterThanOrEqual(BURST_SIZE);
+    expect(row.eventToActionMs).toBeLessThanOrEqual(
+      DEFAULT_DEPOSIT_POLL_INTERVAL_MS + MEASURED_ON_2026_09_07.eventToActionMarginMs,
+    );
+  },
   'deposit-and-withdrawal-burst': row => {
     expect(row.byMethod.getTxByHash).toBeGreaterThanOrEqual(BURST_SIZE);
     expect(row.byMethod.getTxEffect).toBeGreaterThanOrEqual(BURST_SIZE);
   },
   'withdrawal-burst': row => {
+    expect(row.eventToActionMs).toBeLessThanOrEqual(
+      DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS + MEASURED_ON_2026_09_07.eventToActionMarginMs,
+    );
     expect(row.byMethod.getTxEffect).toBeGreaterThanOrEqual(BURST_SIZE);
     expect(row.byMethod.getBlockHashMembershipWitness).toBeGreaterThanOrEqual(BURST_SIZE);
     expect(row.byMethod.getPublicDataWitness).toBeGreaterThanOrEqual(BURST_SIZE);
@@ -352,19 +375,15 @@ function summarize(
   };
 }
 
-function maxCallsInAnyMinute(calls: NodeCall[]): number {
-  if (calls.length === 0) {
-    return 0;
+const firstActionAfter = (calls: NodeCall[], method: string, eventAt: number | undefined) => {
+  if (eventAt === undefined || calls.some(call => call.method === method && call.at < eventAt)) {
+    return undefined;
   }
-  const first = calls[0].at;
-  const last = calls[calls.length - 1].at;
-  let max = 0;
-  for (let start = first; start <= last; start += 1_000) {
-    const inWindow = calls.filter(call => call.at >= start && call.at < start + 60_000).length;
-    max = Math.max(max, inWindow);
-  }
-  return max;
-}
+  const action = calls.find(call => call.method === method && call.at >= eventAt);
+  return action && action.at - eventAt;
+};
+
+const BURST_CHECKPOINT = IDLE_HEIGHT + 1;
 
 const count = (calls: NodeCall[], method: string) => calls.filter(call => call.method === method).length;
 
@@ -439,6 +458,7 @@ async function measure(condition: Condition): Promise<Measurement> {
         windowMs,
         windowMs,
       );
+      measured.eventToActionMs = condition.eventToAction?.(chain, node.calls);
     }
     await relayer.stop();
     expect(relayer.failure()).toBeUndefined();
@@ -487,6 +507,7 @@ function renderTable(rows: Measurement[]): string {
     '/slot',
     'dominant (share)',
     'max/60s',
+    'event->action ms',
     'by method',
   ];
   const lines = rows.map(row => [
@@ -500,6 +521,7 @@ function renderTable(rows: Measurement[]): string {
     row.perSlot.toFixed(1),
     `${row.dominant} (${Math.round(row.dominantShare * 100)}%)`,
     String(row.max60s),
+    row.eventToActionMs === undefined ? '-' : String(row.eventToActionMs),
     Object.entries(row.byMethod)
       .map(([method, count]) => `${method}=${count}`)
       .join(' '),
@@ -544,8 +566,8 @@ describe('Aztec node calls per method per operating condition', () => {
     console.log(`\n${renderTable(rows)}\n\nartifact: ${ARTIFACT.pathname}`);
     expect(rows.length).toBe(CONDITIONS.length);
     const byName = Object.fromEntries(rows.map(row => [row.condition, row]));
-    expect(byName['historical-withdrawals-14'].max60s).toBeLessThanOrEqual(
-      2 * byName['historical-withdrawals-1'].max60s,
-    );
+    const flat = Math.ceil(1.25 * byName['historical-withdrawals-1'].max60s);
+    expect(byName['historical-withdrawals-5'].max60s).toBeLessThanOrEqual(flat);
+    expect(byName['historical-withdrawals-14'].max60s).toBeLessThanOrEqual(flat);
   });
 });

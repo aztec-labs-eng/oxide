@@ -9,7 +9,12 @@ import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 
-import { type CountingNodeServer, RATE_LIMIT_MESSAGE, startCountingNodeServer } from './node_server.js';
+import {
+  type CountingNodeServer,
+  RATE_LIMIT_MESSAGE,
+  maxCallsInAnyMinute,
+  startCountingNodeServer,
+} from './node_server.js';
 import { SimulatedChain } from './simulated_chain.js';
 
 describe('startCountingNodeServer', () => {
@@ -189,5 +194,14 @@ describe('startCountingNodeServer', () => {
     const started = Date.now();
     await node.getBlockNumber();
     expect(Date.now() - started).toBeGreaterThanOrEqual(55);
+  });
+
+  describe('maxCallsInAnyMinute', () => {
+    it('counts a burst that straddles an off-grid boundary in one window', () => {
+      const calls = [0, 500, 59_900, 60_400, 60_499, 120_000, 120_500].map(at => ({ method: 'm', at }));
+      expect(maxCallsInAnyMinute(calls)).toBe(4);
+      expect(maxCallsInAnyMinute([])).toBe(0);
+      expect(maxCallsInAnyMinute([{ method: 'm', at: 5 }])).toBe(1);
+    });
   });
 });
