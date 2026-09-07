@@ -24,12 +24,11 @@ re-applied, always by hand by an SSO Admin.
   **no Admin OIDC role** — this root is applied by hand (see below).
 - **App KMS key** `alias/oxide-<deployment-env>` — encrypts the S3 buckets, ECR repos,
   Secrets Manager secrets, and the host root volumes. Its key policy grants
-  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the two S3-backed distributions.
+  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the S3-backed distribution.
 - **ECR** — `oxide-tee`, `oxide-tee-proxy`, `oxide-account-service`,
   `oxide-resolver-service`, `oxide-relayer` (immutable tags, CMK-encrypted).
-- **Deployment-env manifest + static site** — `oxide-deployment-env-manifest-<deployment-env>` and
-  `oxide-registration-ui-<deployment-env>`, each private behind CloudFront with OAC;
-  `oxide-deploy` is the writer.
+- **Deployment-env manifest static site** — `oxide-deployment-env-manifest-<deployment-env>`,
+  private behind CloudFront with OAC; `oxide-deploy` is the writer.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
   `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets

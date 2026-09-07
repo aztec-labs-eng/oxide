@@ -17,7 +17,7 @@ terraform {
 #     two enclave images to ECR, launch a Nitro host from the shared launch
 #     template (RunInstances + a tightly-scoped PassRole on the host role),
 #     drive the host over SSM Run Command, read/write the lane's SSM params,
-#     and sync + invalidate the deployment-env manifest / static-site CloudFront origins.
+#     and sync + invalidate the deployment-env manifest behind its CloudFront origin.
 #   - It can never mutate IAM. A permissions boundary attached to the role caps
 #     its effective permissions to the deploy service set and explicitly denies
 #     every IAM write action, so even a future over-broad inline policy cannot
@@ -40,7 +40,7 @@ locals {
   keypair_arn    = "arn:aws:ec2:${var.region}:${var.account_id}:key-pair/*"
   image_arn      = "arn:aws:ec2:${var.region}::image/*"
   s3_object_arns = [for arn in local.bucket_arns : "${arn}/*"]
-  bucket_arns    = concat([var.manifest_bucket_arn], var.static_site_bucket_arns)
+  bucket_arns    = [var.manifest_bucket_arn]
 
   launch_tpl_arn = "arn:aws:ec2:${var.region}:${var.account_id}:launch-template/*"
   asg_arn        = "arn:aws:autoscaling:${var.region}:${var.account_id}:autoScalingGroup:*:autoScalingGroupName/oxide-tee-*"

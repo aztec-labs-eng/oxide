@@ -8,7 +8,7 @@ variable "deployment_env_name" {
 }
 
 variable "purpose" {
-  description = "Short human-readable purpose (e.g. `registration-ui`). Used in tags + CloudFront comment for in-console identification."
+  description = "Short human-readable purpose (e.g. `deployment-env-manifest`). Used in tags + CloudFront comment for in-console identification."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,40}$", var.purpose))
@@ -17,7 +17,7 @@ variable "purpose" {
 }
 
 variable "bucket_name" {
-  description = "S3 bucket name. Convention: `oxide-<purpose>-<deployment-env>` (e.g. `oxide-registration-ui-dev`). Globally unique."
+  description = "S3 bucket name. Convention: `oxide-<purpose>-<deployment-env>` (e.g. `oxide-deployment-env-manifest-dev`). Globally unique."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,61}[a-z0-9]$", var.bucket_name))
@@ -64,7 +64,7 @@ variable "spa_fallback" {
 }
 
 variable "allow_writer_delete" {
-  description = "When true (default), the writer role may DeleteObject (sync-style uploads of SPA assets). Set false for an overwrite-only writer that must never delete (e.g. the env registry)."
+  description = "When true (default), the writer role may DeleteObject (sync-style uploads of SPA assets). Set false to withhold the DeleteObject grant from the writer (e.g. the deployment-env manifest). The bucket policy is one of two inputs to the effective permission; an identity policy on the writer role can still grant DeleteObject."
   type        = bool
   default     = true
 }

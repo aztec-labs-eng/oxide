@@ -75,12 +75,6 @@ variable "manifest_bucket_arn" {
   type        = string
 }
 
-variable "static_site_bucket_arns" {
-  description = "ARNs of the static-site S3 buckets the role syncs (registration UI)."
-  type        = list(string)
-  default     = []
-}
-
 variable "cloudfront_distribution_arns" {
   description = "CloudFront distribution ARNs the role can invalidate."
   type        = list(string)

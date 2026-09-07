@@ -28,5 +28,3 @@ svc_host_instance_type = "t3.2xlarge"
 tee_fleet_container_insights = true
 
 geo_blocked_countries = []
-
-registration_ui_bucket_name = "oxide-registration-ui-prod-432342420910"

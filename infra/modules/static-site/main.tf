@@ -16,8 +16,8 @@ terraform {
 #     `index.html`.
 #   - A path-served origin (e.g. the deployment-env manifest's `<deployment-env>.v4.json`): spa_fallback
 #     = false, default_root_object = "" so a request to bare `/` 404s instead of
-#     silently 200-ing, and allow_writer_delete = false for an overwrite-only
-#     writer that never deletes.
+#     silently 200-ing, and allow_writer_delete = false to withhold DeleteObject
+#     from the writer in the bucket policy.
 # The bucket stays private in both cases — CloudFront-with-OAC is the only
 # reader — and writes are gated on SSE-KMS. The OPA s3.rego whitelist that once
 # let `oxide-env-registry-*` buckets be public was an unused escape hatch; the
@@ -167,9 +167,9 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
-  # A sync-style writer (SPA assets) needs DeleteObject; an overwrite-only writer
-  # (the deployment env registry, allow_writer_delete = false) must not. Kept in this
-  # position so the rendered policy is unchanged for delete-enabled consumers.
+  # A sync-style writer (SPA assets) needs DeleteObject; the deployment-env manifest
+  # writer (allow_writer_delete = false) does not. Kept in this position so the
+  # rendered policy is unchanged for delete-enabled consumers.
   dynamic "statement" {
     for_each = var.allow_writer_delete ? [1] : []
     content {

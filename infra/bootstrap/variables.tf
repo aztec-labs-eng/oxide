@@ -207,12 +207,6 @@ variable "state_bucket_name" {
   default     = ""
 }
 
-variable "registration_ui_bucket_name" {
-  description = "Override for the registration UI bucket name."
-  type        = string
-  default     = ""
-}
-
 variable "lock_table_name" {
   description = "DynamoDB lock table name. Must match backend.s3.tf."
   type        = string
