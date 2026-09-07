@@ -80,6 +80,10 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   /// @notice Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
+  /// @notice Largest `decimals()` whose power of ten still fits a uint256. `decimals()` is the feed's to report and
+  ///         a larger one would revert the sweep on the exponentiation, so it is rejected as a bad reading instead.
+  uint8 internal constant MAX_FEED_DECIMALS = 77;
+
   /// @notice Modeled gas of a plain deposit sweep, and of the two mainnet stables that reach the portal token
   ///         through a single Curve 3pool hop.
   ///
@@ -250,15 +254,10 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     }
 
     // 1. Cost in USD of the gas this intent's sweep is modeled at, priced a notch under what the relayer pays.
-    (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    // Bad reading (negative, dated ahead of the block, or stale): set subsidy to 0. The forward check comes first so
-    // a feed answering ahead of the chain quotes nothing rather than reverting the sweep on the subtraction.
-    if (usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE) {
-      return 0;
-    }
-    uint256 depositGasCostUsd =
-      (_sweepGas * (gasPrice - cfg.startPriceWei) * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
-      / (1e18 * 10 ** PRICE_FEED.decimals());
+    // A bad feed reading prices the rate at zero, which leaves the quote at the profit target the fee floor above
+    // already covers, rather than reverting the sweep. The gas leg divides the rate back down inside `mulDiv`'s
+    // 512-bit intermediate, so an answer far above any real ETH price costs the subsidy rather than the deposit.
+    uint256 depositGasCostUsd = Math.mulDiv(_sweepGas * (gasPrice - cfg.startPriceWei), _tokenWeiPerEth(), 1e18);
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;
@@ -269,6 +268,22 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
     uint256 subsidy = Math.min(minRelayerPayout - _fee, cfg.max);
     return Math.min(subsidy, TOKEN.balanceOf(address(this)));
+  }
+
+  /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).
+  function _tokenWeiPerEth() internal view returns (uint256) {
+    (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
+    uint8 feedDecimals = PRICE_FEED.decimals();
+    // Bad reading (negative, dated ahead of the block, stale, or scaled past what a power of ten holds): set the rate
+    // to 0. The forward check comes first so a feed answering ahead of the chain zeroes the quote rather than
+    // reverting the whole sweep on the subtraction.
+    if (
+      usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE
+        || feedDecimals > MAX_FEED_DECIMALS
+    ) {
+      return 0;
+    }
+    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** feedDecimals);
   }
 
   function defund() external onlyOwner {

@@ -337,6 +337,28 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), _priced(_modeledGas(1, 0)));
   }
 
+  /// @dev `decimals()` is the feed's to report, and one whose power of ten does not fit a uint256 would revert the
+  ///      whole batch on the exponentiation. Treated as a bad reading instead, matching the deposit sibling.
+  function test_GivenFeedDecimalsPastThePowerOfTen_WhenBatchQuoted_ThenZero() external {
+    MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
+    WithdrawalSubsidyManager wfm =
+      new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)));
+    underlying.mint(address(wfm), 1_000_000 ether);
+    vm.prank(OWNER);
+    wfm.setPricing(
+      WithdrawalSubsidyManager.Pricing({
+        withdrawalSubsidyStartPriceWei: START_WEI,
+        refundSubsidyStartPriceWei: SUBSIDY_OFF_WEI,
+        maxSubsidyPerWithdrawal: UNBOUND_CAP,
+        maxSubsidyPerRefund: 0,
+        subsidyPerProverClaim: 0
+      })
+    );
+    _setGasPrice(GAS_PRICE_WEI);
+
+    assertEq(wfm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+  }
+
   // ─── refund pricing ───
 
   function test_GivenFrozenPortal_ThenRefundKickInSelected() external {

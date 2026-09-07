@@ -55,10 +55,11 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
   DepositSubsidyManager internal sm;
+  MockV3Aggregator internal feed;
 
   function setUp() public virtual override {
     super.setUp();
-    MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
+    feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
     sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
 
@@ -152,6 +153,51 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     assertEq(subsidy, 0, "an empty reserve quotes nothing");
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - fee, "the deposit still bridged");
     assertEq(underlying.balanceOf(relayer) - relayerBefore, fee, "the relayer got the fee and nothing more");
+    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
+  }
+
+  function test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands() external {
+    // A positive, fresh, behind-the-block answer far above any real ETH price passes every reading check, and
+    // multiplied out as one product it overflows and takes the deposit down with the quote. The rate divides down
+    // before the gas leg is applied to it, so the sweep lands and the configured max is what bounds the payout.
+    uint128 cap = 1 ether;
+    uint128 fee = uint128(DEPOSIT_FEE);
+    vm.prank(OWNER);
+    sm.setDepositConfig(fee, cap, fee, PRICED_START_PRICE);
+    // As one product this is `sweepGas * pricedGas * answer * 1e18`, which leaves a uint256 well below this answer.
+    feed.setAnswer(1e60);
+
+    DepositSIPA sipa = _depositSIPA(_depositIntent("absurd"));
+    underlying.mint(address(sipa), DEPOSIT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    uint256 relayerBefore = underlying.balanceOf(relayer);
+
+    uint256 subsidy = _sweep(address(sipa), _depositIntent("absurd"), "");
+
+    assertEq(subsidy, cap, "a bad-but-valid answer is bounded by the max, not by an overflow");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - fee, "the deposit still bridged");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, fee + cap, "the relayer got the fee and the capped payout");
+    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
+  }
+
+  function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
+    // `decimals()` is the feed's to report, and one whose power of ten does not fit a uint256 would revert the sweep
+    // on the exponentiation. It is a bad reading, so it costs the subsidy and leaves the deposit alone.
+    MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
+    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
+    underlying.mint(address(sm), 1_000_000 ether);
+    uint128 fee = uint128(DEPOSIT_FEE);
+    vm.prank(OWNER);
+    sm.setDepositConfig(fee, type(uint128).max, fee, PRICED_START_PRICE);
+
+    DepositSIPA sipa = _depositSIPA(_depositIntent("wide"));
+    underlying.mint(address(sipa), DEPOSIT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    uint256 subsidy = _sweep(address(sipa), _depositIntent("wide"), "");
+
+    assertEq(subsidy, 0, "a bad reading quotes nothing");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - fee, "the deposit still bridged");
     assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
   }
 

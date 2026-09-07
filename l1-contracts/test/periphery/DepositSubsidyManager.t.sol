@@ -381,6 +381,34 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), 0);
   }
 
+  /// @dev An answer far above any real ETH price is still positive, still fresh and still dated behind the block, so
+  ///      every reading check passes it. Multiplied out as one product it overflows and takes the whole sweep with
+  ///      it: at this fixture's gas that product is `200_000 * 4e8 * answer * 1e18`, which leaves a uint256 above an
+  ///      answer of roughly 1.4e45. The rate divides down before the gas leg is applied to it, so the quote
+  ///      saturates at the configured max instead and a bad price costs the subsidy rather than the deposit.
+  function test_GivenAnAnswerThatWouldOverflowTheProduct_WhenDepositSubsidyQueried_ThenCappedNotReverted() external {
+    uint128 cap = 1e18;
+    _priceGas();
+    _newSm(address(feed));
+    _setDeposit(FEE, cap);
+    _fund(GAS_LEG + 10e18);
+
+    feed.setAnswer(1e50);
+    assertEq(_query(FEE), cap);
+  }
+
+  /// @dev `decimals()` is the feed's to report, and one whose power of ten does not fit a uint256 would revert the
+  ///      sweep on the exponentiation. Treated as a bad reading instead, so it costs the subsidy and not the deposit.
+  function test_GivenFeedDecimalsPastThePowerOfTen_WhenDepositSubsidyQueried_ThenReturnsZero() external {
+    MockV3Aggregator wideFeed = new MockV3Aggregator(78, ETH_USD);
+    _priceGas();
+    _newSm(address(wideFeed));
+    _setDeposit(FEE, type(uint128).max);
+    _fund(GAS_LEG + 10e18);
+
+    assertEq(_query(FEE), 0);
+  }
+
   // ─── defund ───
 
   function test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner() external {
