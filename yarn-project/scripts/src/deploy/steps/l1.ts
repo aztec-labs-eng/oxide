@@ -339,12 +339,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     // the clones simply never sweep. Read it back before the operator moves on.
     await assertImplementationsBlessed(client, {
       sipaFactory: sipaFactory as `0x${string}`,
-      rollupVersion: BigInt(aztecDeployment.rollupVersion),
       pool: manifest.pool as `0x${string}`,
       depositSIPAImplementation: manifest.depositSIPAImplementation as `0x${string}`,
       registrationSIPAImplementation: manifest.registrationSIPAImplementation as `0x${string}`,
     });
-    console.error(`Blessed on SIPAFactory ${sipaFactory} for rollup version ${aztecDeployment.rollupVersion}.`);
+    console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${manifest.pool}.`);
 
     if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
@@ -504,8 +503,8 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 
 /**
  * Re-run the blessed-set check against the recorded addresses. Skipped, with a note, on a version deployed before
- * the implementations became version-scoped — there is nothing recorded to check, and the operator should redeploy
- * rather than see a spurious failure.
+ * the implementations were recorded per pool — there is nothing to check, and the operator should redeploy rather
+ * than see a spurious failure.
  */
 async function verifyRecordedBlessing(
   state: VersionState,
@@ -514,23 +513,19 @@ async function verifyRecordedBlessing(
 ): Promise<void> {
   if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.pool) {
     console.error(
-      '  NOTE: no SIPA implementations recorded for this version — it predates the version-scoped implementations; ' +
+      '  NOTE: no SIPA implementations recorded for this version — it predates the pool-scoped implementations; ' +
         're-deploy to record and bless them.',
     );
     return;
   }
-  const [sipaFactory, aztecDeployment] = await Promise.all([state.sipaFactory(), state.getAztecDeployment()]);
-  if (!aztecDeployment) {
-    throw new Error(`no aztec deployment recorded for '${state.version}' — deploy first.`);
-  }
+  const sipaFactory = await state.sipaFactory();
   await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
     sipaFactory: sipaFactory as `0x${string}`,
-    rollupVersion: BigInt(aztecDeployment.rollupVersion),
     pool: recorded.pool as `0x${string}`,
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
   });
-  console.error(`Blessed on SIPAFactory ${sipaFactory} for rollup version ${aztecDeployment.rollupVersion}.`);
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${recorded.pool}.`);
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */

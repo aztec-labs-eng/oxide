@@ -30,37 +30,38 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   });
 }
 
-/** The deposit-intent implementation new resolutions of `rollupVersion` predict against. Zero where that version has
- *  no implementation yet — a client must not fall back to another version's. */
+/** The deposit-intent implementation new resolutions against `depositPool` predict against. Zero where that pool has
+ *  no implementation yet — a client must not fall back to another pool's. Written once per pool, so a caller may
+ *  memoize the answer for as long as the pool lives. */
 export async function readDepositSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  rollupVersion: bigint,
+  depositPool: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'depositImplementationFor',
-    args: [rollupVersion],
+    args: [depositPool],
   } as any)) as Address;
 }
 
-/** The registration-intent implementation serving `rollupVersion`. Zero where that version has none. */
+/** The registration-intent implementation serving `depositPool`. Zero where that pool has none. */
 export async function readRegistrationSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
-  rollupVersion: bigint,
+  depositPool: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'registrationImplementationFor',
-    args: [rollupVersion],
+    args: [depositPool],
   } as any)) as Address;
 }
 
 /** The family `implementation` is blessed as, or {@link SipaIntent.None} when it is not blessed at all. Blessing is
- *  add-only, so this stays true for every version's implementations once recorded. */
+ *  add-only, so this stays true for every pool's implementations once recorded. */
 export async function readBlessedIntent(
   publicClient: PublicClient,
   sipaFactory: Address,

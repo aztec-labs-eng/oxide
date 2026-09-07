@@ -55,14 +55,15 @@ library Errors {
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
   error RegistrationRouter__ZeroNameRegistry();
-  error RegistrationRouter__NoImplementationForRollupVersion(uint256 rollupVersion);
+  error RegistrationRouter__NoImplementationForPool(address pool);
 
   // ── SIPAFactory ──
   error SIPAFactory__ZeroImplementation();
+  error SIPAFactory__PoolAlreadyPointed(address pool, address implementation);
 
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__NoImplementationForRollupVersion(uint256 rollupVersion);
+  error Resolver__NoImplementationForPool(address pool);
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();

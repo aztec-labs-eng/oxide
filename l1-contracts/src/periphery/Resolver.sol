@@ -157,9 +157,12 @@ contract Resolver is IExtendedResolver, SupportsInterface {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
-    // The deposit implementation serving the version the user registered for; each version's is written once.
-    address implementation = SIPA_FACTORY.depositImplementationFor(user.rollupVersion);
-    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForRollupVersion(user.rollupVersion);
+    // The deposit implementation the operator's pool is pointed at. Written once, so the address this derives is
+    // the same one every later resolution against that pool derives, and a gateway that memoized it cannot drift
+    // from what this reads live.
+    address pool = resolverOperator.oxidePortal;
+    address implementation = SIPA_FACTORY.depositImplementationFor(pool);
+    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPool(pool);
 
     address sipa = SIPA_FACTORY.predictSIPA(
       implementation,

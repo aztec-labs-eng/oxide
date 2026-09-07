@@ -105,8 +105,7 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
 /** What a version's deploy claims it blessed, checked back against the chain by {@link assertImplementationsBlessed}. */
 export interface BlessedImplementations {
   sipaFactory: Address;
-  /** The rollup version this deploy serves; the key the factory files each implementation under. */
-  rollupVersion: bigint;
+  /** The Pool this deploy stood up; the key the factory files each implementation under, written once. */
   pool: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
@@ -114,7 +113,7 @@ export interface BlessedImplementations {
 
 /**
  * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this rollup version's pair, and each carrying this version's Pool and its own intent's sweep fee.
+ * as this Pool's pair, and each carrying that Pool and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and those clones simply never pass the Pool's gate. Throws on
@@ -156,17 +155,17 @@ export async function assertImplementationsBlessed(
   }
 
   const [deposit, registration] = await Promise.all([
-    readDepositSIPAImplementation(publicClient, expected.sipaFactory, expected.rollupVersion),
-    readRegistrationSIPAImplementation(publicClient, expected.sipaFactory, expected.rollupVersion),
+    readDepositSIPAImplementation(publicClient, expected.sipaFactory, expected.pool),
+    readRegistrationSIPAImplementation(publicClient, expected.sipaFactory, expected.pool),
   ]);
   assertSameAddress(
-    `deposit implementation for rollup version ${expected.rollupVersion}`,
+    `deposit implementation for pool ${expected.pool}`,
     expected.sipaFactory,
     deposit,
     expected.depositSIPAImplementation,
   );
   assertSameAddress(
-    `registration implementation for rollup version ${expected.rollupVersion}`,
+    `registration implementation for pool ${expected.pool}`,
     expected.sipaFactory,
     registration,
     expected.registrationSIPAImplementation,

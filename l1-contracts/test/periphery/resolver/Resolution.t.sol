@@ -329,20 +329,44 @@ contract ResolutionTest is RegistriesTestBase {
   // Expected-SIPA binding: registry state moving between prediction and callback must revert.
   // ---------------------------------------------------------------------------
 
-  /// @dev Operator records are written by their own operator, with nothing vetting what they name. Neither the pool
-  ///      nor the fee store they carry reaches a SIPA's address any more, so an operator rewriting either does not
-  ///      move a resolution — and cannot point a payer's funds anywhere.
-  function test_resolveWithProof_operatorRotatingItsPlumbingDoesNotMoveTheSIPA() public {
+  /// @dev A resolution derives against the implementation the operator's pool is pointed at, and that pointer is
+  ///      written once, so two resolutions against the same pool always agree. An operator that repoints its record
+  ///      at a second blessed pool therefore moves where new payers are sent — but only among pools the factory
+  ///      owner blessed, only forward, and visibly: the expected-SIPA binding refuses the stale prediction rather
+  ///      than returning an address the resolver is not watching. A SIPA already funded is out of reach, because its
+  ///      address commits to the implementation it was resolved against.
+  function test_resolveWithProof_derivesAgainstTheOperatorsPoolImplementation() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
-    bytes memory response = _response(resolution);
-    address before = abi.decode(resolver.resolveWithProof(response, abi.encode(NAME_HASH)), (address));
+    bytes memory staleResponse = _response(resolution);
+    address before = abi.decode(resolver.resolveWithProof(staleResponse, abi.encode(NAME_HASH)), (address));
+    address funded = _sipaDeployed(ROLLUP_VERSION);
+    assertEq(funded, before, "the first resolution's address is the one a payer funds");
+
+    // A second generation on the same rollup version: its own pool, its own implementation, blessed beside the first.
+    MockDepositPool nextPool = new MockDepositPool(ROLLUP_VERSION);
+    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE);
+    vm.prank(registryOwner);
+    sipaFactory.bless(address(nextDeposit));
 
     AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
-    updated.oxidePortal = address(new MockDepositPool(ROLLUP_VERSION));
+    updated.oxidePortal = address(nextPool);
     vm.prank(resolverOperatorAddr);
     metadataRegistry.setResolverOperator(updated);
 
-    assertEq(abi.decode(resolver.resolveWithProof(response, abi.encode(NAME_HASH)), (address)), before);
+    address next = sipaFactory.predictSIPA(
+      address(nextDeposit),
+      keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
+      FIXTURE_RECOVERY_ADDRESS,
+      ROLLUP_VERSION,
+      true
+    );
+    assertNotEq(next, before);
+    bytes memory freshResponse = _response(resolution, next);
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, before, next));
+    resolver.resolveWithProof(staleResponse, abi.encode(NAME_HASH));
+    assertEq(abi.decode(resolver.resolveWithProof(freshResponse, abi.encode(NAME_HASH)), (address)), next);
+
+    assertTrue(sipaFactory.isBlessed(funded), "the funded SIPA's implementation stays blessed");
   }
 
   function test_resolveWithProof_revertsWhenRollupVersionChangedAfterPrediction() public {
@@ -350,15 +374,19 @@ contract ResolutionTest is RegistriesTestBase {
     bytes memory response = _response(resolution);
 
     // Coordinated migration: pool, user and implementations move together, so only the expected-SIPA check catches
-    // the drift. The new version brings its own implementations, blessed beside the old ones rather than replacing
-    // them, which is what keeps a SIPA funded against the old pair sweepable.
-    depositPool.setRollupVersion(ROLLUP_VERSION + 1);
-    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(depositPool)), DEPOSIT_FEE);
-    RegistrationSIPA nextRegistration = new RegistrationSIPA(IDepositPool(address(depositPool)), REGISTRATION_SWEEP_FEE);
+    // the drift. The new version brings its own pool and its own implementations, blessed beside the old ones rather
+    // than replacing them, which is what keeps a SIPA funded against the old pair sweepable.
+    MockDepositPool nextPool = new MockDepositPool(ROLLUP_VERSION + 1);
+    DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE);
+    RegistrationSIPA nextRegistration = new RegistrationSIPA(IDepositPool(address(nextPool)), REGISTRATION_SWEEP_FEE);
     vm.startPrank(registryOwner);
     sipaFactory.bless(address(nextDeposit));
     sipaFactory.bless(address(nextRegistration));
     vm.stopPrank();
+    AccountMetadataRegistry.ResolverOperator memory rolled = _resolverOperatorFixture();
+    rolled.oxidePortal = address(nextPool);
+    vm.prank(resolverOperatorAddr);
+    metadataRegistry.setResolverOperator(rolled);
     vm.prank(userAddr);
     metadataRegistry.updateL2Address(userAddr, USER_L2_ADDRESS, ROLLUP_VERSION + 1);
 
@@ -378,18 +406,19 @@ contract ResolutionTest is RegistriesTestBase {
     assertTrue(sipaFactory.isBlessed(_sipaDeployed(ROLLUP_VERSION)), "an older implementation must stay blessed");
   }
 
-  /// @dev A rollup version nobody has blessed implementations for has nothing to resolve against.
-  function test_resolveWithProof_revertsWhenNoImplementationServesTheVersion() public {
+  /// @dev A pool nobody has blessed an implementation against has nothing to resolve into, so the resolution
+  ///      refuses rather than deriving an address no sweep can reach.
+  function test_resolveWithProof_revertsWhenNoImplementationServesThePool() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
 
-    depositPool.setRollupVersion(ROLLUP_VERSION + 9);
-    vm.prank(userAddr);
-    metadataRegistry.updateL2Address(userAddr, USER_L2_ADDRESS, ROLLUP_VERSION + 9);
+    address unpointed = address(new MockDepositPool(ROLLUP_VERSION));
+    AccountMetadataRegistry.ResolverOperator memory updated = _resolverOperatorFixture();
+    updated.oxidePortal = unpointed;
+    vm.prank(resolverOperatorAddr);
+    metadataRegistry.setResolverOperator(updated);
 
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.Resolver__NoImplementationForRollupVersion.selector, ROLLUP_VERSION + 9)
-    );
+    vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__NoImplementationForPool.selector, unpointed));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
   }
 

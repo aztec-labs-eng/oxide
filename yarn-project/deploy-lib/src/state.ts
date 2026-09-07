@@ -237,12 +237,12 @@ export interface VersionDeployment {
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Pool. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
-  /** The version's deposit-intent SIPA implementation. New resolutions of this rollup version are predicted
-   *  against it, and it fixes which Pool those SIPAs settle through and the sweep fee they pay. Absent on versions deployed
-   *  before the implementations became version-scoped. */
+  /** The version's deposit-intent SIPA implementation. New resolutions against this version's Pool are predicted
+   *  against it, and it fixes which Pool those SIPAs settle through and the sweep fee they pay. Absent on versions
+   *  deployed before the implementations were recorded. */
   depositSIPAImplementation?: string;
   /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
-   *  versions deployed before the implementations became version-scoped. */
+   *  versions deployed before the implementations were recorded. */
   registrationSIPAImplementation?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;

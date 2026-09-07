@@ -88,7 +88,7 @@ contract DeployOxideTest is OxidePortalBase {
   }
 
   /// The version's intent implementations must end up blessed against the Pool the same run deployed, and filed as
-  /// this rollup version's pair. An unblessed implementation still clones, and its clones never sweep.
+  /// that Pool's pair. An unblessed implementation still clones, and its clones never sweep.
   function test_runBlessesIntentImplementationsAgainstTheVersionsPool() public {
     _prepareRun();
 
@@ -96,8 +96,8 @@ contract DeployOxideTest is OxidePortalBase {
 
     assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
     assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
-    assertEq(sipaFactory.depositImplementationFor(ROLLUP_VERSION), d.depositSIPAImplementation);
-    assertEq(sipaFactory.registrationImplementationFor(ROLLUP_VERSION), d.registrationSIPAImplementation);
+    assertEq(sipaFactory.depositImplementationFor(d.pool), d.depositSIPAImplementation);
+    assertEq(sipaFactory.registrationImplementationFor(d.pool), d.registrationSIPAImplementation);
 
     assertEq(address(SIPABase(d.depositSIPAImplementation).DEPOSIT_POOL()), d.pool);
     assertEq(address(SIPABase(d.registrationSIPAImplementation).DEPOSIT_POOL()), d.pool);

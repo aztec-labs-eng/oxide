@@ -28,7 +28,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     returns (RegistrationRouter.RegisterParams memory p)
   {
     p.recoveryAddress = makeAddr("recovery");
-    p.rollupVersion = ROLLUP_VERSION;
+    p.pool = address(pool);
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;

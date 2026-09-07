@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
@@ -27,13 +28,19 @@ contract RegistrationRouter {
     NAME_REGISTRY = nameRegistry;
   }
 
-  /// @dev The SIPA plumbing (`recoveryAddress` + rollup version + resweepable), the funding token and amount, and
-  ///      the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
+  /// @dev The SIPA plumbing (`recoveryAddress` + pool + resweepable), the funding token and amount, and the
+  ///      registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
   ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
   ///      revealed proofs.
+  ///
+  ///      `pool` names which deposit pool's registration implementation to clone. The caller supplies it because
+  ///      this helper serves whichever pool the payer registered against and holds no pool of its own; naming a
+  ///      pool with no blessed implementation only reverts, and naming another blessed one lands on a clone the
+  ///      controller re-verifies anyway. The rollup version is read off the pool rather than taken here: the sweep
+  ///      requires the two to agree, so a caller-supplied version could only be a way to get it wrong.
   struct RegisterParams {
     address recoveryAddress;
-    uint256 rollupVersion;
+    address pool;
     bool resweepable;
     address token;
     uint256 amount;
@@ -52,10 +59,14 @@ contract RegistrationRouter {
 
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
-    address implementation = factory.registrationImplementationFor(p.rollupVersion);
-    require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForRollupVersion(p.rollupVersion));
+    address implementation = factory.registrationImplementationFor(p.pool);
+    require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForPool(p.pool));
     sipa = factory.deploySIPA(
-      implementation, keccak256(p.registrationData), p.recoveryAddress, p.rollupVersion, p.resweepable
+      implementation,
+      keccak256(p.registrationData),
+      p.recoveryAddress,
+      IDepositPool(p.pool).rollupVersion(),
+      p.resweepable
     );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);

@@ -415,6 +415,7 @@ async function startDepositRelayer(
     registry,
     accountMetadataRegistry: publicConfig.accountMetadataRegistry,
     sipaFactory: publicConfig.sipaFactory,
+    pool: publicConfig.pool,
     sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,

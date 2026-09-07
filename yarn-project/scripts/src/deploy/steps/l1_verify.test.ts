@@ -92,7 +92,6 @@ describe('assertImplementationsBlessed', () => {
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
   const expected = {
     sipaFactory: FACTORY,
-    rollupVersion: 7n,
     pool: POOL,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
@@ -103,8 +102,8 @@ describe('assertImplementationsBlessed', () => {
     const answers: Record<string, unknown> = {
       [`intentOf:${DEPOSIT}`]: 1,
       [`intentOf:${REGISTRATION}`]: 2,
-      [`depositImplementationFor:7`]: DEPOSIT,
-      [`registrationImplementationFor:7`]: REGISTRATION,
+      [`depositImplementationFor:${POOL}`]: DEPOSIT,
+      [`registrationImplementationFor:${POOL}`]: REGISTRATION,
       [`DEPOSIT_POOL:${DEPOSIT}`]: POOL,
       [`DEPOSIT_POOL:${REGISTRATION}`]: POOL,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
@@ -117,7 +116,7 @@ describe('assertImplementationsBlessed', () => {
     };
   }
 
-  it('passes when both implementations are blessed against this version', async () => {
+  it('passes when both implementations are blessed against this pool', async () => {
     await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();
   });
 
@@ -134,10 +133,10 @@ describe('assertImplementationsBlessed', () => {
     ).rejects.toThrow(/deposit pool/);
   });
 
-  it('fails when the version is not pointed at the pair the deploy produced', async () => {
+  it('fails when the pool is not pointed at the pair the deploy produced', async () => {
     const other = `0x${'99'.repeat(20)}`;
     await expect(
-      assertImplementationsBlessed(client({ 'registrationImplementationFor:7': other }), expected),
-    ).rejects.toThrow(/registration implementation for rollup version 7/);
+      assertImplementationsBlessed(client({ [`registrationImplementationFor:${POOL}`]: other }), expected),
+    ).rejects.toThrow(new RegExp(`registration implementation for pool ${POOL}`));
   });
 });

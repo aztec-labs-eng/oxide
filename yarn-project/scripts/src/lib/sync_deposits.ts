@@ -84,8 +84,10 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = env.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
-  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak.
-  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory, rollupVersion);
+  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
+  // implementation is the one the operator's pool is pointed at — the same one the resolution derived against,
+  // because a pool's pointer is written once.
+  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory, resolverOperator.oxidePortal);
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);

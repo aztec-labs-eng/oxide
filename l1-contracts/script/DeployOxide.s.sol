@@ -142,10 +142,10 @@ contract DeployOxide is Script {
     Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry);
     d.pool = address(poolContract);
 
-    // The intent implementations carry this version's pool and their own sweep fee as immutables, so every clone of
-    // them settles there and charges that, and no SIPA names either. That is what makes them version-scoped: they
-    // follow the pool, and the factory they are blessed on is the environment's permanent one. Blessing is add-only,
-    // so a SIPA funded against an earlier version's implementations stays sweepable after this one lands.
+    // The intent implementations carry the pool this run just deployed and their own sweep fee as immutables, so
+    // every clone of them settles there and charges that, and no SIPA names either. The factory files each under
+    // that pool, write-once — which is why a fresh pool per run is what makes the bless land at all. Blessing is
+    // add-only, so a SIPA funded against an earlier pool's implementations stays sweepable after this one lands.
     //
     // The two fees differ because the two sweeps do: a registration writes two registries, deploys the owner's 4337
     // account and notifies the name portal, where a plain bridge does none of it.

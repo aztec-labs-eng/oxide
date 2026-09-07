@@ -54,16 +54,16 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** Deposit SIPA implementations by rollup version, memoized. One per version: the implementation carries that
-   *  version's pool, so a resolution for one version must never be predicted against another's. */
+  /** Deposit SIPA implementations by deposit pool, memoized. One per pool, and the factory writes a pool's pointer
+   *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
   depositSIPAImplementations?: Map<string, Address>;
 };
 
-/** The deposit implementation serving `rollupVersion`, memoized. Zero means the version has no implementation
- *  blessed yet — predicting against it would hand the payer an address no sweep can reach. */
-async function depositImplementation(deps: GatewayDeps, rollupVersion: bigint): Promise<Address> {
+/** The deposit implementation serving `depositPool`, memoized. Zero means the pool has no implementation blessed
+ *  yet — predicting against it would hand the payer an address no sweep can reach. */
+async function depositImplementation(deps: GatewayDeps, depositPool: Address): Promise<Address> {
   const cache = (deps.depositSIPAImplementations ??= new Map());
-  const key = rollupVersion.toString();
+  const key = depositPool.toLowerCase();
   const cached = cache.get(key);
   if (cached) {
     return cached;
@@ -71,10 +71,10 @@ async function depositImplementation(deps: GatewayDeps, rollupVersion: bigint): 
   const implementation = await readDepositSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
-    rollupVersion,
+    depositPool,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no deposit implementation blessed for rollup version ${rollupVersion}`);
+    throw new Error(`SIPAFactory has no deposit implementation blessed for pool ${depositPool}`);
   }
   cache.set(key, implementation);
   return implementation;
@@ -207,7 +207,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps, user.rollupVersion).then(implementation =>
+    depositImplementation(deps, resolverOperator.oxidePortal).then(implementation =>
       predictSIPA(
         publicClient,
         config.sipaFactoryAddress.toString(),

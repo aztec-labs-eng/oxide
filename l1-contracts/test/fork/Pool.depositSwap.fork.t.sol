@@ -173,10 +173,9 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
 
     // An implementation pins one fee whatever token it sweeps, and the canonical one is denominated in the
     // 18-decimal portal token. A direct 6-decimal deposit is therefore swept by an implementation whose fee is
-    // sized in those decimals.
+    // sized in those decimals. The Pool takes the fee from its caller rather than gating on the factory, so this
+    // one settles without a blessing — the pool's pointer already belongs to the canonical implementation.
     DepositSIPA sixDecImplementation = new DepositSIPA(IDepositPool(address(pool)), 25e4);
-    vm.prank(OWNER);
-    sipaFactory.bless(address(sixDecImplementation));
     _sweep(_sipaOf(address(sixDecImplementation)), USDC, AMOUNT_6DEC);
 
     assertEq(USDC.balanceOf(address(usdcPortal)), AMOUNT_6DEC - 25e4);

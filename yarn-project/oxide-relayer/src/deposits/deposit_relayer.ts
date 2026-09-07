@@ -46,6 +46,8 @@ export interface DepositRelayerConfig {
   accountMetadataRegistry: EthAddress;
   /** SIPAFactory — SIPA address derivation and sweep deploys target it. */
   sipaFactory: EthAddress;
+  /** The deposit Pool this deployment serves; the key its intent implementations are filed under. */
+  pool: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
@@ -124,13 +126,14 @@ export class DepositRelayer {
       });
     }
 
-    // The intent implementations are per rollup version, and this relayer serves exactly one, so one read at
-    // startup still pins the pair it sweeps for.
+    // The intent implementations are per pool, this relayer serves exactly one, and a pool's pointer is written
+    // once — so one read at startup pins the pair it sweeps for, for as long as the pool lives.
     const factory = config.sipaFactory.toString();
+    const pool = config.pool.toString();
     const blessedSIPAImplementations = (
       await Promise.all([
-        readDepositSIPAImplementation(config.publicClient, factory, config.rollupVersion),
-        readRegistrationSIPAImplementation(config.publicClient, factory, config.rollupVersion),
+        readDepositSIPAImplementation(config.publicClient, factory, pool),
+        readRegistrationSIPAImplementation(config.publicClient, factory, pool),
       ])
     ).map(EthAddress.fromString);
 

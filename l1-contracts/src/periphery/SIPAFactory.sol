@@ -10,8 +10,8 @@ import {Errors} from "@periphery/Errors.sol";
 /// @notice Permanent, permissionless CREATE2 deployer of SIPA contracts, and the register of which intent
 /// implementations are blessed. Every SIPA address commits to this contract as its deployer and to the intent
 /// `implementation` it clones, so funds sent to a resolved-but-not-yet-deployed SIPA are only reachable through this
-/// exact contract. Deployed once per environment, never again — a new intent, or a new rollup version, is a new
-/// implementation cloned through this same factory, never a factory migration.
+/// exact contract. Deployed once per environment, never again — a new intent, or a new pool, is a new implementation
+/// cloned through this same factory, never a factory migration.
 ///
 /// Deployment stays ungated: the address commits to the implementation, so a clone of an unblessed implementation
 /// simply never passes `isBlessed`.
@@ -46,24 +46,36 @@ contract SIPAFactory is Ownable {
   ///         cold slot per sweep however many implementations the set holds.
   mapping(address implementation => SIPABase.Intent intent) public intentOf;
 
-  /// @notice The implementations a new resolution predicts against, per rollup version. Unlike the blessed set this
-  ///         one moves — a fee change is a new implementation over the same pool — but it is forward-looking only:
-  /// a
-  ///         funded SIPA's address already commits to the implementation it was resolved against, so re-pointing
-  ///         this cannot reach it. The two powers are deliberately separate. Blessing decides what may still settle
-  ///         and only ever grows; pointing decides where the next payer is sent.
-  mapping(uint256 rollupVersion => address implementation) public depositImplementationFor;
-  mapping(uint256 rollupVersion => address implementation) public registrationImplementationFor;
+  /// @notice The implementation a new resolution against a deposit pool predicts against, one per intent family.
+  ///         **Write-once per pool**: a pool's pointer is set by the first `bless` that names it and can never be
+  ///         moved, so an address a payer was sent to derives from the same implementation for as long as the pool
+  ///         lives, and a reader may memoize it. Keying on the pool rather than the rollup version is what makes
+  ///         that possible: a generation roll deploys a new pool and gets a fresh pair of slots, while the version
+  ///         it reports stays the same and would have collided.
+  ///
+  ///         Consequence: a fee change now requires a new pool, i.e. a generation roll. The fee is an
+  ///         implementation immutable, and a second implementation over the same pool can never become its pointer.
+  ///         That is the price of the pointer being immovable, and it is deliberate.
+  mapping(address pool => address implementation) public depositImplementationFor;
+  mapping(address pool => address implementation) public registrationImplementationFor;
 
-  event ImplementationBlessed(uint256 indexed rollupVersion, address indexed implementation, SIPABase.Intent intent);
+  /// @dev `rollupVersion` is a property of `pool` and carried unindexed for off-chain indexers; `pool` is the key.
+  event ImplementationBlessed(
+    address indexed pool, address indexed implementation, uint256 rollupVersion, SIPABase.Intent intent
+  );
 
   constructor(address owner) Ownable(owner) {}
 
-  /// @notice Bless `implementation`, and point new resolutions of its rollup version at it.
+  /// @notice Bless `implementation`, and point new resolutions against its pool at it.
   ///
   /// @dev    **Add-only**: this records a blessing and never removes one, so a SIPA funded against an earlier
-  ///         version's implementation stays admissible after a roll. Nothing here can take a funded SIPA's ability
+  ///         pool's implementation stays admissible after a roll. Nothing here can take a funded SIPA's ability
   ///         to settle away, which is the property that makes the gate safe to consult on every sweep.
+  ///
+  ///         The pointer half is **write-once**: the pool's slot must be empty. The owner therefore cannot re-aim a
+  ///         live pool at an implementation of its own choosing, and a reader that memoized the pointer cannot go
+  ///         stale against one that reads it live — the mismatch that made every resolution revert until both
+  ///         resolver processes restarted.
   ///
   ///         Owner-gated. The owner is the deploy key that already controls `NameRegistry`'s pointers, so this is
   ///         a relocation of an authority it held rather than a new one — and a narrower one, because it only adds.
@@ -77,14 +89,15 @@ contract SIPAFactory is Ownable {
     SIPABase.Intent intent = SIPABase(implementation).INTENT();
     require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
 
-    uint256 rollupVersion = SIPABase(implementation).DEPOSIT_POOL().rollupVersion();
+    IDepositPool depositPool = SIPABase(implementation).DEPOSIT_POOL();
+    address pool = address(depositPool);
+    mapping(address => address) storage pointer =
+      intent == SIPABase.Intent.Deposit ? depositImplementationFor : registrationImplementationFor;
+    require(pointer[pool] == address(0), Errors.SIPAFactory__PoolAlreadyPointed(pool, pointer[pool]));
+
     intentOf[implementation] = intent;
-    if (intent == SIPABase.Intent.Deposit) {
-      depositImplementationFor[rollupVersion] = implementation;
-    } else {
-      registrationImplementationFor[rollupVersion] = implementation;
-    }
-    emit ImplementationBlessed(rollupVersion, implementation, intent);
+    pointer[pool] = implementation;
+    emit ImplementationBlessed(pool, implementation, depositPool.rollupVersion(), intent);
   }
 
   /// @notice Whether `caller` is a clone this factory deployed of a blessed implementation, and of which intent

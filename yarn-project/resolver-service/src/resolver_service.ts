@@ -54,8 +54,8 @@ export class ResolverService {
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
-    const broadcaster = new SipaBroadcaster(sipaBroadcaster, rollupVersion =>
-      depositImplementationFor(publicClient, config.sipaFactoryAddress.toString(), rollupVersion),
+    const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositPool =>
+      depositImplementationFor(publicClient, config.sipaFactoryAddress.toString(), depositPool),
     );
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
@@ -142,26 +142,24 @@ export class ResolverService {
   }
 }
 
-/** The deposit implementation serving `rollupVersion`, memoized per process. A version with none blessed yet has
- *  no address a sweep can reach, so this refuses rather than broadcasting against the zero address. */
+/** The deposit implementation serving `depositPool`, memoized per process. The factory writes a pool's pointer once,
+ *  so the cache can never go stale against it. A pool with none blessed yet has no address a sweep can reach, so this
+ *  refuses rather than broadcasting against the zero address. */
 const depositImplementations = new Map<string, EthAddress>();
 async function depositImplementationFor(
   publicClient: PublicClient,
   sipaFactory: Address,
-  rollupVersion: bigint,
+  depositPool: EthAddress,
 ): Promise<EthAddress> {
-  const key = `${sipaFactory}:${rollupVersion}`;
+  const pool = depositPool.toString().toLowerCase() as Address;
+  const key = `${sipaFactory}:${pool}`;
   const cached = depositImplementations.get(key);
   if (cached) {
     return cached;
   }
-  const implementation = EthAddress.fromString(
-    await readDepositSIPAImplementation(publicClient, sipaFactory, rollupVersion),
-  );
+  const implementation = EthAddress.fromString(await readDepositSIPAImplementation(publicClient, sipaFactory, pool));
   if (implementation.isZero()) {
-    throw new Error(
-      `SIPAFactory ${sipaFactory} has no deposit implementation blessed for rollup version ${rollupVersion}`,
-    );
+    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for pool ${pool}`);
   }
   depositImplementations.set(key, implementation);
   return implementation;

@@ -281,6 +281,62 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(sipa)), 0, "a SIPA funded before the roll must still sweep");
   }
 
+  /// @dev A generation roll deploys a new pool against the *same* rollup version, so keying the pointer on the pool
+  ///      is what lets the second generation be blessed at all. A write-once version key could never have served it.
+  function test_GivenAGenerationRoll_ThenTheNewPoolGetsItsOwnPointer() external {
+    Pool nextPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
+    assertEq(nextPool.rollupVersion(), pool.rollupVersion(), "a generation roll keeps the rollup version");
+
+    address nextDeposit = address(new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE));
+    address nextRegistration = address(new RegistrationSIPA(IDepositPool(address(nextPool)), REGISTRATION_SWEEP_FEE));
+    vm.startPrank(OWNER);
+    sipaFactory.bless(nextDeposit);
+    sipaFactory.bless(nextRegistration);
+    vm.stopPrank();
+
+    assertEq(sipaFactory.depositImplementationFor(address(nextPool)), nextDeposit);
+    assertEq(sipaFactory.registrationImplementationFor(address(nextPool)), nextRegistration);
+    // The first generation keeps both its pointer and its blessing.
+    assertEq(sipaFactory.depositImplementationFor(address(pool)), address(depositSIPAImplementation));
+    assertEq(sipaFactory.registrationImplementationFor(address(pool)), address(registrationSIPAImplementation));
+    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
+  }
+
+  /// @dev Write-once. The owner cannot re-aim a live pool at an implementation of its own choosing, and a reader
+  ///      that memoized the pointer cannot drift from one that reads it live. The price is that a fee change needs a
+  ///      new pool — a generation roll — because the fee is an implementation immutable and a second implementation
+  ///      over the same pool can never become its pointer.
+  function test_GivenAPointedPool_WhenBlessingASecondImplementation_ThenReverts() external {
+    address secondDeposit = address(new DepositSIPA(IDepositPool(address(pool)), DEPOSIT_FEE + 1));
+
+    vm.prank(OWNER);
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        Errors.SIPAFactory__PoolAlreadyPointed.selector, address(pool), address(depositSIPAImplementation)
+      )
+    );
+    sipaFactory.bless(secondDeposit);
+
+    assertEq(sipaFactory.depositImplementationFor(address(pool)), address(depositSIPAImplementation));
+    assertTrue(sipaFactory.intentOf(secondDeposit) == SIPABase.Intent.None, "a refused bless admits nothing");
+  }
+
+  /// @dev The two families have pointers of their own, so a pool that already points at a deposit implementation
+  ///      still admits its registration sibling.
+  function test_GivenAPoolPointedForOneFamily_ThenTheOtherFamilyStillBlesses() external {
+    Pool freshPool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
+    address deposit = address(new DepositSIPA(IDepositPool(address(freshPool)), DEPOSIT_FEE));
+    address registration = address(new RegistrationSIPA(IDepositPool(address(freshPool)), REGISTRATION_SWEEP_FEE));
+
+    vm.startPrank(OWNER);
+    sipaFactory.bless(deposit);
+    sipaFactory.bless(registration);
+    vm.stopPrank();
+
+    assertEq(sipaFactory.depositImplementationFor(address(freshPool)), deposit);
+    assertEq(sipaFactory.registrationImplementationFor(address(freshPool)), registration);
+  }
+
   /// @dev The set is keyed by intent family, so a deposit implementation never authenticates a registration.
   function test_GivenADepositImplementation_ThenItDoesNotAuthenticateARegistration() external {
     assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);

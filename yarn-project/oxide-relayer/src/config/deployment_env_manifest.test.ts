@@ -9,6 +9,7 @@ const URL = 'https://manifest.example/prod.v4.json';
 const PORTAL = '0x0000000000000000000000000000000000000001';
 const OTHER_PORTAL = '0x0000000000000000000000000000000000000010';
 const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
+const POOL = '0x000000000000000000000000000000000000000a';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const NAME_REGISTRY = '0x0000000000000000000000000000000000000003';
 const METADATA_REGISTRY = '0x0000000000000000000000000000000000000009';
@@ -24,6 +25,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   return {
     label: 'v4',
     portal: PORTAL,
+    pool: POOL,
     l2Token: L2_TOKEN,
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
@@ -64,6 +66,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
+    expect(publicConfig.pool.toString()).toBe(POOL);
     expect(publicConfig.registry.toString()).toBe(NAME_REGISTRY);
     expect(publicConfig.accountMetadataRegistry.toString()).toBe(METADATA_REGISTRY);
     expect(publicConfig.sipaFactory.toString()).toBe(SIPA_FACTORY);
