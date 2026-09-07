@@ -13,7 +13,6 @@ import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
-import { BlockHeader } from '@aztec/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 
