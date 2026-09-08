@@ -185,6 +185,11 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     bytes calldata _intentData,
     bytes calldata _proofs
   ) external nonReentrant returns (uint256 subsidy) {
+    // The window opens here, not at the sweep: the admission gate, the pool check and the fee read are gas the
+    // relayer pays to drive this sweep and nothing else. Only the tail after the sweep — the feed read, the quote
+    // and the transfer — falls outside a delta that has to close before the quote can be computed.
+    uint256 startGas = gasleft();
+
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
     require(address(_sipa.depositPool()) == POOL, Errors.DepositSubsidyManager__SIPABoundToAnotherPool(address(_sipa)));
@@ -192,10 +197,6 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
     // The blessed implementation's own fee, which is the very number `_route` hands the Pool inside the sweep —
     // one immutable read twice, so the figure the deposit pays and the figure this quote prices cannot diverge.
     uint256 fee = _sipa.depositFee();
-
-    // The window encloses the whole sweep, so an intent that costs more prices itself: a registration writes two
-    // registries and deploys a 4337 account, and a USDC or USDT deposit takes a 3pool hop, all of it inside here.
-    uint256 startGas = gasleft();
     _sipa.sweep(_token, _relayer, _intentData, _proofs);
     subsidy = quoteSubsidy(fee, _pricedSweepGas(intent, _token, startGas - gasleft()));
 
