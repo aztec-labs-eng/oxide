@@ -1,4 +1,9 @@
-import { MAX_SIPA_INTENT_PAYLOAD_BYTES, packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { BYTES_PER_FIELD } from '@oxide/oxide-lib/field_bytes.js';
+import {
+  MAX_SIPA_INTENT_PAYLOAD_BYTES,
+  SIPA_INTENT_BROADCAST_TIERS,
+  packIntentPayload,
+} from '@oxide/oxide-lib/intent_payload.js';
 
 import { describe, expect, test } from '@jest/globals';
 import type { Hex } from 'viem';
@@ -17,6 +22,8 @@ import {
   encodeRegistrationProofs,
   encodeRegistrationRecord,
 } from './intent.js';
+
+const [SMALL_TIER, LARGE_TIER] = SIPA_INTENT_BROADCAST_TIERS;
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
@@ -50,6 +57,12 @@ const SIGNED_TERMS_PROOFS: RegistrationProofs = {
   ...PROOFS,
   signedTerms: { fee: 1n, minDeposit: 2n, nonce: 3n, deadline: 444n, signature: `0x${'ba'.repeat(65)}` },
 };
+
+/** The abi-encoded `(intentData, proofs)` frame for a registration, as `packIntentPayload` takes it. */
+function registrationPayload(intent: RegistrationIntent, proofs: RegistrationProofs): Buffer {
+  const payload = encodeIntentPayload(encodeRegistrationIntentData(intent), encodeRegistrationProofs(proofs));
+  return Buffer.from(payload.slice(2), 'hex');
+}
 
 describe('intent codec', () => {
   test('deposit intent payload round-trips through the generic frame', () => {
@@ -89,19 +102,29 @@ describe('intent codec', () => {
     expect(decodeRegistrationProofs(decoded.proofs)).toEqual(PROOFS);
   });
 
-  // Registration is the largest intent, and its worst case is operator-signed terms — the terms
-  // signature is present only then, and it is what pushes the payload closest to the cap. The
-  // broadcaster's payload array is fixed-size, so a payload that outgrows it makes registration
-  // unbroadcastable rather than merely expensive, and only this shape reveals it: the terms-less
-  // payload has ~96 bytes more slack and stays under a cap the signed one has already passed.
+  // Registration is the largest intent, and its worst case is operator-signed terms — the terms signature is present
+  // only then, and it is what pushes the payload closest to the cap. The broadcaster's payload array is fixed-size,
+  // so a payload that outgrows it makes registration unbroadcastable rather than merely expensive, and only this
+  // shape reveals it: the terms-less payload has ~96 bytes more slack.
   test('the largest registration payload fits the broadcaster capacity', () => {
-    const payload = encodeIntentPayload(
-      encodeRegistrationIntentData(INTENT),
-      encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
-    );
-    // `encodeIntentPayload` returns hex; the cap is in bytes, which is what `packIntentPayload` checks.
-    const payloadBytes = Buffer.from(payload.slice(2), 'hex');
-    expect(payloadBytes.length).toBeLessThanOrEqual(MAX_SIPA_INTENT_PAYLOAD_BYTES);
-    expect(() => packIntentPayload(payloadBytes)).not.toThrow();
+    const payload = registrationPayload(INTENT, SIGNED_TERMS_PROOFS);
+    expect(payload.length).toBeLessThanOrEqual(MAX_SIPA_INTENT_PAYLOAD_BYTES);
+    expect(() => packIntentPayload(payload)).not.toThrow();
+  });
+
+  test('a registration takes the large tier and a deposit still takes the small one', () => {
+    // The large tier exists for exactly this payload; the small one must keep serving a bare deposit, or every
+    // deposit pays for 80 fields it does not use.
+    expect(packIntentPayload(registrationPayload(INTENT, SIGNED_TERMS_PROOFS)).tier).toBe(LARGE_TIER);
+    const deposit = encodeIntentPayload(encodeDepositIntentData(RECIPIENT_COMMITMENT), '0x');
+    expect(packIntentPayload(Buffer.from(deposit.slice(2), 'hex')).tier).toBe(SMALL_TIER);
+  });
+
+  // Pinned so a codec change that inflates the payload shows up here rather than as an unbroadcastable registration.
+  test('the largest registration payload measures 1248 bytes, 41 of the large tier 80 fields', () => {
+    const payload = registrationPayload(INTENT, SIGNED_TERMS_PROOFS);
+    expect(payload.length).toBe(1248);
+    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(41);
+    expect(LARGE_TIER.fields).toBe(80);
   });
 });
