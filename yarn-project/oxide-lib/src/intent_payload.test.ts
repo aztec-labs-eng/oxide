@@ -22,8 +22,8 @@ function patterned(len: number): Buffer {
 }
 
 describe('SIPA intent payload codec', () => {
-  // 160 bytes is the deposit payload (abi.encode(bytes intentData=32, bytes proofs=0)); 1248 is registration.
-  it.each([0, 1, 31, 32, 160, 288, 1248, MAX_SIPA_INTENT_PAYLOAD_BYTES])('round-trips %i bytes', len => {
+  // 160 bytes is the deposit payload (abi.encode(bytes intentData=32, bytes proofs=0)); 1280 is registration.
+  it.each([0, 1, 31, 32, 160, 288, 1280, MAX_SIPA_INTENT_PAYLOAD_BYTES])('round-trips %i bytes', len => {
     const payload = patterned(len);
     const { tier, bytesLen, fields } = packIntentPayload(payload);
     expect(bytesLen).toBe(len);
@@ -36,7 +36,7 @@ describe('SIPA intent payload codec', () => {
     expect(packIntentPayload(Buffer.alloc(0)).tier).toBe(SMALL_TIER);
     // The deposit payload is what the small tier exists for; registration is what the large one exists for.
     expect(packIntentPayload(Buffer.alloc(160)).tier).toBe(SMALL_TIER);
-    expect(packIntentPayload(Buffer.alloc(1248)).tier).toBe(LARGE_TIER);
+    expect(packIntentPayload(Buffer.alloc(1280)).tier).toBe(LARGE_TIER);
     expect(packIntentPayload(Buffer.alloc(MAX_SIPA_INTENT_PAYLOAD_BYTES)).tier).toBe(XLARGE_TIER);
   });
 
@@ -57,7 +57,7 @@ describe('SIPA intent payload codec', () => {
   });
 
   it('holds a registration intent payload carrying a signed ERC-4337 UserOp', () => {
-    // The widest registration — the operator signs the terms — measures 1248 bytes; `l1-contracts`'s intent codec
+    // The widest registration — the operator signs the terms — measures 1280 bytes; `l1-contracts`'s intent codec
     // test checks it against this cap. The large tier is sized past that so a codec that grows again still fits.
     expect(LARGE_TIER.fields * BYTES_PER_FIELD).toBeGreaterThanOrEqual(2048);
   });

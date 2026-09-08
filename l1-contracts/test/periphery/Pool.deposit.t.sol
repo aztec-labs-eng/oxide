@@ -50,6 +50,8 @@ contract PoolDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(relayer), 0);
   }
 
+  /// @dev Both intents route through one path, and a deposit commits no fee: the routing's fee-recipient leg never
+  ///      fires, and the relayer's cut comes out of the whole balance.
   function test_feePaidEntirelyToRelayerPoolKeepsNothing() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
@@ -58,9 +60,10 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    // The whole fee ships to the relayer; the Pool skims nothing.
+    // The whole fee ships to the relayer; the Pool skims nothing and no third party is paid.
     assertEq(underlying.balanceOf(relayer), fee);
     assertEq(underlying.balanceOf(address(pool)), 0);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
   function test_depositPaysOnlyTheFeeWhateverManagerIsNamed() external {

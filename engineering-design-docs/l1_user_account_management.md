@@ -66,6 +66,8 @@ The registration controller is where all the registration policy lives, and it's
 
 The registration controller is permissioned in both the NameRegistry and the AccountMetadataRegistry, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
 
+The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee, the beneficiary and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies them against its schedule or the operator-signed terms. The registry owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its funds.
+
 The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
 
 ## NamePortal

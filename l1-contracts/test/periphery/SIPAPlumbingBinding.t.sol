@@ -97,11 +97,10 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
-    uint256 poolFee = registrationSIPAImplementation.DEPOSIT_FEE();
-    assertEq(underlying.balanceOf(attacker), poolFee, "only the sender-funded fee is the sweeper's");
+    assertEq(underlying.balanceOf(attacker), REGISTRATION_SWEEP_FEE, "only the relayer's cut is the sweeper's");
     assertEq(
       underlying.balanceOf(address(portal)) - portalBefore,
-      REGISTRATION_MIN - poolFee,
+      REGISTRATION_MIN,
       "the floor the controller enforced must reach the portal"
     );
   }
@@ -121,8 +120,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
     _sweepRegistrationAsAttacker(sipa, registrationData);
 
-    assertEq(underlying.balanceOf(attacker), sweepFee, "only the sender-funded fee is the relayer's");
-    assertEq(underlying.balanceOf(address(portal)), REGISTRATION_MIN - sweepFee, "the deposit must reach the portal");
+    assertEq(underlying.balanceOf(attacker), sweepFee, "only the relayer's cut is the relayer's");
+    assertEq(underlying.balanceOf(address(portal)), REGISTRATION_MIN, "the deposit must reach the portal");
   }
 
   /// @dev Pre-existing on main. A registration's proofs are broadcast, so anyone can clone a SIPA over the same
@@ -154,9 +153,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner, "the registration lands for the owner it names");
     // Everything but the sender-funded pool fee left the attacker for good, and it bridged to the victim's own
     // recipient commitment. The victim's funded SIPA is stranded, recoverable through its recovery key.
-    uint256 sweepFee = registrationSIPAImplementation.DEPOSIT_FEE();
-    assertEq(underlying.balanceOf(attacker), sweepFee, "the front-runner keeps only the fee");
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN - sweepFee);
+    assertEq(underlying.balanceOf(attacker), REGISTRATION_SWEEP_FEE, "the front-runner keeps only the relayer's cut");
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN);
     assertEq(underlying.balanceOf(address(victim)), 100 ether);
   }
 

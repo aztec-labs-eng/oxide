@@ -124,11 +124,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Registration policy lives in the RegistrationController the NameRegistry blesses, so the fee schedule can roll
   // without redeploying the registries or re-pinning names. The fee is paid in the shared bridge underlying (the
   // funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and the operator adds the
-  // real FPC funder via `addBeneficiary` once the per-version funder exists. Floor/fee amounts come from flags
-  // (default 0).
+  // real FPC funder via `addBeneficiary` once the per-version funder exists.
   const feeToken = (await state.token()) as Address;
-  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
-  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
+  const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, process.argv);
   const registrationController = await deployRegistrationController(
     wallet,
     publicClient,
@@ -184,6 +182,44 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (verify) {
     await verifyDeploymentEnvContracts(state, profile);
   }
+}
+
+/**
+ * The registration fee schedule to deploy the controller with. The profile is the source; the flags are
+ * confirmation, never an override.
+ *
+ * On a deployment env that requires it, omitting them fails: real money is not a number to inherit by running the
+ * same command as a test env. Passing one that disagrees with the profile fails too, on every deployment env —
+ * that is a typo or an undeclared repricing, and repricing belongs in the profile where it gets reviewed.
+ */
+export function resolveRegistrationSchedule(
+  profile: DeploymentEnvProfile,
+  argv: string[],
+): { registrationMin: bigint; registrationFee: bigint } {
+  const { min, fee } = profile.registrationSchedule;
+  const flags = {
+    'registration-min': [parseStringFlag(argv, 'registration-min'), min],
+    'registration-fee': [parseStringFlag(argv, 'registration-fee'), fee],
+  } as const;
+
+  for (const [flag, [given, expected]] of Object.entries(flags)) {
+    if (given === undefined) {
+      if (profile.requiresExplicitRegistrationSchedule) {
+        throw new Error(
+          `deployment env '${profile.deploymentEnv}' requires --${flag} ${expected} on the command line. The ` +
+            'registration schedule is real money there, so the deploy will not infer it.',
+        );
+      }
+      continue;
+    }
+    if (BigInt(given) !== BigInt(expected)) {
+      throw new Error(
+        `--${flag} ${given} disagrees with the '${profile.deploymentEnv}' profile's ${expected}. Change the ` +
+          'schedule in the profile, where it is reviewed, rather than on the command line.',
+      );
+    }
+  }
+  return { registrationMin: BigInt(min), registrationFee: BigInt(fee) };
 }
 
 /**
@@ -247,8 +283,7 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   const deployer = privateKeyToAccount(deployerKey as Hex).address;
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
   const feeToken = (await state.token()) as Address;
-  const registrationMin = BigInt(parseStringFlag(process.argv, 'registration-min') ?? '0');
-  const registrationFee = BigInt(parseStringFlag(process.argv, 'registration-fee') ?? '0');
+  const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, process.argv);
 
   const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
 

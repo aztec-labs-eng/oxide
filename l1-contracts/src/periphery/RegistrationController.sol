@@ -21,12 +21,14 @@ import {Errors} from "@periphery/Errors.sol";
 ///
 ///         `RegistrationController` authenticates its caller as a genuine registration SIPA (so registration stays
 ///         atomic with a real funded deposit and the operator's NameClaim is never consumed without payment),
-///         verifies the owner's consent signature over the identity record, enforces the policy, drives the
-///         `NameRegistry`'s `claimName` and the `AccountMetadataRegistry`'s `setUserRecord` (both gated on
-///         `msg.sender == registrationController`), and deploys the owner's 4337 account. It moves no tokens: it
-/// returns a `Routing` and the SIPA base transfers the fee and bridges the remainder. The domain owner (name-claim
-/// signer, terms signer, allowlist curator)
-///         is read from the name registry, so the contracts share one operator.
+///         verifies the owner's consent signature over the identity record, checks the committed payment against
+///         the policy, drives the `NameRegistry`'s `claimName` and the `AccountMetadataRegistry`'s `setUserRecord`
+///         (both gated on `msg.sender == registrationController`), notifies the `NamePortal` and deploys the owner's
+///         4337 account. It moves no tokens and sets no routing: the intent commits the exact fee and beneficiary,
+///         the SIPA base pays them, and this contract only verifies them — so the registry swapping the controller
+///         after a payer funded can refuse that registration but can neither re-price nor redirect it. The domain
+///         owner (name-claim signer, terms signer, allowlist curator) is read from the name registry, so the
+///         contracts share one operator.
 contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice EIP-712 type hash for operator-signed terms: a per-registration `(fee, minDeposit)` schedule bound to
   ///         `(nameHash, owner)` and — through this contract's EIP-712 domain — to this controller and chain;
@@ -51,19 +53,24 @@ contract RegistrationController is IRegistrationController, EIP712 {
   /// @notice The only token a registration deposit may be paid in — the funder's input token (DAI on mainnet), so the
   ///         fee cannot strand in a funder that consumes a different token.
   IERC20 public immutable FEE_TOKEN;
-  /// @notice The minimum balance that must remain after the fee to fund the bridge; sized above the pool's deposit fee
-  ///         so the registration fee never eats what `relayedDeposit` must bridge. Applies when no signed terms are
-  ///         presented; signed terms carry their own `minDeposit`.
+  /// @notice The minimum that must bridge after the fee. Applies when no signed terms are presented; signed terms
+  ///         carry their own `minDeposit`.
   uint256 public immutable REGISTRATION_MIN;
-  /// @notice The fee a paid registration sends to the selected beneficiary when no signed terms are presented.
+  /// @notice The whole fee a paid registration charges when no signed terms are presented: the sweeping SIPA's
+  ///         `DEPOSIT_FEE` to the relayer and the remainder to the selected beneficiary. It must clear that
+  ///         relayer cut or every registration under this schedule reverts, which the per-version deploy checks.
   uint256 public immutable REGISTRATION_FEE;
 
-  /// @notice Operator-curated allowlist of fee beneficiaries (the FPC funders), keyed by an incrementing id. Each
-  ///         registration selects one by the `beneficiaryId` in its signed record. Add-only: a registration commits to
-  ///         an id in its SIPA address, so removing an entry would brick every registration bound to it.
+  /// @notice Operator-curated allowlist of fee beneficiaries (the FPC funders), keyed by an incrementing id so a
+  ///         client can enumerate it. Each registration commits the beneficiary's address in its intent and
+  ///         `register` checks it against `isBeneficiary`. Add-only: a registration commits to an address in its SIPA
+  ///         address, so removing an entry would brick every registration bound to it.
   mapping(uint256 => address) public beneficiaries;
   /// @notice The id the next `addBeneficiary` assigns; also the count of beneficiaries added so far.
   uint256 public nextBeneficiaryId;
+  /// @notice The allowlist by address: the check `register` performs on a committed beneficiary.
+  mapping(address => bool) public isBeneficiary;
+
   /// @notice Signed-terms nonces already spent.
   mapping(uint256 => bool) public usedTermsNonces;
 
@@ -99,8 +106,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
   }
 
   /// @notice Add a fee beneficiary (an FPC funder) to the allowlist and return its id. Gated to the name registry's
-  /// domain owner and add-only: a registration's signed record commits to a `beneficiaryId`, so an entry is never
-  ///         removed. On an FPC roll the operator adds the new funder here and new registrations select it.
+  ///         domain owner and add-only: a registration commits to a beneficiary address, so an entry is never
+  ///         removed. On an FPC roll the operator adds the new funder here and new registrations commit to it.
   function addBeneficiary(address beneficiary) external returns (uint256 beneficiaryId) {
     require(msg.sender == NAME_REGISTRY.domainOwner(), Errors.RegistrationController__NotDomainOwner());
     beneficiaryId = _addBeneficiary(beneficiary);
@@ -110,6 +117,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(beneficiary != address(0), Errors.RegistrationController__ZeroBeneficiary());
     beneficiaryId = nextBeneficiaryId++;
     beneficiaries[beneficiaryId] = beneficiary;
+    isBeneficiary[beneficiary] = true;
     emit BeneficiaryAdded(beneficiaryId, beneficiary);
   }
 
@@ -117,7 +125,6 @@ contract RegistrationController is IRegistrationController, EIP712 {
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs)
     external
     override
-    returns (SIPABase.Routing memory routing)
   {
     // 1. The caller is a registration SIPA clone whose committed `intentHash` == keccak256(registrationData). Only a
     //    genuine funded SIPA registers, so a name is never claimed (and the NameClaim never consumed) without a
@@ -127,33 +134,40 @@ contract RegistrationController is IRegistrationController, EIP712 {
     // 2. A registration can only be bought with the fee token, so a deposit in another portaled token cannot buy one.
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
-    // The committed intent splits into the identity record the registries store and the routing only this contract
-    // reads: `beneficiaryId` selects the fee's funder, `recipientCommitment` is the L2 remainder recipient, and
+    // The committed intent splits into the identity record the registries store and the payment the SIPA base
+    // performs: `fee` to `beneficiary`, the remainder to the L2 `recipientCommitment` the base reads for itself.
     // `namePortalRecipient` is the L2 address the name portal notifies (zero for none).
-    (bytes memory recordData, uint256 beneficiaryId, bytes32 recipientCommitment, bytes32 namePortalRecipient) =
-      abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
+    (bytes memory recordData, uint256 fee, address beneficiary,, bytes32 namePortalRecipient) =
+      abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
 
-    routing = _register(
+    _register(
       RegisterArgs({
-        recordData: recordData, beneficiaryId: beneficiaryId, namePortalRecipient: namePortalRecipient, balance: balance
+        recordData: recordData,
+        fee: fee,
+        beneficiary: beneficiary,
+        namePortalRecipient: namePortalRecipient,
+        balance: balance,
+        relayerFee: SIPABase(msg.sender).depositFee()
       }),
       proofs
     );
-
-    // The base bridges the remainder to the owner's L2 recipient the payer committed to in the intent.
-    routing.remainderRecipient = recipientCommitment;
   }
 
-  /// @dev The decoded intent plus the swept balance, bundled so `_register` stays under the stack limit.
+  /// @dev The decoded intent plus the swept balance, bundled so `_register` stays under the stack limit. `fee` and
+  ///      `beneficiary` are the payment the SIPA base performs; this contract only verifies them. `relayerFee` is the
+  ///      caller's own pinned `DEPOSIT_FEE` — read off the clone step 1 already authenticated, so it is the exact
+  ///      figure the base will hand the pool and cannot drift from a copy held here.
   struct RegisterArgs {
     bytes recordData;
-    uint256 beneficiaryId;
+    uint256 fee;
+    address beneficiary;
     bytes32 namePortalRecipient;
     uint256 balance;
+    uint256 relayerFee;
   }
 
   /// @dev Steps 3–7 of `register`, split out to keep `register`'s stack shallow.
-  function _register(RegisterArgs memory a, bytes calldata proofs) internal returns (SIPABase.Routing memory routing) {
+  function _register(RegisterArgs memory a, bytes calldata proofs) internal {
     (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
       abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
     // The identity slice of the registration intent, decoded here for consent verification, to bind the signed
@@ -166,9 +180,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
     // in step 7.
     address bootstrapKey = _verifyConsent(a.recordData, consentSig, owner);
 
-    // 4. Resolve the fee schedule, the floor, and the beneficiary. The SIPA base performs the transfer from the
-    //    returned routing.
-    routing = _resolveRouting(nameHash, owner, terms, a.balance, a.beneficiaryId);
+    // 4. The committed payment is exactly what the schedule asks, from a balance that clears the floor.
+    _checkPayment(nameHash, owner, a, terms);
 
     // 5. Persist the name and the record. The name registry consumes the NameClaim (binding nameHash to owner under
     //    the domain owner's signature); the metadata registry writes the record. Both authenticate this call by
@@ -181,8 +194,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
       NAME_PORTAL.notify(owner, a.namePortalRecipient, record.rollupVersion);
     }
 
-    // 7. Deploy the owner's 4337 account if it has none yet, so it is live for its XMTP binding and later ops. The
-    //    factory is idempotent, but the code check skips the external call for an already-deployed account.
+    // 7. Deploy the owner's 4337 account if it has none yet. The factory is idempotent, but the code check skips
+    //    the external call for an already-deployed account.
     if (owner.code.length == 0) {
       ACCOUNT_FACTORY.deploy(bootstrapKey);
     }
@@ -199,30 +212,36 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
   }
 
-  /// @dev Step 4 of `register`. Valid signed terms replace the immutable schedule with the signed `(fee, minDeposit)`;
-  ///      invalid present terms revert rather than fall back. The fee routes to the allowlisted beneficiary the
-  ///      committed intent selects, so a relayer cannot redirect it.
-  function _resolveRouting(
-    bytes32 nameHash,
-    address owner,
-    SignedTerms memory terms,
-    uint256 balance,
-    uint256 beneficiaryId
-  ) internal returns (SIPABase.Routing memory routing) {
-    uint256 floor;
+  /// @dev Step 4 of `register`. The committed `fee` must equal the fee the schedule asks — the signed terms' fee
+  ///      when terms are present, `REGISTRATION_FEE` otherwise (present-but-invalid terms revert rather than fall
+  ///      back) — the balance must clear that schedule's floor, and a nonzero fee must go to an allowlisted
+  ///      beneficiary. The SIPA base pays the committed values; this only verifies them, so it can refuse a
+  ///      registration but never re-price one.
+  ///
+  ///      The fee is one fee: the relayer's cut comes out of it and the beneficiary takes the rest, so a schedule
+  ///      below the relayer's cut asks the sweep to pay out more than it charges. Both schedules are held to that
+  ///      floor, which is where the operator's authority stops — it may waive its own share down to nothing, never
+  ///      the relayer's cost. A fully waived grant is `fee == relayerFee`, not `fee == 0`.
+  ///
+  ///      That is also what makes the floor exact. `balance >= minDeposit + fee` is `balance - fee >= minDeposit`,
+  ///      and `balance - fee` is precisely what bridges once the relayer is paid out of the fee rather than on top
+  ///      of it, so the amount tested here is the amount that arrives.
+  function _checkPayment(bytes32 nameHash, address owner, RegisterArgs memory a, SignedTerms memory terms) internal {
+    uint256 expectedFee;
+    uint256 minDeposit;
     if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
-      routing.fee = terms.fee;
-      floor = terms.minDeposit + terms.fee;
+      expectedFee = terms.fee;
+      minDeposit = terms.minDeposit;
     } else {
-      routing.fee = REGISTRATION_FEE;
-      floor = REGISTRATION_MIN + routing.fee;
+      expectedFee = REGISTRATION_FEE;
+      minDeposit = REGISTRATION_MIN;
     }
-    require(balance >= floor, Errors.RegistrationController__BalanceBelowFloor(balance, floor));
-    if (routing.fee > 0) {
-      routing.feeRecipient = beneficiaries[beneficiaryId];
-      require(
-        routing.feeRecipient != address(0), Errors.RegistrationController__BeneficiaryNotAllowlisted(beneficiaryId)
-      );
+    require(expectedFee >= a.relayerFee, Errors.RegistrationController__FeeBelowRelayerFee(expectedFee, a.relayerFee));
+    require(a.fee == expectedFee, Errors.RegistrationController__FeeMismatch(a.fee, expectedFee));
+    uint256 floor = minDeposit + a.fee;
+    require(a.balance >= floor, Errors.RegistrationController__BalanceBelowFloor(a.balance, floor));
+    if (a.fee > 0) {
+      require(isBeneficiary[a.beneficiary], Errors.RegistrationController__BeneficiaryNotAllowlisted(a.beneficiary));
     }
   }
 

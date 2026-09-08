@@ -3,11 +3,15 @@ import {
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
   readBlessedIntent,
+  readRegistrationController,
+  readRegistrationFee,
   readSIPAImplementation,
   readSipaPlumbing,
 } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
+
+import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 
 export interface VerifyManifest {
   portal?: string;
@@ -108,6 +112,9 @@ export interface BlessedImplementations {
   pool: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
+  /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
+   *  implementation has to fit inside. */
+  nameRegistry: Address;
 }
 
 /**
@@ -136,6 +143,7 @@ export async function assertImplementationsBlessed(
     [SipaIntent.Registration, REGISTRATION_SWEEP_FEE],
   ]);
 
+  let registrationRelayerFee = 0n;
   for (const [intent, implementation] of pairs) {
     const blessed = await readBlessedIntent(publicClient, expected.sipaFactory, implementation);
     if (blessed !== intent) {
@@ -155,6 +163,9 @@ export async function assertImplementationsBlessed(
           `expected ${expectedFee.get(intent)}.`,
       );
     }
+    if (intent === SipaIntent.Registration) {
+      registrationRelayerFee = depositFee;
+    }
   }
 
   const [deposit, registration] = await Promise.all([
@@ -173,6 +184,44 @@ export async function assertImplementationsBlessed(
     registration,
     expected.registrationSIPAImplementation,
   );
+
+  await assertRegistrationFeeCoversRelayer(publicClient, expected, registrationRelayerFee);
+}
+
+/**
+ * The registration fee schedule and the registration implementation's relayer cut are set in different places — the
+ * fee in the environment-level controller, the cut in this version's implementation — and one has to clear the
+ * other or every registration under that schedule reverts inside `RegistrationController._checkPayment`. Nothing
+ * on chain ties them, so the version deploy is where the pair first exists to be compared.
+ *
+ * `relayerFee` is the figure the loop above already read off the registration implementation, so this compares the
+ * controller against what is actually on chain rather than against the constant it was expected to carry.
+ *
+ * A controller can still be rolled out from under this later; that is what the runtime check in the controller is
+ * for. This one catches the common case, where the deploy leaves the two disagreeing from the start.
+ */
+async function assertRegistrationFeeCoversRelayer(
+  publicClient: PublicClient,
+  expected: BlessedImplementations,
+  relayerFee: bigint,
+): Promise<void> {
+  const controller = await readRegistrationController(publicClient, expected.nameRegistry);
+  if (controller.toLowerCase() === ZERO_ADDRESS) {
+    console.error(
+      `  NOTE: NameRegistry ${expected.nameRegistry} blesses no registration controller — skipping the ` +
+        'registration fee check.',
+    );
+    return;
+  }
+  const registrationFee = await readRegistrationFee(publicClient, controller);
+  if (registrationFee < relayerFee) {
+    throw new Error(
+      `RegistrationController ${controller} charges ${registrationFee} but the registration implementation ` +
+        `${expected.registrationSIPAImplementation} pays its relayer ${relayerFee}. The relayer's cut comes out ` +
+        'of the registration fee, so every registration on this schedule would revert. Redeploy the controller ' +
+        'with --registration-fee at or above the relayer cut.',
+    );
+  }
 }
 
 function assertSameAddress(what: string, on: Address, actual: Address, expected: Address): void {

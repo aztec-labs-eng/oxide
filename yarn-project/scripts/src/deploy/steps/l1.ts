@@ -342,6 +342,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       pool: manifest.pool as `0x${string}`,
       depositSIPAImplementation: manifest.depositSIPAImplementation as `0x${string}`,
       registrationSIPAImplementation: manifest.registrationSIPAImplementation as `0x${string}`,
+      nameRegistry: nameRegistry as `0x${string}`,
     });
     console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${manifest.pool}.`);
 
@@ -518,12 +519,13 @@ async function verifyRecordedBlessing(
     );
     return;
   }
-  const sipaFactory = await state.sipaFactory();
+  const [sipaFactory, nameRegistry] = await Promise.all([state.sipaFactory(), state.nameRegistry()]);
   await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
     sipaFactory: sipaFactory as `0x${string}`,
     pool: recorded.pool as `0x${string}`,
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
+    nameRegistry: nameRegistry as `0x${string}`,
   });
   console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${recorded.pool}.`);
 }

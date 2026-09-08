@@ -111,7 +111,9 @@ library Errors {
   error RegistrationController__RegistrationDataMismatch();
   error RegistrationController__FeeTokenMismatch(address token, address feeToken);
   error RegistrationController__BalanceBelowFloor(uint256 balance, uint256 required);
-  error RegistrationController__BeneficiaryNotAllowlisted(uint256 beneficiaryId);
+  error RegistrationController__FeeMismatch(uint256 fee, uint256 expected);
+  error RegistrationController__FeeBelowRelayerFee(uint256 fee, uint256 relayerFee);
+  error RegistrationController__BeneficiaryNotAllowlisted(address beneficiary);
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
@@ -133,6 +135,7 @@ library Errors {
   error SIPA__NotClone();
   error SIPA__AlreadySwept();
   error SIPA__IntentDataMismatch();
+  error SIPA__FeeBelowDepositFee(uint256 fee, uint256 depositFee);
 
   // ── DepositSubsidyManager ──
   error DepositSubsidyManager__NotASIPA(address sipa);

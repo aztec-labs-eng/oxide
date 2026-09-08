@@ -40,6 +40,8 @@ describe('profileFor', () => {
         doesEns: true,
         requiresRelayer: true,
         fpcFundingCut: '250000000000000000',
+        registrationSchedule: { min: '10000000000000000000', fee: '5000000000000000000' },
+        requiresExplicitRegistrationSchedule: false,
         teeFleet: {
           httpsRequired: deploymentEnv === 'staging',
           instanceType: 'c5.xlarge',
@@ -64,6 +66,8 @@ describe('profileFor', () => {
       doesEns: false,
       requiresRelayer: false,
       fpcFundingCut: '250000000000000000',
+      registrationSchedule: { min: '10000000000000000000', fee: '5000000000000000000' },
+      requiresExplicitRegistrationSchedule: true,
       teeFleet: {
         httpsRequired: true,
         instanceType: 'c5.4xlarge',
@@ -112,6 +116,28 @@ describe('profileFor', () => {
     for (const deploymentEnv of ALL_DEPLOYMENT_ENVS) {
       const p = profileFor(deploymentEnv);
       expect(p.l1Token === 'deploy-test').toBe(p.deploysAccountAbstraction);
+    }
+  });
+
+  // One schedule everywhere, so a test deployment env exercises the arithmetic a real registrant meets rather than
+  // a scaled-down version of it that could hide an off-by-one. The fee is the whole fee a registration is charged
+  // and the sweeping SIPA's relayer cut comes out of it, so it has to leave the funder something.
+  it('charges the same registration schedule on every deployment env', () => {
+    const { min, fee } = profileFor('prod').registrationSchedule;
+    for (const deploymentEnv of ALL_DEPLOYMENT_ENVS) {
+      const schedule = profileFor(deploymentEnv).registrationSchedule;
+      expect(schedule).toEqual({ min, fee });
+      expect(BigInt(schedule.fee)).toBeGreaterThan(BigInt(profileFor(deploymentEnv).fpcFundingCut));
+      expect(BigInt(schedule.min)).toBeGreaterThan(0n);
+    }
+  });
+
+  // Carrying the numbers and refusing to infer them are both worth having: prod's operator restates the schedule
+  // and the profile is what checks the restatement.
+  it('makes prod alone restate the schedule on the command line', () => {
+    expect(profileFor('prod').requiresExplicitRegistrationSchedule).toBe(true);
+    for (const deploymentEnv of TEST_DEPLOYMENT_ENVS) {
+      expect(profileFor(deploymentEnv).requiresExplicitRegistrationSchedule).toBe(false);
     }
   });
 });
