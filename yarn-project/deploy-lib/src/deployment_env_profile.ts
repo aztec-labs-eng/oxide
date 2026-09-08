@@ -59,10 +59,14 @@ export interface DeploymentEnvProfile {
 }
 
 /**
- * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 3.00 of it is the
- * registration SIPA implementation's relayer cut, paid through the Pool, and the FPC funder takes the remaining
- * 2.00. 10.00 has to bridge on top, so a registration at the floor deposits 15.00 — of which the portal's own FPC
- * funding cut then takes 0.25, crediting 9.75 on L2.
+ * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: the registration SIPA
+ * implementation's `REGISTRATION_SWEEP_FEE` (0.50) is the relayer's cut, paid through the Pool, and the FPC funder
+ * takes the remaining 4.50. 10.00 has to bridge on top, so a registration at the floor deposits 15.00 — of which the
+ * portal's own FPC funding cut then takes 0.25, crediting 9.75 on L2.
+ *
+ * The relayer's cut is the floor under the whole fee, signed terms included: `RegistrationController._checkPayment`
+ * refuses a fee below it, and `01-l1` refuses a controller that charges less than the implementation it deploys
+ * beside. So the operator may waive its own 4.50, never the 0.50.
  */
 const REGISTRATION_SCHEDULE = { min: '10000000000000000000', fee: '5000000000000000000' } as const;
 
