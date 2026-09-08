@@ -21,6 +21,9 @@
 // SOFTWARE.
 
 // adapted from https://github.com/JonahGroendal/asn1-decode/tree/master
+// vendored from
+// https://github.com/base/nitro-validator/blob/55860bc2f7b934fa0337ca057ac18f0a53760c21/src/Asn1Decode.sol
+// timestampFromDateTime: algorithm from https://aa.usno.navy.mil/faq/JD_formula.html
 
 pragma solidity ^0.8.15;
 

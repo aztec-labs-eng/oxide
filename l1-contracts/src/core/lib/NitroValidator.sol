@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// adapted from
+// https://github.com/base/nitro-validator/blob/55860bc2f7b934fa0337ca057ac18f0a53760c21/src/NitroValidator.sol
 pragma solidity ^0.8.27;
 
 import {ICertManager} from "@nitro-validator/ICertManager.sol";

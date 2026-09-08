@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// adapted from solarity's affine ECDSA384
+// https://github.com/dl-solarity/solidity-lib/blob/b94757194de6436062c2d68118c0352be84ac4be/contracts/libs/crypto/ECDSA384.sol
 pragma solidity ^0.8.27;
 
 import {U384} from "@solarity/libs/crypto/ECDSA384.sol";
