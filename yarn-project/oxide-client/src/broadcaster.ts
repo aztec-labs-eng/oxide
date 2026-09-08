@@ -3,6 +3,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import type { SipaIntentBroadcaster } from '@oxide/oxide-lib/intent_payload.js';
 import type { L1OperationBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { SipaNoteReader } from './broadcaster_calls.js';
@@ -13,7 +14,10 @@ export { broadcastL1Operation, fetchSipaNotes, type SipaNote, type SipaNoteReade
 // `broadcaster_calls.ts` is written against, so contract or codegen drift surfaces here as a type error
 // instead of in clients without the artifact.
 type Satisfies<T extends U, U> = T;
-type _BindingsSatisfyStructuralTypes = Satisfies<SIPABroadcasterContract, L1OperationBroadcaster & SipaNoteReader>;
+type _BindingsSatisfyStructuralTypes = Satisfies<
+  SIPABroadcasterContract,
+  L1OperationBroadcaster & SipaIntentBroadcaster & SipaNoteReader
+>;
 
 /**
  * Register the SIPABroadcaster with the wallet's PXE and return a handle to it.

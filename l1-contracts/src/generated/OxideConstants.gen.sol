@@ -46,5 +46,7 @@ library OxideConstants {
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_64K = 2115;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_128K = 4229;
   uint32 internal constant SIPA_INTENT_BROADCAST_METADATA_FIELDS = 6;
-  uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS = 44;
+  uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS_SMALL = 8;
+  uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS_LARGE = 80;
+  uint32 internal constant SIPA_INTENT_PAYLOAD_FIELDS_XLARGE = 800;
 }

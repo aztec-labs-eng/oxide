@@ -147,7 +147,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         const intentData = encodeDepositIntentData(bytesToHex(expectedRecipientCommitment.toBuffer()));
         const intentHash = keccak256(intentData);
         const intentHashBig = BigInt(intentHash);
-        const { bytesLen, fields } = packIntentPayload(
+        const { tier, bytesLen, fields } = packIntentPayload(
           Buffer.from(encodeIntentPayload(intentData, '0x').slice(2), 'hex'),
         );
         const sipa = await predictSIPA(
@@ -166,21 +166,19 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         await waitForL1(l1Client, await portal.token.write.transfer([sipa, DEPOSIT_AMOUNT]));
         expect(await portal.token.read.balanceOf([sipa])).toBe(DEPOSIT_AMOUNT);
 
-        await broadcaster.methods
-          .broadcast_sipa(
-            recipient,
-            sharedSecretSalt,
-            intentHashBig >> 128n,
-            intentHashBig & ((1n << 128n) - 1n),
-            implementation,
-            recoveryAddress,
-            portal.pool.address,
-            depositPeriphery.depositFeeStore,
-            false,
-            bytesLen,
-            fields,
-          )
-          .send({ from: recipient });
+        await broadcaster.methods[tier.method](
+          recipient,
+          sharedSecretSalt,
+          intentHashBig >> 128n,
+          intentHashBig & ((1n << 128n) - 1n),
+          implementation,
+          recoveryAddress,
+          portal.pool.address,
+          depositPeriphery.depositFeeStore,
+          false,
+          bytesLen,
+          fields,
+        ).send({ from: recipient });
 
         const known = await retryUntil(
           async () => {
