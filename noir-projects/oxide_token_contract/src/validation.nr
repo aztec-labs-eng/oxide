@@ -46,15 +46,18 @@ impl DAComponents {
         let required_nullifiers = extract_tee_required_nullifiers_da_component(effect, contract_address);
         let withdrawal_message_hashes = extract_tee_withdrawal_message_hashes_da_component(effect, contract_address);
 
-        if metadata.is_none() {
+        if tee_notes.is_none()
+            | metadata.is_none()
+            | required_nullifiers.is_none()
+            | withdrawal_message_hashes.is_none() {
             Option::none()
         } else {
             Option::some(
                 DAComponents {
-                    tee_notes,
+                    tee_notes: tee_notes.unwrap_unchecked(),
                     metadata: metadata.unwrap_unchecked(),
-                    required_nullifiers,
-                    withdrawal_message_hashes,
+                    required_nullifiers: required_nullifiers.unwrap_unchecked(),
+                    withdrawal_message_hashes: withdrawal_message_hashes.unwrap_unchecked(),
                 },
             )
         }
@@ -144,19 +147,24 @@ fn validate_required_nullifiers(
     let mut valid = true;
     for i in 0..required_nullifiers.len() {
         let required_nullifier = required_nullifiers.get_unchecked(i);
-        valid = valid & (count_appearances_in_array(effect.nullifiers, required_nullifier) == 1);
+        valid = valid & (count_appearances_in_array(effect.nullifiers, required_nullifier) >= 1);
     }
     valid
 }
 
-fn validate_siloed_note_hash_in_tee_notes<let N: u32>(siloed_note_hash: Field, tee_notes: [Field; N]) -> bool {
-    count_appearances_in_array(tee_notes, siloed_note_hash) == 1
+fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
+    siloed_note_hash: Field,
+    tee_notes: BoundedVec<Field, N>,
+) -> bool {
+    count_appearances_in_bounded_vec(tee_notes, siloed_note_hash) == 1
 }
 
-// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/end-to-end/src/tee/signer.ts.
+// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/signer.ts.
 // We do the whole TEE dance because we can't fully trust the outbox - it inherits trust from
 // circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
 // creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
+// At least once, not exactly once: the check exists to catch an attested message the tx never emitted. A repeated
+// message settles as a single withdrawal, so it says nothing about the notes, and the enclave accepts it.
 fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     withdrawal_message_hashes: BoundedVec<Field, N>,
     effect: TxEffect,
@@ -164,7 +172,7 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     let mut valid = true;
     for i in 0..withdrawal_message_hashes.len() {
         let withdrawal_message_hash = withdrawal_message_hashes.get_unchecked(i);
-        valid = valid & (count_appearances_in_array(effect.l2_to_l1_msgs, withdrawal_message_hash) == 1);
+        valid = valid & (count_appearances_in_array(effect.l2_to_l1_msgs, withdrawal_message_hash) >= 1);
     }
     valid
 }
@@ -220,7 +228,7 @@ pub unconstrained fn validate_note(
             // Validate everything but the signature
             let valid_conditions = validate_siloed_vs_unique_note_hash(siloed_note_hash, effect)
                 & validate_required_nullifiers(da_components.required_nullifiers, effect)
-                & validate_siloed_note_hash_in_tee_notes(siloed_note_hash, da_components.tee_notes.storage())
+                & validate_siloed_note_hash_in_tee_notes(siloed_note_hash, da_components.tee_notes)
                 & validate_withdrawal_message_hashes_in_l2_to_l1_msgs(da_components.withdrawal_message_hashes, effect)
                 & validate_signer_registration(da_components.metadata);
 
@@ -256,4 +264,87 @@ fn count_appearances_in_array<T: Eq, let N: u32>(array: [T; N], value: T) -> u32
         }
     }
     count
+}
+
+fn count_appearances_in_bounded_vec<T: Eq, let N: u32>(vec: BoundedVec<T, N>, value: T) -> u32 {
+    let mut count = 0;
+    for i in 0..vec.len() {
+        if vec.get_unchecked(i) == value {
+            count += 1;
+        }
+    }
+    count
+}
+
+// These tests are mirrored in yarn-project/tee-enclave/src/signer.test.ts: every case here has a same-named test there
+// with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
+mod test {
+    use super::{
+        validate_required_nullifiers, validate_siloed_note_hash_in_tee_notes,
+        validate_withdrawal_message_hashes_in_l2_to_l1_msgs,
+    };
+    use aztec::protocol::{
+        blob_data::TxEffect,
+        constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
+        traits::Empty,
+    };
+
+    global H1: Field = 0x1111;
+    global H2: Field = 0x2222;
+    global H3: Field = 0x3333;
+
+    unconstrained fn effect_with_l2_to_l1_msgs<let L: u32>(msgs: [Field; L]) -> TxEffect {
+        let mut effect = TxEffect::empty();
+        for i in 0..L {
+            effect.l2_to_l1_msgs[i] = msgs[i];
+        }
+        effect
+    }
+
+    #[test]
+    unconstrained fn accepts_attested_withdrawal_messages_present_in_the_tx() {
+        let attested: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> = BoundedVec::from_array([H1, H2]);
+        assert(validate_withdrawal_message_hashes_in_l2_to_l1_msgs(attested, effect_with_l2_to_l1_msgs([H2, H1])));
+    }
+
+    #[test]
+    unconstrained fn rejects_an_attested_withdrawal_message_absent_from_the_tx() {
+        let attested: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> = BoundedVec::from_array([H1, H2]);
+        assert(!validate_withdrawal_message_hashes_in_l2_to_l1_msgs(attested, effect_with_l2_to_l1_msgs([H1])));
+    }
+
+    #[test]
+    unconstrained fn accepts_a_repeated_withdrawal_message() {
+        let attested: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> = BoundedVec::from_array([H1]);
+        assert(validate_withdrawal_message_hashes_in_l2_to_l1_msgs(attested, effect_with_l2_to_l1_msgs([H1, H1])));
+    }
+
+    #[test]
+    unconstrained fn accepts_an_empty_attested_withdrawal_list() {
+        let attested: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> = BoundedVec::new();
+        assert(validate_withdrawal_message_hashes_in_l2_to_l1_msgs(attested, effect_with_l2_to_l1_msgs([H1, H1])));
+    }
+
+    #[test]
+    unconstrained fn rejects_a_required_nullifier_absent_from_the_tx() {
+        let required: BoundedVec<Field, MAX_NULLIFIERS_PER_TX> = BoundedVec::from_array([H1, H2]);
+        let mut effect = TxEffect::empty();
+        effect.nullifiers[0] = H1;
+        assert(!validate_required_nullifiers(required, effect));
+        effect.nullifiers[1] = H2;
+        assert(validate_required_nullifiers(required, effect));
+    }
+
+    #[test]
+    unconstrained fn counts_a_note_only_within_the_emitted_tee_notes() {
+        let mut storage = [0; MAX_NOTE_HASHES_PER_TX];
+        storage[0] = H1;
+        storage[1] = H3;
+        storage[2] = H2;
+        // H2 sits past the emitted length, so it is padding and not a tee note.
+        let tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX> = BoundedVec::from_parts(storage, 2);
+        assert(validate_siloed_note_hash_in_tee_notes(H1, tee_notes));
+        assert(!validate_siloed_note_hash_in_tee_notes(H2, tee_notes));
+        assert(!validate_siloed_note_hash_in_tee_notes(0, tee_notes));
+    }
 }

@@ -177,8 +177,9 @@ pub contract OxideToken {
             );
         }
 
-        // Safety: Randomness is a prover-chosen value; uniqueness across withdrawals in this tx is
-        // structurally guaranteed by `next_randomness` advancing its index counter each call.
+        // Safety: Randomness only keeps this withdrawal's message distinct from the others in this tx. A malicious
+        // prover that repeats it produces duplicate messages, which result as a single withdrawal and causes no issues
+        // to a recipient.
         let randomness = unsafe { next_randomness(self.context.this_address()) };
 
         let content_hash = get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);

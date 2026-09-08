@@ -111,5 +111,17 @@ export async function extractMetadata(effect: TxEffect, l2Token: AztecAddress): 
     DA_PAYLOAD_OFFSET,
     DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
   );
+  for (const half of [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo]) {
+    assertCanonicalKeyHalf(half);
+  }
   return new TEEMetadata(pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, new BlockHash(anchorBlockHash));
+}
+
+/**
+ * A published key half must fit the 16 bytes it was split into.
+ */
+function assertCanonicalKeyHalf(half: Fr): void {
+  if (half.toBigInt() >> 128n !== 0n) {
+    throw new Error(`Metadata DA public key half exceeds 16 bytes: ${half}`);
+  }
 }
