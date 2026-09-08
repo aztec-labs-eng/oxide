@@ -97,8 +97,8 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
   }
 
   function test_GivenUsdc_WhenDeposited_ThenTheSwapRoutePricesItself() external {
-    // The 3pool hop runs inside the Pool's own frame, so a USDC sweep measures dearer than a direct DAI one and
-    // draws a larger subsidy for it — no per-token gas figure anywhere.
+    // The 3pool hop runs inside the Pool's own frame, so a USDC sweep meters dearer than a direct DAI one and draws
+    // a larger subsidy for it. Only the ceiling is keyed on the token; what the hop is worth, the meter finds.
     vm.fee(4e8);
     vm.txGasPrice(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
@@ -114,6 +114,43 @@ contract PoolDepositSwapForkTest is MainnetForkFixture {
     assertGt(viaUsdc, direct, "the swap route must draw more than the direct route");
     assertEq(DAI.balanceOf(relayer), 2 * fee + direct + viaUsdc);
     assertEq(USDC.balanceOf(relayer), 0);
+  }
+
+  /// @dev What the stable ceilings are made of. `SWEEP_GAS_DEPOSIT_USDC_CEILING` is the plain deposit ceiling plus
+  ///      the 3pool hop, so the gap between them has to cover the hop against the real pool. Measured in the steady
+  ///      state, every route slot already warm; a cold first hop costs about twice this, and the ceilings are sized
+  ///      on that cold figure so a standalone stable sweep is paid for the hop it really took.
+  function test_GivenTheStableRoutes_ThenTheCeilingGapCarriesTheThreePoolHop() external {
+    vm.fee(4e8);
+    vm.txGasPrice(4e8);
+    MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(daiPortal), aggregator, sipaFactory);
+    vm.prank(OWNER);
+    sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
+    deal(address(DAI), address(sm), 100e18);
+
+    // The rate is a round 1e12 per unit of priced gas here, and the profit target cancels the fee, so a subsidy
+    // divides straight back into the gas it was priced on.
+    uint256 dai = _steadyStatePricedGas(sm, DAI, AMOUNT_18DEC);
+    uint256 usdc = _steadyStatePricedGas(sm, USDC, AMOUNT_6DEC);
+    uint256 usdt = _steadyStatePricedGas(sm, USDT, AMOUNT_6DEC);
+
+    assertLe(
+      usdc - dai,
+      sm.SWEEP_GAS_DEPOSIT_USDC_CEILING() - sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      "the USDC ceiling no longer carries the 3pool hop: a stable sweep is clipped where a DAI one is not"
+    );
+    assertLe(
+      usdt - dai,
+      sm.SWEEP_GAS_DEPOSIT_USDT_CEILING() - sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      "the USDT ceiling no longer carries the 3pool hop: a stable sweep is clipped where a DAI one is not"
+    );
+  }
+
+  /// @dev The gas a sweep of `_token` is priced on once its route is warm; the first sweep pays for the cold slots.
+  function _steadyStatePricedGas(DepositSubsidyManager _sm, IERC20 _token, uint256 _amount) internal returns (uint256) {
+    _sweepForSubsidy(_sipa(), _token, _amount, address(_sm));
+    return _sweepForSubsidy(_sipa(), _token, _amount, address(_sm)) / 1e12;
   }
 
   /// @dev A sandwich (or a depeg) that prices the deposit below the minOut reverts the sweep instead of forwarding a

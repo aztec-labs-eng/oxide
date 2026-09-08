@@ -16,6 +16,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
+import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
@@ -46,11 +47,12 @@ contract ReentrantSIPA {
 
 /// @notice Coverage for how `DepositSubsidyManager.sweepForSubsidy` admits a sweep and prices it.
 ///
-///         The quote is keyed on the intent family the factory records for the SIPA's implementation, so the same
-///         entrypoint pays a registration on one constant and a deposit on another.
+///         Pricing is the sweep's own meter reading, capped at the ceiling for the intent family the factory
+///         records for the SIPA's implementation. So the same entrypoint bounds a registration by one ceiling and a
+///         deposit by another, and inside those bounds each sweep is paid what it burnt.
 ///
 /// @dev    The manager is priced so a quote inverts back to the gas it was taken at — see `SweepGasFixture` — so a
-///         test can assert the constant the sweep was quoted on rather than a currency figure.
+///         test can assert the gas the sweep was priced on rather than a currency figure.
 contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -203,45 +205,52 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
 
   // ─── intent-keyed pricing ───
 
-  function test_GivenADepositSweep_ThenItIsQuotedOnTheDepositConstant() external {
+  function test_GivenADepositSweep_ThenItIsQuotedOnWhatItBurnt() external {
     DepositSIPA sipa = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(sipa), DEPOSIT);
 
-    assertEq(
-      _modeledGas(_sweep(address(sipa), _depositIntent("plain"), ""), DEPOSIT_FEE),
-      sm.SWEEP_GAS_DEPOSIT(),
-      "a deposit sweep must quote off the deposit constant"
+    uint256 priced = _pricedGas(_sweep(address(sipa), _depositIntent("plain"), ""), DEPOSIT_FEE);
+    console2.log("deposit priced gas", priced);
+
+    assertLt(
+      priced,
+      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      "an ordinary deposit sweep must price on its meter, not on the deposit ceiling"
     );
   }
 
-  function test_GivenARegistrationSweep_ThenItIsQuotedOnTheRegistrationConstant() external {
+  function test_GivenARegistrationSweep_ThenItIsBoundedByTheRegistrationCeiling() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
-    assertEq(
-      _modeledGas(
-        _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
-        registrationSIPAImplementation.DEPOSIT_FEE()
-      ),
-      sm.SWEEP_GAS_REGISTRATION(),
-      "a registration sweep must quote off the registration constant"
+    uint256 priced = _pricedGas(
+      _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
+      registrationSIPAImplementation.DEPOSIT_FEE()
+    );
+    console2.log("registration priced gas", priced);
+
+    assertGt(
+      priced, sm.SWEEP_GAS_DEPOSIT_CEILING(), "a registration must price above everything the deposit ceiling can pay"
+    );
+    assertLe(
+      priced, sm.SWEEP_GAS_REGISTRATION_CEILING(), "a registration priced past its own ceiling: the cap is not binding"
     );
   }
 
-  /// @dev The reason the two constants exist. One figure serving both under-pays whichever intent it was not sized
-  ///      for, and a registration does enough extra work that the gap makes it unprofitable to relay.
+  /// @dev The reason the two ceilings exist. One serving both would clip whichever intent it was not sized for, and
+  ///      a registration does enough extra work that the gap makes it unprofitable to relay.
   function test_GivenBothIntents_ThenTheRegistrationIsQuotedWellAboveTheDeposit() external {
     DepositSIPA plain = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(plain), DEPOSIT);
-    uint256 depositQuote = _modeledGas(_sweep(address(plain), _depositIntent("plain"), ""), DEPOSIT_FEE);
+    uint256 depositQuote = _pricedGas(_sweep(address(plain), _depositIntent("plain"), ""), DEPOSIT_FEE);
 
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-    uint256 registrationQuote = _modeledGas(
+    uint256 registrationQuote = _pricedGas(
       _sweep(address(sipa), registrationData, _regProofs(consent, auth, _noTerms())),
       registrationSIPAImplementation.DEPOSIT_FEE()
     );
@@ -250,20 +259,34 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     assertGt(registrationQuote, depositQuote * 2, "the registration's extra work must be priced");
   }
 
-  /// @dev A burnt-gas sweep quotes exactly what its intent quotes and not a unit more: with no measurement there is
-  ///      nothing for a caller to inflate.
-  function test_GivenASweepThatBurnsExtraGas_ThenTheQuoteDoesNotMove() external {
-    DepositSIPA lean = _depositSIPA(_depositIntent("lean"));
-    underlying.mint(address(lean), DEPOSIT);
-    uint256 leanQuote = _sweep(address(lean), _depositIntent("lean"), "");
+  /// @dev Gas on hand is not priced. The window measures what the sweep consumed, not what the call was handed, so
+  ///      a sweep driven with room to spare quotes what the same sweep driven on a tight budget quotes.
+  ///
+  ///      Warmth has to be held constant for that to be the only variable: two different SIPAs meter differently
+  ///      and correctly so, which is what measurement is for. A fixed-work stand-in swept three times, the first
+  ///      discarded, leaves the gas budget as the one thing that changes.
+  function test_GivenMoreGasOnHand_ThenTheQuoteDoesNotMove() external {
+    vm.mockCall(
+      address(sipaFactory),
+      abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
+      abi.encode(SIPABase.Intent.Deposit)
+    );
+    GasBurningSIPA fixedWork = new GasBurningSIPA(address(pool), DEPOSIT_FEE, 100_000);
 
-    // A second sweep of the same shape, driven with a great deal more gas on hand, quotes identically.
-    DepositSIPA same = _depositSIPA(_depositIntent("same"));
-    underlying.mint(address(same), DEPOSIT);
-    uint256 sameQuote = sm.sweepForSubsidy{
-      gas: 3_000_000
-    }(ISIPA(address(same)), address(underlying), relayer, _depositIntent("same"), "");
+    _burnSweep(fixedWork, 3_000_000);
+    uint256 tight = _burnSweep(fixedWork, 300_000);
+    uint256 roomy = _burnSweep(fixedWork, 3_000_000);
 
-    assertEq(sameQuote, leanQuote, "the quote is the intent's constant, not what the call was given to burn");
+    assertGt(tight, 0, "the sweep must have quoted something to compare");
+    assertEq(roomy, tight, "the quote follows the gas the sweep consumed, not the gas the call was given");
+    assertLt(
+      _pricedGas(tight, DEPOSIT_FEE),
+      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      "the stand-in must stay under the ceiling, or the cap is what is holding the two quotes level"
+    );
+  }
+
+  function _burnSweep(GasBurningSIPA _sipa, uint256 _gas) internal returns (uint256) {
+    return sm.sweepForSubsidy{gas: _gas}(ISIPA(address(_sipa)), address(underlying), relayer, "", "");
   }
 }

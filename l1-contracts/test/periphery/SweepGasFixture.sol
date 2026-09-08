@@ -27,10 +27,15 @@ import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTes
 ///         mocks, all cheaper than the deployment. `HARNESS_TO_CHAIN` is what that is worth, measured rather than
 ///         assumed: on the pre-#705 deposit path this fixture reports a warm batched re-sweep at 79,507 gas, and
 ///         `e2e_deposit_relayer_submission` measured the same sweep against a real anvil deployment at 179,334
-///         (`receipt.gasUsed - 21,000`, the figure `CHEAPEST_SIPA_SWEEP_GAS = 174_000` was set from). The gap is the
-///         constant below. It is an underestimate of the true correction if anything, because the remaining mocks
-///         are cheaper on a cold slot than the real contracts are, which keeps every constant sized through it on
-///         the safe side.
+///         (`receipt.gasUsed - 21,000`). The gap is the constant below. It is an underestimate of the true
+///         correction if anything, because the remaining mocks are cheaper on a cold slot than the real contracts
+///         are, which keeps every ceiling sized through it on the safe side.
+///
+///         The correction applies to a COST, not to a meter reading. `sweepForSubsidy` clocks the sweep sub-call
+///         with `gasleft()` deltas, and that reading is harness-local with no correction available for it: the work
+///         the mocks skip happens inside the window. So a suite here can compare a payout against a harness-local
+///         cost like for like, and can compare a ceiling against a chain-corrected cost, but must not compare a
+///         payout against a chain-corrected cost — the two sides would be on different scales.
 abstract contract SweepGasFixture is RegistrationTestBase {
   /// @notice Gas a sweep costs on chain over what it costs here. See the note above for how it was measured.
   uint256 internal constant HARNESS_TO_CHAIN = 99_827;
@@ -72,13 +77,13 @@ abstract contract SweepGasFixture is RegistrationTestBase {
 
   // ── reading a quote back as gas ──
   //
-  // The quote is `modeled gas x rate + approximateMinProfit - fee`. Pricing the rate at exactly 1e12 and holding the
+  // The quote is `priced gas x rate + approximateMinProfit - fee`. Pricing the rate at exactly 1e12 and holding the
   // profit target at `PRICED_MIN_PROFIT` makes that invertible, so a test can compare a quote against a gas
   // measurement directly. The two intents charge different fees, so the fee comes back out per sweep rather than
   // being cancelled once in the config.
 
   /// @dev A round 4 gwei basefee, which with a 2500e8 feed answer and an 18-decimal token makes the gas leg
-  ///      `modeled gas * 1e13`. It is priced this high so the gas leg clears the registration sweep fee — below that
+  ///      `priced gas * 1e13`. It is priced this high so the gas leg clears the registration sweep fee — below that
   ///      the quote clamps to zero and carries no gas figure to read back.
   uint256 internal constant PRICED_UNIT_FEE = 4e9;
   uint256 internal constant PRICED_BASEFEE = PRICED_UNIT_FEE;
@@ -86,8 +91,8 @@ abstract contract SweepGasFixture is RegistrationTestBase {
   /// @dev Also the fee floor, which `setDepositConfig` requires it not to exceed.
   uint128 internal constant PRICED_MIN_PROFIT = uint128(DEPOSIT_FEE);
 
-  /// @dev The modeled gas a quote of `_quote` on a sweep charging `_fee` was taken at.
-  function _modeledGas(uint256 _quote, uint256 _fee) internal pure returns (uint256) {
+  /// @dev The gas a quote of `_quote` on a sweep charging `_fee` was priced on.
+  function _pricedGas(uint256 _quote, uint256 _fee) internal pure returns (uint256) {
     require(_quote > 0, "quote clamped to zero: it carries no gas figure to read back");
     return (_quote + _fee - PRICED_MIN_PROFIT) / 1e13;
   }

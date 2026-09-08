@@ -12,44 +12,19 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 
+import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
-/// @dev A "SIPA" whose sweep does nothing but burn a fixed amount of gas, so a test can price padding on its own.
-contract GasBurningSIPA {
-  address internal immutable POOL;
-  uint256 internal immutable FEE;
-  uint256 internal immutable BURN;
-
-  constructor(address _pool, uint256 _fee, uint256 _burn) {
-    POOL = _pool;
-    FEE = _fee;
-    BURN = _burn;
-  }
-
-  function depositPool() external view returns (address) {
-    return POOL;
-  }
-
-  function depositFee() external view returns (uint256) {
-    return FEE;
-  }
-
-  function sweep(address, address, bytes calldata, bytes calldata) external view {
-    require(gasleft() > BURN + 5000, "not enough gas to burn");
-    uint256 stop = gasleft() - BURN;
-    while (gasleft() > stop) {}
-  }
-}
-
 /**
- * @notice The invariant the deposit constant rests on: the manager must never price a deposit sweep above what the
- *         cheapest achievable one really costs. If it did, anyone could farm the subsidy by being both depositor and
- *         relayer — SIPA addresses are permissionless, so that farm is bounded by economics alone.
+ * @notice The invariant the deposit subsidy rests on: a sweep must never be paid more gas than it really burnt. If
+ *         it were, anyone could farm the subsidy by being both depositor and relayer — SIPA addresses are
+ *         permissionless, so that farm is bounded by economics alone.
  *
- *         A registration is bounded instead by how many NameClaims the operator has issued, which is why its
- *         constant is deliberately pinned above the cheapest registration and why the test below asserts the gap
- *         rather than denying it. See the constant's own docs on `DepositSubsidyManager`.
+ *         The meter is what holds the invariant. `sweepForSubsidy` clocks the sweep with `gasleft()` deltas, so the
+ *         cheap regime a farmer operates in is paid cheaply and the dear regime an honest relayer meets is paid
+ *         dearly, off one rule rather than two constants. What the meter cannot do is stop a farmer inflating it,
+ *         so each intent's ceiling caps the reading and the two padding tests below bound what that leaves open.
  *
  *         Each test sweeps for real through `sweepForSubsidy` and rebuilds the farmer's true cost from three
  *         parts: the EIP-2028 gas of the exact calldata the sweep was submitted with, the gas the call burnt, and
@@ -67,10 +42,10 @@ contract GasBurningSIPA {
  *         between them is a round power of ten, and the profit target equals the deposit fee so the two cancel. The
  *         cap is lifted out of reach so it never clamps the number under test.
  *
- *         The harness understates a real sweep — its mock rollup and registry reads are cheaper than the deployed
- *         ones — so a constant that clears the invariant here clears it on chain by more. What the harness costs
- *         against the chain is calibrated in `DepositSubsidyManager.sweepGas.t.sol`, which is where the constants
- *         are sized; this suite asserts the property, not the figure.
+ *         Payout and cost are compared harness-local, with no `HARNESS_TO_CHAIN` correction on either side: the
+ *         meter reading carries no correction of its own, so correcting only the cost would compare two scales and
+ *         flatter the invariant. The chain adds work inside the metered window, which raises both sides; where the
+ *         ceilings are sized against corrected costs is `DepositSubsidyManager.sweepGas.t.sol`.
  */
 contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -118,13 +93,13 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
 
   // ─── plain deposits ───
 
-  function test_GivenFirstDepositSweep_ThenModelStaysUnderTheRealCost() external {
+  function test_GivenFirstDepositSweep_ThenThePayoutStaysUnderTheRealCost() external {
     _assertUnderRealCost(
       _sweepCalldata(address(firstSipa), _depositIntent("first"), ""), DEPOSIT_FEE, "first deposit sweep"
     );
   }
 
-  function test_GivenWarmResweep_ThenModelStaysUnderTheRealCost() external {
+  function test_GivenWarmResweep_ThenThePayoutStaysUnderTheRealCost() external {
     // The regime a farmer operates in: SIPA already deployed, every slot the sweep touches already warmed by an
     // earlier sweep of the same shape, so nothing is paid for the first time.
     bytes memory callData = _sweepCalldata(address(warmSipa), _depositIntent("warm"), "");
@@ -156,7 +131,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
 
   // ─── registrations ───
 
-  function test_GivenATypicalRegistration_ThenTheModelStaysUnderItsCost() external {
+  function test_GivenATypicalRegistration_ThenThePayoutStaysUnderItsCost() external {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
@@ -167,27 +142,51 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
     );
   }
 
-  /// @dev The accepted exposure, asserted rather than assumed: the registration constant sits above what a
-  ///      registration can be made to cost, so whoever drives one collects the difference. It is bounded by the
-  ///      NameClaim the operator had to sign for it, and the test fails if it ever stops being bounded by the cap.
-  function test_GivenARegistration_ThenTheModelPricesAboveTheCheapestOne() external {
+  /// @dev The point of keying the ceiling on the intent: a registration does enough extra work that no deposit
+  ///      sweep, however it is padded, can ever draw what one draws.
+  function test_GivenARegistration_ThenItIsPricedAboveAnyDepositSweep() external {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
 
-    uint256 modeled = _modeledGas(
+    uint256 priced = _pricedGas(
       _submit(_sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms()))),
       registrationSIPAImplementation.DEPOSIT_FEE()
     );
-    console2.log("registration modeled gas", modeled);
+    console2.log("registration priced gas", priced);
 
-    assertEq(modeled, fm.SWEEP_GAS_REGISTRATION(), "a registration is quoted on its own constant");
-    assertGt(modeled, fm.SWEEP_GAS_DEPOSIT(), "and above the deposit one, which is the point of keying on intent");
+    assertGt(
+      priced, fm.SWEEP_GAS_DEPOSIT_CEILING(), "a registration must price above everything the deposit ceiling can pay"
+    );
+    assertLe(
+      priced, fm.SWEEP_GAS_REGISTRATION_CEILING(), "a registration priced past its own ceiling: the cap is not binding"
+    );
   }
 
   // ─── padding ───
 
-  function test_GivenASweepThatBurnsMoreGas_ThenItEarnsNothingExtra() external {
-    // The quote is the intent's constant, so burning gas inside the sweep cannot move the payout at all.
+  function test_GivenPaddingUnderTheCeiling_ThenItEarnsTheFarmerNothing() external {
+    // Under the ceiling the meter is live, so burning gas does move the payout. What it must never do is move it by
+    // more than the burn cost, which is the whole of the farmer's case for padding.
+    vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
+
+    // A throwaway sweep first, so the manager's own slots are warm for both measurements and the gas delta between
+    // them is the padding and nothing else.
+    _burnSweep(new GasBurningSIPA(address(pool), DEPOSIT_FEE, 60_000));
+    (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(new GasBurningSIPA(address(pool), DEPOSIT_FEE, 60_000));
+    (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(new GasBurningSIPA(address(pool), DEPOSIT_FEE, 120_000));
+
+    uint256 pricedDelta = _pricedGas(paddedSubsidy, DEPOSIT_FEE) - _pricedGas(leanSubsidy, DEPOSIT_FEE);
+    uint256 burntDelta = paddedGas - leanGas;
+
+    console2.log("lean", leanGas, "padded", paddedGas);
+    console2.log("padding priced at", pricedDelta, "padding burnt", burntDelta);
+    assertGt(paddedSubsidy, leanSubsidy, "under the ceiling the meter must still be moving");
+    assertLe(pricedDelta, burntDelta, "padding is paid more gas than it burns: the farmer nets the difference");
+  }
+
+  function test_GivenTwoSweepsPastTheCeiling_ThenTheyDrawTheSamePayout() external {
+    // Past the ceiling the meter stops, so the exposure to padding is bounded by the ceiling rather than by the
+    // budget: two sweeps that both exceed it draw the same payout however far past it they go.
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
     vm.fee(2 gwei);
@@ -203,7 +202,7 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
 
     console2.log("lean", leanGas, "padded", paddedGas);
     assertGt(paddedGas, leanGas, "the padded sweep must really have burnt more");
-    assertEq(paddedSubsidy, leanSubsidy, "burning gas must not move the payout");
+    assertEq(paddedSubsidy, leanSubsidy, "burning past the ceiling must not move the payout");
   }
 
   /// @dev Sweep `_sipa` and report both the subsidy it drew and the gas the whole entrypoint call burnt.
@@ -234,19 +233,19 @@ contract DepositSubsidyManagerFarmSafetyTest is SweepGasFixture {
   }
 
   function _assertUnderRealCost(bytes memory _callData, uint256 _fee, string memory _label) internal {
-    uint256 modeledGas = _modeledGas(_submit(_callData), _fee);
+    uint256 pricedGas = _pricedGas(_submit(_callData), _fee);
     Vm.Gas memory g = vm.lastCallGas();
     uint256 refund = uint256(int256(g.gasRefunded));
-    uint256 realCost = _lastCallChainCost(_callData);
+    uint256 realCost = _lastCallCost(_callData);
 
     console2.log(_label);
-    console2.log("  modeled", modeledGas, "real cost (chain)", realCost);
+    console2.log("  priced", pricedGas, "real cost (harness)", realCost);
 
-    assertGt(modeledGas, 0, "the manager must have quoted something to compare against");
+    assertGt(pricedGas, 0, "the manager must have quoted something to compare against");
     // Two slots set and cleared inside the sweep at 19,900 each, plus 4,800 for resetting a balance the SIPA
     // already held. A figure near 59,700 means the balance was funded inside this transaction and the harness is
     // crediting the farmer a refund the chain would not pay.
     assertLe(refund, 44_600, "refund above what a pre-funded SIPA reclaims: the fixture is measuring the wrong thing");
-    assertLe(modeledGas, realCost, "the manager models more gas than the sweep really costs");
+    assertLe(pricedGas, realCost, "the manager prices more gas than the sweep really costs");
   }
 }

@@ -27,11 +27,12 @@ export class DepositSubsidyManagerContract {
   }
 
   /**
-   * The subsidy this manager would grant a sweep of `sweepGas` modeled gas.
+   * The subsidy this manager would grant a sweep priced at `sweepGas`.
    *
-   * What a sweep is actually paid comes from the constant its intent is keyed to, which `sweepForSubsidy` picks —
-   * simulate that and read its return value to quote a specific sweep. This reaches the same model with a gas figure
-   * of the caller's choosing, for sizing and for monitoring.
+   * What a sweep is actually paid comes from its own meter, so only running it settles the figure: simulate
+   * `sweepForSubsidy` and read its return value to quote a specific sweep. This reaches the same pricing with a gas
+   * figure of the caller's choosing — hand it an intent's ceiling for the most that intent can ever draw, which is
+   * what a budget or an alert threshold is sized on.
    *
    * No portal argument: this manager serves the one portal it was constructed against.
    */

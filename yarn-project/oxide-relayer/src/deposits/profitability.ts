@@ -1,5 +1,11 @@
 // Deposit-sweep profitability. The reward is the sender-funded fee the SIPA's own implementation pins plus the
 // subsidy the manager would pay, both quoted on-chain immediately before submission.
+//
+// The subsidy is metered: `sweepForSubsidy` clocks the sweep and prices what it reads, capped at the intent's
+// ceiling. So there is no figure to derive off-chain — the quote is whatever running the sweep produces, and
+// simulating the exact call is how it is read. The residual error is one-sided: state warmed between the simulation
+// and inclusion makes the sweep meter lower and pay less, never more, so the quote is an upper bound and the
+// configured `minProfit` is the margin that absorbs the gap.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
@@ -31,9 +37,10 @@ const BATCHED_SWEEP_INDEX = 1;
 /**
  * Reward a sweep would pay the relayer, denominated in the Portal underlying: the fee plus the subsidy.
  *
- * The subsidy is keyed on the sweep's intent and then clipped by the fee floor, the price feed, the configured
- * ceiling and the budget on hand. Simulating the exact call that will be submitted and reading the subsidy it
- * returns is what carries all of that, rather than re-deriving a figure that would have to track every one.
+ * The subsidy is the gas the sweep meters, capped at its intent's ceiling and then clipped by the fee floor, the
+ * price feed, the configured max and the budget on hand. Simulating the exact call that will be submitted and
+ * reading the subsidy it returns is what carries all of that, rather than re-deriving a figure that would have to
+ * track every one.
  */
 export async function estimateDepositReward(deps: DepositRewardDeps, params: DepositRewardParams): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
@@ -51,6 +58,9 @@ export async function estimateDepositReward(deps: DepositRewardDeps, params: Dep
  * Priced, because the quote pays for gas at the transaction's price less a floor: at a zero gas price it quotes
  * zero and the payout branch is never taken. The balance override keeps the priced call from being capped by what
  * the sender happens to hold.
+ *
+ * No gas cap is set on the simulation. The manager measures what the sweep consumed, not what the call was handed,
+ * so a simulation run with room to spare meters what the submitted transaction will.
  */
 export async function simulateSweepSubsidy(
   publicClient: ViemPublicClient,
@@ -113,7 +123,8 @@ interface ProfitAwareFeeCapParams {
 
 /**
  * The highest `maxFeePerGas` a sweep can afford and still clear `minProfit`, based on the reward already quoted at
- * the current block.
+ * the current block. The gas the sweep meters does not move with the price it is submitted at, so a reward quoted
+ * once extrapolates across the fee range.
  *
  * Floor at `networkMaxFeePerGas` as minimum needed for inclusion.
  */

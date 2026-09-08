@@ -46,7 +46,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     // `priced gas * 1e12` exactly.
   uint256 internal constant GAS_LEG_UNIT_FEE = 4e8;
   uint256 internal constant BASEFEE = GAS_LEG_UNIT_FEE;
-  /// @dev The modeled sweep gas these quotes are taken at; a round figure so the gas leg reads back exactly.
+  /// @dev The sweep gas these quotes are taken at; a round figure so the gas leg reads back exactly.
   uint256 internal constant PRICED_GAS = 200_000;
   uint256 internal constant GAS_LEG = PRICED_GAS * 1e12;
 
@@ -134,7 +134,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenADearerIntent_WhenDepositSubsidyQueried_ThenTheGasLegGrowsWithIt() external {
-    // The quote is linear in the intent's modeled gas, so a dearer intent draws proportionally more.
+    // The quote is linear in the gas it is handed, so a sweep that meters dearer draws proportionally more.
     _priceGas();
     _newSm(address(feed));
     _setDeposit(FEE, type(uint128).max);
@@ -412,7 +412,7 @@ contract DepositSubsidyManagerTest is OxidePortalBase {
     sm.setDepositConfig(_approximateMinProfit, _max, _approximateMinProfit);
   }
 
-  /// @dev Basefee at the unit fee, so the gas leg is a round `1e12` per unit of modeled gas.
+  /// @dev Basefee at the unit fee, so the gas leg is a round `1e12` per unit of priced gas.
   function _priceGas() internal {
     vm.fee(BASEFEE);
     vm.txGasPrice(BASEFEE);

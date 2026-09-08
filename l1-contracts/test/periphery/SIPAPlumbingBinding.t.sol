@@ -207,8 +207,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertLt(subsidy, 1e18, "an ordinary deposit sweep is nowhere near the 12 DAI ceiling");
   }
 
-  /// @dev And the pricing itself: the quote is keyed on the intent the factory records for the implementation, so a
-  ///      registration is priced on its own constant rather than on the deposit one that used to serve both.
+  /// @dev And the pricing itself: the ceiling the quote is capped at is keyed on the intent the factory records for
+  ///      the implementation, so a registration has its own headroom rather than sharing the deposit one.
   function test_GivenEachIntent_ThenTheQuoteIsKeyedOnIt() external {
     uint128 fee = uint128(DEPOSIT_FEE);
     MockV3Aggregator feed = new MockV3Aggregator(8, 3000e8);
@@ -221,13 +221,13 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     vm.txGasPrice(1 gwei);
 
     assertGt(
-      sm.quoteSubsidy(fee, sm.SWEEP_GAS_REGISTRATION()),
-      sm.quoteSubsidy(fee, sm.SWEEP_GAS_DEPOSIT()),
-      "a registration must be quoted above a deposit"
+      sm.quoteSubsidy(fee, sm.SWEEP_GAS_REGISTRATION_CEILING()),
+      sm.quoteSubsidy(fee, sm.SWEEP_GAS_DEPOSIT_CEILING()),
+      "a registration must be quoted above a deposit at the ceiling"
     );
     // The stables carry the 3pool hop on top of the plain deposit route.
-    assertGt(sm.SWEEP_GAS_DEPOSIT_USDC(), sm.SWEEP_GAS_DEPOSIT(), "the USDC route carries swap gas");
-    assertGt(sm.SWEEP_GAS_DEPOSIT_USDT(), sm.SWEEP_GAS_DEPOSIT(), "the USDT route carries swap gas");
+    assertGt(sm.SWEEP_GAS_DEPOSIT_USDC_CEILING(), sm.SWEEP_GAS_DEPOSIT_CEILING(), "the USDC route carries swap gas");
+    assertGt(sm.SWEEP_GAS_DEPOSIT_USDT_CEILING(), sm.SWEEP_GAS_DEPOSIT_CEILING(), "the USDT route carries swap gas");
   }
 
   // ─── the blessed set ───

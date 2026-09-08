@@ -18,22 +18,25 @@ interface VmCool {
   function cool(address) external;
 }
 
-/// @notice Where `SWEEP_GAS_DEPOSIT` and `SWEEP_GAS_REGISTRATION` come from, and what keeps them honest.
+/// @notice Where the sweep-gas ceilings come from, and what keeps them honest.
 ///
-///         Each intent is measured in the two regimes that matter, both corrected onto the chain by
+///         The sweep is metered, so what a relayer is paid tracks what the sweep burnt and a ceiling only caps that.
+///         Two figures per intent decide whether a ceiling is sized right, both corrected onto the chain by
 ///         `HARNESS_TO_CHAIN`:
 ///
 ///           - CHEAPEST: what the sweep can be made to cost by someone trying. Every slot warmed by an identical
 ///             earlier sweep, batched so the intrinsic amortizes, and for a registration both optional legs skipped
-///             — the 4337 account already deployed and no L2 recipient named. This is the farm bound.
+///             — the 4337 account already deployed and no L2 recipient named. The meter has to bind here rather
+///             than the cap, which is what leaves a farmer out of pocket on every sweep.
 ///           - TYPICAL: what an honest sweep costs, submitted on its own with the contracts it touches cold. For a
-///             registration that is an owner's first, so it deploys the account and notifies the name portal.
+///             registration that is an owner's first, so it deploys the account and notifies the name portal. Each
+///             ceiling is sized here.
 ///
-///         The two constants are pinned differently on purpose, and this suite asserts the difference rather than
-///         hiding it. A deposit farm is bounded by economics alone, so `SWEEP_GAS_DEPOSIT` must sit under the
-///         cheapest deposit. A registration farm is bounded by NameClaim issuance, so `SWEEP_GAS_REGISTRATION` is
-///         allowed to sit above the cheapest registration and under the typical one. The docs on the constants
-///         themselves carry the argument; this is where the numbers are.
+///         Both intents are sized the same way, which is what measurement buys: an intent that costs more prices
+///         itself, so a ceiling no longer has to choose between paying the typical case and closing a farm.
+///
+///         A ceiling is compared against a chain-corrected cost and a payout against a harness-local one, never
+///         across the two — see `SweepGasFixture` for why the meter carries no correction of its own.
 contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -87,63 +90,84 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
 
   // ── deposits ──
 
-  function test_GivenTheCheapestDepositSweep_ThenTheConstantSitsUnderIt() external {
+  function test_GivenTheCheapestDepositSweep_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
     bytes memory cd = _cd(address(warmSipa), _depositIntent("warm"), "");
     _submit(cd);
 
+    // The Inbox frontier makes consecutive re-sweeps cost a little differently, so payout and cost are compared
+    // per sweep: a farmer is paid for the sweep they drove, not for the cheapest one in the run.
     uint256 cheapest = type(uint256).max;
+    uint256 dearestPriced = 0;
     for (uint256 i = 0; i < 8; i++) {
       underlying.mint(address(warmSipa), DEPOSIT);
-      _submit(cd);
-      uint256 cost = _lastCallChainCost(cd);
+      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_FEE);
+      uint256 cost = _lastCallCost(cd);
+      assertLt(priced, cost, "a warm re-sweep is paid more than it costs: the deposit farm is open");
       if (cost < cheapest) cheapest = cost;
+      if (priced > dearestPriced) dearestPriced = priced;
     }
 
-    console2.log("deposit, cheapest achievable (chain)", cheapest);
-    console2.log("deposit, pinned", sm.SWEEP_GAS_DEPOSIT());
-    assertLe(
-      sm.SWEEP_GAS_DEPOSIT(), cheapest, "SWEEP_GAS_DEPOSIT is above the cheapest deposit sweep: the farm is open"
+    console2.log("deposit, cheapest achievable (chain)", cheapest + HARNESS_TO_CHAIN);
+    console2.log("deposit, priced at most", dearestPriced, "ceiling", sm.SWEEP_GAS_DEPOSIT_CEILING());
+    assertLt(
+      dearestPriced,
+      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      "a warm re-sweep draws the ceiling payout: the cap prices it, not the meter"
     );
-    // And not so far under it that an honest relayer is left short for no reason.
-    assertGe(sm.SWEEP_GAS_DEPOSIT(), (cheapest * 90) / 100, "SWEEP_GAS_DEPOSIT has drifted well under the measurement");
   }
 
-  function test_GivenATypicalDepositSweep_ThenItCostsMoreThanTheConstantPrices() external {
-    // Reported rather than asserted tightly: the first sweep of a SIPA is deliberately under-paid, because the
-    // manager cannot tell it from a re-sweep and pricing it would open the farm. The fee covers the difference.
+  function test_GivenATypicalDepositSweep_ThenTheCeilingSitsAtOrAboveIt() external {
     _warmInbox(8);
     DepositSIPA fresh = _depositSIPA(_depositIntent("fresh"));
     underlying.mint(address(fresh), DEPOSIT);
     bytes memory cd = _cd(address(fresh), _depositIntent("fresh"), "");
     _coolAll(address(fresh));
     _submit(cd);
+    uint256 typicalCost = _lastCallChainCost(cd);
 
-    console2.log("deposit, typical first sweep (chain)", _lastCallChainCost(cd));
-    console2.log("deposit, pinned", sm.SWEEP_GAS_DEPOSIT());
+    console2.log("deposit, typical first sweep (chain)", typicalCost);
+    console2.log("deposit, ceiling", sm.SWEEP_GAS_DEPOSIT_CEILING());
+    assertGe(
+      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      typicalCost,
+      "SWEEP_GAS_DEPOSIT_CEILING sits under a typical deposit sweep: an honest first sweep is clipped"
+    );
+    // And not so far over it that the cap stops bounding what padding can spend.
+    assertLe(
+      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      (typicalCost * 110) / 100,
+      "SWEEP_GAS_DEPOSIT_CEILING has drifted well above the typical deposit sweep"
+    );
   }
 
   // ── registrations ──
 
-  function test_GivenTheCheapestRegistration_ThenTheConstantSitsAboveIt() external {
+  function test_GivenTheCheapestRegistration_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
     _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
 
     bytes memory cd =
       _cd(address(regCheapestSipa), rdCheapest, _proofsFor(kCheapest, rdCheapest, keccak256("gas.cheapest")));
-    _submit(cd);
-    uint256 cheapest = _lastCallChainCost(cd);
+    // Read before the sweep: `_lastCallCost` reports the last call the harness made, and an external read taken
+    // after the sweep would be that call.
+    uint256 fee = registrationSIPAImplementation.DEPOSIT_FEE();
+    uint256 priced = _pricedGas(_submit(cd), fee);
+    uint256 cheapest = _lastCallCost(cd);
 
-    console2.log("registration, cheapest achievable (chain)", cheapest);
-    console2.log("registration, pinned", sm.SWEEP_GAS_REGISTRATION());
-    // Deliberate, and the reason the NameClaim bound is load-bearing: whoever drives a registration collects the
-    // difference. If issuance ever stops gating that, this constant has to come down to `cheapest`.
-    assertGt(
-      sm.SWEEP_GAS_REGISTRATION(), cheapest, "the registration constant is expected to sit above the cheapest case"
+    console2.log("registration, cheapest achievable (chain)", cheapest + HARNESS_TO_CHAIN);
+    console2.log("registration, priced", priced, "ceiling", sm.SWEEP_GAS_REGISTRATION_CEILING());
+    // What the meter replaces: the payout no longer has to be argued down to the cheapest registration, because a
+    // registration that skips the account deploy and the portal notification simply meters lower and is paid less.
+    assertLt(
+      priced,
+      sm.SWEEP_GAS_REGISTRATION_CEILING(),
+      "the cheapest registration draws the ceiling payout: the cap prices it, not the meter"
     );
+    assertLt(priced, cheapest, "the cheapest registration is paid more than it costs: driving one turns a profit");
   }
 
-  function test_GivenATypicalRegistration_ThenTheConstantSitsUnderIt() external {
+  function test_GivenATypicalRegistration_ThenTheCeilingSitsAtOrAboveIt() external {
     _warmInbox(8);
     _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
 
@@ -154,16 +178,16 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     uint256 typicalCost = _lastCallChainCost(cd);
 
     console2.log("registration, typical (chain)", typicalCost);
-    console2.log("registration, pinned", sm.SWEEP_GAS_REGISTRATION());
-    assertLe(
-      sm.SWEEP_GAS_REGISTRATION(),
-      typicalCost,
-      "SWEEP_GAS_REGISTRATION is above a typical registration: relayers would be overpaid on every one"
-    );
+    console2.log("registration, ceiling", sm.SWEEP_GAS_REGISTRATION_CEILING());
     assertGe(
-      sm.SWEEP_GAS_REGISTRATION(),
-      (typicalCost * 90) / 100,
-      "SWEEP_GAS_REGISTRATION has drifted under the typical registration: relayers will start declining them"
+      sm.SWEEP_GAS_REGISTRATION_CEILING(),
+      typicalCost,
+      "SWEEP_GAS_REGISTRATION_CEILING sits under a typical registration: relayers would be clipped on every one"
+    );
+    assertLe(
+      sm.SWEEP_GAS_REGISTRATION_CEILING(),
+      (typicalCost * 110) / 100,
+      "SWEEP_GAS_REGISTRATION_CEILING has drifted well above the typical registration"
     );
   }
 
