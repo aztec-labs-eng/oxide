@@ -19,11 +19,8 @@ export {
   PoolBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
   DepositSubsidyManagerAbi,
   DepositSubsidyManagerBytecode,
-  IDepositSubsidyManagerAbi,
   IFPCFunderAbi,
   ErrorsAbi,
   WithdrawalSubsidyManagerAbi,
@@ -39,7 +36,6 @@ export {
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
-  deployDepositFeeStore,
   deployNitroValidator,
   deployPool,
   deployFirstProverProofSubmitter,
@@ -84,6 +80,10 @@ export {
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
+  DepositSIPAAbi,
+  DepositSIPABytecode,
+  RegistrationSIPAAbi,
+  RegistrationSIPABytecode,
   SIPAAbi,
   SIPABytecode,
   SIPAFactoryAbi,
@@ -111,6 +111,12 @@ export {
   deployAccountMetadataRegistry,
   deployNameRegistryStack,
   deployRegistrationController,
+  deployDepositSIPA,
+  deployRegistrationSIPA,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  deploySIPAImplementations,
+  blessSIPAImplementation,
   deployNamePortal,
   deploySIPAResolver,
   deployResolverVerifierAndZkTranscriptLib,
@@ -118,7 +124,7 @@ export {
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences } from './deploy/index.js';
+export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
   changeName,
@@ -150,10 +156,11 @@ export {
 export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
+  SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
+  readBlessedIntent,
+  readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
@@ -205,7 +212,7 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
+export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export * from './swap_on_withdraw.js';
 export {

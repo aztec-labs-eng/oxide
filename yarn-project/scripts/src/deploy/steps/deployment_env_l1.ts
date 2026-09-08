@@ -5,9 +5,6 @@ import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deploym
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
-  deployContract,
   deployNamePortal,
   deployNameRegistryStack,
   deployOxideAccountFactory,
@@ -34,10 +31,14 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * The deployment-env-level L1 contracts step. Deploys the version-independent tuple in pure viem and records
  * the addresses under `/oxide/<deployment-env>/shared/*`: the registry stack (resolver-proof verifier +
  * ZKTranscriptLib, SIPAFactory + NameRegistry + AccountMetadataRegistry + SIPAResolver, with the NameRegistry
- * pointing at the last two, NamePortal + RegistrationController, DepositFeeStore) on every deployment env, plus the ERC-4337 stack
+ * pointing at the last two, NamePortal + RegistrationController) on every deployment env, plus the ERC-4337 stack
  * (OxidePaymaster, OxideAccountFactory, EntryPoint pin) where the profile provisions it —
- * zero-address sentinels otherwise. The Pool/subsidy-manager/refund-verifier/OxidePortal tuple is
- * version-scoped and deployed by the per-version `01-l1` step, not here.
+ * zero-address sentinels otherwise.
+ *
+ * The SIPAFactory is the permanent CREATE2 deployer every SIPA address commits to, and it is deployed exactly once
+ * per environment. It builds no intent implementation, so it takes only its owner and can predate every rollup
+ * version it will serve. The Pool, the two intent implementations cloned against it, the subsidy managers, the
+ * refund verifiers and the OxidePortal are all version-scoped and deployed by the per-version `01-l1` step.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
@@ -129,8 +130,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
   await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
 
-  const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
-
   // ── Account abstraction (profile-gated) ───────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
   let entryPoint: Address = ZERO_ADDRESS as Address;
@@ -165,7 +164,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster,
     accountFactory,
     resolverProofVerifier,
-    depositFeeStore,
     entryPoint,
     sipaFactory,
     sipaResolver,
@@ -176,7 +174,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     `\nEnv contracts deployed: nameRegistry=${nameRegistry} accountMetadataRegistry=${accountMetadataRegistry} ` +
       `registrationController=${registrationController} namePortal=${namePortal} ` +
       `paymaster=${paymaster} accountFactory=${accountFactory} ` +
-      `resolverProofVerifier=${resolverProofVerifier} depositFeeStore=${depositFeeStore} ` +
+      `resolverProofVerifier=${resolverProofVerifier} ` +
       `sipaFactory=${sipaFactory} sipaResolver=${sipaResolver} zkTranscriptLib=${zkTranscriptLib}`,
   );
 
@@ -269,7 +267,6 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
       'src/periphery/OxideAccountFactory.sol:OxideAccountFactory',
     );
   }
-  forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
   // NamePortal: bound to the NameRegistry and the Aztec Registry recorded by the shared L1 deploy.
   if (contracts.namePortal) {
@@ -301,7 +298,11 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
   }
 
   // The SIPA resolution stack: factory, registries, and the current resolution module.
-  forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory');
+  forgeVerify(forgeEnv, chainId, contracts.sipaFactory, 'src/periphery/SIPAFactory.sol:SIPAFactory', {
+    // SIPAFactory ctor: (owner) — the deployer, which is what gates `bless`. It builds no implementation, so it
+    // carries no other address.
+    ctorArgs: oneAddr(deployer),
+  });
   forgeVerify(forgeEnv, chainId, contracts.nameRegistry, 'src/periphery/NameRegistry.sol:NameRegistry', {
     // NameRegistry ctor: (owner, domainOwner), with the deployer as the owner.
     ctorArgs: twoAddr(deployer, domainOwner),

@@ -133,6 +133,8 @@ export const L1_L2_OUTPUT_KEYS = [
   'withdrawal-subsidy-manager',
   'operation-executor',
   'first-prover-proof-submitter',
+  'deposit-sipa-implementation',
+  'registration-sipa-implementation',
   'fpc-funder',
   'fpc-beneficiary',
   'fpc-beneficiary-salt',
@@ -235,6 +237,13 @@ export interface VersionDeployment {
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Pool. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
+  /** The version's deposit-intent SIPA implementation. New resolutions against this version's Pool are predicted
+   *  against it, and it fixes which Pool those SIPAs settle through and the sweep fee they pay. Absent on versions
+   *  deployed before the implementations were recorded. */
+  depositSIPAImplementation?: string;
+  /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
+   *  versions deployed before the implementations were recorded. */
+  registrationSIPAImplementation?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
@@ -423,7 +432,8 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory the Pool binds to as the sole issuer of depositing SIPAs, and the owner
+   *  of the blessed set this version's implementations are added to. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
@@ -874,6 +884,21 @@ export class VersionState {
   setFirstProverProofSubmitter(address: string): Promise<void> {
     return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
+  /** This version's deposit-intent SIPA implementation: the one new resolutions of this rollup version predict
+   *  against, carrying this version's Pool and its sweep fee as immutables. */
+  getDepositSIPAImplementation(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-sipa-implementation'));
+  }
+  setDepositSIPAImplementation(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-sipa-implementation'), address);
+  }
+  /** This version's registration-intent SIPA implementation; the sibling of the deposit one. */
+  getRegistrationSIPAImplementation(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('registration-sipa-implementation'));
+  }
+  setRegistrationSIPAImplementation(address: string): Promise<void> {
+    return this.put(this.versionParam('registration-sipa-implementation'), address);
+  }
   /** The FPCFunder — receives the portal's FPC funding cut and converts it into fee juice. */
   getFpcFunder(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('fpc-funder'));
@@ -1008,6 +1033,8 @@ export class VersionState {
     }
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
+    const depositSIPAImplementation = await this.getDepositSIPAImplementation();
+    const registrationSIPAImplementation = await this.getRegistrationSIPAImplementation();
     const fpcFunder = await this.getFpcFunder();
     const fpcBeneficiary = await this.getFpcBeneficiary();
     const fpcBeneficiarySalt = await this.getFpcBeneficiarySalt();
@@ -1030,6 +1057,8 @@ export class VersionState {
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
+      ...(depositSIPAImplementation ? { depositSIPAImplementation } : {}),
+      ...(registrationSIPAImplementation ? { registrationSIPAImplementation } : {}),
       ...(fpcFunder ? { fpcFunder } : {}),
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
       ...(fpcBeneficiarySalt ? { fpcBeneficiarySalt } : {}),

@@ -18,6 +18,8 @@ export interface RelayerHarnessDeployment {
   chainId: bigint;
   label: string;
   portal: string;
+  /** Atlatl Pool the deployment settles through; the key its SIPA implementations are blessed under. */
+  pool: string;
   l2Token: string;
   rollupVersion: bigint;
   nameRegistry: string;
@@ -154,6 +156,7 @@ type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
 /** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
 const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
   label: 'local',
+  pool: EthAddress.ZERO.toString(),
   l2Token: AztecAddress.ZERO.toString(),
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
@@ -181,6 +184,7 @@ export async function writeRelayerDeploymentEnvManifest(
           {
             label: deployment.label,
             portal: deployment.portal,
+            pool: deployment.pool,
             l2Token: deployment.l2Token,
             rollupVersion: String(deployment.rollupVersion),
             enclaveUrl: deployment.enclaveUrl,

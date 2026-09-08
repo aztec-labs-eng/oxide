@@ -20,19 +20,38 @@ import {Errors} from "@periphery/Errors.sol";
 ///
 /// Each SIPA is an ERC-1167 clone of an intent `implementation` with `Args` embedded in the clone's bytecode as
 /// immutable args (deployed by the SIPAFactory). The CREATE2 address commits to `(implementation, Args)` while
-/// deployment pays only for the small proxy.
+/// deployment pays only for the small proxy. The implementation is what separates one intent family from another:
+/// it sits inside the init code, so a deposit clone and a registration clone over the same bytes land at different
+/// addresses. `intentHash` does not do that job — a byte string can hash-commit to a `bytes32` recipient and to a
+/// registration payload at the same time — it only binds the revealed `intentData` to the address.
+///
+/// The deposit plumbing is not in `Args`. The pool a sweep settles into and the fee it charges are immutables of the
+/// intent implementation, set when it is deployed, so every clone of a blessed implementation shares them by
+/// construction. No caller names either, nothing downstream has to check them, and — because they are implementation
+/// immutables rather than a pointer someone owns — nobody can move them once a payer has funded an address. A new
+/// pool, or a new fee, is a new implementation cloned through the same permanent factory.
 abstract contract SIPABase {
   using SafeERC20 for IERC20;
 
-  /// @notice The per-SIPA values baked into each clone's bytecode. `intentHash` is the single committed word; the rest
-  ///         is recovery and pool/version plumbing. No recipient word and no per-intent field: the recipient and
-  ///         everything else the intent needs live inside `intentData`, revealed at sweep.
+  /// @notice Intent families. An implementation declares its own, so the factory can record which family it
+  ///         belongs to without being told and the registration controller can refuse a deposit clone.
+  enum Intent {
+    None,
+    Deposit,
+    Registration
+  }
+
+  /// @notice The family this implementation belongs to.
+  function INTENT() external pure virtual returns (Intent);
+
+  /// @notice The per-SIPA values baked into each clone's bytecode. `intentHash` is the single committed word; the
+  ///         rest is recovery, the rollup the deposit is bound to, and the single-sweep flag. No recipient word and
+  ///         no per-intent field: the recipient and everything else the intent needs live inside `intentData`,
+  ///         revealed at sweep.
   struct Args {
     bytes32 intentHash;
     address recoveryAddress;
     uint256 rollupVersion;
-    IDepositPool depositPool;
-    address depositFeeStore;
     bool resweepable;
   }
 
@@ -47,6 +66,25 @@ abstract contract SIPABase {
 
   /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
+
+  /// @notice The deposit pool every clone of this implementation settles into, and the sender-funded fee its sweeps
+  ///         pay the relayer. Both are pinned when the implementation is deployed, so every clone carries the same
+  ///         pair and a payer who funded an address cannot have either moved under them.
+  ///
+  ///         The fee is a number rather than a pointer to one. `_route` hands it to the pool, which charges exactly
+  ///         it, and the subsidy manager reads it back off the clone to size its quote — one value, so the figure
+  ///         the deposit paid and the figure the subsidy prices cannot diverge.
+  ///
+  ///         Each intent implementation sets its own: a plain bridge is cheap to sweep, a registration is not.
+  IDepositPool public immutable DEPOSIT_POOL;
+  uint256 public immutable DEPOSIT_FEE;
+
+  constructor(IDepositPool pool, uint256 fee) {
+    require(address(pool) != address(0), Errors.SIPA__ZeroDepositPool());
+    require(fee > 0, Errors.SIPA__ZeroDepositFee());
+    DEPOSIT_POOL = pool;
+    DEPOSIT_FEE = fee;
+  }
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
   mapping(bytes32 nonce => bool used) public usedNonces;
@@ -71,11 +109,11 @@ abstract contract SIPABase {
   }
 
   function depositPool() external view returns (IDepositPool) {
-    return _args().depositPool;
+    return DEPOSIT_POOL;
   }
 
-  function depositFeeStore() external view returns (address) {
-    return _args().depositFeeStore;
+  function depositFee() external view returns (uint256) {
+    return DEPOSIT_FEE;
   }
 
   function resweepable() external view returns (bool) {
@@ -85,20 +123,14 @@ abstract contract SIPABase {
   /// @notice Sweep the SIPA into the L2. Verifies the version and the single-sweep gate, checks `intentData` against
   ///         the committed `intentHash`, runs the intent's `_execute` hook, then moves the funds per the `Routing` it
   ///         returns: the fee to its recipient, the remainder into the portal via the deposit pool. The relayer is
-  ///         paid the per-token fee from `depositFeeStore` plus whatever `subsidyManager` grants.
+  ///         paid the fee this implementation pins.
   ///
   ///         `intentData` is the abi-encoded intent record and MUST hash to `intentHash`. `proofs` is any extra,
   ///         non-committed data the intent's `_execute` consumes (empty for a plain deposit).
-  function sweep(
-    address token,
-    address relayer,
-    address subsidyManager,
-    bytes calldata intentData,
-    bytes calldata proofs
-  ) external {
+  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
     Args memory args = _args();
 
-    require(args.depositPool.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
+    require(DEPOSIT_POOL.rollupVersion() == args.rollupVersion, Errors.SIPA__RollupVersionMismatch());
     if (!args.resweepable) {
       require(!swept, Errors.SIPA__AlreadySwept());
       swept = true;
@@ -107,14 +139,12 @@ abstract contract SIPABase {
     require(keccak256(intentData) == args.intentHash, Errors.SIPA__IntentDataMismatch());
 
     Routing memory routing = _execute(token, intentData, proofs);
-    _route(args, token, relayer, subsidyManager, routing);
+    _route(token, relayer, routing);
   }
 
   /// @dev Move the funds per `routing`: transfer the fee (when nonzero), then bridge the remainder to its L2 recipient
   ///      through the deposit pool. A private frame keeps `sweep` off the stack-too-deep edge.
-  function _route(Args memory args, address token, address relayer, address subsidyManager, Routing memory routing)
-    private
-  {
+  function _route(address token, address relayer, Routing memory routing) private {
     uint256 balance = IERC20(token).balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
@@ -123,9 +153,9 @@ abstract contract SIPABase {
     }
 
     balance -= routing.fee;
-    IERC20(token).forceApprove(address(args.depositPool), balance);
-    (, uint256 index, uint256 creditedAmount) = args.depositPool
-      .relayedDeposit(token, relayer, balance, routing.remainderRecipient, subsidyManager, args.depositFeeStore);
+    IERC20(token).forceApprove(address(DEPOSIT_POOL), balance);
+    (, uint256 index, uint256 creditedAmount) =
+      DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient, DEPOSIT_FEE);
 
     emit Sweep(index, creditedAmount);
   }
@@ -171,8 +201,7 @@ abstract contract SIPABase {
   }
 
   /// @dev Decode the clone's immutable args from its own bytecode. The bare implementation has none (and never
-  ///      holds funds), so it reverts. Exposed to intent impls so they can read the plumbing they need (e.g. the
-  ///      deposit pool to reach the registry).
+  ///      holds funds), so it reverts.
   function _args() internal view returns (Args memory) {
     require(address(this) != IMPLEMENTATION, Errors.SIPA__NotClone());
     return abi.decode(Clones.fetchCloneArgs(address(this)), (Args));

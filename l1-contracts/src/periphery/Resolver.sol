@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
@@ -10,7 +9,7 @@ import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
+import {SIPABase} from "./SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice The swappable, stateless CCIP resolution module (ENSIP-10 + EIP-3668): everything coupled to the
@@ -19,7 +18,7 @@ import {Errors} from "@periphery/Errors.sol";
 /// circuit change is: deploy a new verifier + a new `Resolver`, then one `NameRegistry.updateResolver` call from the
 /// owner. This is the on-chain resolver contract in ENS terms; the metadata registry's `ResolverOperator` record names
 /// the entity that operates the off-chain resolver service (the CCIP gateway).
-contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
+contract Resolver is IExtendedResolver, SupportsInterface {
   // ---------------------------------------------------------------------------
   // Errors
   // ---------------------------------------------------------------------------
@@ -62,47 +61,15 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
   INameRegistry public immutable NAME_REGISTRY;
   SIPAFactory public immutable SIPA_FACTORY;
   IVerifier public immutable VERIFIER;
-  /// @dev The deposit-intent implementation a CCIP resolution derives against; pinned from the factory at
-  ///      construction (both are deployment constants).
-  address public immutable DEPOSIT_SIPA_IMPLEMENTATION;
-  /// @dev The registration-intent implementation; pinned from the factory so `isSIPA` blesses registration clones
-  ///      alongside deposit clones.
-  address public immutable REGISTRATION_SIPA_IMPLEMENTATION;
 
   constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory, IVerifier _verifier) {
     NAME_REGISTRY = _nameRegistry;
     SIPA_FACTORY = _sipaFactory;
     VERIFIER = _verifier;
-    DEPOSIT_SIPA_IMPLEMENTATION = _sipaFactory.depositSIPAImplementation();
-    REGISTRATION_SIPA_IMPLEMENTATION = _sipaFactory.registrationSIPAImplementation();
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
     return interfaceID == type(IExtendedResolver).interfaceId || super.supportsInterface(interfaceID);
-  }
-
-  // ---------------------------------------------------------------------------
-  // SIPA authentication
-  // ---------------------------------------------------------------------------
-
-  /// @inheritdoc IResolver
-  /// @dev Re-derives the caller's address from its own code and args against the implementations this module
-  ///      blesses: a byte-identical clone from another deployer lands elsewhere, so the caller cannot fake it. The
-  ///      blessed set is immutable here — a new intent implementation ships in a new resolver module, made the
-  ///      default in the `NameRegistry`, so the Pool's gate follows without a Pool change. Coupled to
-  ///      concrete implementations, which is exactly why it lives here and not in the registry.
-  function isSIPA(address caller) external view override returns (bool) {
-    uint256 codeLength = caller.code.length;
-    if (codeLength < 45 || codeLength > 24_576) return false;
-    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
-    return caller
-        == Clones.predictDeterministicAddressWithImmutableArgs(
-        DEPOSIT_SIPA_IMPLEMENTATION, cloneArgs, bytes32(0), address(SIPA_FACTORY)
-      )
-      || caller
-        == Clones.predictDeterministicAddressWithImmutableArgs(
-        REGISTRATION_SIPA_IMPLEMENTATION, cloneArgs, bytes32(0), address(SIPA_FACTORY)
-      );
   }
 
   // ---------------------------------------------------------------------------
@@ -191,22 +158,28 @@ contract Resolver is IExtendedResolver, IResolver, SupportsInterface {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
+    // The deposit implementation the operator's pool is pointed at. Written once, so the address this derives is
+    // the same one every later resolution against that pool derives, and a gateway that memoized it cannot drift
+    // from what this reads live.
+    address pool = resolverOperator.oxidePortal;
+    address implementation = SIPA_FACTORY.implementationFor(pool, SIPABase.Intent.Deposit);
+    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPool(pool);
+
     address sipa = SIPA_FACTORY.predictSIPA(
-      DEPOSIT_SIPA_IMPLEMENTATION,
+      implementation,
       // A deposit intent commits to its recipient: intentHash = keccak256(abi.encode(recipientCommitment)).
       keccak256(abi.encode(resolution.recipientCommitment)),
       _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
       user.rollupVersion,
-      resolverOperator.oxidePortal,
-      address(resolverOperator.depositFeeStore),
-      // CCIP resolutions always produce resweepable SIPAs: Non-resweepable SIPAs are only for self-broadcast payment
-      // links, whose contract consumes exactly one.
+      // A resolved deposit address is resweepable: it is a standing address for a name, and a payer may send to it
+      // more than once. The one-shot flag belongs to intents a client derives for itself and expects to settle
+      // exactly once — registration is the one that does — and it is what keeps a duplicate deposit on the L1 side
+      // of the bridge, where `recoverERC20` can still reach it.
       true
     );
 
-    // Assert the SIPA derived here matches the one returned by the resolver, to prevent returning a SIPA the
-    // resolver isn't watching. This could happen if the oxide portal or deposit fee store were updated in the
-    // metadata registry between the resolver's response and this resolution.
+    // Assert the SIPA derived here matches the one returned by the resolver, so a resolution never returns a SIPA
+    // the resolver is not watching.
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
     return abi.encode(sipa);

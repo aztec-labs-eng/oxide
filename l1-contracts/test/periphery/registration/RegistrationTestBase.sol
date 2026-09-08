@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
+
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
@@ -28,13 +29,16 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
   // The L2 recipient the deposit remainder bridges to; distinct from the persistent account `L2_ADDRESS`.
-  bytes32 internal constant RECIPIENT_COMMITMENT = keccak256("recipientCommitment");
+  // Reduced into the BN254 field, as every L2 commitment the resolver produces is: the Inbox rejects anything above
+  // it, so a fixture carrying a raw keccak would only pass against a mock.
+  bytes32 internal constant RECIPIENT_COMMITMENT =
+    bytes32(uint256(keccak256("recipientCommitment")) % Constants.MAX_FIELD_VALUE);
   // The L2 address the name portal notifies at registration; zero skips the notification.
-  bytes32 internal constant NAME_PORTAL_RECIPIENT = keccak256("namePortalRecipient");
+  bytes32 internal constant NAME_PORTAL_RECIPIENT =
+    bytes32(uint256(keccak256("namePortalRecipient")) % Constants.MAX_FIELD_VALUE);
   // The controller's initial allowlisted funder (`FEE_BENEFICIARY` in `OxidePortalBase`) is id 0.
   uint256 internal constant DEFAULT_BENEFICIARY_ID = 0;
 
-  DepositFeeStore internal feeStore;
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
 
@@ -51,7 +55,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     _initialize();
-    feeStore = new DepositFeeStore();
 
     (regDomainOwner, regDomainOwnerKey) = makeAddrAndKey("regDomainOwner");
     vm.prank(OWNER);
@@ -210,13 +213,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
     return SIPABase(
       sipaFactory.deploySIPA(
-        sipaFactory.registrationSIPAImplementation(),
-        keccak256(registrationData),
-        makeAddr("recovery"),
-        ROLLUP_VERSION,
-        address(pool),
-        address(feeStore),
-        true
+        address(registrationSIPAImplementation), keccak256(registrationData), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -243,12 +240,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     DomainAuth memory domainAuth,
     SignedTerms memory signedTerms
   ) internal {
-    sipa.sweep(
-      address(underlying),
-      relayer,
-      address(depositSubsidyManager),
-      registrationData,
-      _regProofs(consentSig, domainAuth, signedTerms)
-    );
+    sipa.sweep(address(underlying), relayer, registrationData, _regProofs(consentSig, domainAuth, signedTerms));
   }
 }

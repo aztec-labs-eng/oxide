@@ -27,14 +27,9 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
-  DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
-  IDepositSubsidyManager: {
-    root: FOUNDRY_OUT,
-    rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',
-  },
   DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
   WithdrawalSubsidyManager: {
     root: FOUNDRY_OUT,
@@ -88,6 +83,10 @@ const TARGETS = {
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
+  // The two intent implementations. One pair per rollup version, deployed against that version's Pool and then
+  // blessed on the permanent factory, so the deploy needs bytecode, not just ABI.
+  DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
+  RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

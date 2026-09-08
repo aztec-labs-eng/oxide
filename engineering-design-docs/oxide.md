@@ -182,13 +182,13 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, pool, L2 token, SIPA broadcaster, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, fee store, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, pool, L2 token, SIPA broadcaster, the blessed deposit and registration SIPA implementations, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
 The rules:
 
 - `portal` is the identity and the key of the list. It is unique and compared lowercase. `label` is the name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. Each label names one portal.
 - A publish is an upsert by portal. A republish can change `gitSha`, the fleet fields (`enclaveUrl`, `pcr0`), the endpoints, the relayer identity and `updatedAt`, and can set a field that was the zero address or empty. It cannot change any other field; that is a new deployment under a new label. `deployedAt` is the first publish of the portal and never changes.
-- Chain handles are frozen in the entry. A registry, fee-store, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
+- Chain handles are frozen in the entry. A registry, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
 - Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry (`05-manifest --remove <portal>`).
 - The document has one shape. A reader rejects any other `schemaVersion`. A breaking change to the entry is a new document `schemaVersion` and a republish of every env.
 
@@ -204,7 +204,7 @@ $$
 \texttt{recipientCommitment} = \mathcal{H}_{\texttt{DOMAIN}}(\texttt{sharedSecretSalt}, \texttt{recipient})
 $$
 
-> **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via the stealth-address scheme described in [the SIPA design doc](./sipa.md#deposit-stealth-address-cryptography) — periphery infrastructure layered on top of the portal, not part of the core protocol.
+> **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via a stealth-address scheme — periphery infrastructure layered on top of the portal, not part of the core protocol.
 
 The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract. The contract checks `amount` is above the FPC funding cut and within initial limits, transfers `amount` to itself, sends the flat cut to the [FPC Funder](./fpc_funding.md), and deposits the remainder (`amount - FPC_FUNDING_CUT`) to Aztec using the standard flow (calling `Inbox` contract). The L2-credited amount is therefore the net amount, and it is what the deposit message and `Deposit` event carry and what `deposit` returns.
 

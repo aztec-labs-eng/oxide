@@ -6,6 +6,7 @@ import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
 import {
+  SipaIntent,
   encodeDepositIntentData,
   getSipaSweeps,
   getUserRecord,
@@ -13,8 +14,8 @@ import {
   predictAccountAddressLocally,
   predictSIPA,
   readAccountMetadataRegistry,
-  readDepositSIPAImplementation,
   readResolverOperator,
+  readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -84,8 +85,15 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = env.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
-  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak.
-  const implementation = await readDepositSIPAImplementation(publicClient, sipaFactory);
+  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
+  // implementation is the one the operator's pool is pointed at — the same one the resolution derived against,
+  // because a pool's pointer is written once.
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    resolverOperator.oxidePortal,
+    SipaIntent.Deposit,
+  );
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
@@ -98,8 +106,6 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
       intentHash,
       recoveryAddress.toString() as Address,
       rollupVersion,
-      resolverOperator.oxidePortal,
-      resolverOperator.depositFeeStore,
       note.resweepable,
     );
 

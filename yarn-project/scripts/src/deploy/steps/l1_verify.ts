@@ -1,3 +1,14 @@
+import {
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  SipaIntent,
+  readBlessedIntent,
+  readSIPAImplementation,
+  readSipaPlumbing,
+} from '@oxide/l1-contracts';
+
+import type { Address, PublicClient } from 'viem';
+
 export interface VerifyManifest {
   portal?: string;
   pool?: string;
@@ -6,6 +17,8 @@ export interface VerifyManifest {
   operationExecutor?: string;
   firstProverProofSubmitter?: string;
   fpcFunder?: string;
+  depositSIPAImplementation?: string;
+  registrationSIPAImplementation?: string;
   frozenNotes?: string;
   frozenDeposit?: string;
   unprocessedDeposit?: string;
@@ -54,6 +67,8 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
         ? 'src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI'
         : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
     ],
+    ['depositSIPAImplementation', 'src/periphery/DepositSIPA.sol:DepositSIPA'],
+    ['registrationSIPAImplementation', 'src/periphery/RegistrationSIPA.sol:RegistrationSIPA'],
   ];
   const targets: VerifyTarget[] = [];
   for (const [field, contract] of plain) {
@@ -84,4 +99,84 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
     targets.push(target);
   }
   return targets;
+}
+
+/** What a version's deploy claims it blessed, checked back against the chain by {@link assertImplementationsBlessed}. */
+export interface BlessedImplementations {
+  sipaFactory: Address;
+  /** The Pool this deploy stood up; the key the factory files each implementation under, written once. */
+  pool: Address;
+  depositSIPAImplementation: Address;
+  registrationSIPAImplementation: Address;
+}
+
+/**
+ * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
+ * as this Pool's pair, and each carrying that Pool and its own intent's sweep fee.
+ *
+ * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
+ * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
+ * clone still bridges — the Pool admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns no
+ * subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
+ * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
+ * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
+ * before anyone resolves against it.
+ */
+export async function assertImplementationsBlessed(
+  publicClient: PublicClient,
+  expected: BlessedImplementations,
+): Promise<void> {
+  const pairs: Array<[SipaIntent, Address]> = [
+    [SipaIntent.Deposit, expected.depositSIPAImplementation],
+    [SipaIntent.Registration, expected.registrationSIPAImplementation],
+  ];
+
+  const expectedFee = new Map([
+    [SipaIntent.Deposit, DEPOSIT_SWEEP_FEE],
+    [SipaIntent.Registration, REGISTRATION_SWEEP_FEE],
+  ]);
+
+  for (const [intent, implementation] of pairs) {
+    const blessed = await readBlessedIntent(publicClient, expected.sipaFactory, implementation);
+    if (blessed !== intent) {
+      throw new Error(
+        `SIPAFactory ${expected.sipaFactory} records ${implementation} as intent ${SipaIntent[blessed] ?? blessed}, ` +
+          `expected ${SipaIntent[intent]}. Clones of it earn no deposit subsidy, and a registration clone cannot ` +
+          `settle at all.`,
+      );
+    }
+    const { depositPool, depositFee } = await readSipaPlumbing(publicClient, implementation);
+    assertSameAddress('deposit pool', implementation, depositPool, expected.pool);
+    // The fee is a constructor argument rather than an ABI member, so a deployer supplying the wrong one is only
+    // catchable here. It is also what the subsidy quotes against, so drift under-pays or over-pays every sweep.
+    if (depositFee !== expectedFee.get(intent)) {
+      throw new Error(
+        `${SipaIntent[intent]} implementation ${implementation} pins a sweep fee of ${depositFee}, ` +
+          `expected ${expectedFee.get(intent)}.`,
+      );
+    }
+  }
+
+  const [deposit, registration] = await Promise.all([
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.pool, SipaIntent.Deposit),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.pool, SipaIntent.Registration),
+  ]);
+  assertSameAddress(
+    `deposit implementation for pool ${expected.pool}`,
+    expected.sipaFactory,
+    deposit,
+    expected.depositSIPAImplementation,
+  );
+  assertSameAddress(
+    `registration implementation for pool ${expected.pool}`,
+    expected.sipaFactory,
+    registration,
+    expected.registrationSIPAImplementation,
+  );
+}
+
+function assertSameAddress(what: string, on: Address, actual: Address, expected: Address): void {
+  if (actual.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(`${on} reports ${what} ${actual}, expected ${expected}.`);
+  }
 }

@@ -1,6 +1,8 @@
+import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
+
 import { describe, expect, it } from '@jest/globals';
 
-import { linkedLibraries, verifyTargets } from './l1_verify.js';
+import { assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
 
 const LIB = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
 const LIBRARIES = [
@@ -62,5 +64,84 @@ describe('verifyTargets', () => {
     const sepolia = verifyTargets('11155111', { fpcFunder: '0xf' }, []);
     expect(mainnet.map(t => t.contract)).toEqual(['src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI']);
     expect(sepolia.map(t => t.contract)).toEqual(['test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet']);
+  });
+
+  it('verifies the version-scoped intent implementations', () => {
+    const targets = verifyTargets('1', { depositSIPAImplementation: '0xd', registrationSIPAImplementation: '0xr' }, []);
+    expect(targets).toEqual([
+      {
+        field: 'depositSIPAImplementation',
+        address: '0xd',
+        contract: 'src/periphery/DepositSIPA.sol:DepositSIPA',
+        flags: ['--guess-constructor-args'],
+      },
+      {
+        field: 'registrationSIPAImplementation',
+        address: '0xr',
+        contract: 'src/periphery/RegistrationSIPA.sol:RegistrationSIPA',
+        flags: ['--guess-constructor-args'],
+      },
+    ]);
+  });
+});
+
+describe('assertImplementationsBlessed', () => {
+  const FACTORY = `0x${'11'.repeat(20)}` as const;
+  const POOL = `0x${'22'.repeat(20)}` as const;
+  const DEPOSIT = `0x${'44'.repeat(20)}` as const;
+  const REGISTRATION = `0x${'55'.repeat(20)}` as const;
+  const expected = {
+    sipaFactory: FACTORY,
+    pool: POOL,
+    depositSIPAImplementation: DEPOSIT,
+    registrationSIPAImplementation: REGISTRATION,
+  };
+
+  /** A chain where every read answers as a correct deploy would; `overrides` breaks one answer at a time. */
+  function client(overrides: Record<string, unknown> = {}): any {
+    const answers: Record<string, unknown> = {
+      [`intentOf:${DEPOSIT}`]: 1,
+      [`intentOf:${REGISTRATION}`]: 2,
+      [`implementationFor:${POOL}:${SipaIntent.Deposit}`]: DEPOSIT,
+      [`implementationFor:${POOL}:${SipaIntent.Registration}`]: REGISTRATION,
+      [`DEPOSIT_POOL:${DEPOSIT}`]: POOL,
+      [`DEPOSIT_POOL:${REGISTRATION}`]: POOL,
+      [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
+      [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
+      ...overrides,
+    };
+    return {
+      readContract: ({ address, functionName, args }: any) =>
+        Promise.resolve(
+          answers[`${functionName}:${functionName.startsWith('DEPOSIT') ? address : (args ?? []).join(':')}`],
+        ),
+    };
+  }
+
+  it('passes when both implementations are blessed against this pool', async () => {
+    await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();
+  });
+
+  it('fails when an implementation was never blessed', async () => {
+    await expect(assertImplementationsBlessed(client({ [`intentOf:${DEPOSIT}`]: 0 }), expected)).rejects.toThrow(
+      /records .* as intent None, expected Deposit/,
+    );
+  });
+
+  it('fails when an implementation carries another pool', async () => {
+    const other = `0x${'99'.repeat(20)}`;
+    await expect(
+      assertImplementationsBlessed(client({ [`DEPOSIT_POOL:${DEPOSIT}`]: other }), expected),
+    ).rejects.toThrow(/deposit pool/);
+  });
+
+  it('fails when the pool is not pointed at the pair the deploy produced', async () => {
+    const other = `0x${'99'.repeat(20)}`;
+    await expect(
+      assertImplementationsBlessed(
+        client({ [`implementationFor:${POOL}:${SipaIntent.Registration}`]: other }),
+        expected,
+      ),
+    ).rejects.toThrow(new RegExp(`registration implementation for pool ${POOL}`));
   });
 });

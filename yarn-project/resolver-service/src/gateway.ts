@@ -3,7 +3,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { encodeDepositIntentData, predictSIPA, readDepositSIPAImplementation, readResolver } from '@oxide/l1-contracts';
+import {
+  SipaIntent,
+  encodeDepositIntentData,
+  predictSIPA,
+  readResolver,
+  readSIPAImplementation,
+} from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -54,16 +60,31 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** The deposit SIPA implementation the SIPAFactory clones. Deployment-constant; read once and memoized here. */
-  depositSIPAImplementation?: Address;
+  /** Deposit SIPA implementations by deposit pool, memoized. One per pool, and the factory writes a pool's pointer
+   *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
+  depositSIPAImplementations?: Map<string, Address>;
 };
 
-/** Reads and memoizes the deployment-constant deposit SIPA implementation the resolution SIPA commits to. */
-async function depositImplementation(deps: GatewayDeps): Promise<Address> {
-  return (deps.depositSIPAImplementation ??= await readDepositSIPAImplementation(
+/** The deposit implementation serving `depositPool`, memoized. Zero means the pool has no implementation blessed
+ *  yet — predicting against it would hand the payer an address no sweep can reach. */
+async function depositImplementation(deps: GatewayDeps, depositPool: Address): Promise<Address> {
+  const cache = (deps.depositSIPAImplementations ??= new Map());
+  const key = depositPool.toLowerCase();
+  const cached = cache.get(key);
+  if (cached) {
+    return cached;
+  }
+  const implementation = await readSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
-  ));
+    depositPool,
+    SipaIntent.Deposit,
+  );
+  if (/^0x0{40}$/i.test(implementation)) {
+    throw new Error(`SIPAFactory has no deposit implementation blessed for pool ${depositPool}`);
+  }
+  cache.set(key, implementation);
+  return implementation;
 }
 
 export class GatewayError extends Error {
@@ -193,7 +214,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps).then(implementation =>
+    depositImplementation(deps, resolverOperator.oxidePortal).then(implementation =>
       predictSIPA(
         publicClient,
         config.sipaFactoryAddress.toString(),
@@ -201,8 +222,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
         intentHash,
         recoveryAddress.toString(),
         user.rollupVersion,
-        resolverOperator.oxidePortal,
-        resolverOperator.depositFeeStore,
         true, // CCIP resolutions always produce resweepable SIPAs.
       ),
     ),
@@ -216,7 +235,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
       depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
-      depositFeeStore: EthAddress.fromString(resolverOperator.depositFeeStore),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

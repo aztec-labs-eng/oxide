@@ -12,7 +12,6 @@ export function shared(): SharedConfig {
     paymaster: addr(0x103),
     accountFactory: addr(0x104),
     resolverProofVerifier: addr(0x105),
-    depositFeeStore: addr(0x106),
     entryPoint: addr(0x107),
     sipaFactory: addr(0x108),
     sipaResolver: addr(0x109),

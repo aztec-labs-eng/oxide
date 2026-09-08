@@ -40,7 +40,7 @@ import { planDomainOwnerHandover } from './domain_owner_handover.js';
  * deploy re-points the entry to its real portal and L2 publishing account at cutover (another `setResolverOperator`
  * call); the publishing account is version-scoped, so it is not known here.
  *
- * `url` is the CCIP gateway template (deployment-env-stable), `depositFeeStore` is the deployment-env-shared store, and
+ * `url` is the CCIP gateway template (deployment-env-stable), and
  * `publicKey` is the resolver circuit key's public point. Idempotent: a no-op once an entry exists for the owner.
  *
  * When an external domain owner is configured (`--domain-owner 0x…` or the shared `domain-owner-multisig` SSM param),
@@ -53,11 +53,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
 
-  const [nameRegistry, depositFeeStore] = await Promise.all([state.getNameRegistry(), state.getDepositFeeStore()]);
-  if (!nameRegistry || !depositFeeStore) {
-    throw new Error(
-      'no deployment-env NameRegistry / DepositFeeStore recorded — run the deployment-env contracts step first.',
-    );
+  const nameRegistry = await state.getNameRegistry();
+  if (!nameRegistry) {
+    throw new Error('no deployment-env NameRegistry recorded — run the deployment-env contracts step first.');
   }
   const [chainId, l1RpcUrl, recordOwnerKey, circuitKey, serviceBase] = await Promise.all([
     state.chainId(),
@@ -97,13 +95,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     const url = ccipGatewayUrl(serviceBase);
 
     const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
-    console.error(`Signing up resolver ${owner.address}: url=${url} feeStore=${depositFeeStore} (placeholder pool)`);
+    console.error(`Signing up resolver ${owner.address}: url=${url} (placeholder pool)`);
     await setResolverOperator(wallet, publicClient, registry, {
       publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
       oxidePortal: PLACEHOLDER_DEPOSIT_POOL as Address,
-      depositFeeStore: depositFeeStore as Address,
     });
     console.error('Resolver signup confirmed.');
   }

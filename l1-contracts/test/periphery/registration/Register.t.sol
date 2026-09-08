@@ -32,7 +32,7 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_registersWritesNameAndRecordPaysFeeAndBridges() external {
     uint256 portalBefore = underlying.balanceOf(address(portal));
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
 
     (SIPABase sipa,) = _sweepDefault();
 
@@ -110,18 +110,12 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase deposit = SIPABase(
       sipaFactory.deploySIPA(
-        sipaFactory.depositSIPAImplementation(),
-        keccak256(registrationData),
-        makeAddr("recovery"),
-        ROLLUP_VERSION,
-        address(pool),
-        address(feeStore),
-        true
+        address(depositSIPAImplementation), keccak256(registrationData), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
     underlying.mint(address(deposit), DEPOSIT);
 
-    deposit.sweep(address(underlying), relayer, address(depositSubsidyManager), registrationData, "");
+    deposit.sweep(address(underlying), relayer, registrationData, "");
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
     assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }
@@ -222,9 +216,7 @@ contract RegisterTest is RegistrationTestBase {
         Errors.RegistrationController__FeeTokenMismatch.selector, address(other), address(underlying)
       )
     );
-    sipa.sweep(
-      address(other), relayer, address(depositSubsidyManager), registrationData, _regProofs(consent, auth, _noTerms())
-    );
+    sipa.sweep(address(other), relayer, registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
   // ── name mismatch: a claim for one name cannot register another ──
@@ -294,7 +286,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, REGISTRATION_MIN, nextNonce++, _deadline());
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
@@ -305,13 +297,14 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_signedReducedTermsRegisterBelowImmutableFloor() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    uint256 amount = 1 ether;
+    // Still under the immutable floor, but over the sweep fee the Pool takes out of it.
+    uint256 amount = 4 ether;
     SIPABase sipa = _deployAndFund(registrationData, amount);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, 0, 0, nextNonce++, _deadline());
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 
@@ -365,7 +358,7 @@ contract RegisterTest is RegistrationTestBase {
     SignedTerms memory terms =
       _signedTerms(NAME_HASH, defaultOwner, signedFee, REGISTRATION_MIN, nextNonce++, _deadline());
 
-    uint256 depositFee = feeStore.depositFee(underlying);
+    uint256 depositFee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 portalBefore = underlying.balanceOf(address(portal));
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
 

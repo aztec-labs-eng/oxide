@@ -136,6 +136,8 @@ export function composeDeployment(input: {
     fpcBeneficiary: tuple.fpcBeneficiary!,
     fpcBeneficiarySalt: tuple.fpcBeneficiarySalt!,
     firstProverProofSubmitter: tuple.firstProverProofSubmitter,
+    depositSIPAImplementation: tuple.depositSIPAImplementation,
+    registrationSIPAImplementation: tuple.registrationSIPAImplementation,
     relayerAddress: tuple.relayerAddress,
     swapEscrowFactory: tuple.swapEscrowFactory,
     registrationController: input.registrationController,

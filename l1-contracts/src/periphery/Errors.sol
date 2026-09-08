@@ -29,10 +29,8 @@ library Errors {
   error Pool__PortalNotRegistered();
   error Pool__NoPortalForToken(address token);
   error Pool__DepositBelowFee(uint256 amount, uint256 fee);
-  error Pool__CallerNotSIPA(address caller);
   error Pool__MissingNameRegistry();
   error Pool__MissingSubsidyManager();
-  error Pool__MissingDepositFeeStore();
   error Pool__ContextMismatch();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
@@ -56,9 +54,17 @@ library Errors {
 
   // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
+  error RegistrationRouter__ZeroNameRegistry();
+  error RegistrationRouter__NoImplementationForPool(address pool);
+
+  // ── SIPAFactory ──
+  error SIPAFactory__ZeroImplementation();
+  /// @dev `intent` is a `SIPABase.Intent`.
+  error SIPAFactory__PoolIntentAlreadyPointed(address pool, uint8 intent, address implementation);
 
   // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
+  error Resolver__NoImplementationForPool(address pool);
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
@@ -90,7 +96,6 @@ library Errors {
   error AccountMetadataRegistry__InvalidPublicKey();
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
   error AccountMetadataRegistry__EmptyOxidePortal();
-  error AccountMetadataRegistry__EmptyDepositFeeStore();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   // ── RegistrationController ──
@@ -120,6 +125,8 @@ library Errors {
   // ── SIPA ──
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();
+  error SIPA__ZeroDepositPool();
+  error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();
@@ -128,10 +135,10 @@ library Errors {
   error SIPA__IntentDataMismatch();
 
   // ── DepositSubsidyManager ──
-  error DepositSubsidyManager__UnauthorizedPool();
-  error DepositSubsidyManager__WrongPortal();
-  error DepositSubsidyManager__WrongToken();
+  error DepositSubsidyManager__NotASIPA(address sipa);
+  error DepositSubsidyManager__SIPABoundToAnotherPool(address sipa);
   error DepositSubsidyManager__FeedWithoutCode();
+  error DepositSubsidyManager__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
 
   // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();

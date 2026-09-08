@@ -66,7 +66,7 @@ writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
-  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
+  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point,ens-domain,ens-registry,ens-node}`,
   launches the service host, and associates its EIP.
 - The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
@@ -267,7 +267,7 @@ from SSM.
 With the shared L1 handles in place and the deployment env signing keys seeded + funded
 (deployer, resolver-record-owner, and bundler on the deployment env's L1; the Paymaster
 staked in the EntryPoint), stand up the version-independent layer — the deployment env
-contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
+contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory + resolver-proof
 verifier), the ENS resolver wiring, the resolver record, and the off-chain
 services:
 

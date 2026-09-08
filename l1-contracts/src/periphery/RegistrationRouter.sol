@@ -3,9 +3,9 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -19,19 +19,31 @@ import {Errors} from "@periphery/Errors.sol";
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
-  /// @dev The SIPA plumbing (`recoveryAddress` + version/pool/fee-store/resweepable), the funding token and amount,
-  ///      and the registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
+  /// @notice The registry that names the blessed controller and, through the SIPA implementations, the deposit
+  ///         plumbing. Pinned so this helper cannot be pointed at another one.
+  INameRegistry public immutable NAME_REGISTRY;
+
+  constructor(INameRegistry nameRegistry) {
+    require(address(nameRegistry) != address(0), Errors.RegistrationRouter__ZeroNameRegistry());
+    NAME_REGISTRY = nameRegistry;
+  }
+
+  /// @dev The SIPA plumbing (`recoveryAddress` + pool + resweepable), the funding token and amount, and the
+  ///      registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
   ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
   ///      revealed proofs.
+  ///
+  ///      `pool` names which deposit pool's registration implementation to clone. The caller supplies it because
+  ///      this helper serves whichever pool the payer registered against and holds no pool of its own; naming a
+  ///      pool with no blessed implementation only reverts, and naming another blessed one lands on a clone the
+  ///      controller re-verifies anyway. The rollup version is read off the pool rather than taken here: the sweep
+  ///      requires the two to agree, so a caller-supplied version could only be a way to get it wrong.
   struct RegisterParams {
     address recoveryAddress;
-    uint256 rollupVersion;
-    address depositPool;
-    address depositFeeStore;
+    address pool;
     bool resweepable;
     address token;
     uint256 amount;
-    address subsidyManager;
     bytes registrationData;
     bytes consentSig;
     DomainAuth domainAuth;
@@ -45,23 +57,19 @@ contract RegistrationRouter {
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 
-    INameRegistry nameRegistry = INameRegistry(IPoolRegistry(p.depositPool).NAME_REGISTRY());
-    IRegistrationController controller = IRegistrationController(nameRegistry.registrationController());
-    sipa = SIPAFactory(controller.SIPA_FACTORY())
-      .deploySIPA(
-        controller.REGISTRATION_SIPA_IMPLEMENTATION(),
-        keccak256(p.registrationData),
-        p.recoveryAddress,
-        p.rollupVersion,
-        p.depositPool,
-        p.depositFeeStore,
-        p.resweepable
-      );
+    IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
+    SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
+    address implementation = factory.implementationFor(p.pool, SIPABase.Intent.Registration);
+    require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForPool(p.pool));
+    sipa = factory.deploySIPA(
+      implementation,
+      keccak256(p.registrationData),
+      p.recoveryAddress,
+      IDepositPool(p.pool).rollupVersion(),
+      p.resweepable
+    );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
-    SIPABase(sipa)
-      .sweep(
-        p.token, msg.sender, p.subsidyManager, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms)
-      );
+    SIPABase(sipa).sweep(p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));
   }
 }

@@ -45,8 +45,6 @@ The relayer keeps the deposit fee and the subsidy that the deposit subsidy manag
 
 Before each sweep the relayer reads every deposit-token `Transfer` into the SIPA and checks each sender, plus the SIPA's recovery address, against the OFAC SDN list it downloads from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export) at startup and refreshes daily. Those transfers are read from a window that starts `--funder-lookback-blocks` (`OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS`, default 50400, about 7 days) below the block where the SIPA was discovered and ends at the chain tip, in `--log-scan-window` (`OXIDE_RELAYER_LOG_SCAN_WINDOW`) block requests. The start of the window never moves, so delaying a sweep cannot age the funding out of it. The sender of each deposit is also screened when its `Transfer` is ingested, which blocks a listed sender before a sweep is queued. A match blocks the SIPA for good (the recipient's path is the recovery kit); a failed funder lookup defers the sweep, as does a SIPA with no recorded discovery block. When Predicate screening is on (`--predicate-*`), the SIPA and recovery addresses must also pass the Predicate policy. The deposits mode does not start while the list cannot be fetched; a failed refresh keeps the previous list and the `oxide.relayer.sdn_list.age` gauge keeps growing.
 
-See [SIPA design](../../engineering-design-docs/sipa.md).
-
 ### 2. Withdrawals (`--modes withdrawals`)
 
 A user burns their L2 balance and asks to be paid on L1. The withdrawal message carries a processor tip and a prover tip, and the enclave signs the withdrawal content.

@@ -41,9 +41,6 @@ contract RegistrationController is IRegistrationController, EIP712 {
   ///         address against it. Exposed through `IRegistrationController` so `RegistrationRouter` deploys its clone
   ///         through the exact factory this contract authenticates against.
   address public immutable override SIPA_FACTORY;
-  /// @notice The registration-intent logic contract (a factory deployment constant); only a clone of it passes
-  ///         `register`'s caller authentication.
-  address public immutable override REGISTRATION_SIPA_IMPLEMENTATION;
   /// @notice The 4337 account factory whose `predictAccountAddress` maps a bootstrap key to its owner account. This
   ///         is the existing, ClaimFPC-pinned factory injected at deploy — never a fresh one, which would move every
   ///         account address. Typed as the leaf `IOxideAccountFactory` so this contract does not pull the factory's
@@ -92,7 +89,6 @@ contract RegistrationController is IRegistrationController, EIP712 {
     require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
     NAME_REGISTRY = nameRegistry;
     SIPA_FACTORY = address(sipaFactory);
-    REGISTRATION_SIPA_IMPLEMENTATION = sipaFactory.registrationSIPAImplementation();
     ACCOUNT_FACTORY = accountFactory;
     NAME_PORTAL = namePortal;
     FEE_TOKEN = feeToken;
@@ -237,23 +233,25 @@ contract RegistrationController is IRegistrationController, EIP712 {
     return keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry()));
   }
 
-  /// @dev Rejects any caller that is not a registration SIPA clone the factory deployed, then binds `registrationData`
-  ///      to that clone by re-deriving its address from its own code and matching `intentHash`. Re-deriving against the
-  ///      pinned `REGISTRATION_SIPA_IMPLEMENTATION` (with the pinned `SIPA_FACTORY` as the create2 deployer) rejects a
-  ///      clone of any other intent: only a registration SIPA registers. A byte-identical clone from another deployer
-  ///      lands at a different address, so the caller cannot fake it.
+  /// @dev Rejects any caller that is not a registration SIPA clone the factory deployed and blesses, then binds
+  ///      `registrationData` to that clone by matching its committed `intentHash`. The implementation is read out of
+  ///      the caller's own runtime code and checked against the factory's registration set, then the caller's address
+  ///      is re-derived against it: a clone of any other intent, or of an unblessed implementation, or a
+  ///      byte-identical clone from another deployer, all land somewhere else. The set is the deposit set's sibling,
+  ///      so only a registration SIPA registers.
+  ///
+  ///      Any blessed registration implementation is accepted, not only the current version's. A registration SIPA
+  ///      funded before a rollup version rolls has to stay able to settle afterwards — refusing the older
+  ///      implementation would strand the deposit and leave the name unclaimed with the operator's NameClaim already
+  ///      issued. The implementation still fixes which pool and fee store the deposit reaches, so an older one is
+  ///      older plumbing, never weaker plumbing.
   function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
-    uint256 codeLength = caller.code.length;
-    require(codeLength >= 45 && codeLength <= 24_576, Errors.RegistrationController__CallerNotSIPA(caller));
-    bytes memory cloneArgs = Clones.fetchCloneArgs(caller);
     require(
-      caller
-        == Clones.predictDeterministicAddressWithImmutableArgs(
-          REGISTRATION_SIPA_IMPLEMENTATION, cloneArgs, bytes32(0), SIPA_FACTORY
-        ),
+      SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == SIPABase.Intent.Registration,
       Errors.RegistrationController__CallerNotSIPA(caller)
     );
-    SIPABase.Args memory args = abi.decode(cloneArgs, (SIPABase.Args));
+
+    SIPABase.Args memory args = abi.decode(Clones.fetchCloneArgs(caller), (SIPABase.Args));
     require(args.intentHash == keccak256(registrationData), Errors.RegistrationController__RegistrationDataMismatch());
   }
 

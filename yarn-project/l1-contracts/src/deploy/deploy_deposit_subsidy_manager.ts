@@ -4,16 +4,20 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from '../abis/DepositSubsidyManager.js';
 
+/** `sipaFactory` is the environment's permanent factory: the manager asks it, and only it, whether the SIPA it is
+ *  about to sweep for is blessed. It is passed explicitly because the manager no longer reads it off the Pool. */
 export async function deployDepositSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
   portal: EthAddress,
   priceFeed: EthAddress,
+  sipaFactory: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode, [
     owner.toString(),
     portal.toString(),
     priceFeed.toString(),
+    sipaFactory.toString(),
   ]);
   return address;
 }

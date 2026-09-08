@@ -3,7 +3,9 @@ pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -29,13 +31,17 @@ contract DeployOxideTest is OxidePortalBase {
     vm.setEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
     vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
     vm.setEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
-    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(new MockV3Aggregator(8, 2500e8))));
+    vm.setEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
+    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
     vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
     vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
     // A real token: the funder's constructor approves the fee juice portal on it.
     feeAsset = new TestERC20("Fee", "FEE", address(this));
     rollup.setFeeAsset(IERC20(address(feeAsset)));
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
+    // The script blesses the intent implementations it deploys, which is factory-owner only.
+    vm.prank(OWNER);
+    sipaFactory.transferOwnership(DEFAULT_SENDER);
   }
 
   function test_runSetsDepositConfig() public {
@@ -52,7 +58,7 @@ contract DeployOxideTest is OxidePortalBase {
     (uint128 approximateMinProfit, uint128 max, uint128 minFee) =
       DepositSubsidyManager(d.depositSubsidyManager).$depositConfig();
     assertEq(approximateMinProfit, 0.1e18);
-    assertEq(max, 0.25e18);
+    assertEq(max, 12e18);
     assertEq(minFee, DEPOSIT_FEE); // defaults to the sender-funded deposit fee
     assertTrue(d.operationExecutor.code.length > 0);
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).ROLLUP()), address(rollup));
@@ -78,6 +84,25 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(manager.owner(), postDeployOwner);
     (uint128 approximateMinProfit,,) = manager.$depositConfig();
     assertEq(approximateMinProfit, 0.1e18); // configured before the handover
+  }
+
+  /// The version's intent implementations must end up blessed against the Pool the same run deployed, and filed as
+  /// that Pool's pair. An unblessed implementation still clones, and its clones never sweep.
+  function test_runBlessesIntentImplementationsAgainstTheVersionsPool() public {
+    _prepareRun();
+
+    DeployOxide.Deployment memory d = new DeployOxide().run();
+
+    assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
+    assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
+    assertEq(sipaFactory.implementationFor(d.pool, SIPABase.Intent.Deposit), d.depositSIPAImplementation);
+    assertEq(sipaFactory.implementationFor(d.pool, SIPABase.Intent.Registration), d.registrationSIPAImplementation);
+
+    assertEq(address(SIPABase(d.depositSIPAImplementation).DEPOSIT_POOL()), d.pool);
+    assertEq(address(SIPABase(d.registrationSIPAImplementation).DEPOSIT_POOL()), d.pool);
+    // Each implementation pins its own sweep fee; a registration sweep costs more, so it charges more.
+    assertEq(SIPABase(d.depositSIPAImplementation).DEPOSIT_FEE(), DEPOSIT_FEE);
+    assertEq(SIPABase(d.registrationSIPAImplementation).DEPOSIT_FEE(), REGISTRATION_SWEEP_FEE);
   }
 
   /// The Portal must be registered before the script gives up the Pool ownership that registration needs.

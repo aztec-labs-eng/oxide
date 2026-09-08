@@ -17,7 +17,7 @@ import {
   type SentL1Tx,
   enqueueL1Submission,
 } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
+import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, maxUint256, parseEventLogs } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
@@ -57,7 +57,6 @@ export interface DepositSweepSubmitterDeps {
   resolverReader: ResolverRegistryReader;
   /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
   sipaFactory: EthAddress;
-  portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
   /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
@@ -221,12 +220,11 @@ export class DepositSweepSubmitter {
     }
 
     // The cached scope check costs nothing; the screen behind it can scan the chain. Cheap gate first.
-    if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
+    if (!pools.match(known.depositPool).inScope) {
       this.log.info('Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
         depositPool: known.depositPool.toString().toLowerCase(),
-        depositFeeStore: known.depositFeeStore.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
       await this.defer(target, undefined, summary);
@@ -252,8 +250,10 @@ export class DepositSweepSubmitter {
     const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
-      gasLimit = await this.estimateGas(call, sender);
+      gasPrice = await this.gasPrice();
+      gasLimit = await this.estimateGas(call, sender, gasPrice.maxFeePerGas);
     } catch (err) {
       // A fee-floor or FPC-cut revert is permanent until a later transfer tops the SIPA up. Drop this work item
       // rather than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
@@ -290,22 +290,21 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let profit: ProfitEvaluation;
     try {
-      gasPrice = await this.gasPrice();
       if (this.deps.allowUnprofitable) {
         // Submitting regardless of profit skips the reward quote entirely, so there is nothing to evaluate.
         profit = { ok: true };
       } else {
         const reward = await estimateDepositReward(
+          { publicClient: this.deps.publicClient },
           {
-            publicClient: this.deps.publicClient,
-            portal: this.deps.portal,
-            depositSubsidyManager: this.deps.depositSubsidyManager,
+            sipa: target.sipa,
+            implementation: known.implementation,
+            sweep: call,
+            sender,
+            gasPriceWei: gasPrice.maxFeePerGas,
           },
-          { sentToken: target.token, portalToken: this.deps.portalToken },
-          known.depositFeeStore,
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;
@@ -522,30 +521,42 @@ export class DepositSweepSubmitter {
       deployed,
       sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
+      depositSubsidyManager: this.deps.depositSubsidyManager,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
         implementation: known.implementation.toString(),
         intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool.toString(),
-        depositFeeStore: known.depositFeeStore.toString(),
         resweepable: known.resweepable,
       },
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
-        subsidyManager: this.deps.depositSubsidyManager.toString(),
         intentData,
         proofs,
       },
     });
   }
 
-  private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
-    // The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent
-    // with and the gas the profit check prices.
-    return await this.deps.l1TxUtils.estimateGas(sender.toString(), { to: call.to, data: call.data });
+  /**
+   * Gas the sweep burns when sent at `gasPriceWei`.
+   *
+   * Priced, because the subsidy the sweep pays itself is priced on the transaction's own gas price: an unpriced
+   * estimate runs at a gas price of zero, takes the no-payout branch, and misses the transfer the real sweep makes.
+   * The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent with
+   * and the gas the profit check prices — an estimate short of the payout is a sweep that runs out of gas. The
+   * balance override keeps the priced estimate from being capped by what the sender happens to hold, the same way
+   * the reward quote's simulation is.
+   */
+  private async estimateGas(call: SweepCall, sender: EthAddress, gasPriceWei: bigint): Promise<bigint> {
+    return await this.deps.publicClient.estimateGas({
+      account: sender.toString(),
+      to: call.to,
+      data: call.data,
+      gasPrice: gasPriceWei,
+      stateOverride: [{ address: sender.toString(), balance: maxUint256 }],
+    });
   }
 
   private async gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {

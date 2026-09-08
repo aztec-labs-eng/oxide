@@ -5,12 +5,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import {
-  OxidePortalContract,
-  depositTokensFor,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
-} from '@oxide/l1-contracts';
+import { OxidePortalContract, SipaIntent, depositTokensFor, readSIPAImplementation } from '@oxide/l1-contracts';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -46,6 +41,8 @@ export interface DepositRelayerConfig {
   accountMetadataRegistry: EthAddress;
   /** SIPAFactory — SIPA address derivation and sweep deploys target it. */
   sipaFactory: EthAddress;
+  /** The deposit Pool this deployment serves; the key its intent implementations are filed under. */
+  pool: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
@@ -124,12 +121,14 @@ export class DepositRelayer {
       });
     }
 
-    // The factory's intent implementations are deployment constants, so one read at startup pins the blessed set.
+    // The intent implementations are per pool, this relayer serves exactly one, and a pool's pointer is written
+    // once — so one read at startup pins the pair it sweeps for, for as long as the pool lives.
     const factory = config.sipaFactory.toString();
+    const pool = config.pool.toString();
     const blessedSIPAImplementations = (
       await Promise.all([
-        readDepositSIPAImplementation(config.publicClient, factory),
-        readRegistrationSIPAImplementation(config.publicClient, factory),
+        readSIPAImplementation(config.publicClient, factory, pool, SipaIntent.Deposit),
+        readSIPAImplementation(config.publicClient, factory, pool, SipaIntent.Registration),
       ])
     ).map(EthAddress.fromString);
 
@@ -171,7 +170,6 @@ export class DepositRelayer {
         store: config.store,
         resolverReader,
         sipaFactory: config.sipaFactory,
-        portal: config.portal,
         portalToken,
         depositSubsidyManager: config.depositSubsidyManager,
         priceOracle: config.priceOracle,

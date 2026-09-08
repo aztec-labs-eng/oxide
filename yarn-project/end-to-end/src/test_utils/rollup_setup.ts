@@ -88,7 +88,7 @@ export class RollupSetup {
     public readonly pool: PoolContract,
     /** The NameRegistry the suite's Pools and record reads pin. */
     public readonly nameRegistry: EthAddress,
-    /** The SIPAFactory every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
+    /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,

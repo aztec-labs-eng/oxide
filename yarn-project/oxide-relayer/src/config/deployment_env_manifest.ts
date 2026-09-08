@@ -12,6 +12,8 @@ import { readFile } from 'node:fs/promises';
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
   portal: EthAddress;
+  /** Atlatl Pool this deployment's portal settles through; the key its SIPA implementations are blessed under. */
+  pool: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
@@ -50,6 +52,7 @@ type SubsidyManagerField = 'depositSubsidyManager' | 'withdrawalSubsidyManager';
 
 interface RawDeployment {
   portal?: unknown;
+  pool?: unknown;
   label?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
@@ -115,6 +118,7 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
       label,
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
+        pool: field(entry, 'pool', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),

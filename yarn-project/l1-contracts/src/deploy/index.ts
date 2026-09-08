@@ -4,7 +4,6 @@ export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_dep
 export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { deployPool } from './deploy_pool.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
-export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
 export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js';
 export { deployWithdrawalSubsidyManager } from './deploy_withdrawal_subsidy_manager.js';
 export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
@@ -21,6 +20,15 @@ export { deployRegistrationController } from './deploy_registration_controller.j
 export { deployNamePortal } from './deploy_name_portal.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
+export {
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  type SIPAImplementations,
+  blessSIPAImplementation,
+  deployDepositSIPA,
+  deployRegistrationSIPA,
+  deploySIPAImplementations,
+} from './deploy_sipa_implementations.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';

@@ -8,18 +8,14 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
 
 // Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
 // single hop through the Curve 3pool, which holds all three tokens.
@@ -53,8 +49,8 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry whose latest resolution module authenticates SIPA clones; the Pool asks that
-  ///         module whether a `relayedDeposit` caller is one.
+  /// @notice The registry the periphery reads its replaceable pointers from. The Pool itself only exposes it, so
+  ///         a SIPA's intent can reach the registration controller the registry blesses.
   address public immutable NAME_REGISTRY;
 
   // ##### SWAP RELATED CONSTANTS #####
@@ -148,44 +144,27 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /// @inheritdoc IDepositPool
-  function relayedDeposit(
-    address sentToken,
-    address relayer,
-    uint256 amount,
-    bytes32 recipientCommitment,
-    address subsidyManager,
-    address depositFeeStore
-  ) external override returns (bytes32 key, uint256 index, uint256 creditedAmount) {
-    // Require the caller to be a SIPA contract to prevent farm attack on the DepositSubsidy (see DepositSubsidy.sol
-    // for more details).
-    _requireSIPACaller();
-    require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
-    require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
-
+  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment, uint256 fee)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 creditedAmount)
+  {
     IERC20 depositToken;
-    uint256 fee;
     {
       IOxidePortalDeposit portal;
       uint256 depositAmount;
       (portal, depositToken, depositAmount) = _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
-      fee = IDepositFeeStore(depositFeeStore).depositFee(depositToken);
+      // The fee is the caller's own, and the Pool has no caller gate, so nothing here trusts it beyond this bound.
+      // It is strictly under what `_pullDepositAndResolvePortal` just took from the caller, so the split is between
+      // the bridge and the relayer the same caller named: the Pool pays out no more than it took in, whatever is
+      // passed. A blessed SIPA passes its own immutable, which is also what the subsidy manager quotes against.
       require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
 
       (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
     }
 
-    _rewardRelayer(subsidyManager, IERC20(sentToken), depositToken, fee, relayer);
-  }
-
-  /**
-   * Rejects any caller other than a factory-deployed SIPA clone of a blessed intent implementation. The registry's
-   * latest resolution module owns the re-derivation over its blessed set, so a new intent is a new module
-   * plus a registry re-point — no Pool change.
-   */
-  function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(INameRegistry(NAME_REGISTRY).resolver());
-    require(resolver.isSIPA(msg.sender), Errors.Pool__CallerNotSIPA(msg.sender));
+    _rewardRelayer(depositToken, fee, relayer);
   }
 
   /**
@@ -232,23 +211,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * @notice Pay the relayer the sender-funded fee plus the manager's subsidy, both in the portal token. The subsidy
-   *         is quoted on the sent token so the manager can price the swap gas a route carries.
+   * @notice Pay the relayer the sender-funded fee, in the portal token. That is the whole of what a deposit pays;
+   *         a sweep earns a subsidy on top by going through `DepositSubsidyManager.sweepForSubsidy`, which is the
+   *         only thing that can measure what the sweep cost.
    */
-  function _rewardRelayer(
-    address _subsidyManager,
-    IERC20 _sentToken,
-    IERC20 _depositToken,
-    uint256 _fee,
-    address _relayer
-  ) internal {
-    uint256 subsidy = IDepositSubsidyManager(_subsidyManager)
-      .depositSubsidy(address($portalFor[_depositToken]), _sentToken, _fee);
+  function _rewardRelayer(IERC20 _depositToken, uint256 _fee, address _relayer) internal {
     if (_fee > 0) {
       _depositToken.safeTransfer(_relayer, _fee);
-    }
-    if (subsidy > 0) {
-      IDepositSubsidyManager(_subsidyManager).release(_depositToken, subsidy, _relayer);
     }
   }
 

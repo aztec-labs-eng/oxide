@@ -32,9 +32,7 @@ export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
 export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
-export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
 export { DepositSubsidyManagerAbi, DepositSubsidyManagerBytecode } from './abis/DepositSubsidyManager.js';
-export { IDepositSubsidyManagerAbi } from './abis/IDepositSubsidyManager.js';
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
 export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
@@ -50,6 +48,8 @@ export { AccountMetadataRegistryAbi, AccountMetadataRegistryBytecode } from './a
 export { RegistrationControllerAbi, RegistrationControllerBytecode } from './abis/RegistrationController.js';
 export { NamePortalAbi, NamePortalBytecode } from './abis/NamePortal.js';
 export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
+export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
+export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';

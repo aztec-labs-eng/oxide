@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@periphery/Pool.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {deployTestNameRegistry} from "@test/helpers/TestNameRegistry.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";

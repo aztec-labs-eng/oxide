@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
-import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
+import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
@@ -14,7 +14,7 @@ import {
 } from '@oxide/watcher-lib/sanctions';
 
 import path from 'node:path';
-import { createPublicClient, http } from 'viem';
+import { type Address, type PublicClient, createPublicClient, http } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
@@ -52,12 +52,11 @@ export class ResolverService {
     }
     const sdn = await OfacSdnList.start(config.sdnUrl);
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
-    const depositSIPAImplementation = EthAddress.fromString(
-      await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString()),
-    );
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
-    const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositSIPAImplementation);
+    const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositPool =>
+      depositImplementation(publicClient, config.sipaFactoryAddress.toString(), depositPool),
+    );
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
     const cursorStore: CursorStore = {
@@ -141,4 +140,29 @@ export class ResolverService {
   get gatewayPort(): number {
     return this.listener.port;
   }
+}
+
+/** The deposit implementation serving `depositPool`, memoized per process. The factory writes a pool's pointer once,
+ *  so the cache can never go stale against it. A pool with none blessed yet has no address a sweep can reach, so this
+ *  refuses rather than broadcasting against the zero address. */
+const depositImplementations = new Map<string, EthAddress>();
+async function depositImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  depositPool: EthAddress,
+): Promise<EthAddress> {
+  const pool = depositPool.toString().toLowerCase() as Address;
+  const key = `${sipaFactory}:${pool}`;
+  const cached = depositImplementations.get(key);
+  if (cached) {
+    return cached;
+  }
+  const implementation = EthAddress.fromString(
+    await readSIPAImplementation(publicClient, sipaFactory, pool, SipaIntent.Deposit),
+  );
+  if (implementation.isZero()) {
+    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for pool ${pool}`);
+  }
+  depositImplementations.set(key, implementation);
+  return implementation;
 }

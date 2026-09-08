@@ -10,8 +10,12 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -66,6 +70,7 @@ contract DeployOxide is Script {
     IRegistry registry;
     uint256 rollupVersion;
     address nameRegistry;
+    address sipaFactory;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -87,6 +92,8 @@ contract DeployOxide is Script {
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = vm.envAddress("OXIDE_NAME_REGISTRY");
+    // The permanent factory; this script deploys the version's intent implementations against it and blesses them.
+    i.sipaFactory = vm.envAddress("OXIDE_SIPA_FACTORY");
     // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
     i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
@@ -111,8 +118,20 @@ contract DeployOxide is Script {
     address operationExecutor;
     address firstProverProofSubmitter;
     address fpcFunder;
+    address depositSIPAImplementation;
+    address registrationSIPAImplementation;
   }
 
+  /**
+   * @notice Deploys one rollup version's L1 tuple against the environment's permanent handles.
+   *
+   *         Order matters at the head: the Pool first, then the two intent implementations bind it and each pin
+   *         their own sweep fee, then both are blessed on the permanent factory (`OXIDE_SIPA_FACTORY`). Nothing is
+   *         circular: the factory constructs no implementation, so it can predate every version it serves.
+   *
+   *         `bless` is owner-gated on the factory, so the broadcast key must be the factory owner — the same
+   *         `portal-deployer-key` the environment deploy used.
+   */
   function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
 
@@ -122,6 +141,19 @@ contract DeployOxide is Script {
 
     Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry);
     d.pool = address(poolContract);
+
+    // The intent implementations carry the pool this run just deployed and their own sweep fee as immutables, so
+    // every clone of them settles there and charges that, and no SIPA names either. The factory files each under
+    // that pool, write-once — which is why a fresh pool per run is what makes the bless land at all. Blessing is
+    // add-only, so a SIPA funded against an earlier pool's implementations stays sweepable after this one lands.
+    //
+    // The two fees differ because the two sweeps do: a registration writes two registries, deploys the owner's 4337
+    // account and notifies the name portal, where a plain bridge does none of it.
+    d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.pool), DEPOSIT_FEE));
+    d.registrationSIPAImplementation = address(new RegistrationSIPA(IDepositPool(d.pool), REGISTRATION_SWEEP_FEE));
+    SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
+    SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
+
     d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, poolContract));
     d.operationExecutor = address(new OperationExecutor());
     d.frozenNotes = address(new FrozenNotesRefundVerifier());
@@ -149,11 +181,21 @@ contract DeployOxide is Script {
       )
     );
     {
-      DepositSubsidyManager depositSubsidyManagerContract = new DepositSubsidyManager(i.owner, d.portal, i.priceFeed);
+      DepositSubsidyManager depositSubsidyManagerContract =
+        new DepositSubsidyManager(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.25e18))),
+        // Sized on the dearest sweep the deposit path runs, a registration, which SWEEP_GAS_REGISTRATION_CEILING
+        // caps at 529,000 of paid gas. At 5 gwei and ETH at 3,000 USD that quotes 7.44 USD once the sender-funded
+        // fee is netted off, so 12 clears it, and the ceiling starts clipping at about 7.9 gwei; above that a
+        // registration defers until gas calms down, as expensive sweeps always have.
+        //
+        // It is not sized higher because it is also the bound on a bad-but-valid price-feed answer: the staleness
+        // and negative-answer guards reject a broken feed, but an inflated one would otherwise convert real gas
+        // into an arbitrarily large payout, and this is what stops that. Sizing it for a registration at a
+        // congested basefee would give up that second job.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
         // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
         // draws no subsidy.
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
@@ -180,6 +222,8 @@ contract DeployOxide is Script {
     console.log("OperationExecutor                ", d.operationExecutor);
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
+    console.log("DepositSIPA implementation       ", d.depositSIPAImplementation);
+    console.log("RegistrationSIPA implementation  ", d.registrationSIPAImplementation);
     console.log("OxidePortal                        ", d.portal);
 
     _writeManifest(d);
@@ -206,6 +250,8 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
     vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
+    vm.serializeAddress(obj, "depositSIPAImplementation", d.depositSIPAImplementation);
+    vm.serializeAddress(obj, "registrationSIPAImplementation", d.registrationSIPAImplementation);
     string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);
   }

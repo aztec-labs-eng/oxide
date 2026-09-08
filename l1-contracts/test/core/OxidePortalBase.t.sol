@@ -11,10 +11,12 @@ import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
-import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -50,8 +52,14 @@ abstract contract OxidePortalBase is Test {
   NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
+  /// @dev The one fee store the implementations carry; every SIPA in the fixture is charged by it.
+  DepositSIPA internal depositSIPAImplementation;
+  RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
-  IDepositSubsidyManager internal depositSubsidyManager;
+  DepositSubsidyManager internal depositSubsidyManager;
+  /// @dev The suite's ETH/USD feed. Deployed here so every test of a suite sees it at the same address — the deploy
+  ///      script test writes it to the process environment, which forge shares across concurrently running tests.
+  AggregatorV3Interface internal ethUsdFeed;
   /// @dev Unconfigured, so every quote is zero; Pool tests exercising tips pass it as the batch manager.
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
@@ -161,10 +169,10 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    sipaFactory = new SIPAFactory();
     // These suites never resolve, so the resolver verifier is a mock.
     IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
     nameRegistry = new NameRegistry(OWNER, OWNER);
+    sipaFactory = new SIPAFactory(OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
     resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
@@ -186,6 +194,13 @@ abstract contract OxidePortalBase is Test {
     nameRegistry.updateRegistrationController(address(registrationController));
     vm.stopPrank();
     pool = new Pool(IRollup(address(rollup)), OWNER, address(nameRegistry));
+    // Each intent implementation carries this version's pool and its own sweep fee; the factory blesses the pair.
+    depositSIPAImplementation = new DepositSIPA(IDepositPool(address(pool)), DEPOSIT_FEE);
+    registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(pool)), REGISTRATION_SWEEP_FEE);
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(depositSIPAImplementation));
+    sipaFactory.bless(address(registrationSIPAImplementation));
+    vm.stopPrank();
     portal = new OxidePortal(
       OWNER,
       address(pool),
@@ -204,9 +219,9 @@ abstract contract OxidePortalBase is Test {
       GLOBAL_LIMIT
     );
     // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), feed);
-    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
+    ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed, sipaFactory);
+    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), ethUsdFeed);
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));

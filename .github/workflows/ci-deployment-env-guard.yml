@@ -50,7 +50,6 @@ jobs:
               // Contracts deployed by the deployment env 01-contracts step, incl. the pinned resolver
               // verifier (the artifact deployment envs actually ship; see gen_abis.mjs).
               'l1-contracts/src/pinned/',
-              'l1-contracts/src/periphery/DepositFeeStore.sol',
               'l1-contracts/src/periphery/OxideAccount.sol',
               'l1-contracts/src/periphery/OxideAccountFactory.sol',
               'l1-contracts/src/periphery/OxidePaymaster.sol',
@@ -58,7 +57,6 @@ jobs:
               'l1-contracts/src/periphery/AccountMetadataRegistry.sol',
               'l1-contracts/src/periphery/SIPA.sol',
               'l1-contracts/src/periphery/SIPAFactory.sol',
-              'l1-contracts/src/periphery/interfaces/IDepositFeeStore.sol',
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
               // Pinned resolver circuit artifacts
               'noir-projects/resolver_circuit/pinned/',

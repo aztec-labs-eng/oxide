@@ -86,7 +86,6 @@ export interface KnownSIPA {
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
-  depositFeeStore: EthAddress;
   resweepable: boolean;
   retiredAt?: Date;
   sipa: EthAddress;

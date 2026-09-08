@@ -43,6 +43,10 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   // Max age of a feed answer before it is rejected as stale. Should be >= the feed's heartbeat.
   uint256 internal constant MAX_PRICE_AGE = 1 hours;
 
+  // Largest `decimals()` whose power of ten still fits a uint256. `decimals()` is the feed's to report and a larger
+  // one would revert the batch on the exponentiation, so it is rejected as a bad reading instead.
+  uint8 internal constant MAX_FEED_DECIMALS = 77;
+
   // Cap on the relayer-chosen priority fee
   uint256 public constant MAX_PRIORITY_FEE_WEI = 0.1 gwei;
 
@@ -139,11 +143,17 @@ contract WithdrawalSubsidyManager is IWithdrawalSubsidyManager, Ownable {
   /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).
   function _tokenWeiPerEth() internal view returns (uint256) {
     (, int256 usdPerEth,, uint256 updatedAt,) = PRICE_FEED.latestRoundData();
-    // Bad reading (negative/stale): set rate to 0.
-    if (usdPerEth < 0 || block.timestamp - updatedAt > MAX_PRICE_AGE) {
+    uint8 feedDecimals = PRICE_FEED.decimals();
+    // Bad reading (negative, dated ahead of the block, stale, or scaled past what a power of ten holds): set rate to
+    // 0. The forward check comes first so a feed answering ahead of the chain zeroes the quote rather than reverting
+    // the whole batch on the subtraction.
+    if (
+      usdPerEth < 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > MAX_PRICE_AGE
+        || feedDecimals > MAX_FEED_DECIMALS
+    ) {
       return 0;
     }
-    return (uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / 10 ** PRICE_FEED.decimals();
+    return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** feedDecimals);
   }
 
   function defund() external onlyOwner {

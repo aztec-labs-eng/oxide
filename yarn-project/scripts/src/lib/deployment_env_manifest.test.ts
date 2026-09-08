@@ -126,6 +126,15 @@ describe('upsertDeployment', () => {
     expect(() => upsertDeployment(manifest(stored), stored, LATER)).not.toThrow();
   });
 
+  it('carries a retired field through a republish and never adds one to a new entry', () => {
+    const stored = { ...v1, depositFeeStore: addr(0x106) } as Deployment;
+    const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
+    expect(after.deployments[0]).toMatchObject({ depositFeeStore: addr(0x106), updatedAt: LATER });
+    expect(upsertDeployment(manifest(), deployment('v2', 0x2000), LATER).deployments[0]).not.toHaveProperty(
+      'depositFeeStore',
+    );
+  });
+
   it('lets a frozen optional handle appear on a republish and freezes it after', () => {
     const withController = deployment('v1', 0x1000, { registrationController: addr(0x31) });
     const after = upsertDeployment(manifest(v1), withController, LATER);
