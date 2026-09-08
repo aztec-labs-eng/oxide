@@ -29,8 +29,10 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
 }
 
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
- *  slice the controller decodes to claim the name and write the record, and the exact bytes the owner's consent
- *  signature covers (`keccak256(recordData, chainId, accountMetadataRegistry)`). */
+ *  slice the controller decodes to claim the name and write the record, and the record half of the owner's consent
+ *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the
+ *  payer funds: the digest authorizes one settling address, because a permissionless factory puts an unbounded
+ *  family of clones behind a single intent hash. */
 const REGISTRATION_RECORD_ABI = [
   { name: 'owner', type: 'address' },
   { name: 'nameHash', type: 'bytes32' },
