@@ -150,3 +150,131 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, [0; WITHDRAW_META_LEN], 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
+
+// ============================================================================================================
+// OX-1101 built-in-note-route seal: intended regression test — LEFT FOR DEBUGGING, does not yet discriminate.
+// ============================================================================================================
+//
+// What it is meant to prove
+//   `sync_state_batched` (delivery.nr) passes note-hash/nullifier callbacks that always return `Option::none()`
+//   into `do_sync_state`, so the aztec-nr built-in note route (message type `PRIVATE_NOTE_MSG_TYPE_ID`) can never
+//   store an `AssertedNote`. Only `note_handler` stores notes, and only after `validate_note`. This test delivers a
+//   note to bob under the built-in message type and asserts bob's wallet never stores it.
+//
+// How to run
+//   ./noir-projects/bootstrap.sh oxide_token_contract              # build the artifact the TXE deploys
+//   (cd noir-projects/oxide_token_contract && \
+//      LOG_LEVEL=error ~/.aztec/versions/5.2.0/bin/aztec-nargo test \
+//        --oracle-resolver http://127.0.0.1:8081 built_in_note_route_bypass_is_rejected --show-output)
+//   # A TXE oracle resolver must be listening on 8081; ./noir-projects/bootstrap.sh test starts one.
+//
+// Expected, if it discriminated
+//   With the fix (current code): the built-in route rejects the note, so bob stores 0 -> the assert passes.
+//   Reverting the fix — replace the two inline `Option::none()` closures at the `do_sync_state` call in
+//   `delivery.nr::sync_state_batched` with `_compute_note_hash, _compute_note_nullifier` — should make the built-in
+//   route store the note, so bob stores 1 and this test FAILS.
+//
+// Actual (the bug to debug)
+//   Both with and without the fix, bob stores 0, so the test passes either way and does NOT guard the fix.
+//   Debug logs (LOG_LEVEL=debug) show why: even reverted, the injected message is dropped at discovery with
+//   "Unable to compute note hash for note of id 0 ...", i.e. the hand-crafted plaintext does not round-trip through
+//   the built-in decoder as a valid `AssertedNote`. The `println` below prints the observed stored-note count.
+//   To make this a real regression test, get the injected message to be accepted by the built-in route when the fix
+//   is reverted — likely the packed-note length or note-type-id encoding (`AssertedNote::get_id()`), or the way the
+//   creation tx's note hash is matched during nonce discovery.
+
+use crate::asserted_note::AssertedNote;
+use crate::randomness::OXIDE_TOKEN_SEED_CAPSULE_SLOT;
+use aztec::messages::{
+    encryption::{aes128::AES128, message_encryption::MessageEncryption},
+    logs::note::encode_private_note_message_with_msg_type_id,
+    msg_type::PRIVATE_NOTE_MSG_TYPE_ID,
+    processing::offchain::OffchainMessage,
+};
+use aztec::oracle::capsules;
+use aztec::test::helpers::txe_oracles;
+use oxide_lib::constants::{ACCOUNTING_EFFECT_IDENTIFIER, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE};
+
+/// Number of accounting effects of type `typ` emitted by the last top-level call.
+unconstrained fn count_accounting_effects(typ: u8) -> u32 {
+    let effects = txe_oracles::get_last_call_offchain_effects();
+    let mut count = 0;
+    for i in 0..effects.len() {
+        let e = effects.get(i);
+        if (e.get(0) == ACCOUNTING_EFFECT_IDENTIFIER) & (e.get(1) == typ as Field) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The `(amount, randomness, storage_slot)` of the single note the last top-level call inserted.
+unconstrained fn single_inserted_note() -> (u128, Field, Field) {
+    let effects = txe_oracles::get_last_call_offchain_effects();
+    let mut found: Option<(u128, Field, Field)> = Option::none();
+    for i in 0..effects.len() {
+        let e = effects.get(i);
+        if (e.get(0) == ACCOUNTING_EFFECT_IDENTIFIER) & (e.get(1) == INSERTION_EFFECT_TYPE as Field) {
+            found = Option::some((e.get(2) as u128, e.get(4), e.get(5)));
+        }
+    }
+    found.expect(f"expected exactly one inserted note")
+}
+
+#[test]
+unconstrained fn built_in_note_route_bypass_is_rejected() {
+    let mut env = TestEnvironment::new();
+    let deployer = env.create_light_account();
+    let alice = env.create_light_account();
+    // A full account contract, so bob's keys are available to compute the note nullifier during sync.
+    let bob = env.create_contract_account();
+    let token = env.deploy("OxideToken").with_public_initializer(
+        deployer,
+        OxideToken::interface().constructor(
+            EthAddress::zero(),
+            "OxideToken                     ",
+            "ATKN                           ",
+            18,
+        ),
+    );
+
+    // Note randomness is drawn from this seed capsule.
+    env.utility_context_at(token, |context| {
+        capsules::store(
+            context.this_address(),
+            OXIDE_TOKEN_SEED_CAPSULE_SLOT,
+            0x5eed,
+            AztecAddress::zero(),
+        );
+    });
+
+    // A zero-amount transfer inserts an unsigned note for bob without alice holding any balance. This note is the
+    // one a griefer would re-deliver under the built-in message type.
+    let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, 0, [0; TRANSFER_META_LEN], 0));
+    let creation = txe_oracles::get_last_call_context();
+    let (amount, randomness, storage_slot) = single_inserted_note();
+
+    // The same note, encoded the way the framework's own note route expects and labeled with the built-in type id.
+    let note = AssertedNote { amount, randomness, signature: std::mem::zeroed() };
+    let plaintext = encode_private_note_message_with_msg_type_id(PRIVATE_NOTE_MSG_TYPE_ID, note, bob, storage_slot, 0);
+    let ciphertext = AES128::encrypt(plaintext, bob, token);
+    let message = OffchainMessage {
+        ciphertext: BoundedVec::from_array(ciphertext),
+        recipient: bob,
+        tx_hash: creation.tx_hash,
+        anchor_block_timestamp: creation.anchor_block_timestamp,
+    };
+    env.execute_utility(OxideToken::at(token).offchain_receive(BoundedVec::from_array([message])));
+
+    // `enumerate_owned_notes` runs bob's sync first, then emits one nullification effect per note bob's wallet holds.
+    let _ = env.call_private_opts(
+        bob,
+        CallPrivateOptions::new().with_additional_scopes([bob]),
+        OxideToken::at(token).enumerate_owned_notes(bob, 0),
+    );
+    let stored = count_accounting_effects(NULLIFICATION_EFFECT_TYPE);
+    println(
+        f"OX-1101 built-in-route: bob stored {stored} note(s) (fix => 0; a working test would show 1 when reverted)",
+    );
+    assert_eq(stored, 0);
+}
