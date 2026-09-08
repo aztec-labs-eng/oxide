@@ -3,6 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { type PublicClient, parseAbiItem } from 'viem';
 
 import { addressKey } from '../address_key.js';
+import { scanWindows } from '../log_scan.js';
 
 const TRANSFER_EVENT = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
 
@@ -12,7 +13,7 @@ export interface ScanFundersInRangeOptions {
   sipa: EthAddress;
   fromBlock: bigint;
   toBlock: bigint;
-  /** Max blocks per `eth_getLogs` call. */
+  /** Max blocks per `eth_getLogs` call; a window the provider caps is retried at half its span. */
   blocksPerQuery: bigint;
 }
 
@@ -34,9 +35,8 @@ export async function scanFundersInRange({
 
   const funders = new Map<string, EthAddress>();
   const tokenAddresses = tokens.map(token => token.toString());
-  for (let start = fromBlock; start <= toBlock; start += blocksPerQuery) {
-    const end = start + blocksPerQuery - 1n > toBlock ? toBlock : start + blocksPerQuery - 1n;
-    const logs = await client.getLogs({
+  const fetch = (start: bigint, end: bigint) =>
+    client.getLogs({
       address: tokenAddresses,
       event: TRANSFER_EVENT,
       args: { to: sipa.toString() },
@@ -44,6 +44,7 @@ export async function scanFundersInRange({
       toBlock: end,
       strict: true,
     });
+  for await (const { logs } of scanWindows({ fromBlock, toBlock, window: blocksPerQuery }, fetch)) {
     for (const { args } of logs) {
       if (args.value > 0n) {
         funders.set(addressKey(args.from), EthAddress.fromString(args.from));
