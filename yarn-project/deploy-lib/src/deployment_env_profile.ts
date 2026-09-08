@@ -10,7 +10,9 @@ export interface DeploymentEnvProfile {
   awsAccountId: string;
   /** Deploy a TestERC20, or bind to a seeded pre-existing mainnet ERC20 (prod: DAI). */
   l1Token: 'deploy-test' | 'seeded';
-  /** Whether the deployment env deploy provisions the ERC-4337 stack (paymaster, account factory, EntryPoint pin). */
+  /** Whether the deployment env deploy provisions the sponsorship paymaster. The account factory and the
+   *  EntryPoint pin are unconditional: every account the deploy provisions is a 4337 account that pins the
+   *  canonical EntryPoint. */
   deploysAccountAbstraction: boolean;
   /** Whether the deployment env deploy stages the off-chain services and the version deploy cuts the resolver
    *  over. account-service is staged only where `deploysAccountAbstraction` also holds. */

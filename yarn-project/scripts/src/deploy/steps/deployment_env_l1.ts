@@ -77,6 +77,20 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`deployment-env deployer ${deployer.address} has zero balance on chain ${chainId}. Fund it.`);
   }
 
+  // ── EntryPoint ────────────────────────────────────────────────────────────────
+  // Every profile needs it: `OxideAccount` pins the v0.8 singleton as its `entryPoint()`, so an account deployed on
+  // a chain without one can never execute an operation. The singleton is permissionless and lives at the same
+  // address on every chain that has one, so this pins and checks rather than deploys. Checked here with the
+  // deployer's balance, ahead of the first deployment: a chain missing it would otherwise orphan everything below,
+  // which the next run redeploys from scratch.
+  const entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
+  const entryPointCode = await publicClient.getCode({ address: entryPoint });
+  if (!entryPointCode || entryPointCode === '0x') {
+    throw new Error(
+      `EntryPoint ${entryPoint} has no code on chain ${chainId} — every account pins it, so pin a chain hosting the v0.8 EntryPoint.`,
+    );
+  }
+
   // domainOwner signs NameClaims. It is a NameRegistry constructor arg, so the hot key sends no tx here and can hold
   // no ETH; the deployer owns the NameRegistry and sets every pointer.
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
@@ -130,20 +144,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
   await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
 
-  // ── Account abstraction (profile-gated) ───────────────────────────────────────
+  // ── Paymaster (profile-gated) ─────────────────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
-  let entryPoint: Address = ZERO_ADDRESS as Address;
   if (profile.deploysAccountAbstraction) {
-    entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
-
-    // EntryPoint is pinned; the deployment env's chain must already host it.
-    const code = await publicClient.getCode({ address: entryPoint });
-    if (!code || code === '0x') {
-      throw new Error(
-        `EntryPoint ${entryPoint} has no code on chain ${chainId} — pin a chain hosting the v0.8 EntryPoint.`,
-      );
-    }
-
     // paymasterSigner signs sponsorships and bundler is the paymaster's authorized bundler.
     const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
     const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
@@ -152,7 +155,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
   } else {
     console.error(
-      `Account abstraction not provisioned (deployment env profile: ${deploymentEnv}) — recording zero-address paymaster/entryPoint sentinels.`,
+      `Paymaster not provisioned (deployment env profile: ${deploymentEnv}) — recording a zero-address sentinel.`,
     );
   }
 
@@ -251,8 +254,8 @@ async function verifyDeploymentEnvContracts(state: DeploymentEnvState, profile: 
 
   console.error('== Verify deployment-env contracts on the explorer (best-effort; re-run with --verify to retry) ==');
 
-  // Plain (un-linked) contracts: explicit constructor args, no libraries. The AA pair only exists
-  // on profiles that provision it (zero-address sentinels otherwise).
+  // Plain (un-linked) contracts: explicit constructor args, no libraries. The paymaster exists only on
+  // profiles that provision it (a zero-address sentinel otherwise).
   if (profile.deploysAccountAbstraction) {
     const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
     const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
