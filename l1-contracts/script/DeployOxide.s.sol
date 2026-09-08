@@ -187,8 +187,8 @@ contract DeployOxide is Script {
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         // Sized on the dearest sweep the deposit path runs, a registration, which SWEEP_GAS_REGISTRATION_CEILING
-        // caps at 512,000 of paid gas. At 5 gwei and ETH at 3,000 USD that quotes 7.28 USD once the sender-funded
-        // fee is netted off, so 12 clears it, and the ceiling starts clipping at about 8.1 gwei; above that a
+        // caps at 529,000 of paid gas. At 5 gwei and ETH at 3,000 USD that quotes 7.44 USD once the sender-funded
+        // fee is netted off, so 12 clears it, and the ceiling starts clipping at about 7.9 gwei; above that a
         // registration defers until gas calms down, as expensive sweeps always have.
         //
         // It is not sized higher because it is also the bound on a bad-but-valid price-feed answer: the staleness

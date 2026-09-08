@@ -110,7 +110,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   ///         The stable routes are this base plus the marginal of the single 3pool hop into the portal token,
   ///         measured on a mainnet fork against the real Curve 3pool at +143,349 for USDC and +147,538 for USDT —
   ///         a cold hop, which is what a standalone sweep pays. `Pool.depositSwap.fork.t.sol` holds the figures.
-  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 218_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 224_000;
   uint256 public constant SWEEP_GAS_DEPOSIT_USDC_CEILING = 362_000;
   uint256 public constant SWEEP_GAS_DEPOSIT_USDT_CEILING = 366_000;
 
@@ -127,7 +127,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   ///         NameClaim issuance bound. The meter no longer needs that bound to be safe; issuance still limits how
   ///         many registration sweeps can be driven at all, which now bounds total exposure rather than per-sweep
   ///         profit.
-  uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 512_000;
+  uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 529_000;
 
   Config public $depositConfig;
 
