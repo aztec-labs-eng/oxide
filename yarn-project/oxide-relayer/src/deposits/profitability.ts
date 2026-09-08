@@ -21,8 +21,12 @@ export interface DepositRewardDeps {
 }
 
 export interface DepositRewardParams {
-  /** The SIPA being swept. Its implementation pins the fee, which is also what the manager quotes against. */
+  /** The SIPA being swept. Only identifies the target — it may not be deployed yet, so nothing is read off it. */
   sipa: EthAddress;
+  /** The blessed implementation the clone proxies. The fee is one of its immutables, so it reads the same whether
+   *  or not the clone exists yet — which a counterfactual SIPA needs, since a deploy+sweep batch quotes before the
+   *  clone has any code. */
+  implementation: EthAddress;
   /** The exact call the sweep will be submitted as, simulated here to read the subsidy out of it. */
   sweep: SweepCall;
   /** Account the simulation runs as, so it matches the transaction that will be sent. */
@@ -44,7 +48,7 @@ const BATCHED_SWEEP_INDEX = 1;
  */
 export async function estimateDepositReward(deps: DepositRewardDeps, params: DepositRewardParams): Promise<bigint> {
   const fee = await deps.publicClient.readContract({
-    address: params.sipa.toString(),
+    address: params.implementation.toString(),
     abi: SIPAAbi,
     functionName: 'depositFee',
   });

@@ -13,6 +13,7 @@ import type { SweepCall } from './sweep_calldata.js';
 
 const SENDER = EthAddress.random();
 const SIPA = EthAddress.random();
+const IMPLEMENTATION = EthAddress.random();
 
 const DIRECT_SWEEP: SweepCall = { to: SIPA.toString(), data: '0xdeadbeef', batched: false };
 const GAS_PRICE = 3_000_000_000n;
@@ -27,10 +28,13 @@ function batchedResult(results: { success: boolean; returnData: Hex }[]): Hex {
 
 function fakeClient(opts: { fee?: bigint; simulated?: Hex } = {}) {
   const calls: { to: string; account: string; gasPrice: bigint }[] = [];
+  const feeReads: string[] = [];
   return {
     calls,
-    readContract: jest.fn((call: { functionName: string; args: unknown[] }) => {
+    feeReads,
+    readContract: jest.fn((call: { functionName: string; args: unknown[]; address: string }) => {
       if (call.functionName === 'depositFee') {
+        feeReads.push(call.address);
         return Promise.resolve(opts.fee ?? 0n);
       }
       throw new Error(`unexpected readContract ${call.functionName}`);
@@ -50,6 +54,7 @@ describe('estimateDepositReward', () => {
       { publicClient: client },
       {
         sipa: SIPA,
+        implementation: IMPLEMENTATION,
         sweep: DIRECT_SWEEP,
         sender: SENDER,
         gasPriceWei: GAS_PRICE,
@@ -68,6 +73,7 @@ describe('estimateDepositReward', () => {
       { publicClient: client },
       {
         sipa: SIPA,
+        implementation: IMPLEMENTATION,
         sweep: DIRECT_SWEEP,
         sender: SENDER,
         gasPriceWei: GAS_PRICE,
@@ -86,13 +92,14 @@ describe('estimateDepositReward', () => {
       { publicClient: client },
       {
         sipa: SIPA,
+        implementation: IMPLEMENTATION,
         sweep: DIRECT_SWEEP,
         sender: SENDER,
         gasPriceWei: GAS_PRICE,
       },
     );
 
-    expect(client.readContract.mock.calls[0][0].address).toEqual(SIPA.toString());
+    expect(client.readContract.mock.calls[0][0].address).toEqual(IMPLEMENTATION.toString());
   });
 });
 

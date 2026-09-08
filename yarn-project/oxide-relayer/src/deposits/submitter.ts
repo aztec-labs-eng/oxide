@@ -300,6 +300,7 @@ export class DepositSweepSubmitter {
           { publicClient: this.deps.publicClient },
           {
             sipa: target.sipa,
+            implementation: known.implementation,
             sweep: call,
             sender,
             gasPriceWei: gasPrice.maxFeePerGas,
