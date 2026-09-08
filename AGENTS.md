@@ -28,7 +28,7 @@ Do not symlink dependencies, submodules, generated files, or build outputs betwe
 
 ## Solidity comments
 
-Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
+Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
 
 ## Documentation style
 

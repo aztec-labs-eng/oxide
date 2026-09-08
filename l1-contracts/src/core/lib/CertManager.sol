@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// adapted from
+// https://github.com/marlinprotocol/NitroProver/blob/f1d368d1f172ad3a55cd2aaaa98ad6a6e7dcde9d/src/CertManager.sol
 pragma solidity ^0.8.27;
 
 import {Sha2Ext} from "@nitro-validator/Sha2Ext.sol";

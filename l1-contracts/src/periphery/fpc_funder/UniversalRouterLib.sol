@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Aztec Labs.
 pragma solidity >=0.8.27;
 
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
