@@ -16,7 +16,6 @@ import {
 // These tests are mirrored in noir-projects/oxide_token_contract/src/da.nr: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 
-
 // Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..5] the 5 metadata payload fields.
 const METADATA_PAYLOAD = [11, 12, 13, 14, 15].map(n => new Fr(n));
 const TWO_POW_128 = 1n << 128n;
@@ -62,8 +61,8 @@ function effectWith(...logs: PrivateLog[]): TxEffect {
   return effect;
 }
 
-describe('extractMetadata', () => {
-  it('reads metadata from a fully-emitted log', async () => {
+describe('metadata', () => {
+  it('reads a fully emitted log', async () => {
     const metadata = await extractMetadata(effectWith(metadataLog(6)), l2Token);
     const got = [
       metadata.pubKeyXHi,
@@ -75,19 +74,21 @@ describe('extractMetadata', () => {
     expect(got).toEqual(METADATA_PAYLOAD.map(f => f.toString()));
   });
 
-  it('rejects a tag planted in unauthenticated padding', async () => {
+  it('rejects a tag in unauthenticated padding', async () => {
     // Siloed tag sits at index 0 but is not emitted, so it must not be found.
     await expect(extractMetadata(effectWith(metadataLog(0)), l2Token)).rejects.toThrow(/found 0/);
   });
 
-  it('rejects a metadata payload that is not fully emitted', async () => {
-    // Tag is emitted but the 5 payload fields live in padding beyond emittedLength.
-    await expect(extractMetadata(effectWith(metadataLog(1)), l2Token)).rejects.toThrow(
-      /not fully emitted|need at least/,
-    );
+  it('rejects a payload not fully emitted', async () => {
+    // Tag is emitted but some of the 5 payload fields live in padding beyond emittedLength.
+    for (let emitted = 1; emitted < 6; emitted++) {
+      await expect(extractMetadata(effectWith(metadataLog(emitted)), l2Token)).rejects.toThrow(
+        /not fully emitted|need at least/,
+      );
+    }
   });
 
-  it('ignores a log whose siloed tag belongs to a different token', async () => {
+  it('ignores a log of another token', async () => {
     const otherToken = await AztecAddress.random();
     await expect(extractMetadata(effectWith(metadataLog(6)), otherToken)).rejects.toThrow(/found 0/);
   });
@@ -114,16 +115,16 @@ describe('extractMetadata', () => {
   });
 });
 
-describe('DA set extraction', () => {
+describe('DA set', () => {
   it('reads the emitted payload', async () => {
     const payload = [1, 2, 3].map(n => new Fr(n));
     const got = await extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token);
     expect(got.map(f => f.toString())).toEqual(payload.map(f => f.toString()));
   });
 
-  it('reads a trailing zero as an element, leaving cardinality to the signature', async () => {
+  it('reads a trailing zero as an element', async () => {
     // A submitter can emit the signed set's own zero padding as an extra element; nothing in the log distinguishes
-    // the two. The digest, which covers the element count, is what rejects it — see the TeeSignedData tests.
+    // the two. The digest, which covers the element count, is what rejects it.
     const payload = [new Fr(1), new Fr(2), Fr.ZERO];
     const got = await extractRequiredNullifiers(effectWith(daLog(siloedRequiredNullifiersTag, payload)), l2Token);
     expect(got.length).toBe(3);

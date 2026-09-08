@@ -232,7 +232,6 @@ pub unconstrained fn extract_metadata_da_component(
         if log.length < RESERVED_SIZE_FOR_TAG + <TEEMetadata as Serialize>::N {
             Option::none()
         } else {
-            // Reject malformed key halves.
             let metadata = TEEMetadata::deserialize(subarray(log.fields, RESERVED_SIZE_FOR_TAG));
             if metadata.has_canonical_key_halves() {
                 Option::some(metadata)
@@ -334,6 +333,17 @@ mod test {
         assert_eq(got.get(0), 1);
         assert_eq(got.get(1), 2);
         assert_eq(got.get(2), 3);
+    }
+
+    #[test]
+    unconstrained fn da_set_reads_a_trailing_zero_as_an_element() {
+        // A submitter can emit the signed set's own zero padding as an extra element; nothing in the log distinguishes
+        // the two. The digest, which covers the element count, is what rejects it.
+        let mut log = counting_log(TEE_REQUIRED_NULLIFIERS_DA_TAG, 1, 3);
+        log.fields[3] = 0;
+        let got = extract_tee_required_nullifiers_da_component(effect_with([log]), token()).unwrap();
+        assert_eq(got.len(), 3);
+        assert_eq(got.get(2), 0);
     }
 
     #[test]

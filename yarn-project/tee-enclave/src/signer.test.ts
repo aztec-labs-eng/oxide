@@ -274,9 +274,11 @@ describe('LocalTeeSigner creation-effect checks', () => {
   const signer = LocalTeeSigner.random(portalContext) as unknown as {
     validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void;
     validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void;
+    validateSiloedNoteHashInTeeNotes(siloedNoteHash: Fr, teeNotes: Fr[]): void;
   };
   const h1 = new Fr(0x1111);
   const h2 = new Fr(0x2222);
+  const h3 = new Fr(0x3333);
 
   const effectWithL2ToL1Msgs = (l2ToL1Msgs: Fr[]): TxEffect => {
     const effect = TxEffect.empty();
@@ -312,6 +314,14 @@ describe('LocalTeeSigner creation-effect checks', () => {
     expect(() => signer.validateRequiredNullifiers([h1, h2], effect)).toThrow(/not found in creation effects/);
     effect.nullifiers = [h1, h2];
     expect(() => signer.validateRequiredNullifiers([h1, h2], effect)).not.toThrow();
+  });
+
+  it('counts a note only within the emitted tee notes', () => {
+    // Only h1 and h3 were emitted, so neither h2 nor a zero counts as present.
+    const teeNotes = [h1, h3];
+    expect(() => signer.validateSiloedNoteHashInTeeNotes(h1, teeNotes)).not.toThrow();
+    expect(() => signer.validateSiloedNoteHashInTeeNotes(h2, teeNotes)).toThrow(/not found once in tee notes/);
+    expect(() => signer.validateSiloedNoteHashInTeeNotes(Fr.ZERO, teeNotes)).toThrow(/not found once in tee notes/);
   });
 });
 
