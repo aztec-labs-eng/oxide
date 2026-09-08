@@ -193,6 +193,7 @@ contract FPCFunderDAITest is FPCFunderBase {
     universalRouter = MockUniversalRouter(UNIVERSAL_ROUTER);
 
     funder = _newFunder(BENEFICIARY);
+    vm.roll(block.number + 1);
   }
 
   function _newFunder(bytes32 _beneficiary) internal returns (FPCFunderDAI) {
@@ -341,6 +342,7 @@ contract FPCFunderDAITest is FPCFunderBase {
     funder.swapAndDepositAsFeeJuice();
     uint256 paidAtMax = MintableToken(DAI).balanceOf(address(this));
 
+    vm.roll(block.number + 1);
     MintableToken(DAI).mint(address(funder), amount);
     funder.swapAndDepositAsFeeJuice();
 

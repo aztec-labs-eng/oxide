@@ -28,13 +28,15 @@ The funder is pinned to one rollup version. It resolves the fee asset and the fe
 The swap route is fixed in code.
 The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
 
+Each call uses at most a fixed amount of the input token. The rest stays in the funder for later calls. Only one successful call is allowed per L1 block, so repeated calls cannot convert a large accumulated balance in the same block. An attacker cannot use one flash-funded manipulation to convert the whole accumulated balance: they must repeat the attack in later blocks or keep the pool manipulated between blocks. The amount limit is intended to make each separate attack uneconomic.
+
 ## The caller bounty
 
-Any account can call the funder to swap and bridge the balance. The contract pays the caller a bounty in the input token, and bridges the remainder.
+Any account can call the funder to swap and bridge the collected funds. The contract pays the caller a bounty in the input token, and bridges the remainder of the amount available for that call.
 
-The bounty is a share of the balance. It ramps linearly from a minimum percentage of the balance to a maximum percentage over a fixed number hours after the last successful swap. The ramp discovers the price: a call that is not yet worth its gas becomes worth it if the caller waits. The floor removes the dead zone right after a call, so a sudden inflow of deposits can be converted quickly. The cap bounds what the first caller back can take after some time without swaps.
+The bounty is a share of the amount used for the call, up to the funding limit. It ramps linearly from a minimum percentage to a maximum percentage over a fixed number of hours after the last successful swap. The ramp discovers the price: a call that is not yet worth its gas becomes worth it if the caller waits. The floor removes the dead zone right after a call, so a sudden inflow of deposits can be converted quickly. The cap bounds what the first caller back can take after some time without swaps.
 
-The contract also refuses to run below a minimum balance, and reports a zero bounty in that state. This stops callers from paying L1 gas to bridge dust.
+The contract also refuses to run below a minimum balance, and reports a zero bounty in that state. This stops callers from paying L1 gas to bridge dust. It also reports a zero bounty after a successful call in the same L1 block, because the next call must wait for a later block.
 
 ## Racing for the bounty
 

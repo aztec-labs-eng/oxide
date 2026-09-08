@@ -27,8 +27,10 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
   bytes32 internal constant BENEFICIARY = bytes32(uint256(0xFBC));
   uint256 internal constant FUNDED_BALANCE = 1000e18;
 
-  uint256 internal constant DEPOSIT_BAND_LOW = 71_000e18;
-  uint256 internal constant DEPOSIT_BAND_HIGH = 75_500e18;
+  uint256 internal constant CAPPED_BALANCE = 500e18;
+
+  uint256 internal constant DEPOSIT_BAND_LOW = 35_500e18;
+  uint256 internal constant DEPOSIT_BAND_HIGH = 37_750e18;
 
   FPCFunderDAI internal funder;
   OperationExecutor internal executor;
@@ -38,6 +40,7 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
     funder = new FPCFunderDAI(AZTEC_REGISTRY, AZTEC_ROLLUP_VERSION, BENEFICIARY, ETH_USD_FEED);
     executor = new OperationExecutor();
     deal(address(DAI), address(funder), FUNDED_BALANCE);
+    vm.roll(block.number + 1);
   }
 
   function test_ConstructorResolvesLiveAztecDeployment() external view {
@@ -47,8 +50,8 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
 
   function test_GivenDaiBalance_WhenFunded_ThenFeeJuiceDepositedThroughRealRoute() external {
     (uint256 balance, uint256 bounty) = funder.quoteBalanceAndBounty();
-    assertEq(balance, FUNDED_BALANCE);
-    assertEq(bounty, (FUNDED_BALANCE * 1) / 10_000);
+    assertEq(balance, CAPPED_BALANCE);
+    assertEq(bounty, (CAPPED_BALANCE * 1) / 10_000);
     IERC20 feeAsset = funder.FEE_ASSET();
     address portal = address(funder.FEE_JUICE_PORTAL());
     uint256 portalBefore = feeAsset.balanceOf(portal);
@@ -60,7 +63,7 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
     assertGt(deposited, DEPOSIT_BAND_LOW);
     assertLt(deposited, DEPOSIT_BAND_HIGH);
     assertEq(DAI.balanceOf(address(this)), bounty);
-    assertEq(DAI.balanceOf(address(funder)), 0);
+    assertEq(DAI.balanceOf(address(funder)), FUNDED_BALANCE - CAPPED_BALANCE);
     assertEq(feeAsset.balanceOf(address(funder)), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);

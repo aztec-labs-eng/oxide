@@ -19,6 +19,7 @@ contract FPCFunderTestnet is IFPCFunder {
   uint256 internal constant BPS_DENOMINATOR = 10_000;
 
   uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
+  uint256 internal constant MAX_FUNDABLE_BALANCE = 500e18;
   uint256 internal constant MIN_BOUNTY_BPS = 1;
   uint256 internal constant MAX_BOUNTY_BPS = 1000;
   uint256 internal constant BOUNTY_RAMP_DURATION = 24 hours;
@@ -39,6 +40,8 @@ contract FPCFunderTestnet is IFPCFunder {
 
   uint256 internal $lastFundedAt;
 
+  uint256 internal $lastFundedBlock;
+
   constructor(IRegistry _registry, uint256 _rollupVersion, bytes32 _l2Beneficiary, IERC20 _testnetToken) {
     require(_l2Beneficiary != bytes32(0), Errors.FPCFunder__ZeroBeneficiary());
     IRollup rollup = IRollup(address(_registry.getRollup(_rollupVersion)));
@@ -47,14 +50,17 @@ contract FPCFunderTestnet is IFPCFunder {
     L2_BENEFICIARY = _l2Beneficiary;
     TESTNET_TOKEN = _testnetToken;
     $lastFundedAt = block.timestamp;
+    $lastFundedBlock = block.number;
 
     FEE_ASSET.forceApprove(address(FEE_JUICE_PORTAL), type(uint256).max);
   }
 
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
+    require(block.number != $lastFundedBlock, Errors.FPCFunder__AlreadyFundedThisBlock());
     (uint256 balance, uint256 bounty) = quoteBalanceAndBounty();
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
 
+    $lastFundedBlock = block.number;
     $lastFundedAt = block.timestamp;
     _swapToFeeAsset(balance - bounty);
 
@@ -72,11 +78,20 @@ contract FPCFunderTestnet is IFPCFunder {
   }
 
   function quoteBalanceAndBounty() public view override returns (uint256 balance, uint256 bounty) {
-    balance = TESTNET_TOKEN.balanceOf(address(this));
-    if (balance < MIN_FUNDABLE_BALANCE) {
-      return (balance, 0);
+    if (block.number == $lastFundedBlock) {
+      balance = 0;
+    } else {
+      balance = TESTNET_TOKEN.balanceOf(address(this));
+      if (balance > MAX_FUNDABLE_BALANCE) {
+        balance = MAX_FUNDABLE_BALANCE;
+      }
     }
-    bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
+
+    if (balance < MIN_FUNDABLE_BALANCE) {
+      bounty = 0;
+    } else {
+      bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
+    }
   }
 
   function _bountyBps() internal view returns (uint256) {
