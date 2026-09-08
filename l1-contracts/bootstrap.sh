@@ -37,8 +37,16 @@ deps() {
   # @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std), @openzeppelin/contracts (the
   # audited WebAuthn the registry uses), and @aztec/bb.js (provides ./node_modules/.bin/bb) are declared
   # in package.json. yarn short-circuits warm runs and re-resolves when package.json / yarn.lock drift.
-  echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb + @oz5)"
-  yarn install
+  if [ "${NODE_MODULES_CACHE_HIT:-false}" = "true" ] &&
+    [ -f .yarn/install-state.gz ] &&
+    [ -d "$NM/@aztec/l1-artifacts" ] &&
+    [ -x "$NM/.bin/bb" ]
+  then
+    echo "==> Reusing cached l1-contracts node_modules"
+  else
+    echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb + @oz5)"
+    yarn install
+  fi
 }
 
 build() {

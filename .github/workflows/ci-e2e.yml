@@ -82,6 +82,7 @@ jobs:
         uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore Node modules
+        id: node-modules
         uses: ./.github/actions/restore-node-modules
 
       - name: Restore Noir build cache
@@ -93,6 +94,7 @@ jobs:
         # so the same full bootstrap that ci-lint runs is required here too.
         env:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
         run: ./bootstrap.sh
 
       - name: Pack bootstrapped workspace
