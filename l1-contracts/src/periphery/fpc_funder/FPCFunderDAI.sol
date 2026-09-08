@@ -18,14 +18,20 @@ import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Receives the Portal's FPC funding cuts, converts them into fee juice and deposits the fee juice into the
-///         FPC that all the users share.
+/// @title FPCFunderDAI
+/// @notice The DAI funder: takes the DAI cuts the Portal sends here, swaps them into the fee asset, and deposits
+///         that to Aztec as fee juice for the FPC every user shares.
+/// @dev The route is pinned to mainnet addresses: DAI to USDC through the Curve 3pool, USDC to ETH through a
+///      Uniswap v3 pool, then ETH to the fee asset through a Uniswap v4 pool, the last two in one Universal Router
+///      call.
 contract FPCFunderDAI is IFPCFunder {
   using SafeERC20 for IERC20;
 
   uint256 internal constant BPS_DENOMINATOR = 10_000;
 
-  // Caller-bounty and minimum-balance config.
+  /// @dev Least DAI that can be funded, and the bounty share the caller earns: it ramps linearly from
+  ///      `MIN_BOUNTY_BPS` to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last funding, so a call that
+  ///      is not yet worth making becomes worth making by waiting.
   uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
   uint256 internal constant MIN_BOUNTY_BPS = 1;
   uint256 internal constant MAX_BOUNTY_BPS = 1000;
@@ -51,19 +57,26 @@ contract FPCFunderDAI is IFPCFunder {
   int24 internal constant AZTEC_ETH_POOL_TICK_SPACING = 10;
   address internal constant AZTEC_ETH_POOL_HOOKS = 0xd53006d1e3110fD319a79AEEc4c527a0d265E080;
 
-  /// @notice Slippage the DAI -> ETH legs accept from the Chainlink ETH/USD price.
+  /// @notice Slippage the DAI -> ETH legs accept against the Chainlink ETH/USD price.
   uint256 internal constant ETH_MAX_SLIPPAGE_BPS = 200;
 
+  /// @inheritdoc IFPCFunder
   IERC20 public immutable FEE_ASSET;
+  /// @inheritdoc IFPCFunder
   IFeeJuicePortal public immutable FEE_JUICE_PORTAL;
+  /// @notice Chainlink ETH/USD feed the DAI -> ETH minimum output is derived from.
   AggregatorV3Interface public immutable ETH_USD_FEED;
 
-  /// @notice L2 recipient of every fee juice deposit.
+  /// @inheritdoc IFPCFunder
   bytes32 public immutable L2_BENEFICIARY;
 
-  /// @notice Timestamp of the last `swapAndDepositAsFeeJuice()`; anchors the bounty ramp.
+  /// @notice Timestamp of the last successful funding; the bounty ramp runs from here.
   uint256 internal $lastFundedAt;
 
+  /// @param _registry Aztec registry the rollup is looked up in.
+  /// @param _rollupVersion Version of the rollup whose fee asset and portal this funder uses.
+  /// @param _l2Beneficiary L2 address every deposit credits.
+  /// @param _ethUsdFeed Chainlink ETH/USD feed.
   constructor(IRegistry _registry, uint256 _rollupVersion, bytes32 _l2Beneficiary, AggregatorV3Interface _ethUsdFeed) {
     require(_l2Beneficiary != bytes32(0), Errors.FPCFunder__ZeroBeneficiary());
     require(address(_ethUsdFeed).code.length > 0, Errors.FPCFunder__FeedWithoutCode());
@@ -78,11 +91,8 @@ contract FPCFunderDAI is IFPCFunder {
     DAI.forceApprove(address(THREE_POOL), type(uint256).max);
   }
 
-  /**
-   * @notice Swap the balance into the fee asset and deposit it to Aztec for `L2_BENEFICIARY`. Permissionless.
-   *         Pays the caller a bounty from the balance after the swap: a share that ramps from `MIN_BOUNTY_BPS`
-   *         to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last `swapAndDepositAsFeeJuice()`.
-   */
+  /// @inheritdoc IFPCFunder
+  /// @dev The bounty is kept out of the DAI before the swap and paid to the caller after the deposit.
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
     (uint256 balance, uint256 bounty) = quoteBalanceAndBounty();
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
@@ -99,13 +109,12 @@ contract FPCFunderDAI is IFPCFunder {
     DAI.safeTransfer(msg.sender, bounty);
   }
 
-  /// @notice The route's input token; the bounty is paid in it.
+  /// @inheritdoc IFPCFunder
   function inputToken() public pure override returns (IERC20) {
     return DAI;
   }
 
-  /// @notice The balance and the caller bounty of a `swapAndDepositAsFeeJuice()` in this block. The bounty is
-  ///         zero when the balance is below the fundable minimum.
+  /// @inheritdoc IFPCFunder
   function quoteBalanceAndBounty() public view override returns (uint256 balance, uint256 bounty) {
     balance = DAI.balanceOf(address(this));
     if (balance < MIN_FUNDABLE_BALANCE) {
@@ -114,8 +123,7 @@ contract FPCFunderDAI is IFPCFunder {
     bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
   }
 
-  /// @dev Linear ramp from `MIN_BOUNTY_BPS` to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last
-  ///      `swapAndDepositAsFeeJuice()`.
+  /// @dev The caller's share of the balance in basis points, at this block's point on the ramp.
   function _bountyBps() internal view returns (uint256) {
     uint256 elapsed = block.timestamp - $lastFundedAt;
     if (elapsed >= BOUNTY_RAMP_DURATION) {
@@ -124,11 +132,10 @@ contract FPCFunderDAI is IFPCFunder {
     return MIN_BOUNTY_BPS + ((MAX_BOUNTY_BPS - MIN_BOUNTY_BPS) * elapsed) / BOUNTY_RAMP_DURATION;
   }
 
-  /// @notice Swaps `_amountIn` DAI into the AZTEC token along the pinned route.
-  ///
-  /// @dev The DAI -> ETH part carries minimum output, derived from the Chainlink ETH/USD price.
-  ///      The ETH -> AZTEC leg is unprotected because there is currently no available oracle and given the swap
-  ///      amounts the attack will not be profitable.
+  /// @notice Swap `_amountIn` DAI into the fee asset along the pinned route.
+  /// @dev The DAI -> ETH legs carry a minimum output derived from the Chainlink ETH/USD price. The ETH -> fee asset
+  ///      leg carries none: there is no oracle for that pair, and at these amounts sandwiching it does not pay.
+  /// @param _amountIn DAI to sell.
   function _swapToFeeAsset(uint256 _amountIn) private {
     uint256 ethMinOut = EthUsdMinOutLib.ethMinOut(ETH_USD_FEED, _amountIn, ETH_MAX_SLIPPAGE_BPS);
 
@@ -149,7 +156,7 @@ contract FPCFunderDAI is IFPCFunder {
     inputs[2] = UniversalRouterLib.v4SwapAllInput(
       address(0),
       address(FEE_ASSET),
-      /* amountOutMinimum: the ETH -> AZTEC leg is left unprotected on purpose; see above. */
+      /* amountOutMinimum: unprotected on purpose, see above */
       0,
       AZTEC_ETH_POOL_FEE,
       AZTEC_ETH_POOL_TICK_SPACING,

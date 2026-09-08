@@ -10,34 +10,35 @@ import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice A permissionless one-transaction helper for a self-custody registration deposit: it pulls the tokens,
-///         deploys the registration SIPA clone, and sweeps it with the caller as relayer. It holds no authority — the
-///         controller re-verifies the SIPA and the consent, and the name registry the claim — so it is a convenience
-/// only. EIP-7702 batching can replace it.
-///         Fallback only: registration SIPAs are normally swept by a relayer that watches the L2 broadcast (like
-///         deposits), so the relayer serves the registration intent too. This is the self-sweep for when none does.
+/// @title RegistrationRouter
+/// @notice Permissionless one-transaction helper for a self-custody registration: it pulls the funding tokens,
+///         deploys the registration SIPA, and sweeps it with the caller as relayer. A registration SIPA is normally
+///         swept by a relayer watching the L2 broadcast; this is the fallback for when none does.
+/// @dev Holds no authority of its own. The controller re-verifies the SIPA and the owner's consent and the name
+///      registry re-verifies the claim, so nothing here is trusted.
 contract RegistrationRouter {
   using SafeERC20 for IERC20;
 
-  /// @notice The registry that names the blessed controller and, through the SIPA implementations, the deposit
-  ///         plumbing. Pinned so this helper cannot be pointed at another one.
+  /// @notice Registry this helper reads the blessed registration controller off. Pinned at deployment.
   INameRegistry public immutable NAME_REGISTRY;
 
+  /// @param nameRegistry The name registry to register against. Reverts if zero.
   constructor(INameRegistry nameRegistry) {
     require(address(nameRegistry) != address(0), Errors.RegistrationRouter__ZeroNameRegistry());
     NAME_REGISTRY = nameRegistry;
   }
 
-  /// @dev The SIPA plumbing (`recoveryAddress` + pool + resweepable), the funding token and amount, and the
-  ///      registration payload the sweep forwards. `registrationData` is the intent record the SIPA commits to
-  ///      (its `intentHash` is `keccak256(registrationData)`); `consentSig`/`domainAuth`/`signedTerms` are the sweep's
-  ///      revealed proofs.
-  ///
-  ///      `pool` names which deposit pool's registration implementation to clone. The caller supplies it because
-  ///      this helper serves whichever pool the payer registered against and holds no pool of its own; naming a
-  ///      pool with no blessed implementation only reverts, and naming another blessed one lands on a clone the
-  ///      controller re-verifies anyway. The rollup version is read off the pool rather than taken here: the sweep
-  ///      requires the two to agree, so a caller-supplied version could only be a way to get it wrong.
+  /// @notice Arguments to `register`.
+  /// @param recoveryAddress Holder of the SIPA's recovery key.
+  /// @param pool Deposit pool whose blessed registration implementation the SIPA clones.
+  /// @param resweepable Whether the SIPA may be swept more than once.
+  /// @param token Token pulled from the caller to fund the SIPA.
+  /// @param amount Amount of `token` to pull; must be non-zero.
+  /// @param registrationData The committed registration payload. The SIPA's `intentHash` is its keccak256.
+  /// @param consentSig Owner's consent signature over the record and the settling SIPA address.
+  /// @param domainAuth Domain owner's NameClaim authorization, consumed by the name registry.
+  /// @param signedTerms Optional operator-signed fee schedule; an empty `signature` selects the immutable schedule.
+  /// @dev The rollup version is read off `pool` rather than supplied, since the sweep requires the two to agree.
   struct RegisterParams {
     address recoveryAddress;
     address pool;
@@ -50,10 +51,13 @@ contract RegistrationRouter {
     SignedTerms signedTerms;
   }
 
-  /// @notice Deploy the registration SIPA, fund it from `msg.sender`, and sweep it with `msg.sender` as relayer, so
-  ///         the sender both funds and is paid the relayer fee. The SIPA is deployed through the factory and
-  ///         implementation pinned by the controller the name registry blesses, so `register` authenticates it as its
-  /// own registration clone by construction.
+  /// @notice Deploy the registration SIPA, fund it from the caller, and sweep it with the caller as relayer, so the
+  ///         caller both funds the registration and collects the relayer fee.
+  /// @param p Plumbing, funding and payload for the registration.
+  /// @return sipa The deployed registration SIPA.
+  /// @dev Reverts on a zero amount, or when `p.pool` has no blessed registration implementation. The clone is
+  ///      deployed through the factory the blessed controller pins, so it passes that controller's caller check by
+  ///      construction.
   function register(RegisterParams calldata p) external returns (address sipa) {
     require(p.amount > 0, Errors.RegistrationRouter__ZeroAmount());
 

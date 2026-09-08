@@ -7,23 +7,24 @@ import {Errors} from "@core/lib/Errors.sol";
 
 /**
  * @title Decoder
- * @notice Parser for the opaque `_processData` blob the Pool hands to `OxidePortal.processWithdrawal`.
- *         Each operation's blob is `<4-byte selector> || abi.encode(<op args struct>)` — the same layout
- *         a direct call to that operation would produce. The parse functions return a calldata
- *         view into the caller's `_processData`, so args reach `_runWithdraw` without any
- *         intermediate memory allocation or copy.
- * @dev Each `<Op>Args` struct is the single argument of the corresponding public
- *      `IOxidePortal.<op>` entrypoint. Standard ABI encoding places an offset word before
- *      the tuple body, and the parse helpers return a calldata view into that tuple body.
+ * @notice Reads the operation blob the Pool hands to `OxidePortal.processWithdrawal`.
+ * @dev A blob is `<4-byte selector> || abi.encode(<op args struct>)`, the same bytes a direct call to that
+ *      operation would carry. Each `<Op>Args` struct is the single argument of its entrypoint, so the encoding
+ *      puts an offset word before the tuple body; the parse helpers follow that offset and return a calldata
+ *      pointer to the body, which keeps the arguments out of memory entirely.
  */
 library Decoder {
-  /// @notice Return the 4-byte operation selector at the start of `_processData`.
+  /// @notice Operation selector at the front of the blob.
+  /// @param _processData The operation blob.
+  /// @return The 4-byte selector.
   function selectorOf(bytes calldata _processData) internal pure returns (bytes4) {
     require(_processData.length >= 4, Errors.Decoder__ProcessDataTooShort());
     return bytes4(_processData[:4]);
   }
 
-  /// @notice Reinterpret `_processData[4:]` as the calldata-encoded arguments of `withdraw`.
+  /// @notice Read the blob as `withdraw` arguments.
+  /// @param _processData The operation blob.
+  /// @return args Calldata view of the arguments.
   function parseWithdraw(bytes calldata _processData) internal pure returns (IOxidePortal.WithdrawArgs calldata args) {
     bytes calldata payload = _processData[4:];
     assembly {
@@ -31,7 +32,9 @@ library Decoder {
     }
   }
 
-  /// @notice Reinterpret `_processData[4:]` as the calldata-encoded arguments of `refundFrozenNotes`.
+  /// @notice Read the blob as `refundFrozenNotes` arguments.
+  /// @param _processData The operation blob.
+  /// @return args Calldata view of the arguments.
   function parseRefundFrozenNotes(bytes calldata _processData)
     internal
     pure
@@ -43,7 +46,9 @@ library Decoder {
     }
   }
 
-  /// @notice Reinterpret `_processData[4:]` as the calldata-encoded arguments of `refundFrozenDeposit`.
+  /// @notice Read the blob as `refundFrozenDeposit` arguments.
+  /// @param _processData The operation blob.
+  /// @return args Calldata view of the arguments.
   function parseRefundFrozenDeposit(bytes calldata _processData)
     internal
     pure
@@ -55,7 +60,9 @@ library Decoder {
     }
   }
 
-  /// @notice Reinterpret `_processData[4:]` as the calldata-encoded arguments of `refundUnprocessedDeposit`.
+  /// @notice Read the blob as `refundUnprocessedDeposit` arguments.
+  /// @param _processData The operation blob.
+  /// @return args Calldata view of the arguments.
   function parseRefundUnprocessedDeposit(bytes calldata _processData)
     internal
     pure
@@ -67,8 +74,9 @@ library Decoder {
     }
   }
 
-  /// @notice Reinterpret `_claimData[4:]` as the calldata-encoded arguments of a withdraw-shape
-  ///         prover claim.
+  /// @notice Read the blob as the arguments of a withdrawal-shaped prover claim.
+  /// @param _claimData The claim blob.
+  /// @return args Calldata view of the arguments.
   function parseProverClaimWithdraw(bytes calldata _claimData)
     internal
     pure

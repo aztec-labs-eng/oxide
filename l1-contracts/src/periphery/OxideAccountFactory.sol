@@ -6,10 +6,13 @@ import {Errors} from "@periphery/Errors.sol";
 import {OxideAccount} from "./OxideAccount.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 
-/// @notice Deploys each `OxideAccount` as an ERC-1167 clone of a single implementation with the bootstrap
-///         address embedded in the clone's bytecode as an immutable arg. The CREATE2 address (salt 0) commits
-///         to the bootstrap key while deployment pays only for the small proxy.
+/// @title OxideAccountFactory
+/// @notice Deploys the ERC-4337 account belonging to a bootstrap key. Each account address is fixed by its
+///         bootstrap key alone, so it can be handed out before the account exists on chain.
+/// @dev Accounts are ERC-1167 clones of one `OxideAccount` implementation deployed here at construction, with the
+///      bootstrap address appended to the clone bytecode as an immutable arg and a CREATE2 salt of zero.
 contract OxideAccountFactory is IOxideAccountFactory {
+  /// @notice The `OxideAccount` every account clones.
   address public immutable implementation;
 
   event AccountDeployed(address indexed bootstrap, address account);
@@ -18,9 +21,9 @@ contract OxideAccountFactory is IOxideAccountFactory {
     implementation = address(new OxideAccount());
   }
 
-  /// @notice Deploys the account for `bootstrap`, or returns it if already deployed. Idempotency is the
-  ///         ERC-4337 factory convention: bundler simulation and estimation may call this for an existing
-  ///         account and must get its address back rather than a revert.
+  /// @inheritdoc IOxideAccountFactory
+  /// @dev Idempotent by the ERC-4337 factory convention: bundlers call this during simulation and estimation for
+  ///      accounts that already exist and must get the address back rather than a revert.
   function deploy(address bootstrap) external override returns (address account) {
     if (bootstrap == address(0)) revert Errors.OxideAccountFactory__InvalidBootstrapOwner();
     account = predictAccountAddress(bootstrap);
@@ -31,12 +34,12 @@ contract OxideAccountFactory is IOxideAccountFactory {
     emit AccountDeployed(bootstrap, account);
   }
 
-  /// @notice The deterministic account address for `bootstrap`, whether or not it is deployed.
+  /// @inheritdoc IOxideAccountFactory
   function predictAccountAddress(address bootstrap) public view override returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(implementation, _args(bootstrap), bytes32(0));
   }
 
-  /// @dev Immutable-args blob appended to each clone's bytecode; `bootstrapOwner()` decodes it.
+  /// @dev The immutable-args blob appended to each clone's bytecode; `OxideAccount.bootstrapOwner` decodes it.
   function _args(address bootstrap) private pure returns (bytes memory) {
     return abi.encode(bootstrap);
   }

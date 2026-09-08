@@ -8,62 +8,66 @@ import {ECDSA384Jacobian} from "./ECDSA384Jacobian.sol";
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 
-// Forked from lib/nitro-validator/src/CertManager.sol, with two divergences from upstream:
-//   - `_verifySignature` calls `ECDSA384Jacobian.verify` instead of solarity's affine
-//     `ECDSA384.verify`; under EIP-7883 (osaka modexp repricing) this cuts one P-384 verify from
-//     ~50.9M to ~11.5M gas.
-//   - `Asn1Decode` is the local vendored copy, whose `uint384At` right-aligns a short (0x00-top-byte)
-//     P-384 r/s into the 48-byte field element; the upstream copy misplaces the leading zero and
-//     rejects those ~1/256 certificates.
-// Every other function body is byte-for-byte equivalent to upstream, and all AWS Nitro root
-// constants are preserved verbatim, so this fork is a drop-in replacement for the production cert
-// manager.
-
-// adapted from
+// Forked from lib/nitro-validator/src/CertManager.sol, which is itself adapted from
 // https://github.com/marlinprotocol/NitroProver/blob/f1d368d1f172ad3a55cd2aaaa98ad6a6e7dcde9d/src/CertManager.sol
+//
+// Three divergences from upstream:
+//   - `_verifySignature` uses `ECDSA384Jacobian.verify` rather than solarity's affine `ECDSA384.verify`. Under
+//     EIP-7883 that takes one P-384 verify from ~50.9M to ~11.5M gas.
+//   - `Asn1Decode` is the vendored copy, whose `uint384At` handles a signature component shorter than 48 bytes.
+//   - `getVerified` is added, so `NitroValidator` can look a certificate up by hash.
+// Every other function body matches upstream and the AWS Nitro root constants are preserved verbatim.
 
-// Manages a mapping of verified certificates and their metadata.
-// The root of trust is the AWS Nitro root cert.
-// Certificate revocation is not currently supported.
+/// @title CertManager
+/// @notice Store of verified X.509 certificates, chained back to the AWS Nitro root certificate.
+/// @dev Revocation is not supported: a verified certificate stays verified until it expires.
 contract CertManager is ICertManager {
   using Asn1Decode for bytes;
   using LibAsn1Ptr for Asn1Ptr;
   using LibBytes for bytes;
 
+  /// @notice Emitted the first time a certificate is verified.
+  /// @param certHash `keccak256` of the DER certificate.
   event CertVerified(bytes32 indexed certHash);
 
-  // root CA certificate constants (don't store it to reduce contract size)
+  /// @notice `keccak256` of the AWS Nitro root certificate. Held as constants rather than stored, to keep the
+  ///         contract small.
   bytes32 public constant ROOT_CA_CERT_HASH = 0x311d96fcd5c5e0ccf72ef548e2ea7d4c0cd53ad7c4cc49e67471aed41d61f185;
+
+  /// @notice Expiry of the root certificate, as a Unix timestamp.
   uint64 public constant ROOT_CA_CERT_NOT_AFTER = 2_519_044_085;
+
+  /// @notice Path length constraint of the root certificate. -1 means unconstrained.
   int64 public constant ROOT_CA_CERT_MAX_PATH_LEN = -1;
+
+  /// @notice `keccak256` of the root certificate's subject, matched against the issuer of its children.
   bytes32 public constant ROOT_CA_CERT_SUBJECT_HASH =
     0x3c3e2e5f1dd14dee5db88341ba71521e939afdb7881aa24c9f1e1c007a2fa8b6;
+
+  /// @notice The root certificate's P-384 public key, as the raw 96-byte X || Y.
   bytes public constant ROOT_CA_CERT_PUB_KEY =
     hex"fc0254eba608c1f36870e29ada90be46383292736e894bfff672d989444b5051e534a4b1f6dbe3c0bc581a32b7b176070ede12d69a3fea211b66e752cf7dd1dd095f6f1370f4170843d9dc100121e4cf63012809664487c9796284304dc53ff4";
 
-  // OID 1.2.840.10045.4.3.3 represents {iso(1) member-body(2) us(840) ansi-x962(10045) signatures(4) ecdsa-with-SHA2(3)
-  // ecdsa-with-SHA384(3)} which essentially means the signature algorithm is Elliptic curve Digital Signature Algorithm
-  // (DSA) coupled with the Secure Hash Algorithm 384 (SHA384) algorithm
-  // @dev Sig algo is hardcoded here because the root certificate's sig algorithm is known beforehand
-  // @dev reference article for encoding
-  // https://learn.microsoft.com/en-in/windows/win32/seccertenroll/about-object-identifier
-  bytes32 public constant CERT_ALGO_OID = 0x53ce037f0dfaa43ef13b095f04e68a6b5e3f1519a01a3203a1e6440ba915b87e; // keccak256(hex"06082a8648ce3d040303")
-    // https://oid-rep.orange-labs.fr/get/1.2.840.10045.2.1
-    // 1.2.840.10045.2.1 {iso(1) member-body(2) us(840) ansi-x962(10045) keyType(2) ecPublicKey(1)} represents Elliptic
-    // curve public key cryptography
-  bytes32 public constant EC_PUB_KEY_OID = 0xb60fee1fd85f867dd7c8d16884a49a20287ebe4c0fb49294e9825988aa8e42b4; // keccak256(hex"2a8648ce3d0201")
-    // https://oid-rep.orange-labs.fr/get/1.3.132.0.34
-    // 1.3.132.0.34 {iso(1) identified-organization(3) certicom(132) curve(0) ansip384r1(34)} represents NIST 384-bit
-    // elliptic curve
-  bytes32 public constant SECP_384_R1_OID = 0xbd74344bb507daeb9ed315bc535f24a236ccab72c5cd6945fb0efe5c037e2097; // keccak256(hex"2b81040022")
+  /// @notice `keccak256` of the DER encoding of OID 1.2.840.10045.4.3.3, ecdsa-with-SHA384.
+  /// @dev The only signature algorithm accepted, since the whole Nitro chain uses it.
+  bytes32 public constant CERT_ALGO_OID = 0x53ce037f0dfaa43ef13b095f04e68a6b5e3f1519a01a3203a1e6440ba915b87e;
 
-  // extension OID certificate constants
-  bytes32 public constant BASIC_CONSTRAINTS_OID = 0x6351d72a43cb42fb9a2531a28608c278c89629f8f025b5f5dc705f3fe45e950a; // keccak256(hex"551d13")
-  bytes32 public constant KEY_USAGE_OID = 0x45529d8772b07ebd6d507a1680da791f4a2192882bf89d518801579f7a5167d2; // keccak256(hex"551d0f")
+  /// @notice `keccak256` of the DER encoding of OID 1.2.840.10045.2.1, ecPublicKey.
+  bytes32 public constant EC_PUB_KEY_OID = 0xb60fee1fd85f867dd7c8d16884a49a20287ebe4c0fb49294e9825988aa8e42b4;
 
-  // certHash -> VerifiedCert
+  /// @notice `keccak256` of the DER encoding of OID 1.3.132.0.34, the NIST P-384 curve.
+  bytes32 public constant SECP_384_R1_OID = 0xbd74344bb507daeb9ed315bc535f24a236ccab72c5cd6945fb0efe5c037e2097;
+
+  /// @notice `keccak256` of the DER encoding of OID 2.5.29.19, the basicConstraints extension.
+  bytes32 public constant BASIC_CONSTRAINTS_OID = 0x6351d72a43cb42fb9a2531a28608c278c89629f8f025b5f5dc705f3fe45e950a;
+
+  /// @notice `keccak256` of the DER encoding of OID 2.5.29.15, the keyUsage extension.
+  bytes32 public constant KEY_USAGE_OID = 0x45529d8772b07ebd6d507a1680da791f4a2192882bf89d518801579f7a5167d2;
+
+  /// @notice Verified certificates by `keccak256` of their DER bytes, each packed as a `VerifiedCert`.
   mapping(bytes32 => bytes) public verified;
 
+  /// @notice Seeds the store with the AWS Nitro root certificate, the one certificate trusted without a parent.
   constructor() {
     _saveVerified(
       ROOT_CA_CERT_HASH,
@@ -77,22 +81,34 @@ contract CertManager is ICertManager {
     );
   }
 
+  /// @notice Verify a CA certificate against an already verified parent and store the result.
+  /// @param cert DER-encoded certificate.
+  /// @param parentCertHash `keccak256` of its issuer.
+  /// @return `keccak256` of `cert`.
   function verifyCACert(bytes memory cert, bytes32 parentCertHash) external returns (bytes32) {
     bytes32 certHash = keccak256(cert);
     _verifyCert(cert, certHash, true, _loadVerified(parentCertHash));
     return certHash;
   }
 
+  /// @notice Verify an end-entity certificate against an already verified parent and store the result.
+  /// @param cert DER-encoded certificate.
+  /// @param parentCertHash `keccak256` of its issuer.
+  /// @return The verified certificate.
   function verifyClientCert(bytes memory cert, bytes32 parentCertHash) external returns (VerifiedCert memory) {
     return _verifyCert(cert, keccak256(cert), false, _loadVerified(parentCertHash));
   }
 
-  /// @notice Decoded view of the `verified` storage. Added on the oxide fork so
-  ///         NitroValidator can fetch a leaf's pubkey by hash without redoing _loadVerified.
+  /// @notice Look up a verified certificate.
+  /// @param certHash `keccak256` of the DER certificate.
+  /// @return The stored record, with an empty `pubKey` if the certificate was never verified.
   function getVerified(bytes32 certHash) external view returns (VerifiedCert memory) {
     return _loadVerified(certHash);
   }
 
+  /// @dev Verifies a certificate against its parent, or returns the stored record if it was verified before.
+  ///      A certificate is accepted only if its parent is a valid, unexpired CA that may still issue at this
+  ///      depth, its issuer matches the parent's subject, and its signature checks out under the parent's key.
   function _verifyCert(bytes memory certificate, bytes32 certHash, bool ca, VerifiedCert memory parent)
     internal
     returns (VerifiedCert memory)
@@ -104,7 +120,6 @@ contract CertManager is ICertManager {
       require(!ca || parent.maxPathLen != 0, "maxPathLen exceeded");
     }
 
-    // skip verification if already verified
     VerifiedCert memory cert = _loadVerified(certHash);
     if (cert.pubKey.length != 0) {
       require(cert.notAfter >= block.timestamp, "cert expired");
@@ -119,7 +134,7 @@ contract CertManager is ICertManager {
 
     require(parent.subjectHash == issuerHash, "issuer / subject mismatch");
 
-    // constrain maxPathLen to parent's maxPathLen-1
+    // A certificate may not widen the issuing depth its parent allows.
     if (parent.maxPathLen > 0 && (maxPathLen < 0 || maxPathLen >= parent.maxPathLen)) {
       maxPathLen = parent.maxPathLen - 1;
     }
@@ -134,6 +149,8 @@ contract CertManager is ICertManager {
     return cert;
   }
 
+  /// @dev Reads the head of the TBSCertificate: version and signature algorithm. Extensions are used throughout
+  ///      the chain, so the version must be v3, encoded as 2 (RFC 5280 section 4.1.2.1).
   function _parseTbs(bytes memory certificate, Asn1Ptr ptr, bool ca)
     internal
     view
@@ -146,13 +163,13 @@ contract CertManager is ICertManager {
 
     require(certificate.keccak(sigAlgoPtr.content(), sigAlgoPtr.length()) == CERT_ALGO_OID, "invalid cert sig algo");
     uint256 version = certificate.uintAt(vPtr);
-    // as extensions are used in cert, version should be 3 (value 2) as per
-    // https://datatracker.ietf.org/doc/html/rfc5280#section-4.1.2.1
     require(version == 2, "version should be 3");
 
     (notAfter, maxPathLen, issuerHash, subjectHash, pubKey) = _parseTbsInner(certificate, sigAlgoPtr, ca);
   }
 
+  /// @dev Walks the rest of the TBSCertificate, skipping the optional unique-ID fields (context tags 0x81 and
+  ///      0x82) that may sit between the public key and the extensions.
   function _parseTbsInner(bytes memory certificate, Asn1Ptr sigAlgoPtr, bool ca)
     internal
     view
@@ -167,11 +184,11 @@ contract CertManager is ICertManager {
     Asn1Ptr extensionsPtr = certificate.nextSiblingOf(subjectPublicKeyInfoPtr);
 
     if (certificate[extensionsPtr.header()] == 0x81) {
-      // skip optional issuerUniqueID
+      // issuerUniqueID
       extensionsPtr = certificate.nextSiblingOf(extensionsPtr);
     }
     if (certificate[extensionsPtr.header()] == 0x82) {
-      // skip optional subjectUniqueID
+      // subjectUniqueID
       extensionsPtr = certificate.nextSiblingOf(extensionsPtr);
     }
 
@@ -180,6 +197,9 @@ contract CertManager is ICertManager {
     pubKey = _parsePubKey(certificate, subjectPublicKeyInfoPtr);
   }
 
+  /// @dev Reads the SubjectPublicKeyInfo, requiring an EC key on P-384, and returns the last 96 bytes of the key
+  ///      bit string: the X and Y coordinates without the SEC1 uncompressed-point prefix.
+  /// @return subjectPubKey The public key, as raw X || Y.
   function _parsePubKey(bytes memory certificate, Asn1Ptr subjectPublicKeyInfoPtr)
     internal
     pure
@@ -202,6 +222,7 @@ contract CertManager is ICertManager {
     subjectPubKey = certificate.slice(end - 96, 96);
   }
 
+  /// @dev Requires the current time to be inside the certificate's validity window.
   function _verifyValidity(bytes memory certificate, Asn1Ptr validityPtr) internal view returns (uint64 notAfter) {
     Asn1Ptr notBeforePtr = certificate.firstChildOf(validityPtr);
     Asn1Ptr notAfterPtr = certificate.nextSiblingOf(notBeforePtr);
@@ -213,6 +234,9 @@ contract CertManager is ICertManager {
     require(notAfter >= block.timestamp, "certificate not valid anymore");
   }
 
+  /// @dev Walks the extensions, which must include both basicConstraints and keyUsage. Extensions carry an
+  ///      optional criticality boolean before their value, and the value is itself DER wrapped in an OCTET STRING.
+  ///      An end-entity certificate may not carry a path length constraint at all.
   function _verifyExtensions(bytes memory certificate, Asn1Ptr extensionsPtr, bool ca)
     internal
     pure
@@ -234,7 +258,6 @@ contract CertManager is ICertManager {
         Asn1Ptr valuePtr = certificate.nextSiblingOf(oidPtr);
 
         if (certificate[valuePtr.header()] == 0x01) {
-          // skip optional critical bool
           require(valuePtr.length() == 1, "invalid critical bool value");
           valuePtr = certificate.nextSiblingOf(valuePtr);
         }
@@ -261,6 +284,8 @@ contract CertManager is ICertManager {
     require(ca || maxPathLen == -1, "maxPathLen must be undefined for client cert");
   }
 
+  /// @dev Requires the extension's cA flag to match what the caller expects, and reads the path length
+  ///      constraint. Both fields are optional and default to false and absent.
   function _verifyBasicConstraintsExtension(bytes memory certificate, Asn1Ptr valuePtr, bool ca)
     internal
     pure
@@ -280,9 +305,11 @@ contract CertManager is ICertManager {
     }
   }
 
+  /// @dev Requires keyCertSign on a CA and digitalSignature on an end-entity certificate.
+  ///      The extension is a BIT STRING read most significant bit first, so digitalSignature (bit 0) is 0x80 and
+  ///      keyCertSign (bit 5) is 0x04.
   function _verifyKeyUsageExtension(bytes memory certificate, Asn1Ptr valuePtr, bool ca) internal pure {
     uint256 value = certificate.bitstringUintAt(valuePtr);
-    // bits are reversed (DigitalSignature 0x01 => 0x80, CertSign 0x32 => 0x04)
     if (ca) {
       require(value & 0x04 == 0x04, "CertSign must be present");
     } else {
@@ -290,6 +317,8 @@ contract CertManager is ICertManager {
     }
   }
 
+  /// @dev Checks the certificate's signature: SHA-384 over the TBSCertificate, verified against the parent's key.
+  ///      The signature is a DER SEQUENCE of two INTEGERs, repacked as `r` then `s`, each a 48-byte field element.
   function _verifyCertSignature(bytes memory certificate, Asn1Ptr ptr, bytes memory pubKey) internal view {
     Asn1Ptr sigAlgoPtr = certificate.nextSiblingOf(ptr);
     require(certificate.keccak(sigAlgoPtr.content(), sigAlgoPtr.length()) == CERT_ALGO_OID, "invalid cert sig algo");
@@ -308,7 +337,10 @@ contract CertManager is ICertManager {
     _verifySignature(pubKey, hash, sigPacked);
   }
 
-  // The single divergence from upstream: Jacobian-coords verify, ~4.5× cheaper under osaka.
+  /// @dev P-384 verify. This is the Jacobian implementation, not the affine one upstream calls.
+  /// @param pubKey Signer's public key, as raw X || Y.
+  /// @param hash SHA-384 digest that was signed.
+  /// @param sig Signature as `r || s`, each a 48-byte field element.
   function _verifySignature(bytes memory pubKey, bytes memory hash, bytes memory sig) internal view {
     ECDSA384Jacobian.Parameters memory params = ECDSA384Jacobian.Parameters({
       a: ECDSA384Curve.CURVE_A,
@@ -322,10 +354,13 @@ contract CertManager is ICertManager {
     require(ECDSA384Jacobian.verify(params, hash, sig, pubKey), "invalid sig");
   }
 
+  /// @dev Packs a record into one `bytes` value: `ca (1) || notAfter (8) || maxPathLen (8) || subjectHash (32)`,
+  ///      then the public key.
   function _saveVerified(bytes32 certHash, VerifiedCert memory cert) internal {
     verified[certHash] = abi.encodePacked(cert.ca, cert.notAfter, cert.maxPathLen, cert.subjectHash, cert.pubKey);
   }
 
+  /// @dev Unpacks what `_saveVerified` wrote. An unknown hash yields a zeroed record with an empty public key.
   function _loadVerified(bytes32 certHash) internal view returns (VerifiedCert memory) {
     bytes memory packed = verified[certHash];
     if (packed.length == 0) {

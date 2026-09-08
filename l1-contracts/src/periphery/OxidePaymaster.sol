@@ -8,32 +8,51 @@ import {_packValidationData} from "@account-abstraction/contracts/core/Helpers.s
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-/// @notice This paymaster sponsors a UserOp when presented a signature from the `signer`.
-///         Used to pay for user operations based on off chain checks.
-/// @dev    At this point we don't care about public bundling so we authorize who can be a bundler by checking
-///         `tx.origin` to prevent griefing attacks.
+/// @title OxidePaymaster
+/// @notice Pays the gas for a user operation that carries a signature from `signer`. Sponsorship is decided off
+///         chain; this contract only checks the signature, its validity window, and that an approved bundler is
+///         relaying the operation.
+/// @dev Sponsorship data sits in `paymasterAndData` after the standard paymaster header, as
+///      `uint48 validUntil ++ uint48 validAfter ++ signature`.
+/// @dev The bundler check reads `tx.origin`, which puts this paymaster outside the public-mempool validation
+///      rules. That is deliberate: only allowlisted bundlers submit these operations, and the check is what stops
+///      a stranger from draining the deposit by griefing.
 contract OxidePaymaster is BasePaymaster {
   using MessageHashUtils for bytes32;
 
+  /// @notice The sponsor. Its signature is the only thing that makes this paymaster pay.
   address public immutable signer;
 
+  /// @notice Bundlers permitted to submit operations this paymaster sponsors.
   mapping(address bundler => bool allowed) public $allowedBundler;
 
   event BundlerAllowed(address indexed bundler, bool allowed);
 
+  /// @param entryPoint ERC-4337 EntryPoint this paymaster deposits into.
+  /// @param _signer Sponsor whose signature authorises payment.
+  /// @param _firstAllowedBundler Bundler allowed from deployment.
   constructor(IEntryPoint entryPoint, address _signer, address _firstAllowedBundler) BasePaymaster(entryPoint) {
     signer = _signer;
     $allowedBundler[_firstAllowedBundler] = true;
   }
 
+  /// @notice Adds or removes a bundler from the allowlist. Owner only.
+  /// @param bundler Bundler address.
+  /// @param allowed True to allow, false to revoke.
   function setBundlerAllowed(address bundler, bool allowed) external onlyOwner {
     $allowedBundler[bundler] = allowed;
     emit BundlerAllowed(bundler, allowed);
   }
 
-  /// @notice The digest the sponsor signs. Binds the op's identity, gas, and a validity window to
-  ///         this paymaster and chain, excluding both the account signature and the paymaster
-  ///         signature itself (only the paymaster gas-limit header is committed, not its data).
+  /// @notice The digest the sponsor signs to sponsor `userOp`.
+  /// @dev Binds the operation's identity, its gas parameters, this paymaster, this chain, and the validity window.
+  ///      Two things are deliberately left out so signing can happen before they exist: the account's own
+  ///      signature, and the sponsorship signature itself (only this paymaster's gas-limit header is covered, not
+  ///      the data that follows it).
+  /// @param userOp Operation being sponsored.
+  /// @param validUntil Timestamp after which the sponsorship expires.
+  /// @param validAfter Timestamp before which the sponsorship is not yet live.
+  /// @return The digest, to be signed as an EIP-191 message.
   function getHash(PackedUserOperation calldata userOp, uint48 validUntil, uint48 validAfter)
     public
     view
@@ -57,6 +76,10 @@ contract OxidePaymaster is BasePaymaster {
     );
   }
 
+  /// @dev Sponsors the operation when the signature over `getHash` recovers to `signer` and `tx.origin` is an
+  ///      allowed bundler. A failure is reported to the EntryPoint through the validation data rather than a
+  ///      revert, so simulation can tell it apart from a broken operation. No context is returned; there is no
+  ///      post-op work.
   function _validatePaymasterUserOp(PackedUserOperation calldata userOp, bytes32, uint256)
     internal
     view
@@ -70,6 +93,8 @@ contract OxidePaymaster is BasePaymaster {
     return ("", _packValidationData(failed, validUntil, validAfter));
   }
 
+  /// @dev Splits the sponsorship payload out of `paymasterAndData`. Reverts on a payload shorter than the two
+  ///      timestamps.
   function _parsePaymasterData(bytes calldata paymasterAndData)
     internal
     pure

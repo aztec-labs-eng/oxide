@@ -13,53 +13,59 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice ERC-4337 account bootstrapped by a secp256k1 key. While no r1 key is registered, the bootstrap key
-///         signs UserOps directly; installing the first r1 key (itself a regular UserOp) permanently hands
-///         control to r1 webauthn signatures.
-///
-///         Each account is an ERC-1167 clone of a single implementation with the bootstrap key embedded in the
-///         clone's bytecode as an immutable arg (deployed by OxideAccountFactory), so the CREATE2 address is
-///         derived solely from the bootstrap key while deployment pays only for the small proxy.
+/// @title OxideAccount
+/// @notice A smart account controlled by its owner's passkeys. It starts out under a plain Ethereum key, and the
+///         first passkey registered takes over for good: from then on only passkey signatures move it, and at
+///         least one passkey is always kept, so the starting key never regains control.
+/// @dev ERC-4337 account with ERC-7821 batched execution and ERC-7739 nested typed-data signatures. Every account
+///      is an ERC-1167 clone of one implementation carrying its bootstrap address as an immutable arg, so the
+///      account address follows from that key alone and deployment only pays for the proxy.
 contract OxideAccount is Account, ERC7821, ERC7739 {
-  /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
+  /// @dev A P-256 public key, the curve WebAuthn assertions are made over.
   struct R1Key {
     bytes32 qx;
     bytes32 qy;
   }
 
-  /// @dev An r1 key plus opaque data-availability metadata (e.g. a passkey label).
+  /// @dev An r1 key together with opaque metadata the client attaches to it, such as a passkey label.
   struct AuthKeyEntry {
     R1Key key;
     bytes metadata;
   }
 
-  /// @notice The key's index is recoverable via `getAuthKeys`.
+  /// @notice An r1 key was appended. Its index, needed to sign with it, is its position in `getAuthKeys`.
   event AuthKeyAdded(R1Key key);
   event AuthKeyRemoved(R1Key key);
   event DataChanged(bytes32 indexed key, bytes value);
 
-  /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
+  /// @dev Clones delegatecall this code, so `address(this)` matches only on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
 
   AuthKeyEntry[] internal authKeys;
 
-  /// @dev Arbitrary user data (e.g. an xmtp handle), writable only through the account's own execution path.
   mapping(bytes32 key => bytes value) internal kvStore;
 
   constructor() EIP712("OxideAccount", "1") {}
 
+  /// @notice The ERC-4337 EntryPoint this account answers to.
   function entryPoint() public pure override returns (IEntryPoint) {
     return ERC4337Utils.ENTRYPOINT_V08;
   }
 
-  /// @notice The bootstrap key. Signs UserOps only while no r1 key is registered. Read from the clone's
-  ///         immutable args; the bare implementation has none (and is not an account), so it reverts.
+  /// @notice The secp256k1 address the account was created for. It can sign user operations only while no r1 key
+  ///         is registered.
+  /// @dev Decoded from the clone's immutable args. Reverts on the bare implementation, which has none and is not
+  ///      itself an account.
   function bootstrapOwner() public view returns (address) {
     if (address(this) == IMPLEMENTATION) revert Errors.OxideAccount__NotClone();
     return abi.decode(Clones.fetchCloneArgs(address(this)), (address));
   }
 
-  /// @notice Appends an r1 key.
+  /// @notice Registers a passkey on this account.
+  /// @dev Callable only through the EntryPoint or by the account itself, so adding a key is an operation the
+  ///      account's current signer has already authorised. Reverts unless `key` is a point on the P-256 curve.
+  /// @param key The r1 public key to append.
+  /// @param metadata Opaque client data stored with the key.
   function addAuthKey(R1Key calldata key, bytes calldata metadata) external onlyEntryPointOrSelf {
     if (!P256.isValidPublicKey(key.qx, key.qy)) revert Errors.OxideAccount__InvalidR1Key();
 
@@ -67,11 +73,12 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
     emit AuthKeyAdded(key);
   }
 
-  /// @notice Removes the r1 key at `index` (swap-and-pop). At least one key must always remain, so control
-  ///         never falls back to the bootstrap key.
-  ///
-  /// @dev    `expectedKey` must equal the key currently at `index`; otherwise reverts. Guards against a stale or
-  ///         front-run index (swap-and-pop shifts indices) silently deleting the wrong key.
+  /// @notice Removes a registered passkey. The last one cannot be removed.
+  /// @dev Callable only through the EntryPoint or by the account itself. Removal is swap-and-pop, so it moves the
+  ///      final entry into `index` and every later index shifts; `expectedKey` must equal the key currently at
+  ///      `index`, which is what stops a stale or front-run index from deleting the wrong key.
+  /// @param index Position of the key in `getAuthKeys`.
+  /// @param expectedKey The key the caller believes sits at `index`.
   function removeAuthKey(uint256 index, R1Key calldata expectedKey) external onlyEntryPointOrSelf {
     uint256 len = authKeys.length;
     if (index >= len) revert Errors.OxideAccount__AuthKeyIndexOutOfBounds();
@@ -87,31 +94,36 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
     emit AuthKeyRemoved(removed);
   }
 
+  /// @notice Every registered passkey, in index order.
   function getAuthKeys() external view returns (AuthKeyEntry[] memory) {
     return authKeys;
   }
 
-  /// @notice Stores an arbitrary value under `key`. Authorized via the UserOp path.
+  /// @notice Stores a value the account owner publishes about itself, such as a messaging handle.
+  /// @dev Callable only through the EntryPoint or by the account itself.
+  /// @param key Slot to write.
+  /// @param value Bytes to store; overwrites whatever was there.
   function setData(bytes32 key, bytes calldata value) external onlyEntryPointOrSelf {
     kvStore[key] = value;
     emit DataChanged(key, value);
   }
 
+  /// @notice Reads a value written by `setData`. Empty when nothing was written.
   function getData(bytes32 key) external view returns (bytes memory) {
     return kvStore[key];
   }
 
-  /// @notice Used by the `Account` (UserOp) and `ERC7739` (ERC-1271) paths to verify a signature.
+  /// @dev Signature check behind both the user-operation path and ERC-1271. Returns false rather than reverting
+  ///      on an account, so the EntryPoint sees `SIG_VALIDATION_FAILED`.
   ///
-  /// @dev Never reverts on accounts (clones), so the ERC-4337 caller gets `SIG_VALIDATION_FAILED`
-  /// @dev While no r1 key is registered, `signature` is a raw secp256k1 ECDSA signature by the bootstrap key
-  ///      over `hash`. Once r1 keys exist, `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)` and
-  ///      validates the assertion from the selected r1 key over `hash` (the v0.8 `userOpHash`, or the ERC-7739
-  ///      nested digest). `requireUV` is false: a user-presence assertion suffices.
+  ///      While no r1 key is registered, `signature` is a secp256k1 signature by `bootstrapOwner` over `hash`.
+  ///      Once one is, `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)` and the assertion from that
+  ///      key is verified over `hash`, which is either the v0.8 `userOpHash` or the ERC-7739 nested digest. User
+  ///      verification is not required, so a user-presence assertion is accepted.
   function _rawSignatureValidation(bytes32 hash, bytes calldata signature) internal view override returns (bool) {
     if (authKeys.length == 0) {
-      // `tryRecover` yields address(0) on failure. The factory already checks for a zero bootstrap owner,
-      // but we additionally check here.
+      // `tryRecover` yields address(0) on failure, which a zero bootstrap owner would match; the factory refuses
+      // to deploy one, and this rejects it a second time.
       (address recovered,,) = ECDSA.tryRecover(hash, signature);
       return recovered != address(0) && recovered == bootstrapOwner();
     }
@@ -127,7 +139,7 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
     return WebAuthn.verify(abi.encodePacked(hash), auth, key.qx, key.qy, false);
   }
 
-  /// @dev Allow the EntryPoint (and self) to drive batched execution.
+  /// @dev Lets the EntryPoint drive ERC-7821 batched execution, alongside the account itself.
   function _erc7821AuthorizedExecutor(address caller, bytes32 mode, bytes calldata executionData)
     internal
     view

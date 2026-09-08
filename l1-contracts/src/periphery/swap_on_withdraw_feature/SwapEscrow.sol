@@ -14,19 +14,32 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 
-/// @notice Escrow for the swap-on-withdraw feature: a user withdraws DAI from Oxide to this contract's
-///         counterfactual address and gets USDC, USDT, or ETH on L1 instead. Each escrow is an ERC-1167 clone of a
-///         single implementation. We use Chainlink oracle for slippage protection.
-/// TODO: Once we have proper withdraw and execute replace chainlink with "minOuts" set in the withdrawal message
-/// directly.
+/// @title SwapEscrow
+/// @notice Lets a user withdraw DAI from Oxide and be paid in USDC, USDT or ETH instead. The user withdraws to an
+///         address worked out in advance; a relayer then deploys the escrow there, and it swaps the DAI along the
+///         route its address commits to and pays the recipient.
+/// @dev Each escrow is an ERC-1167 clone of one implementation, with `Args` appended to the clone's bytecode as
+///      immutable args. `SwapEscrowFactory` deploys it with CREATE2, salt zero, over `abi.encode(Args)`, so the
+///      address commits to the whole struct in declaration order: `route`, `recipient`, `recoveryAddress`,
+///      `relayerTip`, `nonce`. Encode them in any other order and every escrow address changes, and a withdrawal
+///      sent to one is stuck. Slippage is bounded against a Chainlink feed.
+///
+///      TODO: take the minimum outputs from the withdrawal message itself once withdraw-and-execute lands, and drop
+///      the feed.
 contract SwapEscrow {
   using SafeERC20 for IERC20;
 
+  /// @notice The per-escrow values baked into a clone's bytecode. This is the order the address commits to.
   struct Args {
+    /// @notice Which payout route to take; one of the `ROUTE_*` constants.
     uint8 route;
+    /// @notice Who the swapped funds go to.
     address recipient;
+    /// @notice Signer that can pull funds out when the swap cannot run.
     address recoveryAddress;
+    /// @notice DAI kept back from the swap and paid to whoever executes the escrow.
     uint256 relayerTip;
+    /// @notice Distinguishes two otherwise identical escrows, so each withdrawal gets its own address.
     bytes32 nonce;
   }
 
@@ -40,10 +53,17 @@ contract SwapEscrow {
   error SwapEscrow__EmptyBalance();
   error SwapEscrow__EthTransferFailed();
 
+  /// @notice Emitted when a recovery pulls funds out.
+  /// @param token Token recovered; zero for ETH.
+  /// @param target Where they went.
+  /// @param amount How much.
   event SwapEscrowRecovered(address indexed token, address indexed target, uint256 amount);
 
+  /// @notice Route paying the recipient in USDC.
   uint8 public constant ROUTE_USDC = 0;
+  /// @notice Route paying the recipient in USDT.
   uint8 public constant ROUTE_USDT = 1;
+  /// @notice Route paying the recipient in ETH.
   uint8 public constant ROUTE_ETH = 2;
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
@@ -54,20 +74,23 @@ contract SwapEscrow {
   int128 internal constant POOL3_USDT_IDX = 2;
 
   uint256 public constant BPS_DENOMINATOR = 10_000;
+  /// @notice Slippage the DAI -> stablecoin hop accepts against par.
   uint256 public constant STABLE_MAX_SLIPPAGE_BPS = 100;
+  /// @notice Slippage the DAI -> ETH route accepts against the Chainlink ETH/USD price.
   uint256 public constant ETH_MAX_SLIPPAGE_BPS = 200;
+  /// @notice Oldest feed answer the ETH route accepts.
   uint256 public constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
   /// @dev DAI has 18 decimals; USDC and USDT have 6.
   uint256 internal constant DAI_TO_STABLE_DECIMAL_SCALE = 1e12;
 
-  /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
+  /// @dev Clones run this code by delegatecall, so `address(this)` equals this only on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
+  /// @notice The factory that deployed this implementation, and the only address allowed to call `execute`.
   address public immutable FACTORY;
 
-  // Route addresses are constructor params (not hardcoded constants) so the anvil e2e can pass mocks; the mainnet
-  // deploy script passes the canonical addresses.
-  // TODO(benesjan): bending production contracts for tests is ugly. Just have it hardcoded here and etch the contracts
-  // as needed in test environments.
+  /// @notice The tokens and venues the routes trade through. Constructor parameters rather than constants so the
+  ///         anvil end-to-end can pass mocks; the mainnet deploy passes the canonical addresses.
+  // TODO: hardcode these and etch the contracts in test environments instead.
   IERC20 public immutable DAI;
   address public immutable USDC;
   address public immutable USDT;
@@ -76,9 +99,16 @@ contract SwapEscrow {
   ICurve3Pool public immutable THREE_POOL;
   AggregatorV3Interface public immutable ETH_USD_FEED;
 
-  /// @notice Recovery nonces already consumed by `recoverERC20` / `recoverETH`.
+  /// @notice Recovery nonces already spent, so a recovery signature works once.
   mapping(bytes32 nonce => bool used) public usedNonces;
 
+  /// @param _dai Token every escrow is funded in.
+  /// @param _usdc USDC token.
+  /// @param _usdt USDT token.
+  /// @param _weth WETH token, unwrapped on the ETH route.
+  /// @param _router Uniswap Universal Router.
+  /// @param _threePool Curve 3pool.
+  /// @param _ethUsdFeed Chainlink ETH/USD feed.
   constructor(
     IERC20 _dai,
     address _usdc,
@@ -99,26 +129,35 @@ contract SwapEscrow {
     ETH_USD_FEED = _ethUsdFeed;
   }
 
+  /// @notice Which payout route this escrow takes.
   function route() external view returns (uint8) {
     return _args().route;
   }
 
+  /// @notice Who the swapped funds go to.
   function recipient() external view returns (address) {
     return _args().recipient;
   }
 
+  /// @notice Signer that can pull funds out through `recoverERC20` and `recoverETH`.
   function recoveryAddress() external view returns (address) {
     return _args().recoveryAddress;
   }
 
+  /// @notice DAI kept back from the swap for whoever executes the escrow.
   function relayerTip() external view returns (uint256) {
     return _args().relayerTip;
   }
 
+  /// @notice The value that separates this escrow's address from an otherwise identical one.
   function nonce() external view returns (bytes32) {
     return _args().nonce;
   }
 
+  /// @notice Swap this escrow's DAI along its route, pay the recipient, and pay the tip to `_tipRecipient`.
+  /// @dev Factory-only, and the factory only calls it once the balance is above the tip, which is what keeps the
+  ///      subtraction below from underflowing.
+  /// @param _tipRecipient Account paid the escrow's `relayerTip`.
   function execute(address _tipRecipient) external {
     require(msg.sender == FACTORY, SwapEscrow__NotFactory());
     Args memory args = _args();
@@ -130,6 +169,16 @@ contract SwapEscrow {
     DAI.safeTransfer(_tipRecipient, args.relayerTip);
   }
 
+  /// @notice Send this escrow's whole `_token` balance to `_target` on the recovery signer's authority. The escape
+  ///         hatch for a swap that cannot run.
+  /// @dev Permissionless to call: the signature is the authority. The recovery signer signs
+  ///      `(address(this), block.chainid, _target, _token, _nonce, _deadline)` as an EIP-191 message, and `_nonce`
+  ///      is spent, so the signature works once.
+  /// @param _signature The recovery signer's signature.
+  /// @param _target Recipient of the balance.
+  /// @param _token Token to send.
+  /// @param _nonce Single-use nonce, spent by this call.
+  /// @param _deadline Last timestamp the signature may be used.
   function recoverERC20(bytes calldata _signature, address _target, address _token, bytes32 _nonce, uint256 _deadline)
     external
   {
@@ -148,8 +197,14 @@ contract SwapEscrow {
     emit SwapEscrowRecovered(_token, _target, balance);
   }
 
-  // Not exactly needed as only DAI is expected to be stuck here but it's a good practice to have it here just in case
-  // someone sends funds here by mistake.
+  /// @notice Send this escrow's whole ETH balance to `_target` on the recovery signer's authority. Only DAI is ever
+  ///         expected here; this is for ETH sent by mistake.
+  /// @dev As `recoverERC20`, over `(address(this), block.chainid, _target, _nonce, _deadline)`. The two share one
+  ///      nonce set.
+  /// @param _signature The recovery signer's signature.
+  /// @param _target Recipient of the balance.
+  /// @param _nonce Single-use nonce, spent by this call.
+  /// @param _deadline Last timestamp the signature may be used.
   function recoverETH(bytes calldata _signature, address _target, bytes32 _nonce, uint256 _deadline) external {
     uint256 balance = address(this).balance;
     require(balance > 0, SwapEscrow__EmptyBalance());
@@ -167,6 +222,8 @@ contract SwapEscrow {
     emit SwapEscrowRecovered(address(0), _target, balance);
   }
 
+  /// @dev Swap `_amountIn` DAI down `_route` and pay `_recipient`. The stable routes are a single Curve hop; the
+  ///      ETH route adds a Uniswap v3 hop into WETH and unwraps it.
   function _swap(uint8 _route, address _recipient, uint256 _amountIn) private {
     if (_route == ROUTE_USDC) {
       IERC20(USDC).safeTransfer(_recipient, _exchangeDai(POOL3_USDC_IDX, USDC, _amountIn));
@@ -193,20 +250,26 @@ contract SwapEscrow {
     }
   }
 
+  /// @dev Swap `_amountIn` DAI into coin `_idxOut` of the 3pool and return the whole `_tokenOut` balance. The pool
+  ///      returns nothing, so the output is read as a balance.
   function _exchangeDai(int128 _idxOut, address _tokenOut, uint256 _amountIn) private returns (uint256) {
     DAI.forceApprove(address(THREE_POOL), _amountIn);
     THREE_POOL.exchange(POOL3_DAI_IDX, _idxOut, _amountIn, _stableMinOut(_amountIn));
     return IERC20(_tokenOut).balanceOf(address(this));
   }
 
+  /// @dev Least stablecoin accepted for `_amountIn` DAI: par, less the slippage bound, scaled to 6 decimals.
   function _stableMinOut(uint256 _amountIn) private pure returns (uint256) {
     return (_amountIn * (BPS_DENOMINATOR - STABLE_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR / DAI_TO_STABLE_DECIMAL_SCALE;
   }
 
+  /// @dev Least ETH accepted for `_amountIn` DAI, priced by the feed. Reverts on a stale or invalid answer.
   function _ethMinOut(uint256 _amountIn) private view returns (uint256) {
     return EthUsdMinOutLib.ethMinOut(ETH_USD_FEED, _amountIn, ETH_MAX_SLIPPAGE_BPS);
   }
 
+  /// @dev Decode the clone's immutable args out of its own bytecode. Reverts on the bare implementation, which has
+  ///      none and holds no funds.
   function _args() private view returns (Args memory) {
     require(address(this) != IMPLEMENTATION, SwapEscrow__NotClone());
     return abi.decode(Clones.fetchCloneArgs(address(this)), (Args));

@@ -1,31 +1,43 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/// @dev Operator-signed registration terms: a per-registration `(fee, minDeposit)` schedule that overrides the terms
-///      contract's immutable defaults. `signature` is a secp256k1 EIP-712 signature by the domain owner over a
-///      `SignedTerms` bound to `(nameHash, owner)`; an empty `signature` means "no signed terms" and the immutable
-///      schedule applies. Single-use per `nonce`, live until `deadline`. Separate from `DomainAuth` because a terms
-///      override cannot ride the NameClaim, which is verified in ClaimFPC's circuit.
+/// @notice Operator-signed terms for one registration, replacing the controller's own price schedule.
+/// @dev An EIP-712 secp256k1 signature by the domain owner over a `SignedTerms` bound to `(nameHash, owner)`. An
+///      empty `signature` means no override, and the controller's immutable schedule applies. Kept separate from
+///      `DomainAuth` because a price override cannot ride the NameClaim, which is verified inside ClaimFPC's
+///      circuit.
 struct SignedTerms {
+  /// @notice Fee this registration charges.
   uint256 fee;
+  /// @notice Least that must bridge to L2 after the fee.
   uint256 minDeposit;
+  /// @notice Single-use nonce; a registration spends it.
   uint256 nonce;
+  /// @notice Last timestamp the signature may be used.
   uint256 deadline;
+  /// @notice The domain owner's signature.
   bytes signature;
 }
 
-/// @notice The payment policy a registration SIPA is checked against during its sweep. Declared as a standalone
-///         interface so `RegistrationSIPA` reaches `RegistrationController` without importing the concrete contract.
-///         The SIPA reads the controller address from the registry its pool trusts, so `register` only ever reaches
-///         the controller the pool blesses. The controller verifies the payment the intent commits to; it never sets
-///         it, so a swapped controller can refuse a sweep but cannot re-price or redirect one.
+/// @title IRegistrationController
+/// @notice The payment policy a registration SIPA is checked against while it is swept. Declared on its own so
+///         `RegistrationSIPA` can reach the controller without importing it.
+/// @dev The controller verifies the payment the intent already commits to and writes the registries. It moves no
+///      tokens and picks no recipients, so replacing it can refuse a sweep but cannot re-price or redirect one.
 interface IRegistrationController {
-  /// @notice The permanent `SIPAFactory` this controller authenticates clones against. `RegistrationRouter` deploys
-  ///         its registration SIPA through it so the clone passes `register`'s caller check by construction.
+  /// @notice The SIPA factory this controller authenticates its callers against.
+  /// @dev Exposed so a router deploys its registration SIPA through the same factory the caller check re-derives
+  ///      against.
   function SIPA_FACTORY() external view returns (address);
 
-  /// @notice Enforce the fee token, verify the committed fee and beneficiary against the policy and the floor, and
-  ///         persist the name and record through the registries. Moves no tokens and decides no routing: the SIPA
-  ///         base pays exactly what `registrationData` commits.
+  /// @notice Check the registration `registrationData` commits to, and record the name and the account record.
+  /// @dev Callable only by a registration SIPA of the factory above whose committed intent hashes to
+  ///      `registrationData`. Reverts when `token` is not the fee token, when the committed fee or beneficiary
+  ///      fails the policy, or when too little would bridge to L2 after the fee.
+  /// @param token Token the SIPA is being swept in.
+  /// @param balance Balance the SIPA holds, fee included.
+  /// @param registrationData The committed intent: the account record plus the payment it commits to.
+  /// @param proofs Authorizations that are checked but not committed to: the consent signature, `DomainAuth` and
+  ///        `SignedTerms`.
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs) external;
 }
