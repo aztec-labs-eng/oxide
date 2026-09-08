@@ -68,6 +68,8 @@ export type Operation =
       amount: bigint;
       processorTip: bigint;
       proverTip: bigint;
+      /** `withdraw`'s passthrough blob, delivered back to `from` as the `Withdraw` event. Zero-filled when absent. */
+      meta?: Fr[];
       authwitNonce?: Fr;
     };
 
@@ -88,9 +90,17 @@ export interface SubmitResult {
 }
 
 export function getTransferMetaLen(artifact: ContractArtifact): number {
-  const meta = artifact.functions.find(f => f.name === 'transfer')?.parameters.find(p => p.name === 'meta');
+  return getMetaLen(artifact, 'transfer');
+}
+
+export function getWithdrawMetaLen(artifact: ContractArtifact): number {
+  return getMetaLen(artifact, 'withdraw');
+}
+
+function getMetaLen(artifact: ContractArtifact, fn: string): number {
+  const meta = artifact.functions.find(f => f.name === fn)?.parameters.find(p => p.name === 'meta');
   if (meta?.type.kind !== 'array') {
-    throw new Error('transfer(meta) array parameter not found in contract artifact');
+    throw new Error(`${fn}(meta) array parameter not found in contract artifact`);
   }
   return meta.type.length;
 }
@@ -115,7 +125,15 @@ function buildOperationCall(
         .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
-        .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip, authwitNonce)
+        .withdraw(
+          op.from,
+          op.l1Recipient,
+          op.amount,
+          op.processorTip,
+          op.proverTip,
+          op.meta ?? Array(getWithdrawMetaLen(contract.artifact)).fill(Fr.ZERO),
+          authwitNonce,
+        )
         .with({ capsules, authWitnesses });
   }
 }

@@ -7,6 +7,7 @@ use aztec::{
 use oxide_lib::constants::TX_AMOUNT_CAP;
 
 global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
+global WITHDRAW_META_LEN: u32 = OxideToken::WITHDRAW_META_LEN;
 
 global OVER_CAP: u128 = TX_AMOUNT_CAP + 1;
 
@@ -25,6 +26,22 @@ fn transfer_event_serialized_format() {
     let event = OxideToken::Transfer {
         from: AztecAddress::from_field(1),
         to: AztecAddress::from_field(2),
+        amount: 3,
+        meta: [4, 5, 6, 7, 8, 9, 10],
+    };
+    assert_eq(event.serialize(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+}
+
+#[test]
+fn withdraw_event_fills_private_event_capacity() {
+    assert_eq(<OxideToken::Withdraw as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
+}
+
+#[test]
+fn withdraw_event_serialized_format() {
+    let event = OxideToken::Withdraw {
+        from: AztecAddress::from_field(1),
+        l1_recipient: EthAddress::from_field(2),
         amount: 3,
         meta: [4, 5, 6, 7, 8, 9, 10],
     };
@@ -80,14 +97,19 @@ unconstrained fn transfer_over_cap_is_rejected() {
 #[test(should_fail_with = "amount exceeds cap")]
 unconstrained fn withdraw_over_cap_is_rejected() {
     let (env, token, alice, _bob) = setup();
-    let _ =
-        env.call_private(alice, OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), OVER_CAP, 0, 0, 0));
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), OVER_CAP, 0, 0, [0; WITHDRAW_META_LEN], 0),
+    );
 }
 
 #[test(should_fail_with = "withdraw recipient zero")]
 unconstrained fn withdraw_zero_recipient_is_rejected() {
     let (env, token, alice, _bob) = setup();
-    let _ = env.call_private(alice, OxideToken::at(token).withdraw(alice, EthAddress::zero(), 1, 0, 0, 0));
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw(alice, EthAddress::zero(), 1, 0, 0, [0; WITHDRAW_META_LEN], 0),
+    );
 }
 
 // A valid authwit failing on "Balance too low" proves the authwit check passed: the balance subtraction runs after it.
@@ -117,7 +139,7 @@ unconstrained fn transfer_self_with_nonzero_nonce_is_rejected() {
 #[test(should_fail_with = "Balance too low")]
 unconstrained fn withdraw_on_behalf_of_other_with_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, 1);
+    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, [0; WITHDRAW_META_LEN], 1);
     add_private_authwit_from_call(env, alice, bob, call);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
@@ -125,6 +147,6 @@ unconstrained fn withdraw_on_behalf_of_other_with_authwit() {
 #[test(should_fail_with = "Unknown auth witness for message hash")]
 unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
-    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, 1);
+    let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 100, 0, 0, [0; WITHDRAW_META_LEN], 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
