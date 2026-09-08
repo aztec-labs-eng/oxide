@@ -8,7 +8,6 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {SwapEscrow} from "./SwapEscrow.sol";
 
-/// @dev See {SwapEscrow} for docs.
 contract SwapEscrowFactory {
   IERC20 public immutable DAI;
   address public immutable IMPLEMENTATION;
@@ -25,14 +24,12 @@ contract SwapEscrowFactory {
     AggregatorV3Interface _ethUsdFeed
   ) {
     DAI = _dai;
-    // Self-deploys the implementation so it is discoverable off-chain at this factory's nonce 1.
     IMPLEMENTATION = address(new SwapEscrow(_dai, _usdc, _usdt, _weth, _router, _threePool, _ethUsdFeed));
   }
 
   function deployAndExecute(SwapEscrow.Args calldata _args) external returns (address escrow) {
     escrow = predictEscrowAddress(_args);
 
-    // A no-op until the escrow's DAI balance is greater than the tip, so every execution performs a nonzero swap.
     uint256 balance = DAI.balanceOf(escrow);
     if (balance <= _args.relayerTip) {
       return escrow;
@@ -43,8 +40,6 @@ contract SwapEscrowFactory {
     emit SwapEscrowExecuted(escrow, msg.sender);
   }
 
-  // Separate from `deployAndExecute` such that we can deploy `SwapEscrow` whose swap is reverting which is needed for
-  // recovery.
   function deploy(SwapEscrow.Args calldata _args) public returns (address escrow) {
     escrow = predictEscrowAddress(_args);
     if (escrow.code.length == 0) {

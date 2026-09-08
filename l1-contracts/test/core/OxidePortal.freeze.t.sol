@@ -8,14 +8,12 @@ import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortalFreezeTest is OxidePortalBase {
   function test_GivenPortalIsUninitialized_WhenFreezeIsCalled() external {
-    // it should revert
     vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
     vm.prank(OWNER);
     portal.freeze();
   }
 
   function test_GivenCallerIsOwner_WhenFreezeIsCalled() external givenPortalIsInitialized {
-    // it should snapshot the proven checkpoint and the deepest proven outbox slot for the epoch
     _setCheckpoint(4);
     outbox.setRoot(4, 1, bytes32(uint256(0xAA)));
     outbox.setRoot(4, 3, bytes32(uint256(0xBB)));
@@ -34,7 +32,6 @@ contract OxidePortalFreezeTest is OxidePortalBase {
   }
 
   function test_GivenCallerIsNotOwnerAndRollupIsCanonical_WhenFreezeIsCalled() external givenPortalIsInitialized {
-    // it should revert
     vm.expectRevert(Errors.OxidePortal__RollupStillCanonical.selector);
     vm.prank(USER);
     portal.freeze();
@@ -45,7 +42,6 @@ contract OxidePortalFreezeTest is OxidePortalBase {
     givenPortalIsInitialized
     givenRollupIsNonCanonical
   {
-    // it should freeze
     vm.prank(USER);
     portal.freeze();
 
@@ -53,7 +49,6 @@ contract OxidePortalFreezeTest is OxidePortalBase {
   }
 
   function test_GivenPortalIsAlreadyFrozen_WhenFreezeIsCalled() external givenPortalIsInitialized givenPortalIsFrozen {
-    // it should revert
     registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
 
     vm.expectRevert(Errors.OxidePortal__AlreadyFrozen.selector);

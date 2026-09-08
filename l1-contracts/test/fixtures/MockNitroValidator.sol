@@ -11,9 +11,6 @@ contract MockNitroValidator is INitroValidator {
     $ptrs = _ptrs;
   }
 
-  /// @dev Builds Ptrs that match the layout `_registerSigner` constructs in OxidePortalBase: a
-  ///      48-byte PCR0 followed by a 32-byte user_data hash. The Nitro top-level `publicKey` is
-  ///      null (the new format puts the signing key inside `user_data`).
   function setRegistrationPtrs(uint64 _timestampMillis, uint256 _pcr0Start, uint256 _userDataStart) external {
     CborElement[] memory pcrs = new CborElement[](1);
     pcrs[0] = _ptr(0x40, _pcr0Start, 48);
@@ -24,7 +21,7 @@ contract MockNitroValidator is INitroValidator {
       pcrs: pcrs,
       cert: CborElement.wrap(0),
       cabundle: new CborElement[](0),
-      publicKey: CborElement.wrap(uint256(0xf6)), // CBOR null
+      publicKey: CborElement.wrap(uint256(0xf6)),
       userData: _ptr(0x40, _userDataStart, 32),
       nonce: CborElement.wrap(uint256(0xf6))
     });
@@ -38,9 +35,7 @@ contract MockNitroValidator is INitroValidator {
     return keccak256(attestationTbs);
   }
 
-  function verifyAttestationSignature(bytes32, bytes calldata, bytes32) external pure override {
-    // Mock — no-op. Real contract does ECDSA verify; the mock is for tests that don't exercise it.
-  }
+  function verifyAttestationSignature(bytes32, bytes calldata, bytes32) external pure override {}
 
   function ptr(uint256 _type, uint256 _start, uint256 _length) external pure returns (CborElement) {
     return _ptr(_type, _start, _length);

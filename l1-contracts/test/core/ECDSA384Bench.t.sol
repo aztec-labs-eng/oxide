@@ -8,15 +8,6 @@ import {ECDSA384Jacobian} from "@core/lib/ECDSA384Jacobian.sol";
 import {Asn1Decode, Asn1Ptr, LibAsn1Ptr} from "@nitro-validator/Asn1Decode.sol";
 import {Sha2Ext} from "@nitro-validator/Sha2Ext.sol";
 
-/**
- * @notice Apples-to-apples gas benchmark for ECDSA-P384 verification: solarity affine vs Jacobian.
- *
- * Inputs match what CertManager.verifyCACert feeds into ECDSA384.verify for the first cabundle
- * entry of the test attestation fixture (00.der), so the comparison reflects the real workload.
- *
- * The verify call is wrapped in an external function on Harness so `--gas-report` picks it up
- * cleanly without ASN.1 parsing and SHA-384 overhead in the measurement.
- */
 contract Harness {
   function verifyAffine(bytes calldata hash, bytes calldata sig, bytes calldata pubKey) external view returns (bool) {
     return ECDSA384.verify(ECDSA384Curve.p384(), hash, sig, pubKey);
@@ -49,19 +40,15 @@ contract ECDSA384BenchTest is Test {
   function setUp() public {
     harness = new Harness();
 
-    // Root cert pubkey — this signed cabundle/00.der.
     string memory rootJson = vm.readFile("test/fixtures/test_attestation/root_args.json");
     pubKey = rootJson.readBytes(".pubKey");
 
-    // Parse the cabundle leaf to extract the TBS hash + (r, s) signature components.
     bytes memory cert = vm.readFileBinary("test/fixtures/test_attestation/cabundle/00.der");
     Asn1Ptr root = cert.root();
     Asn1Ptr tbsCertPtr = cert.firstChildOf(root);
 
-    // SHA-384(TBS) — same input the ECDSA verify consumes.
     hash = Sha2Ext.sha384(cert, tbsCertPtr.header(), tbsCertPtr.totalLength());
 
-    // Walk past TBS → sigAlgo → sig (BIT STRING) → SEQUENCE { r, s }.
     Asn1Ptr sigAlgoPtr = cert.nextSiblingOf(tbsCertPtr);
     Asn1Ptr sigPtr = cert.nextSiblingOf(sigAlgoPtr);
     Asn1Ptr sigBPtr = cert.bitstring(sigPtr);
@@ -72,9 +59,6 @@ contract ECDSA384BenchTest is Test {
     (uint128 shi, uint256 slo) = cert.uint384At(sigSPtr);
     sig = abi.encodePacked(rhi, rlo, shi, slo);
 
-    // Warp into the cert's validity window so the SHA-384 over TBS is still meaningful —
-    // ECDSA verify itself doesn't check timestamps, but keeping this consistent makes the
-    // benchmark behave the same across runs.
     string memory summary = vm.readFile("test/fixtures/test_attestation/summary.json");
     vm.warp(vm.parseUint(summary.readString(".timestampMillis")) / 1000);
   }

@@ -16,9 +16,6 @@ import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {CommitteeAttestations} from "@aztec/core/libraries/rollup/AttestationLib.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
-/// @dev Stand-in for the rollup surface the wrapper and Pool actually touch: the proof submission
-///      sink, the four reads the wrapper uses to derive strictness, and the reads Pool needs to
-///      construct itself and to authorize first-prover capture.
 contract MockSubmittingRollup {
   bool public submitReverts;
   uint256 public advanceProvenTo;
@@ -134,18 +131,12 @@ contract FirstProverProofSubmitterTest is Test {
     pool = new Pool(IRollup(address(rollup)), OWNER, address(deployTestNameRegistry(OWNER)));
     submitter = new FirstProverProofSubmitter(IRollup(address(rollup)), pool);
 
-    // Wire the rollup so a successful capture is reachable: END sits in EPOCH, its predecessor
-    // sits in an earlier epoch (so the boundary check in `assertFirstCheckpointInEpoch` passes),
-    // and PROVER is in the submitter set at `(EPOCH, PROOF_LENGTH)`. Individual tests then layer
-    // on what they need (proven tip, advance-on-submit, isProofComplete branch).
     rollup.setEpochForCheckpoint(END, EPOCH);
     rollup.setEpochForCheckpoint(START, EPOCH);
     rollup.setEpochForCheckpoint(START - 1, EPOCH - 1);
     rollup.setHasSubmitted(EPOCH, PROOF_LENGTH, PROVER, true);
   }
 
-  /// @dev Minimal SubmitEpochRootProofArgs. The wrapper reads `start`, `end`, and `args.proverId`;
-  ///      everything else is forwarded into the rollup mock which records but doesn't validate it.
   function _buildArgs() internal pure returns (SubmitEpochRootProofArgs memory) {
     return SubmitEpochRootProofArgs({
       start: START,
@@ -160,36 +151,30 @@ contract FirstProverProofSubmitterTest is Test {
     });
   }
 
-  /// @dev Case A: a later checkpoint already exists in a later epoch → proof is complete.
   function _wireCompleteCaseA() internal {
     rollup.setTips({_pending: END + 1, _proven: 0});
     rollup.setEpochForCheckpoint(END + 1, LATER_EPOCH);
   }
 
-  /// @dev Case A: a later checkpoint already exists in the same epoch → proof is partial.
   function _wirePartialCaseA() internal {
     rollup.setTips({_pending: END + 1, _proven: 0});
     rollup.setEpochForCheckpoint(END + 1, EPOCH);
   }
 
-  /// @dev Case B: no later checkpoint, L1 time past the epoch boundary → proof is complete.
   function _wireCompleteCaseB() internal {
     rollup.setTips({_pending: END, _proven: 0});
     rollup.setCurrentEpoch(LATER_EPOCH);
   }
 
-  /// @dev Case B: no later checkpoint, still inside END's epoch → proof is partial.
   function _wirePartialCaseB() internal {
     rollup.setTips({_pending: END, _proven: 0});
     rollup.setCurrentEpoch(EPOCH);
   }
 
-  // ─── happy path: capture succeeds, $firstProver is bound ───
-
   function test_WhenCaptureSucceeds_ThenWritesFirstProverToPool() external {
     _wirePartialCaseB();
-    rollup.setProvenCheckpointNumber(END - 1); // prepare's `proven < end` check passes
-    rollup.setAdvanceProvenTo(END); // submitEpochRootProof advances proven to END for record
+    rollup.setProvenCheckpointNumber(END - 1);
+    rollup.setAdvanceProvenTo(END);
 
     submitter.submitEpochRootProof(_buildArgs());
 
@@ -200,11 +185,7 @@ contract FirstProverProofSubmitterTest is Test {
     assertEq(pool.$firstProver(END), PROVER, "Pool bound PROVER as first-prover for END");
   }
 
-  // ─── strictness on prepareFirstProver: triggered by checkpoint already proven ───
-
   function test_GivenPartialProof_AndPoolPrepareReverts_ThenWrapperReverts() external {
-    // Proven tip is already at END → Pool.prepareFirstProver reverts with CheckpointAlreadyProven.
-    // Partial proof → wrapper is strict → revert propagates.
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END);
 
@@ -213,8 +194,6 @@ contract FirstProverProofSubmitterTest is Test {
   }
 
   function test_GivenCompleteProof_CaseA_AndPoolPrepareReverts_ThenProofStillLands() external {
-    // Complete proof via Case A → wrapper swallows Pool.prepareFirstProver revert and the proof
-    // still reaches the rollup. No capture state is written.
     _wireCompleteCaseA();
     rollup.setProvenCheckpointNumber(END);
 
@@ -234,10 +213,7 @@ contract FirstProverProofSubmitterTest is Test {
     assertEq(pool.$firstProver(END), address(0));
   }
 
-  // ─── isProofComplete Case A partial branch (covered via prepare-revert path) ───
-
   function test_GivenPartialProof_CaseA_AndPoolPrepareReverts_ThenWrapperReverts() external {
-    // Sibling to the Case B partial test, exercising the `nextEpoch == endEpoch` branch.
     _wirePartialCaseA();
     rollup.setProvenCheckpointNumber(END);
 
@@ -245,12 +221,7 @@ contract FirstProverProofSubmitterTest is Test {
     submitter.submitEpochRootProof(_buildArgs());
   }
 
-  // ─── strictness on recordFirstProver: triggered by proven tip not advancing ───
-
   function test_GivenPartialProof_AndPoolRecordReverts_ThenWrapperReverts() external {
-    // Prepare succeeds (proven < END), but the rollup mock doesn't advance the proven tip when
-    // submitEpochRootProof runs. recordFirstProver's `proven == end` check fails. Partial proof →
-    // strict → revert propagates.
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END - 1);
 
@@ -268,13 +239,7 @@ contract FirstProverProofSubmitterTest is Test {
     assertEq(pool.$firstProver(END), address(0), "record failed; no first-prover bound");
   }
 
-  // ─── rollup-side revert short-circuits record ───
-
   function test_WhenRollupReverts_ThenRecordIsNotAttempted() external {
-    // If the wrapper ever reached `_recordCapture` after a failed `submitEpochRootProof`, Pool's
-    // `recordFirstProver` would revert with `CheckpointNotJustProven` (proven didn't advance).
-    // Seeing the rollup's `SubmitFailed` propagate instead is direct evidence that control never
-    // crossed the proof submission point.
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END - 1);
     rollup.setSubmitReverts(true);

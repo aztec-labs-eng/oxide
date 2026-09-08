@@ -4,24 +4,6 @@ pragma solidity ^0.8.27;
 import {U384} from "@solarity/libs/crypto/ECDSA384.sol";
 import {MemoryUtils} from "@solarity/libs/utils/MemoryUtils.sol";
 
-/**
- * @notice P-384 ECDSA verifier using Jacobian projective coordinates.
- *
- * @dev Alternative to solarity's affine ECDSA384.verify for short Weierstrass curves with
- *      a = -3 mod p (NIST P-384 qualifies). Mirrors the same Strauss-Shamir + 6-bit window scalar
- *      multiplication structure but maintains the running sum in Jacobian (X : Y : Z) representing
- *      affine (X/Z^2, Y/Z^3). The point is to avoid a modular inversion per point op — under
- *      EIP-7883 (osaka modexp repricing) a single 384-bit modinv via Fermat costs ~147k gas, so
- *      the affine variant's per-window cost explodes there. Jacobian collapses inversions to one
- *      at the very end.
- *
- *      Trade-off vs affine: ~16 modexp/modmul per general add (vs 1 inv + ~5 modmul). Cheap under
- *      cancun where inv ≈ 5k gas; large win under osaka where inv ≈ 147k gas.
- *
- *      The precompute table is stored in Jacobian (no batch inversion) for code simplicity.
- *      An affine-table variant would cut the per-window add from ~16 to ~11 modexp at the cost
- *      of ~150k one-time batch-inv; left as future optimization.
- */
 library ECDSA384Jacobian {
   using U384 for *;
   using MemoryUtils for *;
@@ -53,7 +35,6 @@ library ECDSA384Jacobian {
     uint256 y;
   }
 
-  // Jacobian point — each field is a U384 handler (pointer into memory).
   struct Pt {
     uint256 X;
     uint256 Y;
@@ -94,7 +75,6 @@ library ECDSA384Jacobian {
         return false;
       }
 
-      // pad hash to 48 bytes
       {
         uint256 hLen = hashedMessage_.length;
         if (hLen < 48) {
@@ -104,7 +84,6 @@ library ECDSA384Jacobian {
         }
       }
 
-      // scalar1 = h * s^-1 mod n;  scalar2 = r * s^-1 mod n
       uint256 callN = U384.initCall(params_.n);
       uint256 scalar1 = U384.moddiv(callN, hashedMessage_.init(), inputs_.s, params_.n);
       uint256 scalar2 = U384.moddiv(callN, inputs_.r, inputs_.s, params_.n);
@@ -123,10 +102,6 @@ library ECDSA384Jacobian {
       return U384.eq(xAff, inputs_.r);
     }
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // Affine on-curve check (one-time; identical to solarity's).
-  // ─────────────────────────────────────────────────────────────────────────────────────
 
   function _isOnCurve(uint256 call, uint256 p, uint256 a, uint256 b, uint256 x, uint256 y) private view returns (bool) {
     unchecked {
@@ -148,12 +123,6 @@ library ECDSA384Jacobian {
       return U384.eq(LHS, RHS);
     }
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // Strauss-Shamir double scalar multiplication: scalar1*G + scalar2*H. Mirrors solarity's
-  // loop layout (single-bit first-window, then 3-bit windows over the hi/lo scalar halves)
-  // but operates in Jacobian.
-  // ─────────────────────────────────────────────────────────────────────────────────────
 
   function _doubleScalarMul(
     uint256 call,
@@ -246,15 +215,6 @@ library ECDSA384Jacobian {
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // Precompute T[(i << 3) | j] = i*G + j*H, stored AFFINE (Z = 1 implicit).
-  // Strategy: build in temporary Jacobian using cheap mixed adds (one operand is G or H,
-  // already affine), then batch-invert all Z values (Montgomery's trick: one inv + ~2N
-  // muls instead of N inversions) and convert each entry to affine (X*Z^-2, Y*Z^-3).
-  // The main scalar loop can then use mixed adds throughout (~5 fewer modmul ops per add
-  // than general Jacobian addition).
-  // ─────────────────────────────────────────────────────────────────────────────────────
-
   function _precomputeAffineTable(uint256 call, uint256 p, uint256 gx, uint256 gy, uint256 hx, uint256 hy)
     private
     view
@@ -283,12 +243,6 @@ library ECDSA384Jacobian {
         }
       }
 
-      // Batch-invert Z values across all 63 table entries with one modular inversion.
-      //   forward:  prefix[k] = Z_1 · Z_2 · … · Z_k        (1 modmul each)
-      //   pivot:    inv = prefix[63]^-1                     (1 modinv, the expensive op)
-      //   backward: z_k^-1 = inv · prefix[k-1];  inv ← inv · Z_k
-      // Mask 1 and 8 have Z = 1; including them in the product is harmless (a few wasted
-      // muls but keeps the loop uniform).
       uint256[64] memory prefix;
       prefix[0] = U384.init(1);
       for (uint256 mask = 1; mask < 64; ++mask) {
@@ -302,7 +256,6 @@ library ECDSA384Jacobian {
         uint256 zInv = U384.modmul(call, inv, prefix[mask - 1]);
         inv = U384.modmul(call, inv, jac[mask].Z);
 
-        // Convert (X, Y, Z) → (X·Z^-2, Y·Z^-3).
         uint256 zInv2 = U384.modexp(call, zInv, 2);
         points[mask][0] = U384.modmul(call, jac[mask].X, zInv2);
         uint256 zInv3 = U384.modmul(call, zInv, zInv2);
@@ -310,18 +263,6 @@ library ECDSA384Jacobian {
       }
     }
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // Mixed Jacobian + affine addition: A (Jacobian) += B (affine, Z = 1 implicit).
-  //   Z1Z1 = Az^2
-  //   U2 = Bx·Z1Z1;  S2 = By·Az·Z1Z1
-  //   H = U2 - Ax;  r = 2·(S2 - Ay)
-  //   HH = H^2;  I = 4·HH;  J = H·I;  V = Ax·I
-  //   X3 = r^2 - J - 2V
-  //   Y3 = r·(V - X3) - 2·Ay·J
-  //   Z3 = (Az + H)^2 - Z1Z1 - HH
-  // 7 modmul + 4 modexp(_,2) = 11 mulops (vs 16 for general add).
-  // ─────────────────────────────────────────────────────────────────────────────────────
 
   function _addMixedJ(uint256 call, uint256 p, Pt memory A, uint256 Bx, uint256 By) private view {
     unchecked {
@@ -332,7 +273,6 @@ library ECDSA384Jacobian {
         return;
       }
 
-      //   s[0] = Z1Z1   s[1] = H   s[2] = r   s[3] = I   s[4] = J   s[5] = V
       uint256[6] memory s;
 
       s[0] = U384.modexp(call, A.Z, 2);
@@ -358,13 +298,11 @@ library ECDSA384Jacobian {
         U384.modaddAssign(s[2], s[2].copy(), p);
       }
 
-      // I = (2H)^2;  J = H·I;  V = Ax·I.
       uint256 HH = U384.modexp(call, s[1], 2);
-      s[3] = U384.modshl1(U384.modshl1(HH, p), p); // 4·HH
+      s[3] = U384.modshl1(U384.modshl1(HH, p), p);
       s[4] = U384.modmul(call, s[1], s[3]);
       s[5] = U384.modmul(call, A.X, s[3]);
 
-      // Z3 = (Az + H)^2 - Z1Z1 - HH (last reader of A.Z).
       {
         uint256 newZ = U384.modexp(call, U384.modadd(A.Z, s[1], p), 2);
         U384.modsubAssign(newZ, s[0], p);
@@ -372,14 +310,12 @@ library ECDSA384Jacobian {
         A.Z = newZ;
       }
 
-      // X3 = r^2 - J - 2V → A.X.
       {
         uint256 rSq = U384.modexp(call, s[2], 2);
         A.X = U384.modsub(rSq, s[4], p);
         U384.modsubAssign(A.X, U384.modshl1(s[5], p), p);
       }
 
-      // Y3 = r·(V - X3) - 2·Ay·J. Capture 2·Ay·J BEFORE overwriting A.Y.
       {
         uint256 twoAyJ = U384.modshl1(U384.modmul(call, A.Y, s[4]), p);
         A.Y = U384.modmul(call, s[2], U384.modsub(s[5], A.X, p));
@@ -387,15 +323,6 @@ library ECDSA384Jacobian {
       }
     }
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // In-place Jacobian doubling for short Weierstrass with a = -3.
-  //   delta = Z^2;  gamma = Y^2;  beta = X*gamma
-  //   alpha = 3 * (X - delta) * (X + delta)
-  //   X' = alpha^2 - 8*beta
-  //   Z' = (Y + Z)^2 - gamma - delta
-  //   Y' = alpha * (4*beta - X') - 8 * gamma^2
-  // ─────────────────────────────────────────────────────────────────────────────────────
 
   function _doubleJ(uint256 call, uint256 p, Pt memory P) private view {
     unchecked {
@@ -409,14 +336,11 @@ library ECDSA384Jacobian {
         return;
       }
 
-      //   s[0] = delta = Z^2     s[1] = gamma = Y^2
-      //   s[2] = alpha = 3*(X-δ)*(X+δ)     s[3] = 4*beta = 4*X*gamma     s[4] = newX
       uint256[5] memory s;
 
       s[0] = U384.modexp(call, P.Z, 2);
       s[1] = U384.modexp(call, P.Y, 2);
 
-      // newZ = (Y+Z)^2 - gamma - delta. Compute and write back early — last use of P.Y, P.Z.
       {
         uint256 yPlusZSq = U384.modexp(call, U384.modadd(P.Y, P.Z, p), 2);
         U384.modsubAssign(yPlusZSq, s[1], p);
@@ -424,7 +348,6 @@ library ECDSA384Jacobian {
         P.Z = yPlusZSq;
       }
 
-      // alpha = 3 * (X - delta) * (X + delta)
       {
         uint256 t1 = U384.modsub(P.X, s[0], p);
         uint256 t2 = U384.modadd(P.X, s[0], p);
@@ -434,18 +357,15 @@ library ECDSA384Jacobian {
         U384.modaddAssign(s[2], alphaCopy, p);
       }
 
-      // beta = X * gamma; precompute 4*beta (used twice) and stash in s[3].
-      // newX = alpha^2 - 8*beta — write to s[4] (we still need original P.X? no, after beta).
       {
         uint256 beta = U384.modmul(call, P.X, s[1]);
         uint256 twoBeta = U384.modshl1(beta, p);
-        s[3] = U384.modshl1(twoBeta, p); // 4*beta
+        s[3] = U384.modshl1(twoBeta, p);
         uint256 eightBeta = U384.modshl1(s[3], p);
         uint256 alphaSq = U384.modexp(call, s[2], 2);
         s[4] = U384.modsub(alphaSq, eightBeta, p);
       }
 
-      // newY = alpha * (4*beta - X3) - 8*gamma^2
       {
         uint256 diff = U384.modsub(s[3], s[4], p);
         uint256 newY = U384.modmul(call, s[2], diff);
@@ -459,17 +379,6 @@ library ECDSA384Jacobian {
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────────────
-  // In-place general Jacobian addition: A += B.
-  //   U1 = Ax * Bz^2;  U2 = Bx * Az^2
-  //   S1 = Ay * Bz^3;  S2 = By * Az^3
-  //   H = U2 - U1;  r = 2*(S2 - S1)
-  //   I = (2H)^2;  J = H*I;  V = U1*I
-  //   X3 = r^2 - J - 2V
-  //   Y3 = r*(V - X3) - 2*S1*J
-  //   Z3 = ((Az + Bz)^2 - Az^2 - Bz^2) * H
-  // ─────────────────────────────────────────────────────────────────────────────────────
-
   function _addJ(uint256 call, uint256 p, Pt memory A, Pt memory B) private view {
     unchecked {
       if (U384.eqInteger(A.Z, 0)) {
@@ -482,10 +391,6 @@ library ECDSA384Jacobian {
         return;
       }
 
-      // Pack the long-lived intermediates we need across stages into a small scratch
-      // struct so Solidity's stack stays under the 16-slot legacy limit.
-      //   s[0] = Z1Z1   s[1] = Z2Z2   s[2] = U1    s[3] = S1
-      //   s[4] = H      s[5] = r      s[6] = I     s[7] = J     s[8] = V
       uint256[9] memory s;
       s[0] = U384.modexp(call, A.Z, 2);
       s[1] = U384.modexp(call, B.Z, 2);
@@ -519,21 +424,18 @@ library ECDSA384Jacobian {
       s[7] = U384.modmul(call, s[4], s[6]);
       s[8] = U384.modmul(call, s[2], s[6]);
 
-      // newX = r^2 - J - 2V, written straight back into A.X.
       {
         uint256 rrSq = U384.modexp(call, s[5], 2);
         A.X = U384.modsub(rrSq, s[7], p);
         U384.modsubAssign(A.X, U384.modshl1(s[8], p), p);
       }
 
-      // newY = r*(V - X3) - 2*S1*J, written into A.Y.
       {
         A.Y = U384.modmul(call, s[5], U384.modsub(s[8], A.X, p));
         uint256 twoS1J = U384.modshl1(U384.modmul(call, s[3], s[7]), p);
         U384.modsubAssign(A.Y, twoS1J, p);
       }
 
-      // newZ = ((Az + Bz)^2 - Z1Z1 - Z2Z2) * H, written into A.Z (last reader of A.Z).
       {
         uint256 zSumSq = U384.modexp(call, U384.modadd(A.Z, B.Z, p), 2);
         U384.modsubAssign(zSumSq, s[0], p);

@@ -14,11 +14,6 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 
-/// @notice Escrow for the swap-on-withdraw feature: a user withdraws DAI from Oxide to this contract's
-///         counterfactual address and gets USDC, USDT, or ETH on L1 instead. Each escrow is an ERC-1167 clone of a
-///         single implementation. We use Chainlink oracle for slippage protection.
-/// TODO: Once we have proper withdraw and execute replace chainlink with "minOuts" set in the withdrawal message
-/// directly.
 contract SwapEscrow {
   using SafeERC20 for IERC20;
 
@@ -48,7 +43,6 @@ contract SwapEscrow {
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
 
-  // Coin indices of the Curve 3pool
   int128 internal constant POOL3_DAI_IDX = 0;
   int128 internal constant POOL3_USDC_IDX = 1;
   int128 internal constant POOL3_USDT_IDX = 2;
@@ -57,17 +51,11 @@ contract SwapEscrow {
   uint256 public constant STABLE_MAX_SLIPPAGE_BPS = 100;
   uint256 public constant ETH_MAX_SLIPPAGE_BPS = 200;
   uint256 public constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
-  /// @dev DAI has 18 decimals; USDC and USDT have 6.
   uint256 internal constant DAI_TO_STABLE_DECIMAL_SCALE = 1e12;
 
-  /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
   address private immutable IMPLEMENTATION = address(this);
   address public immutable FACTORY;
 
-  // Route addresses are constructor params (not hardcoded constants) so the anvil e2e can pass mocks; the mainnet
-  // deploy script passes the canonical addresses.
-  // TODO(benesjan): bending production contracts for tests is ugly. Just have it hardcoded here and etch the contracts
-  // as needed in test environments.
   IERC20 public immutable DAI;
   address public immutable USDC;
   address public immutable USDT;
@@ -76,7 +64,6 @@ contract SwapEscrow {
   ICurve3Pool public immutable THREE_POOL;
   AggregatorV3Interface public immutable ETH_USD_FEED;
 
-  /// @notice Recovery nonces already consumed by `recoverERC20` / `recoverETH`.
   mapping(bytes32 nonce => bool used) public usedNonces;
 
   constructor(
@@ -148,8 +135,6 @@ contract SwapEscrow {
     emit SwapEscrowRecovered(_token, _target, balance);
   }
 
-  // Not exactly needed as only DAI is expected to be stuck here but it's a good practice to have it here just in case
-  // someone sends funds here by mistake.
   function recoverETH(bytes calldata _signature, address _target, bytes32 _nonce, uint256 _deadline) external {
     uint256 balance = address(this).balance;
     require(balance > 0, SwapEscrow__EmptyBalance());
@@ -175,14 +160,10 @@ contract SwapEscrow {
     } else if (_route == ROUTE_ETH) {
       uint256 ethMinOut = _ethMinOut(_amountIn);
       uint256 usdcAmount = _exchangeDai(POOL3_USDC_IDX, USDC, _amountIn);
-      // The v3 leg spends from the router's balance (`payerIsUser = false`), so a plain transfer funds it.
       IERC20(USDC).safeTransfer(address(UNISWAP_UNIVERSAL_ROUTER), usdcAmount);
 
       bytes memory commands = abi.encodePacked(uint8(Commands.V3_SWAP_EXACT_IN), uint8(Commands.UNWRAP_WETH));
       bytes[] memory inputs = new bytes[](2);
-      // `ethMinOut` is measured against the DAI input, so it covers the 3pool hop as well: a short 3pool fill shows
-      // up as a short WETH output. Both legs carry it: the v3 leg rejects a short swap, the unwrap rejects a short
-      // router balance.
       inputs[0] = UniversalRouterLib.v3SwapExactInInput(
         ActionConstants.ADDRESS_THIS, usdcAmount, ethMinOut, abi.encodePacked(USDC, USDC_WETH_POOL_FEE, WETH)
       );

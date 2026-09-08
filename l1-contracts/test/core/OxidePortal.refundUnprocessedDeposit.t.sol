@@ -19,8 +19,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
   uint256 internal constant SUBTREE_SIZE = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
 
-  /// @dev Build the L1 inbox subtree root matching `(messageHash, messageLeafIndex)`. Mirrors
-  ///      MerkleLib.verifyMembership's sha256ToField hashing rule.
   function _inboxSubtreeRootFromPath(bytes32 leaf, uint256 leafIndexInSubtree, bytes32[] memory path)
     internal
     pure
@@ -33,9 +31,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     }
   }
 
-  /// @dev A 10-deep sibling path of zero hashes - good enough for the mock inbox; combined with
-  ///      `_inboxSubtreeRootFromPath` the test can prime the inbox to accept this specific
-  ///      `(messageHash, subtreeIndex)` pair.
   function _defaultInboxSiblingPath() internal pure returns (bytes32[] memory path) {
     path = new bytes32[](10);
   }
@@ -77,7 +72,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
   }
 
   function test_revertsWhenGivenZeroNullifier() external givenPortalIsInitialized givenPortalIsFrozen {
-    // The zero nullifier is the padding sentinel; it must never count as a real refund.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = "";
@@ -93,7 +87,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unprocessed-replay")
     givenPortalIsFrozen
   {
-    // it should revert on the second call against the same siloed nullifier
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
@@ -128,7 +121,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unprocessed-over-cap")
     givenPortalIsFrozen
   {
-    // it should revert before verifying inbox membership so a refund cannot exceed the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes32[] memory path = _defaultInboxSiblingPath();
@@ -151,14 +143,9 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unprocessed-cross-path-replay")
     givenPortalIsFrozen
   {
-    // Defense-in-depth: even if the structural boundary check were bypassed, the same siloed nullifier already
-    // recorded by the frozen-deposit path blocks the unprocessed-deposit refund. Emulate the frozen-deposit path by
-    // writing the nullifier directly via that entry point, then assert the unprocessed-deposit path reverts on
-    // the shared replay guard.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
-    // Prime the frozen-deposit path with `DEFAULT_SILOED_NULLIFIER` so it lands in `$isRefundNullifierSpent`.
     underlying.mint(address(portal), p.amount);
     bytes32[] memory frozenDepositPublicInputs =
       _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
@@ -167,7 +154,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, frozenDepositSig);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
 
-    // Now try the unprocessed-deposit path with the same nullifier — should hit the shared guard.
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes memory sig = _signTee(
       teePk,
@@ -212,9 +198,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unprocessed-wrong-domain")
     givenPortalIsFrozen
   {
-    // Cross-domain signature replay: a frozen-deposit signature must NOT validate for the unprocessed-deposit path.
-    // The two domains pad with different `TEE_SIG_DOMAIN_*` bytes, so ECDSA recovery against the unprocessed-deposit
-    // digest yields a junk address.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
@@ -243,9 +226,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unprocessed")
     givenPortalIsFrozen
   {
-    // it should verify the Noir proof against the freeze archive public inputs
-    // it should mark the siloed nullifier as spent
-    // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
@@ -293,8 +273,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-pool-dispatch-unprocessed")
     givenPortalIsFrozen
   {
-    // it should route the operation through the Pool dispatcher; the returned context carries the
-    // L1 inbox messageLeafIndex (anchored at the freeze snapshot) and a zero processor tip
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
@@ -351,7 +329,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-pool-dispatch-unprocessed-tipped")
     givenPortalIsFrozen
   {
-    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 5 ether;
     bytes memory proof = hex"c0ffee";
@@ -398,7 +375,6 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     assertEq(ctx.tip, p.processorTip);
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    // The tip stays in the portal's escrow for the Pool to drain via `release`.
     assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
   }
 }

@@ -9,9 +9,6 @@ import {Errors} from "@periphery/Errors.sol";
 contract OperationExecutor {
   using SafeERC20 for IERC20;
 
-  /**
-   * Executes an operation while giving a caller the guarantee of receiving at least `_minPayout` as a reward
-   */
   function execute(address _target, bytes calldata _data, IERC20 _payoutToken, uint256 _minPayout)
     external
     returns (uint256 payout)

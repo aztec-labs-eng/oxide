@@ -30,23 +30,17 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
-// All three generated files declare a `HonkVerifier`; alias them apart.
 import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 contract DeployOxide is Script {
-  /**
-   * @notice Deploys the version-independent contracts every oxide version's portal references.
-   *         OXIDE_DEPLOY_TOKEN=false skips the TestERC20 (envs binding to a seeded mainnet ERC20).
-   */
   function deployVersionIndependentContracts()
     external
     returns (address token, address certManager, address nitroValidator)
   {
     vm.startBroadcast();
 
-    // Read inside the broadcast so msg.sender resolves to the --sender EOA, not forge's keyless default.
     address owner = vm.envOr("OXIDE_OWNER", msg.sender);
 
     if (vm.envOr("OXIDE_DEPLOY_TOKEN", true)) {
@@ -79,35 +73,22 @@ contract DeployOxide is Script {
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
-    // Owner must be non-zero (OZ Ownable rejects the zero owner).
     i.owner = vm.envOr("OXIDE_OWNER", address(0xA11CE));
-    // Account the DepositSubsidyManager moves to once this script loads its config: the long-term owner, which can
-    // retune the deposit config and defund the manager. Defaults to `OXIDE_OWNER`, which keeps the manager where the
-    // deploy left it.
     i.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
     i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
-    // No placeholders: the registry must resolve this exact version at construction.
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
     i.nameRegistry = vm.envAddress("OXIDE_NAME_REGISTRY");
-    // The permanent factory; this script deploys the version's intent implementations against it and blesses them.
     i.sipaFactory = vm.envAddress("OXIDE_SIPA_FACTORY");
-    // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
     i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
-    // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
-    // No placeholder: the FPCFunder rejects a zero beneficiary.
     i.fpcBeneficiary = vm.envBytes32("OXIDE_FPC_BENEFICIARY");
-    // 0.25 USD in an 18-decimal stablecoin.
     i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(25e16));
   }
 
-  /**
-   * The addresses `run` deploys; also written as the JSON manifest the TS deploy step reads back.
-   */
   struct Deployment {
     address portal;
     address pool;
@@ -122,16 +103,6 @@ contract DeployOxide is Script {
     address registrationSIPAImplementation;
   }
 
-  /**
-   * @notice Deploys one rollup version's L1 tuple against the environment's permanent handles.
-   *
-   *         Order matters at the head: the Pool first, then the two intent implementations bind it and each pin
-   *         their own sweep fee, then both are blessed on the permanent factory (`OXIDE_SIPA_FACTORY`). Nothing is
-   *         circular: the factory constructs no implementation, so it can predate every version it serves.
-   *
-   *         `bless` is owner-gated on the factory, so the broadcast key must be the factory owner — the same
-   *         `portal-deployer-key` the environment deploy used.
-   */
   function run() external returns (Deployment memory d) {
     PortalInputs memory i = _readInputs();
 
@@ -142,13 +113,6 @@ contract DeployOxide is Script {
     Pool poolContract = new Pool(rollup, i.owner, i.nameRegistry);
     d.pool = address(poolContract);
 
-    // The intent implementations carry the pool this run just deployed and their own sweep fee as immutables, so
-    // every clone of them settles there and charges that, and no SIPA names either. The factory files each under
-    // that pool, write-once — which is why a fresh pool per run is what makes the bless land at all. Blessing is
-    // add-only, so a SIPA funded against an earlier pool's implementations stays sweepable after this one lands.
-    //
-    // The two fees differ because the two sweeps do: a registration writes two registries, deploys the owner's 4337
-    // account and notifies the name portal, where a plain bridge does none of it.
     d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.pool), DEPOSIT_FEE));
     d.registrationSIPAImplementation = address(new RegistrationSIPA(IDepositPool(d.pool), REGISTRATION_SWEEP_FEE));
     SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
@@ -183,24 +147,11 @@ contract DeployOxide is Script {
     {
       DepositSubsidyManager depositSubsidyManagerContract =
         new DepositSubsidyManager(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
-      // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        // Sized on the dearest sweep the deposit path runs, a registration, which SWEEP_GAS_REGISTRATION_CEILING
-        // caps at 529,000 of paid gas. At 5 gwei and ETH at 3,000 USD that quotes 7.44 USD once the sender-funded
-        // fee is netted off, so 12 clears it, and the ceiling starts clipping at about 7.9 gwei; above that a
-        // registration defers until gas calms down, as expensive sweeps always have.
-        //
-        // It is not sized higher because it is also the bound on a bad-but-valid price-feed answer: the staleness
-        // and negative-answer guards reject a broken feed, but an inflated one would otherwise convert real gas
-        // into an arbitrarily large payout, and this is what stops that. Sizing it for a registration at a
-        // congested basefee would give up that second job.
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
-        // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
-        // draws no subsidy.
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
-      // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {
         depositSubsidyManagerContract.transferOwnership(i.postDeployOwner);
       }
@@ -208,7 +159,6 @@ contract DeployOxide is Script {
     }
 
     poolContract.registerPortal(ITippedPortal(d.portal));
-    // We currently only support one portal, so we can renounce ownership after setting it up.
     poolContract.renounceOwnership();
 
     vm.stopBroadcast();
@@ -229,9 +179,6 @@ contract DeployOxide is Script {
     _writeManifest(d);
   }
 
-  /// @dev Mainnet gets the fully code-fixed DAI route (`FPCFunderDAI`); every other chain gets the single-pool
-  ///      `FPCFunderTestnet` from the portal underlying to the fee asset, with the router and pool key hardcoded
-  ///      in the contract.
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
     if (block.chainid == 1) {
       return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary, i.priceFeed));

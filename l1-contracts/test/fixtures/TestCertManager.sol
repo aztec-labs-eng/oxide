@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.15;
 
-// Test-only fork of `lib/nitro-validator/src/CertManager.sol` that swaps the hardcoded AWS Nitro
-// root constants for constructor-set state. Use it together with `gen_test_attestation.ts` to
-// drive the *real* `NitroValidator` against a self-issued cert chain — letting us exercise the
-// full ASN.1 + cert-chain + ES384 + CBOR pipeline with portal context we control.
-//
-// The bodies of every function below are byte-for-byte equivalent to upstream `CertManager.sol`.
-// The only divergence: `ROOT_CA_CERT_*` are no longer compile-time constants, they're set in the
-// constructor from caller-supplied values.
-
 import {Sha2Ext} from "@nitro-validator/Sha2Ext.sol";
 import {Asn1Decode, Asn1Ptr, LibAsn1Ptr} from "@nitro-validator/Asn1Decode.sol";
 import {ECDSA384} from "@solarity/libs/crypto/ECDSA384.sol";
@@ -25,8 +16,6 @@ contract TestCertManager is ICertManager {
 
   event CertVerified(bytes32 indexed certHash);
 
-  /// @notice Test root CA constants — populated by the constructor from
-  ///         `gen_test_attestation.ts` output rather than baked at compile time.
   bytes32 public immutable ROOT_CA_CERT_HASH;
   uint64 public immutable ROOT_CA_CERT_NOT_AFTER;
   int64 public immutable ROOT_CA_CERT_MAX_PATH_LEN;
@@ -78,7 +67,6 @@ contract TestCertManager is ICertManager {
     return _verifyCert(cert, keccak256(cert), false, _loadVerified(parentCertHash));
   }
 
-  /// @notice Mirrors the `getVerified` accessor added on the oxide-forked production `CertManager`.
   function getVerified(bytes32 certHash) external view returns (VerifiedCert memory) {
     return _loadVerified(certHash);
   }

@@ -1,27 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/**
- * @title Errors
- * @notice Custom errors for the periphery contracts, prefixed by the contract that raises them.
- * @dev `Resolver.OffchainLookup` is intentionally absent: it is the EIP-3668 standard error and must keep its
- *      exact name and selector, so it stays declared inline in `Resolver`.
- */
 library Errors {
-  // ── OperationExecutor ──
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
-  // ── OxideAccount ──
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();
   error OxideAccount__AuthKeyMismatch();
   error OxideAccount__NotClone();
 
-  // ── OxideAccountFactory ──
   error OxideAccountFactory__InvalidBootstrapOwner();
 
-  // ── Pool ──
   error Pool__InvalidToken();
   error Pool__InvalidProver();
   error Pool__PortalAlreadyRegisteredForToken();
@@ -39,7 +29,6 @@ library Errors {
   error Pool__InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
   error Pool__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
 
-  // ── ProverClaimLib ──
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
   error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);
   error ProverClaim__PathTooLong(uint256 pathLength);
@@ -52,17 +41,13 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
-  // ── RegistrationRouter ──
   error RegistrationRouter__ZeroAmount();
   error RegistrationRouter__ZeroNameRegistry();
   error RegistrationRouter__NoImplementationForPool(address pool);
 
-  // ── SIPAFactory ──
   error SIPAFactory__ZeroImplementation();
-  /// @dev `intent` is a `SIPABase.Intent`.
   error SIPAFactory__PoolIntentAlreadyPointed(address pool, uint8 intent, address implementation);
 
-  // ── Resolver ──
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__NoImplementationForPool(address pool);
   error Resolver__MalformedResolveData();
@@ -74,7 +59,6 @@ library Errors {
   error Resolver__SIPAMismatch(address expected, address actual);
   error Resolver__UserNotFound();
 
-  // ── NameRegistry ──
   error NameRegistry__EmptyNameHash();
   error NameRegistry__ZeroOwner();
   error NameRegistry__NameAlreadyRegistered();
@@ -88,7 +72,6 @@ library Errors {
   error NameRegistry__ZeroResolver();
   error NameRegistry__ZeroAccountMetadataRegistry();
 
-  // ── AccountMetadataRegistry ──
   error AccountMetadataRegistry__ZeroNameRegistry();
   error AccountMetadataRegistry__Unauthorized(address caller, address user);
   error AccountMetadataRegistry__UserRecordNotFound(address user);
@@ -98,7 +81,6 @@ library Errors {
   error AccountMetadataRegistry__EmptyOxidePortal();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
-  // ── RegistrationController ──
   error RegistrationController__ZeroNameRegistry();
   error RegistrationController__ZeroSIPAFactory();
   error RegistrationController__ZeroAccountFactory();
@@ -118,13 +100,11 @@ library Errors {
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
 
-  // ── NamePortal ──
   error NamePortal__ZeroNameRegistry();
   error NamePortal__ZeroAztecRegistry();
   error NamePortal__ZeroRecipient();
   error NamePortal__NameNotFound(address user);
 
-  // ── SIPA ──
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();
   error SIPA__ZeroDepositPool();
@@ -137,25 +117,21 @@ library Errors {
   error SIPA__IntentDataMismatch();
   error SIPA__FeeBelowDepositFee(uint256 fee, uint256 depositFee);
 
-  // ── DepositSubsidyManager ──
   error DepositSubsidyManager__NotASIPA(address sipa);
   error DepositSubsidyManager__SIPABoundToAnotherPool(address sipa);
   error DepositSubsidyManager__FeedWithoutCode();
   error DepositSubsidyManager__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
 
-  // ── WithdrawalSubsidyManager ──
   error WithdrawalSubsidyManager__UnauthorizedPool();
   error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
   error WithdrawalSubsidyManager__FeedWithoutCode();
 
-  // ── FPCFunder ──
   error FPCFunder__ZeroBeneficiary();
   error FPCFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);
   error FPCFunder__NothingToDeposit();
   error FPCFunder__FeedWithoutCode();
 
-  // ── EthUsdMinOutLib ──
   error EthUsdMinOut__InvalidPrice(int256 answer);
   error EthUsdMinOut__StalePrice(uint256 updatedAt);
 }

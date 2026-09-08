@@ -8,23 +8,6 @@ import {ECDSA384Jacobian} from "./ECDSA384Jacobian.sol";
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 
-// Forked from lib/nitro-validator/src/CertManager.sol, with two divergences from upstream:
-//   - `_verifySignature` calls `ECDSA384Jacobian.verify` instead of solarity's affine
-//     `ECDSA384.verify`; under EIP-7883 (osaka modexp repricing) this cuts one P-384 verify from
-//     ~50.9M to ~11.5M gas.
-//   - `Asn1Decode` is the local vendored copy, whose `uint384At` right-aligns a short (0x00-top-byte)
-//     P-384 r/s into the 48-byte field element; the upstream copy misplaces the leading zero and
-//     rejects those ~1/256 certificates.
-// Every other function body is byte-for-byte equivalent to upstream, and all AWS Nitro root
-// constants are preserved verbatim, so this fork is a drop-in replacement for the production cert
-// manager.
-
-// adapted from
-// https://github.com/marlinprotocol/NitroProver/blob/f1d368d1f172ad3a55cd2aaaa98ad6a6e7dcde9d/src/CertManager.sol
-
-// Manages a mapping of verified certificates and their metadata.
-// The root of trust is the AWS Nitro root cert.
-// Certificate revocation is not currently supported.
 contract CertManager is ICertManager {
   using Asn1Decode for bytes;
   using LibAsn1Ptr for Asn1Ptr;
@@ -32,7 +15,6 @@ contract CertManager is ICertManager {
 
   event CertVerified(bytes32 indexed certHash);
 
-  // root CA certificate constants (don't store it to reduce contract size)
   bytes32 public constant ROOT_CA_CERT_HASH = 0x311d96fcd5c5e0ccf72ef548e2ea7d4c0cd53ad7c4cc49e67471aed41d61f185;
   uint64 public constant ROOT_CA_CERT_NOT_AFTER = 2_519_044_085;
   int64 public constant ROOT_CA_CERT_MAX_PATH_LEN = -1;
@@ -41,27 +23,13 @@ contract CertManager is ICertManager {
   bytes public constant ROOT_CA_CERT_PUB_KEY =
     hex"fc0254eba608c1f36870e29ada90be46383292736e894bfff672d989444b5051e534a4b1f6dbe3c0bc581a32b7b176070ede12d69a3fea211b66e752cf7dd1dd095f6f1370f4170843d9dc100121e4cf63012809664487c9796284304dc53ff4";
 
-  // OID 1.2.840.10045.4.3.3 represents {iso(1) member-body(2) us(840) ansi-x962(10045) signatures(4) ecdsa-with-SHA2(3)
-  // ecdsa-with-SHA384(3)} which essentially means the signature algorithm is Elliptic curve Digital Signature Algorithm
-  // (DSA) coupled with the Secure Hash Algorithm 384 (SHA384) algorithm
-  // @dev Sig algo is hardcoded here because the root certificate's sig algorithm is known beforehand
-  // @dev reference article for encoding
-  // https://learn.microsoft.com/en-in/windows/win32/seccertenroll/about-object-identifier
-  bytes32 public constant CERT_ALGO_OID = 0x53ce037f0dfaa43ef13b095f04e68a6b5e3f1519a01a3203a1e6440ba915b87e; // keccak256(hex"06082a8648ce3d040303")
-    // https://oid-rep.orange-labs.fr/get/1.2.840.10045.2.1
-    // 1.2.840.10045.2.1 {iso(1) member-body(2) us(840) ansi-x962(10045) keyType(2) ecPublicKey(1)} represents Elliptic
-    // curve public key cryptography
-  bytes32 public constant EC_PUB_KEY_OID = 0xb60fee1fd85f867dd7c8d16884a49a20287ebe4c0fb49294e9825988aa8e42b4; // keccak256(hex"2a8648ce3d0201")
-    // https://oid-rep.orange-labs.fr/get/1.3.132.0.34
-    // 1.3.132.0.34 {iso(1) identified-organization(3) certicom(132) curve(0) ansip384r1(34)} represents NIST 384-bit
-    // elliptic curve
-  bytes32 public constant SECP_384_R1_OID = 0xbd74344bb507daeb9ed315bc535f24a236ccab72c5cd6945fb0efe5c037e2097; // keccak256(hex"2b81040022")
+  bytes32 public constant CERT_ALGO_OID = 0x53ce037f0dfaa43ef13b095f04e68a6b5e3f1519a01a3203a1e6440ba915b87e;
+  bytes32 public constant EC_PUB_KEY_OID = 0xb60fee1fd85f867dd7c8d16884a49a20287ebe4c0fb49294e9825988aa8e42b4;
+  bytes32 public constant SECP_384_R1_OID = 0xbd74344bb507daeb9ed315bc535f24a236ccab72c5cd6945fb0efe5c037e2097;
 
-  // extension OID certificate constants
-  bytes32 public constant BASIC_CONSTRAINTS_OID = 0x6351d72a43cb42fb9a2531a28608c278c89629f8f025b5f5dc705f3fe45e950a; // keccak256(hex"551d13")
-  bytes32 public constant KEY_USAGE_OID = 0x45529d8772b07ebd6d507a1680da791f4a2192882bf89d518801579f7a5167d2; // keccak256(hex"551d0f")
+  bytes32 public constant BASIC_CONSTRAINTS_OID = 0x6351d72a43cb42fb9a2531a28608c278c89629f8f025b5f5dc705f3fe45e950a;
+  bytes32 public constant KEY_USAGE_OID = 0x45529d8772b07ebd6d507a1680da791f4a2192882bf89d518801579f7a5167d2;
 
-  // certHash -> VerifiedCert
   mapping(bytes32 => bytes) public verified;
 
   constructor() {
@@ -87,8 +55,6 @@ contract CertManager is ICertManager {
     return _verifyCert(cert, keccak256(cert), false, _loadVerified(parentCertHash));
   }
 
-  /// @notice Decoded view of the `verified` storage. Added on the oxide fork so
-  ///         NitroValidator can fetch a leaf's pubkey by hash without redoing _loadVerified.
   function getVerified(bytes32 certHash) external view returns (VerifiedCert memory) {
     return _loadVerified(certHash);
   }
@@ -104,7 +70,6 @@ contract CertManager is ICertManager {
       require(!ca || parent.maxPathLen != 0, "maxPathLen exceeded");
     }
 
-    // skip verification if already verified
     VerifiedCert memory cert = _loadVerified(certHash);
     if (cert.pubKey.length != 0) {
       require(cert.notAfter >= block.timestamp, "cert expired");
@@ -119,7 +84,6 @@ contract CertManager is ICertManager {
 
     require(parent.subjectHash == issuerHash, "issuer / subject mismatch");
 
-    // constrain maxPathLen to parent's maxPathLen-1
     if (parent.maxPathLen > 0 && (maxPathLen < 0 || maxPathLen >= parent.maxPathLen)) {
       maxPathLen = parent.maxPathLen - 1;
     }
@@ -146,8 +110,6 @@ contract CertManager is ICertManager {
 
     require(certificate.keccak(sigAlgoPtr.content(), sigAlgoPtr.length()) == CERT_ALGO_OID, "invalid cert sig algo");
     uint256 version = certificate.uintAt(vPtr);
-    // as extensions are used in cert, version should be 3 (value 2) as per
-    // https://datatracker.ietf.org/doc/html/rfc5280#section-4.1.2.1
     require(version == 2, "version should be 3");
 
     (notAfter, maxPathLen, issuerHash, subjectHash, pubKey) = _parseTbsInner(certificate, sigAlgoPtr, ca);
@@ -167,11 +129,9 @@ contract CertManager is ICertManager {
     Asn1Ptr extensionsPtr = certificate.nextSiblingOf(subjectPublicKeyInfoPtr);
 
     if (certificate[extensionsPtr.header()] == 0x81) {
-      // skip optional issuerUniqueID
       extensionsPtr = certificate.nextSiblingOf(extensionsPtr);
     }
     if (certificate[extensionsPtr.header()] == 0x82) {
-      // skip optional subjectUniqueID
       extensionsPtr = certificate.nextSiblingOf(extensionsPtr);
     }
 
@@ -234,7 +194,6 @@ contract CertManager is ICertManager {
         Asn1Ptr valuePtr = certificate.nextSiblingOf(oidPtr);
 
         if (certificate[valuePtr.header()] == 0x01) {
-          // skip optional critical bool
           require(valuePtr.length() == 1, "invalid critical bool value");
           valuePtr = certificate.nextSiblingOf(valuePtr);
         }
@@ -282,7 +241,6 @@ contract CertManager is ICertManager {
 
   function _verifyKeyUsageExtension(bytes memory certificate, Asn1Ptr valuePtr, bool ca) internal pure {
     uint256 value = certificate.bitstringUintAt(valuePtr);
-    // bits are reversed (DigitalSignature 0x01 => 0x80, CertSign 0x32 => 0x04)
     if (ca) {
       require(value & 0x04 == 0x04, "CertSign must be present");
     } else {
@@ -308,7 +266,6 @@ contract CertManager is ICertManager {
     _verifySignature(pubKey, hash, sigPacked);
   }
 
-  // The single divergence from upstream: Jacobian-coords verify, ~4.5× cheaper under osaka.
   function _verifySignature(bytes memory pubKey, bytes memory hash, bytes memory sig) internal view {
     ECDSA384Jacobian.Parameters memory params = ECDSA384Jacobian.Parameters({
       a: ECDSA384Curve.CURVE_A,

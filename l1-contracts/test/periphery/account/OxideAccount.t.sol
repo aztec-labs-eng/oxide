@@ -15,7 +15,6 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract OxideAccountTest is Test {
-  // secp256r1 group order; OZ's P256.verify rejects malleable (high) `s` values.
   uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
 
   address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
@@ -25,7 +24,6 @@ contract OxideAccountTest is Test {
   address internal bootstrap;
   uint256 internal bootstrapKey;
 
-  // P-256 keypairs used as r1 auth keys.
   uint256 internal p256Key1;
   uint256 internal p256Key2;
   OxideAccount.R1Key internal r1Key1;
@@ -42,18 +40,12 @@ contract OxideAccountTest is Test {
     r1Key2 = _r1Key(p256Key2);
   }
 
-  // ---------------------------------------------------------------------------
-  // Signing helpers
-  // ---------------------------------------------------------------------------
-
   function _r1Key(uint256 privateKey) internal pure returns (OxideAccount.R1Key memory key) {
     (uint256 x, uint256 y) = vm.publicKeyP256(privateKey);
     key.qx = bytes32(x);
     key.qy = bytes32(y);
   }
 
-  /// @dev Builds a minimal valid WebAuthn assertion over `challenge`, then prefixes it with
-  ///      `keyIndex` to form the account's UserOp signature encoding.
   function _r1Signature(uint256 keyIndex, uint256 privateKey, bytes32 challenge) internal pure returns (bytes memory) {
     WebAuthn.WebAuthnAuth memory auth;
     auth.clientDataJSON =
@@ -70,14 +62,11 @@ contract OxideAccountTest is Test {
     auth.r = r;
     auth.s = s;
 
-    // `tryDecodeAuth` reads the struct tuple directly, so encode the fields flat (no struct-wrapping
-    // offset word) and prefix the key index.
     bytes memory encodedAuth =
       abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON);
     return abi.encodePacked(bytes32(keyIndex), encodedAuth);
   }
 
-  /// @dev Raw secp256k1 ECDSA over `hash` — the bootstrap key's UserOp signature.
   function _k1Signature(uint256 privateKey, bytes32 hash) internal pure returns (bytes memory) {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(privateKey, hash);
     return abi.encodePacked(r, s, v);
@@ -87,16 +76,11 @@ contract OxideAccountTest is Test {
     return OxideAccount(payable(factory.deploy(bootstrap)));
   }
 
-  /// @dev Installs the first r1 key the way the protocol does: through the account's execution path.
   function _deployWithR1Key() internal returns (OxideAccount account) {
     account = _deploy();
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
   }
-
-  // ---------------------------------------------------------------------------
-  // Factory
-  // ---------------------------------------------------------------------------
 
   function test_deploy_matchesPredictionAndSetsBootstrapOwner() public {
     address predicted = factory.predictAccountAddress(bootstrap);
@@ -111,7 +95,6 @@ contract OxideAccountTest is Test {
   }
 
   function test_deploy_isPermissionless() public {
-    // Anyone can relay the deploy; the resulting account is identical to the prediction.
     address predicted = factory.predictAccountAddress(bootstrap);
     vm.prank(makeAddr("relayer"));
     OxideAccount account = OxideAccount(payable(factory.deploy(bootstrap)));
@@ -136,10 +119,6 @@ contract OxideAccountTest is Test {
     vm.expectRevert(Errors.OxideAccount__NotClone.selector);
     impl.bootstrapOwner();
   }
-
-  // ---------------------------------------------------------------------------
-  // validateUserOp (EntryPoint-gated)
-  // ---------------------------------------------------------------------------
 
   function _validateAs(OxideAccount account, bytes memory signature, bytes32 userOpHash) internal returns (uint256) {
     PackedUserOperation memory op;
@@ -172,8 +151,6 @@ contract OxideAccountTest is Test {
   }
 
   function test_validateUserOp_k1FailsOnZeroBootstrapClone() public {
-    // A clone deployed around the factory with a zero bootstrap arg must not accept failed recoveries
-    // (`tryRecover` yields address(0) both for malformed encodings and ecrecover failures).
     OxideAccount account =
       OxideAccount(payable(Clones.cloneWithImmutableArgs(factory.implementation(), abi.encode(address(0)))));
     assertEq(account.bootstrapOwner(), address(0));
@@ -200,7 +177,6 @@ contract OxideAccountTest is Test {
   function test_validateUserOp_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    // Key 2 is not held; signing with it over index 0 must fail (no revert).
     uint256 result = _validateAs(account, _r1Signature(0, p256Key2, userOpHash), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
@@ -228,12 +204,6 @@ contract OxideAccountTest is Test {
     account.validateUserOp(op, keccak256("op"), 0);
   }
 
-  // ---------------------------------------------------------------------------
-  // isValidSignature (ERC-1271 via ERC-7739)
-  // ---------------------------------------------------------------------------
-
-  // Magic values from the ERC-1271 and ERC-7739 documents, hardcoded so the test does not share the contract's
-  // derivation.
   bytes4 internal constant ERC1271_VALID = 0x1626ba7e;
   bytes4 internal constant ERC1271_INVALID = 0xffffffff;
   bytes4 internal constant ERC7739_SUPPORTED = 0x77390001;
@@ -249,8 +219,6 @@ contract OxideAccountTest is Test {
     );
   }
 
-  /// @dev The digest an ERC-1271 signer signs for `hash`: the ERC-7739 `PersonalSign` envelope under the
-  ///      account's own domain.
   function _personalSignDigest(OxideAccount account, bytes32 hash) internal view returns (bytes32) {
     bytes32 structHash = keccak256(abi.encode(PERSONAL_SIGN_TYPEHASH, hash));
     return keccak256(abi.encodePacked("\x19\x01", _domainSeparator("OxideAccount", address(account)), structHash));
@@ -292,9 +260,6 @@ contract OxideAccountTest is Test {
     assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
-  /// @dev An app's EIP-712 message signed through the ERC-7739 `TypedDataSign` envelope: the signer signs the
-  ///      app's contents nested with the account's domain, and the signature carries the app domain separator,
-  ///      the contents hash and the contents type so the account can rebuild the envelope.
   function test_isValidSignature_r1SucceedsWithTypedDataSignEnvelope() public {
     OxideAccount account = _deployWithR1Key();
 
@@ -338,7 +303,6 @@ contract OxideAccountTest is Test {
     assertEq(account.isValidSignature(ERC7739_DETECTION_HASH, ""), ERC7739_SUPPORTED);
   }
 
-  /// @dev A signature the ERC-1271 path accepts must not validate a UserOp whose hash is the signed message.
   function test_isValidSignature_acceptedSignatureDoesNotValidateUserOp() public {
     bytes32 hash = keccak256("message");
 
@@ -354,7 +318,6 @@ contract OxideAccountTest is Test {
     assertEq(_validateAs(account, r1Sig, hash), ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
-  /// @dev A UserOp signature must not pass the ERC-1271 path for the `userOpHash` it authorizes.
   function test_validateUserOp_acceptedSignatureDoesNotValidateErc1271() public {
     bytes32 userOpHash = keccak256("op");
 
@@ -369,10 +332,6 @@ contract OxideAccountTest is Test {
     assertEq(_validateAs(account, r1Sig, userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS);
     assertEq(account.isValidSignature(userOpHash, r1Sig), ERC1271_INVALID);
   }
-
-  // ---------------------------------------------------------------------------
-  // Key rotation (EntryPoint or self)
-  // ---------------------------------------------------------------------------
 
   function test_addAuthKey_firstKeyRetiresBootstrap() public {
     OxideAccount account = _deploy();
@@ -431,7 +390,7 @@ contract OxideAccountTest is Test {
   function test_removeAuthKey_removesAndKeyStopsValidating() public {
     OxideAccount account = _deployWithR1Key();
     vm.prank(ENTRY_POINT);
-    account.addAuthKey(r1Key2, "passkey:backup"); // [key1, key2]
+    account.addAuthKey(r1Key2, "passkey:backup");
 
     vm.expectEmit(address(account));
     emit OxideAccount.AuthKeyRemoved(r1Key2);
@@ -440,7 +399,6 @@ contract OxideAccountTest is Test {
 
     assertEq(account.getAuthKeys().length, 1);
     bytes32 userOpHash = keccak256("op");
-    // Index 1 is now out of bounds.
     assertEq(
       _validateAs(account, _r1Signature(1, p256Key2, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED
     );
@@ -456,16 +414,12 @@ contract OxideAccountTest is Test {
   function test_removeAuthKey_revertsOnKeyMismatch() public {
     OxideAccount account = _deployWithR1Key();
     vm.prank(ENTRY_POINT);
-    account.addAuthKey(r1Key2, "passkey:backup"); // [key1, key2]
+    account.addAuthKey(r1Key2, "passkey:backup");
 
     vm.prank(ENTRY_POINT);
     vm.expectRevert(Errors.OxideAccount__AuthKeyMismatch.selector);
     account.removeAuthKey(0, r1Key2);
   }
-
-  // ---------------------------------------------------------------------------
-  // KV store (EntryPoint or self)
-  // ---------------------------------------------------------------------------
 
   function test_setData_storesAndEmits() public {
     OxideAccount account = _deploy();

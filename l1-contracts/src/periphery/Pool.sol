@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
@@ -17,43 +16,20 @@ import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-// Tokens of the mainnet swap route (also priced by `DepositSubsidyManager`): USDC and USDT each swap to DAI in a
-// single hop through the Curve 3pool, which holds all three tokens.
 IERC20 constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
 IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
 IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
-/**
- * @title Pool
- * @notice Atlatl reward Pool. Permissionless entry point for every tipped operation on a
- *         registered Portal: deposit forwarding, processor withdrawal finalisation, and prover
- *         claims.
- *
- *         One Portal per underlying ERC20 — governance registers each Portal before deposits,
- *         processors, or provers can target it, and the Pool refuses double-registration so two
- *         Portals can't claim the same token's escrow.
- *
- *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
- *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
- *
- *         On Ethereum mainnet `relayedDeposit` also accepts USDC and USDT, swapping them into DAI through
- *         the hardcoded Curve 3pool before depositing. On every other chain only tokens with a registered Portal
- *         can deposit.
- */
 contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   using SafeERC20 for IERC20;
 
   IRollup public immutable ROLLUP;
   IOutbox public immutable OUTBOX;
 
-  /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice The registry the periphery reads its replaceable pointers from. The Pool itself only exposes it, so
-  ///         a SIPA's intent can reach the registration controller the registry blesses.
   address public immutable NAME_REGISTRY;
 
-  // ##### SWAP RELATED CONSTANTS #####
   ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
   int128 internal constant POOL3_DAI_IDX = 0;
@@ -62,25 +38,16 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
   uint256 internal constant BPS_DENOMINATOR = 10_000;
   uint256 internal constant DEPOSIT_SWAP_MAX_SLIPPAGE_BPS = 100;
-  /// @dev USDC and USDT have 6 decimals; DAI has 18.
   uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
 
   uint256 internal constant MAINNET_CHAIN_ID = 1;
-  // ##################################
 
-  /// @notice At most one Portal per token.
   mapping(IERC20 token => ITippedPortal portal) public $portalFor;
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
-  /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Each message pays out exactly
-  ///         once, to the prover captured for the earliest checkpoint covering it via `recordFirstProver`.
   mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => bool claimed))) public $claimed;
 
-  /// @notice First prover to prove `checkpointNumber`, or `address(0)` if none captured. Only the prover captured
-  ///         for the earliest checkpoint covering a message may claim its prover reward.
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
-  /// @notice The capture is the only on-chain record of who proved a checkpoint first, so off-chain provers index this
-  ///         event to find the block their capture landed in.
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   struct ProcessWithdrawalRequest {
@@ -88,8 +55,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     ITippedPortal.RewardContext subsidyContext;
   }
 
-  /// @notice Per-entry outcome. `success == false` means the Portal call reverted and the entry was
-  ///         skipped without aborting the batch.
   struct ProcessResult {
     bool success;
   }
@@ -116,13 +81,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
   }
 
-  // ─── registration ───
-
-  /**
-   * @notice Bind `_portal` to its underlying ERC20 so processors and provers can target it
-   *         through this Pool. Reverts if the Portal points at a different Pool, claims the zero
-   *         token, or shares a token with an already-registered Portal.
-   */
   function registerPortal(ITippedPortal _portal) external onlyOwner {
     IERC20 token = _portal.UNDERLYING();
     require(address(token) != address(0), Errors.Pool__InvalidToken());
@@ -132,18 +90,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     $portalFor[token] = _portal;
     $tokenOf[_portal] = token;
 
-    // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
     token.forceApprove(address(_portal), type(uint256).max);
   }
 
-  // ─── deposit flow ───
-
-  /// @inheritdoc IDepositPool
   function rollupVersion() external view override returns (uint256) {
     return ROLLUP_VERSION;
   }
 
-  /// @inheritdoc IDepositPool
   function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment, uint256 fee)
     external
     override
@@ -155,10 +108,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       uint256 depositAmount;
       (portal, depositToken, depositAmount) = _pullDepositAndResolvePortal(IERC20(sentToken), amount);
 
-      // The fee is the caller's own, and the Pool has no caller gate, so nothing here trusts it beyond this bound.
-      // It is strictly under what `_pullDepositAndResolvePortal` just took from the caller, so the split is between
-      // the bridge and the relayer the same caller named: the Pool pays out no more than it took in, whatever is
-      // passed. A blessed SIPA passes its own immutable, which is also what the subsidy manager quotes against.
       require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
 
       (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
@@ -167,10 +116,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     _rewardRelayer(depositToken, fee, relayer);
   }
 
-  /**
-   * @notice Pull `_amount` of `_tokenIn` from the caller and resolve the Portal it lands in. A token with its own
-   *         Portal is held here for the Portal to pull; on mainnet USDC/USDT without one is swapped into DAI.
-   */
   function _pullDepositAndResolvePortal(IERC20 _tokenIn, uint256 _amount)
     internal
     returns (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount)
@@ -181,8 +126,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       return (portal, _tokenIn, _amount);
     }
 
-    // There is no supported portal for the _tokenIn so we check if we are dealing with USDC or USDT on mainnet and
-    // if yes we swap to DAI.
     require(
       block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT)),
       Errors.Pool__NoPortalForToken(address(_tokenIn))
@@ -194,13 +137,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     depositAmount = _swapToDai(_tokenIn, _amount);
   }
 
-  /**
-   * @notice Swap this contract's `_amountIn` of USDC/USDT into DAI.
-   *
-   * @dev    The 3pool returns nothing so the output is read as a balance delta. Reading the whole balance instead
-   *         would let anyone brick the route by donating DAI: the donation would ride along into every swap and push
-   *         the deposit over the cap.
-   */
   function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
     int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
     uint256 minDy =
@@ -210,20 +146,12 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     return DAI.balanceOf(address(this)) - daiBefore;
   }
 
-  /**
-   * @notice Pay the relayer the sender-funded fee, in the portal token. That is the whole of what a deposit pays;
-   *         a sweep earns a subsidy on top by going through `DepositSubsidyManager.sweepForSubsidy`, which is the
-   *         only thing that can measure what the sweep cost.
-   */
   function _rewardRelayer(IERC20 _depositToken, uint256 _fee, address _relayer) internal {
     if (_fee > 0) {
       _depositToken.safeTransfer(_relayer, _fee);
     }
   }
 
-  // ─── processor flow ───
-
-  /// @dev we return results and totalSubsidy as there is no way to get events or balance deltas from `eth_call`.
   function processWithdrawals(
     address _portal,
     IWithdrawalSubsidyManager _subsidyManager,
@@ -245,7 +173,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
         t.tip += portalContext.tip;
         t.totalPathLength += portalContext.pathLength;
       } catch {
-        // We don't subsidize gas of reverted withdrawals to prevent subsidy griefing
         t.failedAttemptGas += before - gasleft();
       }
     }
@@ -259,8 +186,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     _settleTo(ITippedPortal(_portal), _subsidyManager, $tokenOf[ITippedPortal(_portal)], msg.sender, t.tip, t.subsidy);
     return (results, t.subsidy);
   }
-
-  // ─── prover flow ───
 
   function processProverClaims(
     ITippedPortal _portal,
@@ -289,15 +214,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     _settleTo(_portal, _subsidyManager, token, msg.sender, totalTip, totalSubsidy);
   }
 
-  // ─── first-prover capture ───
-
-  /**
-   * @notice Stage a first-prover claim for `_checkpointNumber` on behalf of `_prover`. Must be
-   *         called in the same transaction as the proof submission, immediately before it.
-   * @dev Permissionless: anyone may stage a claim for any prover, since the flag alone confers no
-   *      reward. Only the post-proof `recordFirstProver` writes permanent state, and it requires
-   *      that the proven checkpoint just advanced to the staged one by the prover's proof.
-   */
   function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
     require(_prover != address(0), Errors.Pool__InvalidProver());
     uint256 proven = ROLLUP.getProvenCheckpointNumber();
@@ -308,16 +224,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
   }
 
-  /**
-   * @notice Bind `_prover` as the first-to-prove `_checkpointNumber`. Must be called in the same
-   *         transaction as the matching `prepareFirstProver` and after the proof submission.
-   *         Permissionless: the transient flag plus the just-advanced proven checkpoint together
-   *         attest that the prover drove the proof in.
-   * @param _checkpointNumber The captured checkpoint - the proven tip must have just advanced to it.
-   * @param _proofLength Length within `_checkpointNumber`'s epoch of the proof that
-   *        advanced the tip to it.
-   * @param _prover Address being bound as first-to-prove.
-   */
   function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
     bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
     uint256 prepared;
@@ -330,8 +236,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     address existing = $firstProver[_checkpointNumber];
     require(existing == address(0), Errors.Pool__FirstProverAlreadyRecorded(_checkpointNumber, existing));
 
-    // Validate that `_proofLength` is exactly the position of `_checkpointNumber` within its
-    // epoch.
     require(
       _proofLength > 0 && _proofLength <= _checkpointNumber,
       Errors.Pool__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
@@ -340,7 +244,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
     ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
 
-    // The prover must be in the submitter set the rollup recorded for the proofLength in the epoch.
     require(
       ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
       Errors.Pool__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
@@ -350,14 +253,10 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     emit FirstProverRecorded(_checkpointNumber, _prover);
   }
 
-  // ─── internals ───
-
   function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
     return ProverClaimLib.ChainEnv({rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION});
   }
 
-  /// @dev Transient-storage slot for the `(checkpointNumber, prover)` prepare flag. Namespacing
-  ///      the slot avoids any collision with other transient uses inside this contract.
   function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
     return keccak256(abi.encode("Pool.firstProverSlot", _checkpointNumber, _prover));
   }

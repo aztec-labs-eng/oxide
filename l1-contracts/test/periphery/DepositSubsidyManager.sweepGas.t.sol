@@ -18,25 +18,6 @@ interface VmCool {
   function cool(address) external;
 }
 
-/// @notice Where the sweep-gas ceilings come from, and what keeps them honest.
-///
-///         The sweep is metered, so what a relayer is paid tracks what the sweep burnt and a ceiling only caps that.
-///         Two figures per intent decide whether a ceiling is sized right, both corrected onto the chain by
-///         `HARNESS_TO_CHAIN`:
-///
-///           - CHEAPEST: what the sweep can be made to cost by someone trying. Every slot warmed by an identical
-///             earlier sweep, batched so the intrinsic amortizes, and for a registration both optional legs skipped
-///             — the 4337 account already deployed and no L2 recipient named. The meter has to bind here rather
-///             than the cap, which is what leaves a farmer out of pocket on every sweep.
-///           - TYPICAL: what an honest sweep costs, submitted on its own with the contracts it touches cold. For a
-///             registration that is an owner's first, so it deploys the account and notifies the name portal. Each
-///             ceiling is sized here.
-///
-///         Both intents are sized the same way, which is what measurement buys: an intent that costs more prices
-///         itself, so a ceiling no longer has to choose between paying the typical case and closing a farm.
-///
-///         A ceiling is compared against a chain-corrected cost and a payout against a harness-local one, never
-///         across the two — see `SweepGasFixture` for why the meter carries no correction of its own.
 contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -64,8 +45,6 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
 
-    // Deployed and funded here, in setUp's own transaction, so a measured sweep clears a balance slot that was
-    // already non-zero when the transaction began and reclaims 4,800 on it rather than 19,900.
     warmSipa = _depositSIPA(_depositIntent("warm"));
     underlying.mint(address(warmSipa), DEPOSIT);
 
@@ -79,8 +58,6 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     rdTypical = _regDataFor(keccak256("gas.typical"), _ownerOf(kTypical), NAME_PORTAL_RECIPIENT);
     regTypicalSipa = _deployAndFund(rdTypical, DEPOSIT);
 
-    // The cheapest registration: the owner's 4337 account already exists, which anyone can arrange in a sibling
-    // call, and the intent names no L2 recipient, so `register` skips both the deploy and the portal notification.
     (bootstrapAddr, kCheapest) = makeAddrAndKey("gasCheapest");
     owner = _ownerOf(kCheapest);
     accountFactory.deploy(bootstrapAddr);
@@ -88,15 +65,11 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     regCheapestSipa = _deployAndFund(rdCheapest, DEPOSIT);
   }
 
-  // ── deposits ──
-
   function test_GivenTheCheapestDepositSweep_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
     bytes memory cd = _cd(address(warmSipa), _depositIntent("warm"), "");
     _submit(cd);
 
-    // The Inbox frontier makes consecutive re-sweeps cost a little differently, so payout and cost are compared
-    // per sweep: a farmer is paid for the sweep they drove, not for the cheapest one in the run.
     uint256 cheapest = type(uint256).max;
     uint256 dearestPriced = 0;
     for (uint256 i = 0; i < 8; i++) {
@@ -133,7 +106,6 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       typicalCost,
       "SWEEP_GAS_DEPOSIT_CEILING sits under a typical deposit sweep: an honest first sweep is clipped"
     );
-    // And not so far over it that the cap stops bounding what padding can spend.
     assertLe(
       sm.SWEEP_GAS_DEPOSIT_CEILING(),
       (typicalCost * 110) / 100,
@@ -141,24 +113,18 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     );
   }
 
-  // ── registrations ──
-
   function test_GivenTheCheapestRegistration_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
     _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
 
     bytes memory cd =
       _cd(address(regCheapestSipa), rdCheapest, _proofsFor(kCheapest, rdCheapest, keccak256("gas.cheapest")));
-    // Read before the sweep: `_lastCallCost` reports the last call the harness made, and an external read taken
-    // after the sweep would be that call.
     uint256 fee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 priced = _pricedGas(_submit(cd), fee);
     uint256 cheapest = _lastCallCost(cd);
 
     console2.log("registration, cheapest achievable (chain)", cheapest + HARNESS_TO_CHAIN);
     console2.log("registration, priced", priced, "ceiling", sm.SWEEP_GAS_REGISTRATION_CEILING());
-    // What the meter replaces: the payout no longer has to be argued down to the cheapest registration, because a
-    // registration that skips the account deploy and the portal notification simply meters lower and is paid less.
     assertLt(
       priced,
       sm.SWEEP_GAS_REGISTRATION_CEILING(),
@@ -190,8 +156,6 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       "SWEEP_GAS_REGISTRATION_CEILING has drifted well above the typical registration"
     );
   }
-
-  // ── helpers ──
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
     return abi.encode(_field(_salt));
@@ -238,7 +202,6 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     quote = abi.decode(ret, (uint256));
   }
 
-  /// @dev Push the Inbox tree past its cold-start leaves so a measured insert meets the frontier a live Inbox has.
   function _warmInbox(uint256 _n) internal {
     DepositSIPA s = _depositSIPA(_depositIntent("inboxWarm"));
     for (uint256 i = 0; i < _n; i++) {
@@ -248,8 +211,6 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     }
   }
 
-  /// @dev Cold every account the sweep touches, so a measurement taken mid-test costs what a standalone transaction
-  ///      would rather than inheriting warm state from the sweeps that set the fixture up.
   function _coolAll(address _sipa) internal {
     address[16] memory a = [
       _sipa,

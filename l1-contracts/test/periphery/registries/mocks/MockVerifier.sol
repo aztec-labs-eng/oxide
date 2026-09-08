@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
-/// @dev Verifier stand-in: accepts every proof until told otherwise.
 contract MockVerifier is IVerifier {
   bool internal result = true;
 

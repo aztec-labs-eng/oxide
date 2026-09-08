@@ -17,10 +17,6 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Pool's deposit entrypoint: deducts the fee its caller names, forwards the remainder into the registered
-///         Portal, and pays the relayer that fee — the Pool keeps nothing. Exercises the real
-///         `OxidePortal.deposit` rail end to end. What an arbitrary caller can and cannot do here is
-///         `Pool.ungatedDeposit.t.sol`.
 contract PoolDepositTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
@@ -38,7 +34,6 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_aZeroFeeForwardsTheFullBalanceAndPaysNoFee() external {
-    // Nothing pins the fee at the Pool: a caller naming zero simply bridges the lot and pays its relayer nothing.
     underlying.mint(address(this), DEPOSIT_AMOUNT);
     underlying.approve(address(pool), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -50,8 +45,6 @@ contract PoolDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(relayer), 0);
   }
 
-  /// @dev Both intents route through one path, and a deposit commits no fee: the routing's fee-recipient leg never
-  ///      fires, and the relayer's cut comes out of the whole balance.
   function test_feePaidEntirelyToRelayerPoolKeepsNothing() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
@@ -60,15 +53,12 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    // The whole fee ships to the relayer; the Pool skims nothing and no third party is paid.
     assertEq(underlying.balanceOf(relayer), fee);
     assertEq(underlying.balanceOf(address(pool)), 0);
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
   function test_depositPaysOnlyTheFeeWhateverManagerIsNamed() external {
-    // The Pool never reaches for the named manager's reserve. A sweep earns a subsidy by going through
-    // `DepositSubsidyManager.sweepForSubsidy`, which is the only thing that measures what the sweep cost.
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     address named = makeAddr("wellFundedManager");
@@ -84,8 +74,6 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_bareSweepPaysTheFeeAndDrawsNoSubsidy() external {
-    // The deposit path pays the fee and stops. Nothing inside it could price a sweep anyway: the intent's work
-    // has already run by the time the Pool is reached.
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
@@ -105,7 +93,6 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_sweepWithoutASubsidyManagerStillBridges() external {
-    // The Pool has no use for the argument, so naming nothing costs the sweep only its subsidy.
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -132,8 +119,6 @@ contract PoolDepositTest is OxidePortalBase {
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  /// @dev An implementation refuses a zero fee at construction, so no blessed clone can sweep for free. The Pool
-  ///      takes whatever its caller names, which is `Pool.ungatedDeposit.t.sol`'s business.
   function test_anImplementationRefusesAZeroFee() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
     new DepositSIPA(IDepositPool(address(pool)), 0);
@@ -155,13 +140,10 @@ contract PoolDepositTest is OxidePortalBase {
     assertEq(pool.rollupVersion(), ROLLUP_VERSION);
   }
 
-  /// @dev A deposit intent commits to its recipient: intentData is the recipient commitment, intentHash its keccak.
   function _depositIntent() internal pure returns (bytes memory) {
     return abi.encode(RECIPIENT_HASH);
   }
 
-  /// @dev A factory-deployed deposit SIPA. The recovery address is the only arg a test varies, so it is what keeps
-  ///      clone addresses distinct across calls.
   function _sipa() internal returns (DepositSIPA) {
     return _sipa("recovery");
   }

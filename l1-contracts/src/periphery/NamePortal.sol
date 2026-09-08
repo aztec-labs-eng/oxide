@@ -11,7 +11,6 @@ import {INamePortal} from "./interfaces/INamePortal.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Permissionless L1 -> L2 relay of the name a user holds in the `NameRegistry`.
 contract NamePortal is INamePortal {
   event NameNotified(
     address indexed user,
@@ -32,7 +31,6 @@ contract NamePortal is INamePortal {
     AZTEC_REGISTRY = aztecRegistry;
   }
 
-  /// @inheritdoc INamePortal
   function notify(address user, bytes32 l2Recipient, uint256 rollupVersion)
     external
     override

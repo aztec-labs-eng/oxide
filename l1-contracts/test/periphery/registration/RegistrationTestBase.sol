@@ -14,10 +14,7 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
-/// @notice Shared fixture for the registration-by-deposit flow over `OxidePortalBase`'s real Pool + Portal +
-///         registries. Domain ownership moves to a key the tests control so claims and signed terms can be signed.
 abstract contract RegistrationTestBase is OxidePortalBase {
-  // secp256k1 generator — a valid public key for the record.
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
   uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
 
@@ -31,25 +28,18 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
-  // The L2 recipient the deposit remainder bridges to; distinct from the persistent account `L2_ADDRESS`.
-  // Reduced into the BN254 field, as every L2 commitment the resolver produces is: the Inbox rejects anything above
-  // it, so a fixture carrying a raw keccak would only pass against a mock.
   bytes32 internal constant RECIPIENT_COMMITMENT =
     bytes32(uint256(keccak256("recipientCommitment")) % Constants.MAX_FIELD_VALUE);
-  // The L2 address the name portal notifies at registration; zero skips the notification.
   bytes32 internal constant NAME_PORTAL_RECIPIENT =
     bytes32(uint256(keccak256("namePortalRecipient")) % Constants.MAX_FIELD_VALUE);
 
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
-  // The recovery address the fixture's registration SIPAs carry. A field, so the prediction the consent binds to
-  // stays `view`.
   address internal regRecovery = makeAddr("recovery");
 
   address internal regDomainOwner;
   uint256 internal regDomainOwnerKey;
 
-  // Bootstrap key of the default registrant; `defaultOwner` is its 4337 account.
   address internal bootstrap;
   uint256 internal bootstrapKey;
   address internal defaultOwner;
@@ -68,12 +58,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     defaultOwner = accountFactory.predictAccountAddress(bootstrap);
   }
 
-  /// @dev `register` deploys the owner account, so these suites need a real factory.
   function _deployAccountFactory() internal override returns (IOxideAccountFactory) {
     return new OxideAccountFactory();
   }
-
-  // ── record + signatures ──
 
   function _ownerOf(uint256 _bootstrapKey) internal view returns (address) {
     return accountFactory.predictAccountAddress(vm.addr(_bootstrapKey));
@@ -90,7 +77,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     });
   }
 
-  /// @dev The registration record — `abi.encode(owner, nameHash, Record)` — the slice the consent signature covers.
   function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
     return abi.encode(
       owner,
@@ -99,13 +85,10 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
-  /// @dev The full registration intent the SIPA commits to: the record plus the payment — the schedule's fee to the
-  ///      controller's seeded beneficiary (`FEE_BENEFICIARY` in `OxidePortalBase`), remainder to the L2 recipient.
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
     return _registrationDataFor(REGISTRATION_FEE, FEE_BENEFICIARY, nameHash, owner);
   }
 
-  /// @dev A registration intent committing to an explicit payment: `fee` to `beneficiary`.
   function _registrationDataFor(uint256 fee, address beneficiary, bytes32 nameHash, address owner)
     internal
     view
@@ -114,8 +97,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return abi.encode(_recordData(nameHash, owner), fee, beneficiary, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
   }
 
-  /// @dev The full intent with every routing word chosen — the slice `consentSig` does not sign directly, so the
-  ///      tests that re-encode it keep the layout knowledge here.
   function _registrationDataRouted(
     bytes32 nameHash,
     address owner,
@@ -144,13 +125,10 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
 
-  /// @dev consentSig for the SIPA `_deployRegistrationSIPA` produces from this payload — the address the payer is
-  ///      given, and the only one the signature authorizes.
   function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
     return _consentSigAt(_bootstrapKey, registrationData, _predictRegistrationSIPA(registrationData));
   }
 
-  /// @dev consentSig naming an arbitrary settling address, for the tests that deploy their own clone.
   function _consentSigAt(uint256 _bootstrapKey, bytes memory registrationData, address sipa)
     internal
     view
@@ -159,8 +137,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return _consentSigFor(_bootstrapKey, registrationData, nameRegistry.accountMetadataRegistry(), sipa);
   }
 
-  /// @dev consentSig: raw ECDSA by the bootstrap key over keccak256(recordData, chainId, boundRegistry, sipa).
-  ///      Only the leading record is decoded, so the routing words beside it are the intent codec's business.
   function _consentSigFor(uint256 _bootstrapKey, bytes memory registrationData, address boundRegistry, address sipa)
     internal
     view
@@ -184,7 +160,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
-  /// @dev Signed terms use the controller's own EIP-712 domain, distinct from the NameClaim domain.
   function _termsDomainSeparator() internal view returns (bytes32) {
     return keccak256(
       abi.encode(
@@ -248,9 +223,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     t.signature = "";
   }
 
-  // ── controller swaps ──
-
-  /// @dev A second controller with the fixture's wiring and its own schedule and seeded beneficiary.
   function _deployController(uint256 registrationMin, uint256 registrationFee, address initialBeneficiary)
     internal
     returns (RegistrationController)
@@ -267,13 +239,10 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
-  /// @dev The registry owner points the registry at another controller; every later sweep goes through it.
   function _setController(address controller) internal {
     vm.prank(OWNER);
     nameRegistry.updateRegistrationController(controller);
   }
-
-  // ── SIPA deployment + funding ──
 
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
     return SIPABase(
@@ -283,7 +252,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     );
   }
 
-  /// @dev Where `_deployRegistrationSIPA` lands, without deploying.
   function _predictRegistrationSIPA(bytes memory registrationData) internal view returns (address) {
     return sipaFactory.predictSIPA(
       address(registrationSIPAImplementation), keccak256(registrationData), regRecovery, ROLLUP_VERSION, true
@@ -295,7 +263,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     underlying.mint(address(sipa), amount);
   }
 
-  /// @dev The registration sweep proofs `RegistrationSIPA` hands to `register`.
   function _regProofs(bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory signedTerms)
     internal
     pure
@@ -304,7 +271,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return abi.encode(consentSig, domainAuth, signedTerms);
   }
 
-  /// @dev A single-external-call registration sweep, so `vm.expectRevert` targets the sweep directly.
   function _sweepRegistration(
     SIPABase sipa,
     bytes memory registrationData,

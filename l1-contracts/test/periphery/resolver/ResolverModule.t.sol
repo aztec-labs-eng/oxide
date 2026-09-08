@@ -15,7 +15,6 @@ contract ResolverConstructionTest is RegistriesTestBase {
     assertEq(address(resolver.VERIFIER()), address(verifier));
   }
 
-  // ENSIP-10 clients discover wildcard resolvers via ERC-165.
   function test_supportsInterface() public view {
     assertTrue(resolver.supportsInterface(type(IExtendedResolver).interfaceId));
     assertTrue(resolver.supportsInterface(type(ISupportsInterface).interfaceId));
@@ -24,8 +23,6 @@ contract ResolverConstructionTest is RegistriesTestBase {
   }
 }
 
-/// The module is stateless: it follows the NameRegistry's metadata pointer and keeps working when `resolver`
-/// moves.
 contract ResolverPointerTest is RegistriesTestBase {
   bytes internal name = hex"05616c696365056f7869646503657468";
   bytes internal data;
@@ -71,14 +68,12 @@ contract ResolverPointerTest is RegistriesTestBase {
     newModule.resolve(name, data);
   }
 
-  // A name with no record in the current metadata registry does not resolve.
   function test_nameWithoutRecordDoesNotResolve() public {
     _claimName(NAME_HASH_2, userAddr2);
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr2));
     resolver.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
   }
 
-  // Swapping the metadata registry hides old records until the user re-posts into the new one.
   function test_followsMetadataRegistryPointer() public {
     AccountMetadataRegistry fresh = new AccountMetadataRegistry(nameRegistry);
     vm.prank(registryOwner);

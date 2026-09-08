@@ -12,8 +12,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice End-to-end registration-intent tests over the real Pool + Portal rail: happy path, the SIPA's commitment to
-///         the record, consent, front-running, the fee/floor/claim gates, and operator-signed terms.
 contract RegisterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -29,11 +27,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  // ── happy path ──
-
-  /// @dev The whole point of the split: a registration is charged one fee, `REGISTRATION_FEE`. The relayer takes
-  ///      the registration implementation's own `REGISTRATION_SWEEP_FEE` out of it and the funder takes the rest,
-  ///      so exactly `DEPOSIT - REGISTRATION_FEE` bridges. Nothing is charged on top.
   function test_registersWritesNameAndRecordPaysOneFeeAndBridges() external {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -83,7 +76,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  // The record lands in whatever metadata registry the NameRegistry points at when the sweep runs.
   function test_registerWritesIntoCurrentMetadataRegistry() external {
     AccountMetadataRegistry fresh = new AccountMetadataRegistry(nameRegistry);
     vm.prank(OWNER);
@@ -94,8 +86,6 @@ contract RegisterTest is RegistrationTestBase {
     assertTrue(fresh.hasUserRecord(defaultOwner));
     assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }
-
-  // ── brick prevention: a front-runner cannot complete the sweep without the owner's consent ──
 
   function test_frontRunnerCannotBrickRegistration() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
@@ -113,7 +103,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
   }
 
-  /// @dev A deposit intent, even one committing to a registration record, cannot register.
   function test_depositIntentDoesNotRegister() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase deposit = SIPABase(
@@ -127,8 +116,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
     assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }
-
-  // ── routing-key swap rejected ──
 
   function test_swappedRoutingKeysOnFundedSIPARevert() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
@@ -176,8 +163,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(attackerSipa, swapped, victimConsent, auth, _noTerms());
   }
 
-  // ── consent ──
-
   function test_consentByWrongKeyReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -200,7 +185,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  // The consent binds the metadata registry: one signed for another registry recovers a stranger.
   function test_consentBoundToOtherMetadataRegistryReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -211,8 +195,6 @@ contract RegisterTest is RegistrationTestBase {
     vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
-
-  // ── fee-token mismatch ──
 
   function test_wrongFeeTokenReverts() external {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
@@ -230,8 +212,6 @@ contract RegisterTest is RegistrationTestBase {
     sipa.sweep(address(other), relayer, registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
-  // ── name mismatch: a claim for one name cannot register another ──
-
   function test_claimForDifferentNameReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -241,8 +221,6 @@ contract RegisterTest is RegistrationTestBase {
     vm.expectRevert(Errors.NameRegistry__InvalidDomainSignature.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
-
-  // ── double register ──
 
   function test_sameNameByDifferentOwnerReverts() external {
     _sweepDefault();
@@ -271,8 +249,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa2, data2, consent2, auth2, _noTerms());
   }
 
-  // ── floor ──
-
   function test_belowFloorReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE - 1;
@@ -288,10 +264,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  /// @dev What the floor is worth. `balance >= minDeposit + fee` is `balance - fee >= minDeposit`, and the relayer
-  ///      is paid out of the fee rather than on top of it, so `balance - fee` is exactly what bridges: a
-  ///      registration funded to the floor to the wei bridges the floor to the wei. The amount the controller tests
-  ///      is the amount that arrives, with no fee left to come out of it afterwards.
   function test_atTheFloorExactlyTheFloorBridges() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
@@ -304,10 +276,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, REGISTRATION_MIN);
   }
 
-  // ── operator-signed terms ──
-
-  // A fully waived grant floors at the relayer's cut: the operator gives up its own share, the relayer still gets
-  // paid, and the beneficiary receives nothing.
   function test_signedFullyWaivedTermsFloorAtTheRelayerFee() external {
     bytes memory registrationData =
       _registrationDataFor(REGISTRATION_SWEEP_FEE, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
@@ -326,8 +294,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_SWEEP_FEE);
   }
 
-  /// @dev And the rule behind it: an operator may waive its own share, never the relayer's cost. Signed terms below
-  ///      the sweeping implementation's cut are refused rather than settled at a loss.
   function test_signedTermsBelowTheRelayerFeeRevert() external {
     uint256 waived = REGISTRATION_SWEEP_FEE - 1;
     bytes memory registrationData = _registrationDataFor(waived, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
@@ -342,8 +308,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
   }
 
-  /// @dev The immutable schedule is held to the same floor, so a controller deployed with a fee under the sweeping
-  ///      implementation's cut refuses every registration rather than settling one at a loss.
   function test_immutableScheduleBelowTheRelayerFeeReverts() external {
     uint256 tooLow = REGISTRATION_SWEEP_FEE - 1;
     _setController(address(_deployController(REGISTRATION_MIN, tooLow, FEE_BENEFICIARY)));
@@ -534,8 +498,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
-  // ── registrationData that does not hash to the SIPA's commitment ──
-
   function test_mismatchedRegistrationDataReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -546,8 +508,6 @@ contract RegisterTest is RegistrationTestBase {
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
     _sweepRegistration(sipa, other, consent, auth, _noTerms());
   }
-
-  // ── owner-account deploy at registration ──
 
   function test_deploysOwnerAccountAtRegistration() external {
     assertEq(defaultOwner.code.length, 0, "owner account not deployed yet");
@@ -567,8 +527,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     assertEq(defaultOwner.codehash, codeHashBefore, "account not redeployed");
   }
-
-  // ── beneficiary allowlist + per-registration selection ──
 
   function test_feeRoutesToSelectedBeneficiary() external {
     address funder2 = makeAddr("funder2");
@@ -612,10 +570,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, swapped, consent, auth, _noTerms());
   }
 
-  // ── the committed payment is the payment ──
-
-  /// @dev The base pays exactly what the intent commits, so the controller can only accept or refuse it: a fee
-  ///      below the schedule is refused rather than topped up.
   function test_committedFeeBelowScheduleReverts() external {
     uint256 committed = REGISTRATION_FEE - 1;
     bytes memory registrationData = _registrationDataFor(committed, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
@@ -629,7 +583,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  /// @dev And a fee above it is refused rather than pocketed: the schedule is exact in both directions.
   function test_committedFeeAboveScheduleReverts() external {
     uint256 committed = REGISTRATION_FEE + 1;
     bytes memory registrationData = _registrationDataFor(committed, FEE_BENEFICIARY, NAME_HASH, defaultOwner);
@@ -643,8 +596,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  /// @dev Signed terms define the fee, and the committed fee has to be that one: terms cannot re-price a funded
-  ///      registration either.
   function test_committedFeeMustMatchSignedTerms() external {
     uint256 termsFee = 2 * REGISTRATION_FEE;
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
@@ -660,8 +611,6 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
   }
 
-  /// @dev The registry may swap the controller at any time. A controller with a higher fee refuses a registration
-  ///      funded under the previous one; it cannot take the difference, because the fee paid is the committed one.
   function test_swappedControllerCannotRaiseTheFee() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -681,8 +630,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
   }
 
-  /// @dev Nor can a swapped controller redirect the fee: the beneficiary is committed, so a controller that does not
-  ///      allowlist it can only refuse. The funder it would prefer receives nothing.
   function test_swappedControllerCannotRedirectTheFee() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -702,7 +649,6 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
-  /// @dev A swap that keeps the schedule (a plain redeploy) settles a funded registration exactly as it was quoted.
   function test_swappedControllerWithSameScheduleSettlesAtTheCommittedFee() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -728,8 +674,6 @@ contract RegisterTest is RegistrationTestBase {
   }
 }
 
-/// @notice The registration schedule against a portal that takes its FPC funding cut, which is the arithmetic a real
-///         registrant meets. The broad suite above runs a zero cut so its amount assertions stay flat.
 contract RegisterFpcCutTest is RegistrationTestBase {
   uint256 internal constant CUT = 25e16;
 
@@ -738,12 +682,6 @@ contract RegisterFpcCutTest is RegistrationTestBase {
     super.setUp();
   }
 
-  /// @dev What the floor guarantees and what the registrant actually receives are two different numbers, and this is
-  ///      the gap between them. The floor is exact on the bridged amount — funded to `REGISTRATION_MIN +
-  ///      REGISTRATION_FEE` to the wei, 5 is charged (0.5 to the relayer, 4.5 to the funder) and 10 reaches the
-  ///      portal.
-  ///      The portal then takes its own FPC funding cut out of that 10, so 9.75 is credited on L2. The floor bounds
-  ///      the deposit, not the credit; nothing downstream of the controller is inside its guarantee.
   function test_atTheFloorTheCreditIsTheFloorLessTheFpcCut() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);

@@ -22,8 +22,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     );
   }
 
-  /// @dev The Pool-supplied subsidy context the Portal reads for its freeze gates. Only
-  ///      `epochNumber` matters to the Portal; the rest mirrors the claim for realism.
   function _ctx(WithdrawParams memory _p) internal pure returns (ITippedPortal.RewardContext memory) {
     return ITippedPortal.RewardContext({
       operationSelector: IOxidePortal.withdraw.selector,
@@ -35,8 +33,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     });
   }
 
-  /// @dev `consumeProverClaimContext` is `onlyPool`; pranking the Pool is the only way to reach
-  ///      it from a unit test that exercises the Portal directly.
   function _callAsPool(bytes memory _data, ITippedPortal.RewardContext memory _context, uint256 _proofLength)
     internal
     returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
@@ -45,16 +41,12 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     return portal.consumeProverClaimContext(_data, _context.epochNumber, _proofLength);
   }
 
-  /// @dev Freeze with the proven checkpoint mapped to `_epoch` and a single outbox root at depth
-  ///      `_checkpointCount`, so `$freezeEpochNumber == _epoch` and `$freezeCheckpointCount == _checkpointCount`.
   function _freezeAtEpoch(uint256 _epoch, uint256 _checkpointCount) internal {
     _setCheckpoint(_epoch);
     outbox.setRoot(_epoch, _checkpointCount, bytes32(uint256(0xF11B)));
     vm.prank(OWNER);
     portal.freeze();
   }
-
-  // ── unfrozen ──
 
   function test_GivenValidClaim_WhenConsumeProverClaimContext()
     external
@@ -93,7 +85,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-unproven-checkpoint")
   {
-    // Anchor sits on the pending chain (archiveAt != 0) but above the proven tip, so it could still be pruned.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 1 ether;
     p.checkpointNumber = rollup.getProvenCheckpointNumber() + 1;
@@ -113,16 +104,12 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
-  // ── frozen ──
-
   function test_GivenFrozenAndEpochBeforeFreeze_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-pre-freeze")
     givenPortalIsFrozen
   {
-    // Earlier epochs were sealed before freeze, so the withdraw path validates against the
-    // per-checkpoint archive without a membership check.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
@@ -136,8 +123,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-freeze-epoch-ok")
   {
-    // Freeze epoch with checkpoint count 3; a claim whose proof length is at most that count is
-    // constrained to a root written before the freeze, so it is accepted.
     WithdrawParams memory p = _defaultWithdrawParams();
     _freezeAtEpoch(p.epochNumber, 3);
 
@@ -155,7 +140,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-freeze-epoch-deep")
   {
-    // A proof length past the freeze checkpoint count would let the claim rely on a post-freeze root.
     WithdrawParams memory p = _defaultWithdrawParams();
     _freezeAtEpoch(p.epochNumber, 3);
 
@@ -185,8 +169,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     givenTeeIsRegistered("tee-refund-checkpoint-past-freeze")
     givenPortalIsFrozen
   {
-    // Independent of the epoch gate: a checkpoint past the freeze boundary is rejected even for a
-    // pre-freeze epoch.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     p.checkpointNumber = portal.$freezeCheckpointNumber() + 1;
@@ -196,8 +178,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     _callAsPool(_claimData(p, sig), _ctx(p), 1);
   }
 
-  // ── dispatch ──
-
   function test_GivenUnknownSelector_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
     bytes4 fake = bytes4(0xDEADBEEF);
     bytes memory data = abi.encodePacked(fake);
@@ -206,9 +186,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
   }
 
   function test_GivenNonPoolCaller_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
-    // Anyone (e.g. someone holding a leaked TEE signature) calling directly is rejected, so the
-    // only path that can mark a withdrawalId as prover-claim-spent is a Pool prover-claim call
-    // that actually pays out.
     bytes memory data = abi.encodePacked(IOxidePortal.withdraw.selector);
     vm.expectRevert(CoreErrors.OxidePortal__NotPool.selector);
     portal.consumeProverClaimContext(data, _ctx(_defaultWithdrawParams()).epochNumber, 0);
@@ -219,9 +196,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-replay")
   {
-    // One TEE signature can satisfy `consumeProverClaimContext` against multiple outbox leaves
-    // with the same content (e.g. duplicate leaves injected by a compromised L2). The
-    // `withdrawalId` replay key shuts that down on the second attempt.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 1 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
@@ -239,9 +213,6 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-replay-different-leaf")
   {
-    // The TEE digest binds `(archive, withdrawalId, messageHash)` — leafIndex is not in the
-    // signed payload. A compromised L2 could land the same content at two outbox positions; this
-    // test pins that the same `(withdrawalId, sig)` cannot be replayed against a different leaf.
     WithdrawParams memory p = _defaultWithdrawParams();
     p.leafIndex = 10;
     p.proverTip = 1 ether;
@@ -274,7 +245,6 @@ contract OxidePortalConsumeProverClaimContextFpcCutTest is OxidePortalConsumePro
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-claim-cut")
   {
-    // it should report the net after tips: the cut is settlement-only and never enters policyData
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 4 ether;
     p.processorTip = 1 ether;

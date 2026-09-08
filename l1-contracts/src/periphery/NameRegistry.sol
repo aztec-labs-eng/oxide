@@ -7,7 +7,6 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Permanent `nameHash <-> owner` store, NameClaim gate, and the mutable pointers to the replaceable contracts.
 contract NameRegistry is INameRegistry, EIP712, Ownable {
   event NameClaimed(address indexed owner, bytes32 indexed nameHash, uint256 nonce, uint256 deadline, bytes signature);
   event NameChanged(address indexed owner, bytes32 indexed oldNameHash, bytes32 indexed newNameHash);
@@ -23,7 +22,6 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
   mapping(address => bytes32) public override nameOf;
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
-  /// @notice Signs NameClaims. Zero disables the NameClaim requirement.
   address public override domainOwner;
   address public override accountMetadataRegistry;
   address public override resolver;
@@ -37,10 +35,6 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
     require(msg.sender == registrationController, Errors.NameRegistry__CallerNotRegistrationController(msg.sender));
     _;
   }
-
-  // ---------------------------------------------------------------------------
-  // Owner configuration
-  // ---------------------------------------------------------------------------
 
   function updateDomainOwner(address newDomainOwner) external onlyOwner {
     emit DomainOwnerUpdated(domainOwner, newDomainOwner);
@@ -65,11 +59,6 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
     registrationController = controller;
   }
 
-  // ---------------------------------------------------------------------------
-  // Names
-  // ---------------------------------------------------------------------------
-
-  /// @inheritdoc INameRegistry
   function claimName(bytes32 nameHash, address owner, DomainAuth calldata domainAuth)
     external
     override
@@ -86,7 +75,6 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
     nameOf[owner] = nameHash;
   }
 
-  /// @inheritdoc INameRegistry
   function changeName(address owner, bytes32 newNameHash, DomainAuth calldata domainAuth)
     external
     override
@@ -105,9 +93,7 @@ contract NameRegistry is INameRegistry, EIP712, Ownable {
     emit NameChanged(owner, oldNameHash, newNameHash);
   }
 
-  /// @dev Verifies and burns the NameClaim unless the domain owner is unset. Always emits `NameClaimed`.
   function _consumeDomainAuth(bytes32 nameHash, address owner, DomainAuth calldata domainAuth) internal {
-    // domainAuth signature check can be deactivated by setting to zero.
     if (domainOwner != address(0)) {
       if (block.timestamp > domainAuth.deadline) revert Errors.NameRegistry__DomainAuthExpired();
       if (usedDomainOwnerNonces[domainAuth.nonce]) revert Errors.NameRegistry__DomainNonceAlreadyUsed();

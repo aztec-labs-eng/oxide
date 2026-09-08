@@ -16,8 +16,6 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 
-/// Shared fixture: NameRegistry + AccountMetadataRegistry + SIPAFactory + Resolver, pointers wired, with a stand-in
-/// controller address. NameClaims are real secp256k1 EIP-712 signatures against the "Oxide NameRegistry"/"1" domain.
 abstract contract RegistriesTestBase is Test {
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
@@ -31,7 +29,6 @@ abstract contract RegistriesTestBase is Test {
 
   uint256 internal constant ROLLUP_VERSION = 7;
 
-  // Canonical user fixture from the resolver circuit's `valid()` vector (resolver_circuit/src/main.nr).
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant USER_L2_ADDRESS =
     bytes32(0x0ead00000000000000000000000000000000000000000000000000000000bee0);
@@ -40,7 +37,6 @@ abstract contract RegistriesTestBase is Test {
 
   bytes32 internal constant NAME_HASH_2 = keccak256("namehash(bob.oxide.eth)");
 
-  // secp256k1 generator
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
   uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
 
@@ -100,10 +96,6 @@ abstract contract RegistriesTestBase is Test {
     vm.stopPrank();
   }
 
-  // ---------------------------------------------------------------------------
-  // Domain-owner authorization
-  // ---------------------------------------------------------------------------
-
   function _nameClaimDigest(bytes32 nameHash, address userAddress, uint256 nonce, uint256 deadline)
     internal
     view
@@ -145,10 +137,6 @@ abstract contract RegistriesTestBase is Test {
     domainAuth.deadline = block.timestamp + 1 days;
   }
 
-  // ---------------------------------------------------------------------------
-  // Fixtures
-  // ---------------------------------------------------------------------------
-
   function _recordFixture() internal view returns (AccountMetadataRegistry.UserRecord memory record) {
     record.l2Address = USER_L2_ADDRESS;
     record.rollupVersion = ROLLUP_VERSION;
@@ -161,14 +149,12 @@ abstract contract RegistriesTestBase is Test {
     record.l2Address = keccak256("bob-l2-address");
   }
 
-  /// @dev Claims `nameHash` for `owner` through the stand-in controller with a fresh valid NameClaim.
   function _claimName(bytes32 nameHash, address owner) internal {
     DomainAuth memory domainAuth = _domainAuth(nameHash, owner, nextDomainNonce++, block.timestamp + 1 days);
     vm.prank(registrationControllerAddr);
     nameRegistry.claimName(nameHash, owner, domainAuth);
   }
 
-  /// @dev Writes `record` for `user` through the stand-in controller.
   function _setUserRecord(address user, AccountMetadataRegistry.UserRecord memory record) internal {
     vm.prank(registrationControllerAddr);
     metadataRegistry.setUserRecord(user, record);
