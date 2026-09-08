@@ -206,6 +206,7 @@ contract FPCFunderDAITest is FPCFunderBase {
     universalRouter = MockUniversalRouter(UNIVERSAL_ROUTER);
 
     funder = _newFunder(BENEFICIARY);
+    vm.roll(block.number + 1);
   }
 
   function _newFunder(bytes32 _beneficiary) internal returns (FPCFunderDAI) {
@@ -221,7 +222,7 @@ contract FPCFunderDAITest is FPCFunderBase {
 
   function test_GivenDaiBalance_WhenSwapAndDepositIsCalled() external {
     uint256 amount = 200e18;
-    // Call in the deployment block: the ramp is at its start, so the bounty is the minimum share.
+    // No time has elapsed since deployment, so the bounty is the minimum share.
     uint256 bounty = (amount * MIN_BOUNTY_BPS) / 10_000;
     uint256 swapped = amount - bounty;
     MintableToken(DAI).mint(address(funder), amount);
@@ -360,7 +361,8 @@ contract FPCFunderDAITest is FPCFunderBase {
     funder.swapAndDepositAsFeeJuice();
     uint256 paidAtMax = MintableToken(DAI).balanceOf(address(this));
 
-    // The first call resets the ramp: a call in the same block pays the minimum share again.
+    // The first call resets the ramp. The next block allows another call at the minimum share.
+    vm.roll(block.number + 1);
     MintableToken(DAI).mint(address(funder), amount);
     funder.swapAndDepositAsFeeJuice();
 
