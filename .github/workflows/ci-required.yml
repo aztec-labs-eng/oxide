@@ -52,6 +52,7 @@ jobs:
             // the GitHub API.
             const REQUIRED = [
               { name: 'forge fmt --check' },
+              { name: 'solhint (l1-contracts)' },
               { name: 'prettier --check (yarn-project)' },
               { name: 'nargo fmt --check (noir-projects)' },
               { name: 'lint @oxide/* workspaces' },

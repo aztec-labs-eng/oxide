@@ -40,6 +40,9 @@ contract NamePortal is INamePortal {
     bytes32 nameHash = NAME_REGISTRY.nameOf(user);
     require(nameHash != bytes32(0), Errors.NamePortal__NameNotFound(user));
 
+    // solhint-disable-next-line oxide/no-comments
+    /* We accept any rollup version and target contract. This can be used to notify any L2 contract about name
+    ownership in the NAME_REGISTRY, as long as the inbox is compatible. */
     IInbox inbox = IRollup(address(AZTEC_REGISTRY.getRollup(rollupVersion))).getInbox();
     bytes32 contentHash =
       Hash.sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash));
