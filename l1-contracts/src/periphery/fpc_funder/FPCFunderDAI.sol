@@ -25,8 +25,9 @@ contract FPCFunderDAI is IFPCFunder {
 
   uint256 internal constant BPS_DENOMINATOR = 10_000;
 
-  // Caller-bounty and minimum-balance config.
+  // Funding limit and caller bounty configuration.
   uint256 internal constant MIN_FUNDABLE_BALANCE = 5e18;
+  uint256 internal constant MAX_FUNDABLE_BALANCE = 500e18;
   uint256 internal constant MIN_BOUNTY_BPS = 1;
   uint256 internal constant MAX_BOUNTY_BPS = 1000;
   uint256 internal constant BOUNTY_RAMP_DURATION = 24 hours;
@@ -64,6 +65,9 @@ contract FPCFunderDAI is IFPCFunder {
   /// @notice Timestamp of the last `swapAndDepositAsFeeJuice()`; anchors the bounty ramp.
   uint256 internal $lastFundedAt;
 
+  /// @notice L1 block of the last successful funding call.
+  uint256 internal $lastFundedBlock;
+
   constructor(IRegistry _registry, uint256 _rollupVersion, bytes32 _l2Beneficiary, AggregatorV3Interface _ethUsdFeed) {
     require(_l2Beneficiary != bytes32(0), Errors.FPCFunder__ZeroBeneficiary());
     require(address(_ethUsdFeed).code.length > 0, Errors.FPCFunder__FeedWithoutCode());
@@ -73,20 +77,22 @@ contract FPCFunderDAI is IFPCFunder {
     L2_BENEFICIARY = _l2Beneficiary;
     ETH_USD_FEED = _ethUsdFeed;
     $lastFundedAt = block.timestamp;
+    $lastFundedBlock = block.number;
 
     FEE_ASSET.forceApprove(address(FEE_JUICE_PORTAL), type(uint256).max);
     DAI.forceApprove(address(THREE_POOL), type(uint256).max);
   }
 
-  /**
-   * @notice Swap the balance into the fee asset and deposit it to Aztec for `L2_BENEFICIARY`. Permissionless.
-   *         Pays the caller a bounty from the balance after the swap: a share that ramps from `MIN_BOUNTY_BPS`
-   *         to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last `swapAndDepositAsFeeJuice()`.
-   */
+  /// @notice Swap the capped input amount, less the bounty, and deposit the fee asset for `L2_BENEFICIARY`.
+  ///         Anyone can call this function. Only one successful call is allowed per L1 block.
+  ///         The bounty is a share of the capped amount. It increases from `MIN_BOUNTY_BPS` to `MAX_BOUNTY_BPS`
+  ///         over `BOUNTY_RAMP_DURATION` since the last successful call.
   function swapAndDepositAsFeeJuice() external override returns (bytes32 key, uint256 index) {
+    require(block.number != $lastFundedBlock, Errors.FPCFunder__AlreadyFundedThisBlock());
     (uint256 balance, uint256 bounty) = quoteBalanceAndBounty();
     require(balance >= MIN_FUNDABLE_BALANCE, Errors.FPCFunder__BalanceBelowMinimum(balance, MIN_FUNDABLE_BALANCE));
 
+    $lastFundedBlock = block.number;
     $lastFundedAt = block.timestamp;
     _swapToFeeAsset(balance - bounty);
 
@@ -104,14 +110,22 @@ contract FPCFunderDAI is IFPCFunder {
     return DAI;
   }
 
-  /// @notice The balance and the caller bounty of a `swapAndDepositAsFeeJuice()` in this block. The bounty is
-  ///         zero when the balance is below the fundable minimum.
+  /// @notice The swappable input balance and caller bounty for this block.
   function quoteBalanceAndBounty() public view override returns (uint256 balance, uint256 bounty) {
-    balance = DAI.balanceOf(address(this));
-    if (balance < MIN_FUNDABLE_BALANCE) {
-      return (balance, 0);
+    if (block.number == $lastFundedBlock) {
+      balance = 0;
+    } else {
+      balance = DAI.balanceOf(address(this));
+      if (balance > MAX_FUNDABLE_BALANCE) {
+        balance = MAX_FUNDABLE_BALANCE;
+      }
     }
-    bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
+
+    if (balance < MIN_FUNDABLE_BALANCE) {
+      bounty = 0;
+    } else {
+      bounty = (balance * _bountyBps()) / BPS_DENOMINATOR;
+    }
   }
 
   /// @dev Linear ramp from `MIN_BOUNTY_BPS` to `MAX_BOUNTY_BPS` over `BOUNTY_RAMP_DURATION` since the last
@@ -127,8 +141,9 @@ contract FPCFunderDAI is IFPCFunder {
   /// @notice Swaps `_amountIn` DAI into the AZTEC token along the pinned route.
   ///
   /// @dev The DAI -> ETH part carries minimum output, derived from the Chainlink ETH/USD price.
-  ///      The ETH -> AZTEC leg is unprotected because there is currently no available oracle and given the swap
-  ///      amounts the attack will not be profitable.
+  ///      The ETH -> AZTEC leg has no minimum output because there is currently no available oracle.
+  ///      The funding limit bounds the DAI spent, including the bounty, to 500 DAI per L1 block.
+  ///      This limits exposure to price manipulation.
   function _swapToFeeAsset(uint256 _amountIn) private {
     uint256 ethMinOut = EthUsdMinOutLib.ethMinOut(ETH_USD_FEED, _amountIn, ETH_MAX_SLIPPAGE_BPS);
 
