@@ -338,7 +338,7 @@ describe('e2e_deposit_relayer_submission', () => {
   it(
     'discovers a SIPABroadcaster SIPA, sweeps it through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
     async () => {
-      // Resweepable: the warm re-sweep below is the cheapest-path regime the gas constant prices.
+      // Resweepable: the warm re-sweep below is the cheapest-path regime, the one a farmer would operate in.
       const known = await broadcastSipa(await prepareSipa(true));
       expect(known.implementation.equals(implementation)).toBe(true);
       expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
@@ -410,8 +410,10 @@ describe('e2e_deposit_relayer_submission', () => {
         `Warm re-sweep gasUsed=${receipt2.gasUsed}, subsidy=${s2}, cost=${gasCostOf(receipt2.gasUsed, gasPrice2)}`,
       );
       expectNotOverPaid(s2, receipt2.gasUsed, gasPrice2);
-      // Both sweeps are deposits, so both quote off the same constant. Undo each quote's own gas price to recover
-      // the gas it was modeled at, and the two must agree: nothing about what a sweep burnt reaches the payout.
+      // Both sweeps are deposits, and the meter prices each on what it actually burnt. Undo each quote's own gas
+      // price to recover the gas it was priced at: the warm re-sweep must come out materially cheaper than the cold
+      // first one. That difference is the point of metering, and it is what closes the deposit farm — the cheapest
+      // regime is paid the cheapest regime's cost, so repeating it earns nothing.
       //
       // The quote prices `min(tx.gasprice, block.basefee)`, which is the basefee for any transaction carrying a tip,
       // so the basefee of the block each sweep landed in is what undoes it.
@@ -422,9 +424,10 @@ describe('e2e_deposit_relayer_submission', () => {
       const modeled1 = modeledGasOf(s1, await basefeeOf(receipt.blockNumber));
       const modeled2 = modeledGasOf(s2, await basefeeOf(receipt2.blockNumber));
       logger.info(`Modeled gas: first sweep ${modeled1}, warm re-sweep ${modeled2}`);
-      // Integer division on each side, so allow a unit of slack rather than demanding exact equality.
-      expect(modeled1 - modeled2).toBeLessThanOrEqual(1n);
-      expect(modeled2 - modeled1).toBeLessThanOrEqual(1n);
+      expect(modeled2).toBeLessThan(modeled1);
+      // A warm re-sweep skips the cold SLOADs the first one paid for. A floor rather than an exact figure: the gap
+      // moves with the Inbox frontier, but it is thousands of gas, never rounding.
+      expect(modeled1 - modeled2).toBeGreaterThan(5_000n);
 
       await retryUntil(
         async () => {
