@@ -16,7 +16,6 @@ import {
 // These tests are mirrored in noir-projects/oxide_token_contract/src/da.nr: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 
-
 // Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..5] the 5 metadata payload fields.
 const METADATA_PAYLOAD = [11, 12, 13, 14, 15].map(n => new Fr(n));
 const TWO_POW_128 = 1n << 128n;
