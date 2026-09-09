@@ -87,36 +87,23 @@ See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
 ## Recover a relayer that lost its SQLite state
 
-The relayer host's root volume is deleted when the instance terminates, and the SQLite state lives on it. A terminated
-host, a replaced host, or a corrupt file therefore loses `known_sipas` with its intent payloads, `blocked_sipas`,
-`sipa_funders`, the pending sweeps and every cursor. Read this before you replace a relayer host.
+The relayer host's root volume is deleted when the instance terminates, and the SQLite state lives on it. A terminated host, a replaced host, or a corrupt file therefore loses `known_sipas` with its intent payloads, `blocked_sipas`, `sipa_funders`, the pending sweeps and every cursor. Read this before you replace a relayer host.
 
-**What a fresh store recovers.** `SIPASyncer` bootstraps at the proven L2 tip rather than replaying the broadcast log,
-because the node prunes the public call arguments that carry the intent payload. Every SIPA broadcast after the
-bootstrap is rediscovered, screened from scratch, and swept as usual.
+**What a fresh store recovers.** `SIPASyncer` bootstraps at the proven L2 tip rather than replaying the broadcast log, because the node prunes the public call arguments that carry the intent payload. Every SIPA broadcast after the bootstrap is rediscovered, screened from scratch, and swept as usual.
 
-**What a fresh store does not recover.** A SIPA broadcast before the bootstrap is never rediscovered. Its deposit stops
-moving. The funds are not lost: the recipient reaches them through the recovery kit, which needs no relayer. There is
-no source to rebuild those rows from, so do not write a procedure that pretends otherwise. Treat every affected
-deposit as an escalation to the recipient's recovery path.
+**What a fresh store does not recover.** A SIPA broadcast before the bootstrap is never rediscovered. Its deposit stops moving. The funds are not lost: the recipient reaches them through the recovery kit, which needs no relayer. There is no source to rebuild those rows from, so do not write a procedure that pretends otherwise. Treat every affected deposit as an escalation to the recipient's recovery path.
 
-**What losing `blocked_sipas` does not cost.** The screen is the control, not the block list. A rediscovered SIPA is
-screened again against the current OFAC SDN list, so a sanctioned one is blocked again. A SIPA that is never
-rediscovered is never swept. Neither path sweeps an unscreened SIPA.
+**What losing `blocked_sipas` does not cost.** The screen is the control, not the block list. A rediscovered SIPA is screened again against the current OFAC SDN list, so a sanctioned one is blocked again. A SIPA that is never rediscovered is never swept. Neither path sweeps an unscreened SIPA.
 
-To keep the loss to zero, snapshot the volume before you replace a host, and restore the snapshot onto the new host.
-An untested snapshot is not a recovery source. Restore one into a test host and start the relayer against it before
-you rely on it.
+To keep the loss to zero, snapshot the volume before you replace a host, and restore the snapshot onto the new host. An untested snapshot is not a recovery source. Restore one into a test host and start the relayer against it before you rely on it.
 
 ### Repair a store that holds no broadcast block
 
-A store written before the funder screen anchored at the broadcast holds no `broadcast_l1_block` for any SIPA. The
-screen refuses every one of them as unscreenable, the `oxide-relayer-sipa-unscreenable-<env>` alarm fires, and no
-sweep moves. This is the intended state: the old value is an observation-time anchor, which reads a window that can
-start after the funding.
+A store written before the funder screen anchored at the broadcast holds no `broadcast_l1_block` for any SIPA. The screen refuses every one of them as unscreenable, the `oxide-relayer-sipa-unscreenable-<env>` alarm fires, and no sweep moves. This is the intended state: the old value is an observation-time anchor, which reads a window that can start after the funding.
 
-Repair it by writing an anchor that is at or below the true broadcast block of every affected SIPA, and by clearing
-the screen cursor so the widened window is read rather than skipped.
+Repair it by writing an anchor that is at or below the true broadcast block of every affected SIPA, and by clearing the screen cursor so the widened window is read rather than skipped.
+
+CAUTION: Do not derive the anchor from `created_at`. That column holds the time the row was written, not the time of the broadcast. A relayer that was down for longer than the lookback writes a row whose `created_at` postdates the funding, and an anchor derived from it starts the window after the funding transfer. The sweep then proceeds without screening that funder.
 
 CAUTION: Stop the relayer first. A running relayer writes the rows you are editing.
 
@@ -127,16 +114,23 @@ CAUTION: Stop the relayer first. A running relayer writes the rows you are editi
    sudo systemctl stop oxide-relayer.service
    ```
 
-2. Read the oldest affected row and pick a safe anchor. Any block at or below the true broadcast block is safe: too
-   low costs one longer scan, too high can miss the funding.
+2. Read the oldest affected L2 broadcast block. `l2_log_id` is `<l2 block>:<l2 tx hash>:<index>`, written from the broadcast event itself, so it cannot postdate the broadcast.
 
    ```sql
-   SELECT MIN(created_at) FROM known_sipas WHERE broadcast_l1_block IS NULL;
+   SELECT MIN(CAST(substr(l2_log_id, 1, instr(l2_log_id, ':') - 1) AS INTEGER))
+     FROM known_sipas
+    WHERE broadcast_l1_block IS NULL;
    ```
 
-   Take the L1 block whose timestamp is at or before that time, then subtract `--funder-lookback-blocks` as a margin.
+3. Convert that L2 block to a safe L1 anchor. Read the L2 block's timestamp from the Aztec node; the relayer reads the same value as `header.globalVariables.timestamp`. Then take the highest L1 block at or below that timestamp, and subtract `--funder-lookback-blocks` as a margin. This is the calculation `broadcastAnchorL1Block` makes at run time, with a margin added. Any block at or below the true broadcast block is safe: too low costs one longer scan, too high can miss the funding.
 
-3. Write the anchor and clear the cursor.
+   Confirm the block you chose is at or below the timestamp before you write it.
+
+   ```bash
+   cast block <candidate anchor> --field timestamp --rpc-url "$OXIDE_RELAYER_L1_RPC_URL"
+   ```
+
+4. Write the anchor and clear the cursor.
 
    ```sql
    UPDATE known_sipas
@@ -144,8 +138,7 @@ CAUTION: Stop the relayer first. A running relayer writes the rows you are editi
     WHERE broadcast_l1_block IS NULL;
    ```
 
-4. Start the unit, then confirm that `oxide-relayer-sipa-unscreenable-<env>` returns to OK and that sweeps resume on
-   the relayer dashboard.
+5. Start the unit, then confirm that `oxide-relayer-sipa-unscreenable-<env>` returns to OK and that sweeps resume on the relayer dashboard.
 
 ## L1 submission batches
 
