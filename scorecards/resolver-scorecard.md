@@ -88,7 +88,7 @@ Anything a user or developer can interact with, directly or indirectly.
 **Definition:** Safety factor (or "headroom") is the confirmed/load-tested breaking point divided by expected peak.
 
 1. Safety factor (headroom) measured
-   1. **Value:** 2026-08-03, breaking point = the configured caps (2 resolve/s sustained, burst 50, 60 concurrent)
+   1. **Value:** 2026-08-03, breaking point = the configured caps (2 resolve/s sustained, burst 50, 70 concurrent)
    2. **Status:** YELLOW
    3. **Justification:** Load-tested on dev through the deployed Lambda (`ops:resolver-load-test`): latency is flat across concurrency 1/5/8 because every resolve gets its own instance, so throughput is bounded by the edge throttle rather than proving contention, with ~9× headroom to the 30 s API ceiling. The breaking point is a chosen knob, not a discovered cliff — raising it is a config change, but the caps are deliberately low (see #3).
 2. Presumed bottleneck is named and monitored
@@ -98,7 +98,7 @@ Anything a user or developer can interact with, directly or indirectly.
 3. Time to add capacity: auto-scale in minutes vs. a manual provisioning ticket
    1. **Value:** yes — one config change, no provisioning
    2. **Status:** YELLOW
-   3. **Justification:** The gateway is a stateless fleet on Lambda over a shared SQL store, so headroom is the reserved-concurrency cap × ~1 proof per resolve, and adding capacity is raising that cap (plus the matching edge throttle) rather than provisioning anything. Still YELLOW, not GREEN: the cap is deliberately low because the cost asymmetry against an attacker is brutal — one HTTP request buys seconds of the resolver's CPU — so under sustained attack the gateway sheds load by design. Spend is bounded either way (concurrency cap + edge throttle + budget alert), and the per-resolve figure the caps are derived from is measured on dev at the deployed memory setting: 4 s typical, 5 s worst case, the latter being what the caps are sized against.
+   3. **Justification:** The gateway is a stateless fleet on Lambda over a shared SQL store, so headroom is the reserved-concurrency cap × ~1 proof per resolve, and adding capacity is raising that cap (plus the matching edge throttle) rather than provisioning anything. Still YELLOW, not GREEN: the cap is deliberately low because the cost asymmetry against an attacker is brutal — one HTTP request buys seconds of the resolver's CPU — so under sustained attack the gateway sheds load by design. Spend is bounded either way (concurrency cap + edge throttle + budget alert), and the per-resolve figure the caps are derived from is measured on dev at the deployed memory setting: 4 s typical, 8 s worst case, the latter being what the caps are sized against.
 
 ## Resilience
 
