@@ -19,7 +19,6 @@ contract MockRegistry {
     rollups[_version] = _rollup;
   }
 
-  // Reverts on an unknown version like the real Registry.
   function getRollup(uint256 _version) external view returns (IHaveVersion) {
     IHaveVersion rollup = rollups[_version];
     require(address(rollup) != address(0), "MockRegistry: unknown version");

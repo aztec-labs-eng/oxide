@@ -17,12 +17,6 @@ import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
 import {CommitteeAttestations} from "@aztec/core/libraries/rollup/AttestationLib.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
-/// @notice Rollup stub whose `submitEpochRootProof` does no proof work — it only advances the proven
-///         tip to `_args.end`, the one side effect `recordFirstProver` depends on. Subtracting this
-///         stub's cost from a full submitter call isolates the capture overhead (the real proof's
-///         gas is measured separately and lives in atlatl-js config as ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS).
-///         The view getters are storage-backed so their SLOADs approximate the real Rollup's. `getTips`
-///         and `getCurrentEpoch` back the wrapper's `isProofComplete` strictness check.
 contract StubRollup {
   uint256 internal proven;
   ChainTips internal tips;
@@ -83,18 +77,10 @@ contract StubRollup {
   }
 }
 
-/// @notice Measures the gas the `FirstProverProofSubmitter` adds on top of a bare `submitEpochRootProof`
-///         in strict mode (the partial-proof path used for prover-claim early submission). The
-///         reported `capture overhead` is what gets added to ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS to
-///         get ROLLUP__SUBMIT_EPOCH_PROOF_GAS in atlatl-js profitable_partial_epoch_policy/config.ts.
 contract FirstProverProofSubmitterGasTest is Test {
   address internal constant OWNER = address(0xA11CE);
   address internal constant PROVER = address(0xBEEF);
 
-  // Each measurement uses a distinct (start, end) in its own epoch so its `$firstProver` write and
-  // transient prepare flag don't collide with the others inside the single test transaction. Every
-  // range is 5 checkpoints long (proofLength 5) so the per-range work is identical.
-  // A: cold headline, S: standalone prepare/record, E/P: warm empty vs proof (forwarding term).
   uint256 internal constant START_A = 21;
   uint256 internal constant START_S = 31;
   uint256 internal constant START_E = 41;
@@ -115,19 +101,12 @@ contract FirstProverProofSubmitterGasTest is Test {
     _configRange(START_E);
     _configRange(START_P);
 
-    // Partial-proof scenario: the pending tip sits past every range, so `isProofComplete` takes the
-    // "a later checkpoint exists" branch and finds it in the same epoch (`end + 1` wired below) →
-    // partial → strict capture, the path measured here.
     rollup.setTips(START_P + LEN);
   }
 
-  /// @dev State that lets a capture for `(end, PROVER)` succeed and reads as a partial proof: `start`
-  ///      is the epoch boundary, `start - 1` sits in an earlier epoch, `end + 1` stays in the same
-  ///      epoch (more checkpoints remain), and PROVER is in the submitter set. One epoch per range,
-  ///      derived from `start` so they never overlap.
   function _configRange(uint256 _start) internal {
     uint256 end = _start + LEN - 1;
-    uint256 epoch = _start; // unique, nonzero, and > the epoch of `_start - 1`
+    uint256 epoch = _start;
     rollup.setEpoch(end, epoch);
     rollup.setEpoch(end + 1, epoch);
     rollup.setEpoch(_start, epoch);
@@ -151,8 +130,6 @@ contract FirstProverProofSubmitterGasTest is Test {
     });
   }
 
-  /// @dev Full strict submitter flow over `_start`'s range against an unproven tip, so prepare and
-  ///      record both run for real. Returns the gas of the submitter call frame.
   function _measureSubmitter(uint256 _start, bytes memory _proof) internal returns (uint256) {
     rollup.setProven(_start - 1);
     submitter.submitEpochRootProof(_args(_start, _proof));
@@ -160,19 +137,13 @@ contract FirstProverProofSubmitterGasTest is Test {
   }
 
   function test_MeasureCaptureOverhead() external {
-    // Bare proof stub over A's range: proven < end before, advances to end. The wiring it touches
-    // (the rollup account) is warmed for the headline measurement that follows, matching how the
-    // real proof submission warms the rollup before `recordFirstProver` reads it.
     rollup.setProven(START_A - 1);
     rollup.submitEpochRootProof(_args(START_A));
     uint256 stubGas = vm.lastCallGas().gasTotalUsed;
 
-    // Headline: first full submitter flow, so the Pool account is cold on first touch — matching a
-    // real standalone submission tx. This empty-proof figure is the fixed capture overhead.
     uint256 submitterGas = _measureSubmitter(START_A, "");
     uint256 overhead = submitterGas - stubGas;
 
-    // Capture entry points in isolation, for the breakdown.
     rollup.setProven(START_S - 1);
     pool.prepareFirstProver(START_S + LEN - 1, PROVER);
     uint256 prepareGas = vm.lastCallGas().gasTotalUsed;
@@ -180,11 +151,6 @@ contract FirstProverProofSubmitterGasTest is Test {
     pool.recordFirstProver(START_S + LEN - 1, LEN, PROVER);
     uint256 recordGas = vm.lastCallGas().gasTotalUsed;
 
-    // Proof-forwarding term, warmth-controlled: the wrapper re-encodes `_args` into memory to forward
-    // to the rollup, so a non-empty proof adds a memory-expansion + copy term. Both arms run with the
-    // Pool already warm, so their difference isolates that term from account-access noise. 8 KiB is
-    // comfortably above a real epoch proof — its tx-level calldata cost (paid once, wrapper or not)
-    // bounds the proof well below that.
     uint256 emptyWarm = _measureSubmitter(START_E, "");
     uint256 proofWarm = _measureSubmitter(START_P, new bytes(8 * 1024));
     uint256 forwarding = proofWarm - emptyWarm;

@@ -16,21 +16,11 @@ import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockUniversalRouter} from "./MockUniversalRouter.sol";
 
-/// @notice Shared fixture for the swap-on-withdraw suites: mock tokens, a `MockCurve3Pool` and a pre-funded
-///         `MockUniversalRouter` with distinct per-token rates (so a wrong route or rate lookup shows up in the
-///         amounts), a fresh ETH/USD feed stub, and a factory wired against them.
-///
-///         The mock tokens have 18 decimals while the escrow's stable minOut assumes 6-decimal output, so that
-///         minOut sits ~12 orders of magnitude below the 3pool mock's output at the default rates. MinOut-miss
-///         tests collapse a rate instead: a 3pool rate below 0.99e6 per 1e18 DAI misses the stable minOut, and a
-///         router rate below 3.96e14 per 1e18 USDC misses the ETH minOut (0.98e18 / 2500 = 3.92e14 per 1e18 DAI,
-///         reached through the 0.99 3pool hop).
 abstract contract SwapEscrowTestBase is Test {
   uint256 internal constant AMOUNT = 2500e18;
   uint256 internal constant TIP = 25e18;
   bytes32 internal constant NONCE = keccak256("nonce");
 
-  // Mock swap rates: 3pool output units per 1e18 DAI in; router WETH units per 1e18 USDC in.
   uint256 internal constant USDC_RATE = 99e16;
   uint256 internal constant USDT_RATE = 98e16;
   uint256 internal constant WETH_RATE = 4e14;
@@ -92,7 +82,6 @@ abstract contract SwapEscrowTestBase is Test {
     return SwapEscrow.Args({route: _route, recipient: alice, recoveryAddress: recovery, relayerTip: TIP, nonce: NONCE});
   }
 
-  /// @dev Signature the escrow's `recoverERC20` accepts, mirroring its digest construction.
   function _signRecoverERC20(address _escrow, address _target, address _token, bytes32 _nonce, uint256 _deadline)
     internal
     view
@@ -101,7 +90,6 @@ abstract contract SwapEscrowTestBase is Test {
     return _sign(recoveryKey, keccak256(abi.encode(_escrow, block.chainid, _target, _token, _nonce, _deadline)));
   }
 
-  /// @dev Signature the escrow's `recoverETH` accepts, mirroring its digest construction.
   function _signRecoverETH(address _escrow, address _target, bytes32 _nonce, uint256 _deadline)
     internal
     view

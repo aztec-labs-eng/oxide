@@ -8,10 +8,6 @@ import {_packValidationData} from "@account-abstraction/contracts/core/Helpers.s
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-/// @notice This paymaster sponsors a UserOp when presented a signature from the `signer`.
-///         Used to pay for user operations based on off chain checks.
-/// @dev    At this point we don't care about public bundling so we authorize who can be a bundler by checking
-///         `tx.origin` to prevent griefing attacks.
 contract OxidePaymaster is BasePaymaster {
   using MessageHashUtils for bytes32;
 
@@ -31,9 +27,6 @@ contract OxidePaymaster is BasePaymaster {
     emit BundlerAllowed(bundler, allowed);
   }
 
-  /// @notice The digest the sponsor signs. Binds the op's identity, gas, and a validity window to
-  ///         this paymaster and chain, excluding both the account signature and the paymaster
-  ///         signature itself (only the paymaster gas-limit header is committed, not its data).
   function getHash(PackedUserOperation calldata userOp, uint48 validUntil, uint48 validAfter)
     public
     view

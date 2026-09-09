@@ -12,27 +12,9 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/**
- * @title ProverClaimLib
- * @notice Per-claim verification for the Pool's prover-claim flow.
- */
 library ProverClaimLib {
-  /// @notice Height of the balanced epoch tree whose leaves are checkpoint out-hashes.
-  /// @dev Mirrors `log2(Constants.MAX_CHECKPOINTS_PER_EPOCH)`. The invariant
-  ///      `1 << EPOCH_OUT_HASH_TREE_HEIGHT == Constants.MAX_CHECKPOINTS_PER_EPOCH` is asserted by
-  ///      a unit test so an upstream bump fails CI rather than landing silently here.
   uint256 internal constant EPOCH_OUT_HASH_TREE_HEIGHT = 5;
 
-  /// @notice Per-claim prover Pool input.
-  /// @param `claimData` Encoded data for the Portal's `consumeProverClaimContext` call.
-  /// @param `path` The Outbox membership proof for `subsidyContext.messageLeafIndex` under
-  ///         `subsidyContext.epochNumber`, built against the epoch tree truncated to `proofLength`
-  ///         checkpoints (the root the claimed proof inserted).
-  /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
-  ///         which must cover the message's checkpoint.
-  /// @param `checkpointNumber` The message's checkpoint.
-  /// @param `subsidyContext` Prover's advertised view of the claim. Used to query subsidy policy
-  ///         and gate against the prover's minimum acceptable reward before the Portal call.
   struct ProverClaim {
     bytes claimData;
     bytes32[] path;
@@ -41,15 +23,12 @@ library ProverClaimLib {
     ITippedPortal.RewardContext subsidyContext;
   }
 
-  /// @notice Chain wiring the Pool snapshots at construction and the library reads on every claim.
   struct ChainEnv {
     IRollup rollup;
     IOutbox outbox;
     uint256 rollupVersion;
   }
 
-  /// @notice Run the full per-claim verification pipeline and, on success, mark
-  ///         `(portal, epoch, leafId)` as claimed.
   function verify(
     ITippedPortal _portal,
     address _prover,
@@ -69,9 +48,6 @@ library ProverClaimLib {
       policyData: policyData
     });
 
-    // Validate the claim's shape (checkpoint binding, proof-length bounds, prover eligibility)
-    // before the outbox lookup, so malformed claims revert with their specific error rather than
-    // a missing-root `UnprovenEpoch`.
     uint256 checkpointIndexInEpoch = _checkpointIndexInEpoch(_claim);
     _assertCheckpointBinding(_claim, _env.rollup, checkpointIndexInEpoch);
 
@@ -80,8 +56,6 @@ library ProverClaimLib {
 
     _verifyOutboxInclusion(_portal, _claim, messageContent, _env.outbox, _env.rollupVersion);
 
-    // The unique id for the message. This won't change even when the epoch is extended.
-    // Match the implementation in `Outbox.sol`.
     uint256 leafId = (1 << _claim.path.length) + _claim.subsidyContext.messageLeafIndex;
     address portalAddress = address(_portal);
     require(
@@ -91,12 +65,6 @@ library ProverClaimLib {
     _claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId] = true;
   }
 
-  /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify that
-  ///      it is included in the Outbox. The root slot is `proofLength`: the Outbox stores one root
-  ///      per exact proof prefix, and the only slot a claim can rely on is the one written by the
-  ///      claimed proof itself (`getHasSubmitted` ties the prover to that length). The claim's
-  ///      `path` must therefore be built against the epoch tree truncated to `proofLength`
-  ///      checkpoints — a message earlier in the prefix verifies against that root like any other.
   function _verifyOutboxInclusion(
     ITippedPortal _portal,
     ProverClaim calldata _claim,
@@ -117,7 +85,6 @@ library ProverClaimLib {
     );
   }
 
-  /// @dev The top epoch-tree bits of an outbox leaf index select the checkpoint root slot.
   function _checkpointIndexInEpoch(ProverClaim calldata _claim) private pure returns (uint256) {
     uint256 pathLength = _claim.path.length;
     require(
@@ -131,7 +98,6 @@ library ProverClaimLib {
     return _claim.subsidyContext.messageLeafIndex >> (pathLength - EPOCH_OUT_HASH_TREE_HEIGHT);
   }
 
-  /// @dev Validate that the `messageLeafIndex` belongs to the claimed epoch and checkpoint.
   function _assertCheckpointBinding(ProverClaim calldata _claim, IRollup _rollup, uint256 _checkpointIndex)
     private
     view
@@ -141,12 +107,6 @@ library ProverClaimLib {
     assertFirstCheckpointInEpoch(_rollup, _claim.checkpointNumber, ctx.epochNumber, firstCheckpointInEpoch);
   }
 
-  /// @notice Validate that `_firstCheckpointInEpoch` is the first checkpoint of `_epochNumber`:
-  ///         it lives in that epoch, and (unless it is the genesis checkpoint) its predecessor
-  ///         lives in a strictly earlier epoch. Reverts otherwise.
-  /// @dev `_referenceCheckpointNumber` is only carried into the revert reason so callers can
-  ///      report the message / capture checkpoint that drove the lookup, not the boundary
-  ///      candidate itself. Validation is purely against `_firstCheckpointInEpoch`.
   function assertFirstCheckpointInEpoch(
     IRollup _rollup,
     uint256 _referenceCheckpointNumber,
@@ -157,7 +117,6 @@ library ProverClaimLib {
       Epoch.unwrap(_rollup.getEpochForCheckpoint(_firstCheckpointInEpoch)) == _epochNumber,
       Errors.ProverClaim__CheckpointEpochMismatch(_referenceCheckpointNumber, _epochNumber)
     );
-    // Use strict `<`, not `== epoch - 1`, because empty epochs can stretch the gap by more than one.
     require(
       _firstCheckpointInEpoch == Constants.INITIAL_CHECKPOINT_NUMBER
         || Epoch.unwrap(_rollup.getEpochForCheckpoint(_firstCheckpointInEpoch - 1)) < _epochNumber,
@@ -165,7 +124,6 @@ library ProverClaimLib {
     );
   }
 
-  /// @dev Assert `_prover` is the prover captured for the earliest checkpoint covering this claim's message.
   function _assertProverEligibleInRange(
     ProverClaim calldata _claim,
     uint256 _messagePosition,
@@ -173,32 +131,25 @@ library ProverClaimLib {
     IRollup _rollup,
     mapping(uint256 => address) storage _firstProver
   ) private view {
-    // The proof length must cover the message.
     require(
       _claim.proofLength >= _messagePosition,
       Errors.ProverClaim__ProofLengthBelowMessageCheckpoint(_claim.proofLength, _messagePosition)
     );
 
-    // The proof must be in the same epoch as the message, so the range cannot reach a later-epoch capture.
     uint256 proofCheckpointNumber = _claim.checkpointNumber + _claim.proofLength - _messagePosition;
     require(
       Epoch.unwrap(_rollup.getEpochForCheckpoint(proofCheckpointNumber)) == _claim.subsidyContext.epochNumber,
       Errors.ProverClaim__ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.subsidyContext.epochNumber)
     );
 
-    // The earliest capture in [messageCheckpoint, proofCheckpoint] controls the reward and must be `_prover`:
-    // a capture at checkpoint i implies a proof spanning from the epoch's first checkpoint (recordFirstProver
-    // enforces it), so the earliest capture in range holds the shortest proof covering the message.
     for (uint256 i = _claim.checkpointNumber; i <= proofCheckpointNumber; i++) {
       address registered = _firstProver[i];
       if (registered != address(0)) {
         require(registered == _prover, Errors.ProverClaim__NotFirstProver(i, registered));
-        // `recordFirstProver` already verified the registered prover is in the submitter set.
         return;
       }
     }
 
-    // No capture covers the message.
     revert Errors.ProverClaim__NoFirstProverInRange(_claim.checkpointNumber, proofCheckpointNumber);
   }
 }

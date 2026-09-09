@@ -15,16 +15,12 @@ import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 
-/// @notice `FPCFunderDAI.swapAndDepositAsFeeJuice()` on a mainnet fork, wired to the live Aztec deployment: the
-///         real registry resolves the rollup, and the swap output lands in the real fee juice portal through the
-///         full pinned route (Curve DAI/USDC, v3 USDC/WETH, v4 ETH/AZTEC with its hook).
 contract FPCFunderDAIForkTest is MainnetForkFixture {
   IRegistry internal constant AZTEC_REGISTRY = IRegistry(0x35b22e09Ee0390539439E24f06Da43D83f90e298);
   uint256 internal constant AZTEC_ROLLUP_VERSION = 4_248_422_647;
   address internal constant AZTEC_FEE_ASSET = 0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2;
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-  /// @dev Chainlink ETH/USD, as `DeployOxide.s.sol` passes on mainnet (`OXIDE_PRICE_FEED`).
   AggregatorV3Interface internal constant ETH_USD_FEED =
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
@@ -33,9 +29,6 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
 
   uint256 internal constant CAPPED_BALANCE = 500e18;
 
-  /// @dev Expected AZTEC out for the 499.95 DAI swapped at `FORK_BLOCK` spot prices (DAI ~= 1 USDC on Curve,
-  ///      ETH ~= 1878.7 USDC on v3, 1 ETH ~= 138,616 AZTEC on v4) is ~36,850e18; the band allows ~3% for fees,
-  ///      impact and hook behavior.
   uint256 internal constant DEPOSIT_BAND_LOW = 35_500e18;
   uint256 internal constant DEPOSIT_BAND_HIGH = 37_750e18;
 
@@ -44,10 +37,8 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
 
   function setUp() public override {
     _selectMainnetFork();
-    // No `super.setUp()`: the funder runs against the live Aztec deployment, not the base's mock stack.
     funder = new FPCFunderDAI(AZTEC_REGISTRY, AZTEC_ROLLUP_VERSION, BENEFICIARY, ETH_USD_FEED);
     executor = new OperationExecutor();
-    // Fund in setUp (a separate tx) so the measured calls start with cold slots, as a real funding tx does.
     deal(address(DAI), address(funder), FUNDED_BALANCE);
     vm.roll(block.number + 1);
   }
@@ -60,7 +51,6 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
   function test_GivenDaiBalance_WhenFunded_ThenFeeJuiceDepositedThroughRealRoute() external {
     (uint256 balance, uint256 bounty) = funder.quoteBalanceAndBounty();
     assertEq(balance, CAPPED_BALANCE);
-    // Keep the pinned timestamp, so the bounty ramp remains at its minimum share.
     assertEq(bounty, (CAPPED_BALANCE * 1) / 10_000);
     IERC20 feeAsset = funder.FEE_ASSET();
     address portal = address(funder.FEE_JUICE_PORTAL());
@@ -73,7 +63,6 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
     assertGt(deposited, DEPOSIT_BAND_LOW);
     assertLt(deposited, DEPOSIT_BAND_HIGH);
     assertEq(DAI.balanceOf(address(this)), bounty);
-    // Excess DAI stays in the funder for a later block.
     assertEq(DAI.balanceOf(address(funder)), FUNDED_BALANCE - CAPPED_BALANCE);
     assertEq(feeAsset.balanceOf(address(funder)), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
@@ -92,8 +81,6 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
     assertEq(DAI.balanceOf(address(executor)), 0);
   }
 
-  /// @dev Informational: net gas of a cold standalone call, the production shape (one funding call per accrual
-  ///      period). The intrinsic 21k and calldata gas come on top.
   function test_MeasureFundGasDirect() external {
     funder.swapAndDepositAsFeeJuice();
     console2.log("swapAndDepositAsFeeJuice direct, cold net gas", _lastCallNetGas());

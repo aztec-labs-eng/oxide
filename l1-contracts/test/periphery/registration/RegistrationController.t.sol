@@ -12,8 +12,6 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Unit tests for the controller's policy: fee token, floor, beneficiary allowlist, signed terms, SIPA
-///         authentication, and the controller gates on both registries. End-to-end behaviour lives in `Register.t.sol`.
 contract RegistrationControllerTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -29,9 +27,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
   }
 
-  // ── caller authentication ──
-
-  /// @dev Only a genuine registration SIPA registers, so a NameClaim is never consumed without a funded deposit.
   function test_registerRejectsNonSIPACaller() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory proofs = _proofs(registrationData);
@@ -56,8 +51,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
   }
 
-  // ── fee token ──
-
   function test_wrongFeeTokenReverts() external {
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
@@ -73,8 +66,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     sipa.sweep(address(other), relayer, registrationData, proofs);
   }
 
-  // ── floor ──
-
   function test_belowFloorReverts() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     uint256 amount = REGISTRATION_MIN + REGISTRATION_FEE - 1;
@@ -89,8 +80,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
-
-  // ── beneficiary allowlist ──
 
   function test_constructorRejectsZeroNamePortal() external {
     vm.expectRevert(Errors.RegistrationController__ZeroNamePortal.selector);

@@ -18,8 +18,6 @@ contract MockRollup {
   IOutbox internal outbox;
   IERC20 internal feeAsset;
   IFeeJuicePortal internal feeAssetPortal;
-  // Size of the real rollup's circular checkpoint-log buffer, at mainnet settings:
-  // `epochDuration * (proofSubmissionEpochs + 1) + 1`.
   uint256 public constant ROUNDABOUT_SIZE = 65;
 
   function setArchive(uint256 _checkpointNumber, bytes32 _archiveRoot) external {
@@ -29,7 +27,6 @@ contract MockRollup {
   function setCheckpoint(uint256 _checkpointNumber, bytes32 _archiveRoot, uint256 _epoch) external {
     archives[_checkpointNumber] = _archiveRoot;
     epochs[_checkpointNumber] = _epoch;
-    // A checkpoint log exists only after the checkpoint is proposed, so the pending tip is at least this high.
     if (_checkpointNumber > pendingCheckpointNumber) {
       pendingCheckpointNumber = _checkpointNumber;
     }
@@ -95,7 +92,6 @@ contract MockRollup {
     return 7;
   }
 
-  // The real Inbox refuses messages until the rollup reports a nonzero mana target.
   function getManaTarget() external pure returns (uint256) {
     return 1;
   }
@@ -104,8 +100,6 @@ contract MockRollup {
     return archives[_checkpointNumber];
   }
 
-  /// @dev Mirrors `STFLib.getStorageTempCheckpointLog`: a checkpoint's log is readable only while
-  ///      `checkpointNumber <= pending < checkpointNumber + ROUNDABOUT_SIZE`.
   function getEpochForCheckpoint(uint256 _checkpointNumber) external view returns (Epoch) {
     uint256 upperLimit = _checkpointNumber + ROUNDABOUT_SIZE;
     require(

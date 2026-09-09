@@ -19,11 +19,16 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 - L1 dependencies: `./l1-contracts/bootstrap.sh deps`.
 - L1 generated verifiers: `./l1-contracts/bootstrap.sh generate`.
 - L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
+- L1 lint: `./l1-contracts/bootstrap.sh lint`.
 - Noir build: `./noir-projects/bootstrap.sh <package>...`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
 - TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
 
 Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
+
+## Solidity comments
+
+Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
 
 ## Documentation style
 
@@ -45,6 +50,7 @@ Run `./bootstrap.sh` first only when lint needs missing or stale generated artif
 
 Run `./bootstrap.sh format --check`.
 For TypeScript changes, run `./bootstrap.sh lint <package-dir>...` for every changed package.
+For Solidity changes, run `./l1-contracts/bootstrap.sh lint`.
 
 ### Before final handoff
 

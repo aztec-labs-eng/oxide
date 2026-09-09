@@ -4,11 +4,8 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 
-/// @notice Curve 3pool stand-in: `exchange` pulls `dx` of coin `i` and pays coin `j` at a set rate, enforcing
-///         `minDy`. Setters instead of constructor storage, so it can be `vm.etch`ed at the mainnet address.
 contract MockCurve3Pool is ICurve3Pool {
   address[3] internal $coins;
-  /// @notice Output token units paid per 1e18 input units.
   mapping(address tokenOut => uint256 outPerInputWad) public rate;
 
   uint256 public callCount;

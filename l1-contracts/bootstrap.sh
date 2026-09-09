@@ -11,6 +11,7 @@
 #   ./bootstrap.sh generate         # regenerate src/generated/*Verifier.sol only
 #   ./bootstrap.sh format           # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check   # `forge fmt --check` — exits non-zero if anything is unformatted
+#   ./bootstrap.sh lint             # `solhint` — the rules in .solhint.json, exits non-zero on an error
 #   ./bootstrap.sh test             # `forge test` — runs every Solidity test under test/
 #   ./bootstrap.sh clean            # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
 #   ./bootstrap.sh clean-lite       # remove forge artifacts + generated verifiers (no git, no submodules)
@@ -119,6 +120,12 @@ format() {
   fi
 }
 
+lint() {
+  ensure_node_modules
+  echo "==> solhint"
+  ./node_modules/.bin/solhint --disc '{src,script,test}/**/*.sol'
+}
+
 # Runs the full Solidity test suite. `forge test` resolves test paths via foundry.toml.
 test_cmd() {
   ensure_node_modules
@@ -145,12 +152,13 @@ case "$cmd" in
   build)      build ;;
   generate)   generate ;;
   format)     format "$@" ;;
+  lint)       lint ;;
   test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|deps|build|generate|format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|deps|build|generate|format [--check]|lint|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

@@ -7,8 +7,6 @@ contract MockProofVerifier is IVerifier {
   bytes32 public expectedProofHash;
   bytes32 public expectedPublicInputsHash;
   bool public shouldVerify = true;
-  /// @notice Skip the expected-pair check and accept every proof. For batch tests whose operations carry
-  ///         different public inputs, which one expected pair cannot cover.
   bool public acceptAll;
 
   function setExpected(bytes calldata _proof, bytes32[] calldata _publicInputs) external {

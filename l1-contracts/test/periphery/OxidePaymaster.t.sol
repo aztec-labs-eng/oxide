@@ -36,16 +36,12 @@ contract OxidePaymasterTest is Test {
     assertTrue(paymaster.$allowedBundler(bundler), "constructor must seed the bundler");
   }
 
-  // --- getHash -------------------------------------------------------------
-
   function test_getHashIsDeterministic() public view {
     PackedUserOperation memory op = _baseOp();
     op.paymasterAndData = _header();
     assertEq(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER), paymaster.getHash(op, VALID_UNTIL, VALID_AFTER));
   }
 
-  /// The account's own signature and the paymaster signature live outside the committed preimage, so
-  /// a sponsor can sign before either exists.
   function test_getHashExcludesAccountAndPaymasterSignatures() public view {
     PackedUserOperation memory op = _baseOp();
     op.paymasterAndData = _header();
@@ -54,7 +50,6 @@ contract OxidePaymasterTest is Test {
     op.signature = hex"deadbeef";
     assertEq(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER), base, "account signature must not bind");
 
-    // Appending a paymaster signature past the 52-byte gas header must not move the hash.
     op.paymasterAndData = bytes.concat(_header(), abi.encodePacked(VALID_UNTIL, VALID_AFTER, _dummySig()));
     assertEq(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER), base, "paymaster data body must not bind");
   }
@@ -95,7 +90,6 @@ contract OxidePaymasterTest is Test {
     assertTrue(paymaster.getHash(m, VALID_UNTIL, VALID_AFTER) != base, "gasFees");
     m.gasFees = op.gasFees;
 
-    // The paymaster gas-limit header (paymasterAndData[20:52]) is committed; the data body is not.
     m.paymasterAndData = abi.encodePacked(address(paymaster), VALIDATION_GAS + 1, POSTOP_GAS);
     assertTrue(paymaster.getHash(m, VALID_UNTIL, VALID_AFTER) != base, "paymaster gas header");
     m.paymasterAndData = _header();
@@ -104,8 +98,6 @@ contract OxidePaymasterTest is Test {
     assertTrue(paymaster.getHash(m, VALID_UNTIL, VALID_AFTER + 1) != base, "validAfter");
   }
 
-  /// `address(this)` and `block.chainid` enter the preimage, so a sponsor signature can't be replayed
-  /// onto another paymaster or another chain.
   function test_getHashBindsPaymasterAndChain() public {
     PackedUserOperation memory op = _baseOp();
     op.paymasterAndData = _header();
@@ -120,8 +112,6 @@ contract OxidePaymasterTest is Test {
     vm.chainId(block.chainid + 1);
     assertTrue(uint256(paymaster.getHash(op, VALID_UNTIL, VALID_AFTER)) != hashChainA, "must bind chainid");
   }
-
-  // --- validatePaymasterUserOp ---------------------------------------------
 
   function test_validateAcceptsValidSponsorSignature() public {
     PackedUserOperation memory op = _signedOp(signerPk, VALID_UNTIL, VALID_AFTER);
@@ -144,11 +134,8 @@ contract OxidePaymasterTest is Test {
     assertTrue(sigFailed, "signature from non-sponsor must fail");
   }
 
-  /// A sponsor signs a specific validity window; the window is also read back out of the calldata, so
-  /// tampering with it in `paymasterAndData` desyncs the recovered signer and fails validation.
   function test_validateRejectsTamperedValidityWindow() public {
     PackedUserOperation memory op = _signedOp(signerPk, VALID_UNTIL, VALID_AFTER);
-    // Keep the gas header + signature, swap the window the contract parses from the data body.
     bytes memory pd = op.paymasterAndData;
     bytes memory sig = new bytes(65);
     for (uint256 i = 0; i < 65; i++) {
@@ -161,7 +148,6 @@ contract OxidePaymasterTest is Test {
     assertTrue(sigFailed, "tampered window must fail");
   }
 
-  /// The gas header is inside the signed preimage; a relayer can't bump the paymaster's gas limits.
   function test_validateRejectsTamperedGasHeader() public {
     PackedUserOperation memory op = _signedOp(signerPk, VALID_UNTIL, VALID_AFTER);
     bytes memory tail = new bytes(op.paymasterAndData.length - 52);
@@ -181,9 +167,6 @@ contract OxidePaymasterTest is Test {
     paymaster.validatePaymasterUserOp(op, bytes32(0), 0);
   }
 
-  // --- bundler allow-list --------------------------------------------------
-
-  /// A valid sponsor signature still fails when the bundling EOA is not allow-listed.
   function test_validateRejectsDisallowedBundler() public {
     PackedUserOperation memory op = _signedOp(signerPk, VALID_UNTIL, VALID_AFTER);
 
@@ -218,15 +201,11 @@ contract OxidePaymasterTest is Test {
     paymaster.setBundlerAllowed(stranger, true);
   }
 
-  // --- deposit -------------------------------------------------------------
-
   function test_depositCreditsEntryPointBalance() public {
     assertEq(entryPoint.balanceOf(address(paymaster)), 0);
     paymaster.deposit{value: 1 ether}();
     assertEq(entryPoint.balanceOf(address(paymaster)), 1 ether);
   }
-
-  // --- helpers -------------------------------------------------------------
 
   function _baseOp() internal pure returns (PackedUserOperation memory) {
     return PackedUserOperation({
@@ -250,8 +229,6 @@ contract OxidePaymasterTest is Test {
     return new bytes(65);
   }
 
-  /// Builds a `paymasterAndData` whose body carries `(validUntil, validAfter, sponsorSig)`, signing
-  /// the EIP-191 digest of `getHash` with `pk`.
   function _signedOp(uint256 pk, uint48 validUntil, uint48 validAfter)
     internal
     view

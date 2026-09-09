@@ -8,8 +8,6 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice The permissionless one-transaction registration helper. It holds no authority: the controller re-verifies
-///         the SIPA, consent and payment policy, and the name registry the claim.
 contract RegistrationRouterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -49,9 +47,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     vm.prank(caller);
     address sipa = router.register(p);
 
-    // Name registered to the owner from the signed record.
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    // One fee: the funder took its share, the caller as relayer got the rest back, and the remainder bridged.
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
     assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + REGISTRATION_SWEEP_FEE);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
@@ -78,7 +74,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
   }
 
   function test_routerDoesNotBypassConsent() external {
-    // A forged consent still fails inside register, even though the router deployed the SIPA.
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
     (, uint256 attackerKey) = makeAddrAndKey("attacker");
@@ -90,8 +85,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
   }
 
   function test_routerCommitsSIPAToRegistrationData() external {
-    // The router derives the intent commitment from the registrationData itself, so the deployed SIPA is bound to the
-    // exact record it sweeps — the controller authenticates it on that basis.
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
 

@@ -64,7 +64,6 @@ abstract contract FPCFunderLimitsTest is FPCFunderBase {
     token.mint(address(funder), 10_000e18);
     funder.swapAndDepositAsFeeJuice();
     token.mint(address(funder), 100e18);
-    // A timestamp change alone must not reset the L1 block limit.
     vm.warp(block.timestamp + BOUNTY_RAMP_DURATION);
 
     (uint256 balance, uint256 bounty) = funder.quoteBalanceAndBounty();

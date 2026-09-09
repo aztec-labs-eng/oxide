@@ -10,9 +10,6 @@ import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
 import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
 import {SwapEscrowTestBase} from "./SwapEscrowTestBase.sol";
 
-/// @notice `SwapEscrowFactory.deployAndExecute`: address commitment, the balance-gated waiting no-op, the one-shot,
-///         access control of the escrow it deploys, the execute-free `deploy`, and the relayer-shaped path through
-///         the `OperationExecutor`.
 contract SwapEscrowFactoryTest is SwapEscrowTestBase {
   function test_PredictionMatchesDeployAndGettersReturnCommittedArgs() external {
     SwapEscrow.Args memory args = _args(1);
@@ -155,7 +152,6 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     SwapEscrow.Args memory args = _args(0);
     address escrow = factory.predictEscrowAddress(args);
 
-    // An observer who sees the broadcast can deploy the clone early for the cost of a tiny swap.
     uint256 earlySwapAmount = 1e18;
     dai.mint(escrow, TIP + earlySwapAmount);
     address attacker = makeAddr("attacker");
@@ -166,7 +162,6 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertEq(dai.balanceOf(attacker), TIP);
     assertEq(usdc.balanceOf(alice), (earlySwapAmount * USDC_RATE) / 1e18);
 
-    // The real withdrawal can still use the existing clone and cannot be trapped by the early deployment.
     dai.mint(escrow, AMOUNT);
     address honestRelayer = makeAddr("honest-relayer");
     vm.prank(honestRelayer);
@@ -176,8 +171,6 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertEq(dai.balanceOf(honestRelayer), TIP);
     assertEq(dai.balanceOf(escrow), 0);
   }
-
-  // --- deploy: the recovery-reachability entry point ---
 
   function test_DeployDeploysUnfundedCloneWithoutExecuting() external {
     SwapEscrow.Args memory args = _args(0);
@@ -213,7 +206,6 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     address escrow = factory.deploy(args);
     assertEq(factory.deploy(args), escrow);
 
-    // The pre-deployed clone is the canonical escrow: a later funded `deployAndExecute` executes on it as usual.
     dai.mint(escrow, AMOUNT);
     vm.prank(relayer);
     assertEq(factory.deployAndExecute(args), escrow);
@@ -228,7 +220,6 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     SwapEscrow(escrow).execute(address(this));
   }
 
-  // The bare implementation has no immutable args and must stay inert.
   function test_ImplementationRevertsAsNotClone() external {
     vm.expectRevert(SwapEscrow.SwapEscrow__NotClone.selector);
     implementation.route();
@@ -255,8 +246,6 @@ contract SwapEscrowFactoryTest is SwapEscrowTestBase {
     assertEq(usdt.balanceOf(alice), ((AMOUNT - TIP) * USDT_RATE) / 1e18);
   }
 
-  /// @dev The relayer-side waiting mechanism: on an unfunded escrow the executor call is a no-op whose payout is 0,
-  ///      so a profit-checking relayer's quote defers as unprofitable instead of submitting.
   function test_ExecutorPathOnUnfundedEscrowPaysZero() external {
     OperationExecutor executor = new OperationExecutor();
     SwapEscrow.Args memory args = _args(1);

@@ -8,10 +8,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
-/// @notice `withdraw` scenarios that exercise the freeze gates: after freeze only pre-freeze archives are
-///         trusted, and freeze-epoch consumption is capped to the freeze checkpoint count.
 contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
-  /// @dev Freeze at epoch 4 / checkpoint 11 with `_count` proven freeze-epoch outbox slots.
   function _freezeFreezeEpoch(uint256 _count) internal {
     _setCheckpoint(4);
     if (_count > 0) {
@@ -25,7 +22,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen")
   {
-    // it should consume the outbox at a depth capped by the freeze checkpoint count
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     _freezeFreezeEpoch(2);
@@ -54,7 +50,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-deep")
   {
-    // it should revert before consuming: a depth past the freeze count could reach post-freeze messages
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     _freezeFreezeEpoch(2);
@@ -71,7 +66,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-epoch")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 5;
     _freezeFreezeEpoch(1);
@@ -88,7 +82,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-checkpoint")
   {
-    // it should revert even for a pre-freeze epoch: the checkpoint gate is independent of the epoch gate
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 3;
     p.checkpointNumber = DEFAULT_CHECKPOINT_NUMBER + 1;
@@ -106,7 +99,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-previous-epoch")
   {
-    // it should honour the caller-supplied consume depth: pre-freeze epochs commit only to pre-freeze checkpoints
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 3;
     _freezeFreezeEpoch(1);
@@ -130,7 +122,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-over-cap")
   {
-    // it should revert before consuming the outbox so a freeze-epoch withdrawal cannot exceed the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
@@ -149,7 +140,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenTeeIsRegistered("tee-frozen-replaced-rollup")
     givenRollupIsNonCanonical
   {
-    // it should allow freeze-epoch withdrawals through the frozen outbox path
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     _setCheckpoint(4);
@@ -175,8 +165,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-root")
   {
-    // it should bubble the outbox revert: consuming at the freeze checkpoint count rejects a message that
-    // only lands in a post-freeze root slot
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     _freezeFreezeEpoch(1);
@@ -197,7 +185,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-replay")
   {
-    // it should revert on replay
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     _freezeFreezeEpoch(2);
@@ -217,7 +204,6 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-pool-dispatch")
   {
-    // it should run the withdraw path and return the reward context for the freeze epoch
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
     p.processorTip = 1 ether;

@@ -15,14 +15,7 @@ library UniversalRouterLib {
     pure
     returns (bytes memory)
   {
-    return abi.encode(
-      _recipient,
-      _amountIn,
-      _amountOutMinimum,
-      _path,
-      /* payerIsUser */
-      false
-    );
+    return abi.encode(_recipient, _amountIn, _amountOutMinimum, _path, false);
   }
 
   function unwrapWethInput(address _recipient, uint256 _amountMinimum) internal pure returns (bytes memory) {
@@ -49,12 +42,7 @@ library UniversalRouterLib {
     bytes memory actions =
       abi.encodePacked(uint8(Actions.SETTLE), uint8(Actions.SWAP_EXACT_IN_SINGLE), uint8(Actions.TAKE_ALL));
     bytes[] memory params = new bytes[](3);
-    params[0] = abi.encode(
-      Currency.wrap(_currencyIn),
-      ActionConstants.CONTRACT_BALANCE,
-      /* payerIsUser */
-      false
-    );
+    params[0] = abi.encode(Currency.wrap(_currencyIn), ActionConstants.CONTRACT_BALANCE, false);
     params[1] = abi.encode(
       IV4Router.ExactInputSingleParams({
         poolKey: poolKey,

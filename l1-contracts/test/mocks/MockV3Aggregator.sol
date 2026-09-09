@@ -3,12 +3,9 @@ pragma solidity >=0.8.27;
 
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
-/// @dev Chainlink feed stub. The answer is fixed at construction but can be overridden, and by default the
-///      reported `updatedAt` tracks `block.timestamp` (always fresh); `setUpdatedAt` pins it to simulate staleness.
 contract MockV3Aggregator is AggregatorV3Interface {
   uint8 internal feedDecimals;
   int256 internal answer;
-  /// @dev 0 = report `block.timestamp` (fresh); non-zero = report this fixed timestamp.
   uint256 internal updatedAtOverride;
 
   constructor(uint8 _decimals, int256 _answer) {

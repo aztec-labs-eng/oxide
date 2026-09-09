@@ -6,7 +6,6 @@ import {MockDepositPool} from "@test/periphery/registries/mocks/MockDepositPool.
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// `setResolverOperator` is an upsert keyed by msg.sender.
 contract ResolverOperatorsTest is RegistriesTestBase {
   function test_storesEntryKeyedBySender() public {
     _registerDefaultResolverOperator();

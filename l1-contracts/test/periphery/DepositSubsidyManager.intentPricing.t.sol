@@ -20,7 +20,6 @@ import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
-/// @dev A "SIPA" whose sweep calls straight back into the entrypoint that is sweeping it.
 contract ReentrantSIPA {
   DepositSubsidyManager internal immutable MANAGER;
   address internal immutable POOL;
@@ -45,14 +44,6 @@ contract ReentrantSIPA {
   }
 }
 
-/// @notice Coverage for how `DepositSubsidyManager.sweepForSubsidy` admits a sweep and prices it.
-///
-///         Pricing is the sweep's own meter reading, capped at the ceiling for the intent family the factory
-///         records for the SIPA's implementation. So the same entrypoint bounds a registration by one ceiling and a
-///         deposit by another, and inside those bounds each sweep is paid what it burnt.
-///
-/// @dev    The manager is priced so a quote inverts back to the gas it was taken at — see `SweepGasFixture` — so a
-///         test can assert the gas the sweep was priced on rather than a currency figure.
 contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -68,7 +59,6 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     vm.prank(OWNER);
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
     vm.fee(PRICED_BASEFEE);
-    // The quote is capped by `tx.gasprice`, so the harness has to charge one.
     vm.txGasPrice(PRICED_BASEFEE);
   }
 
@@ -88,16 +78,12 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     return sm.sweepForSubsidy(ISIPA(_sipa), address(underlying), relayer, _intentData, _proofs);
   }
 
-  // ─── gates ───
-
   function test_GivenANonSIPATarget_ThenTheSweepIsRefused() external {
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidyManager__NotASIPA.selector, address(this)));
     sm.sweepForSubsidy(ISIPA(address(this)), address(underlying), relayer, _depositIntent("plain"), "");
   }
 
   function test_GivenASIPABoundToAnotherPool_ThenTheSweepIsRefused() external {
-    // A blessed implementation carrying someone else's deposit pool would sweep into that pool and bill this
-    // budget, so the manager checks the pool the SIPA settles into against its own.
     address foreign = makeAddr("otherPool");
     vm.mockCall(foreign, abi.encodeWithSignature("rollupVersion()"), abi.encode(ROLLUP_VERSION));
     DepositSIPA foreignImplementation = new DepositSIPA(IDepositPool(foreign), DEPOSIT_FEE);
@@ -121,11 +107,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   }
 
   function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
-    // A sweep inside a sweep would be paid on its own window and again as part of the enclosing one. Only a
-    // blessed implementation can reach the entrypoint, so the check runs against a resolver that blesses anything.
     ReentrantSIPA attacker = new ReentrantSIPA(sm, address(pool), DEPOSIT_FEE);
-    // The stand-in is not a factory clone, so the factory's gate is mocked to admit it. The property under test is
-    // the pricing, not the admission.
     vm.mockCall(
       address(sipaFactory),
       abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
@@ -137,9 +119,6 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   }
 
   function test_GivenAnUnfundedManager_ThenTheSweepStillLands() external {
-    // The sandbox deploys the manager with nothing in it, so an empty reserve is an ordinary state rather than an
-    // edge case. The sweep runs before the quote, the quote clamps to the balance on hand, and a zero payout is
-    // skipped rather than transferred — some ERC-20s revert on a zero-value transfer.
     vm.prank(OWNER);
     sm.defund();
     assertEq(underlying.balanceOf(address(sm)), 0, "the manager must start empty");
@@ -159,14 +138,10 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   }
 
   function test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands() external {
-    // A positive, fresh, behind-the-block answer far above any real ETH price passes every reading check, and
-    // multiplied out as one product it overflows and takes the deposit down with the quote. The rate divides down
-    // before the gas leg is applied to it, so the sweep lands and the configured max is what bounds the payout.
     uint128 cap = 1 ether;
     uint128 fee = uint128(DEPOSIT_FEE);
     vm.prank(OWNER);
     sm.setDepositConfig(fee, cap, fee);
-    // As one product this is `sweepGas * pricedGas * answer * 1e18`, which leaves a uint256 well below this answer.
     feed.setAnswer(1e60);
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("absurd"));
@@ -183,8 +158,6 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   }
 
   function test_GivenFeedDecimalsPastThePowerOfTen_ThenTheSweepQuotesZeroAndLands() external {
-    // `decimals()` is the feed's to report, and one whose power of ten does not fit a uint256 would revert the sweep
-    // on the exponentiation. It is a bad reading, so it costs the subsidy and leaves the deposit alone.
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 1e8);
     sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
@@ -202,8 +175,6 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - fee, "the deposit still bridged");
     assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA was swept");
   }
-
-  // ─── intent-keyed pricing ───
 
   function test_GivenADepositSweep_ThenItIsQuotedOnWhatItBurnt() external {
     DepositSIPA sipa = _depositSIPA(_depositIntent("plain"));
@@ -239,8 +210,6 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     );
   }
 
-  /// @dev The reason the two ceilings exist. One serving both would clip whichever intent it was not sized for, and
-  ///      a registration does enough extra work that the gap makes it unprofitable to relay.
   function test_GivenBothIntents_ThenTheRegistrationIsQuotedWellAboveTheDeposit() external {
     DepositSIPA plain = _depositSIPA(_depositIntent("plain"));
     underlying.mint(address(plain), DEPOSIT);
@@ -259,12 +228,6 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
     assertGt(registrationQuote, depositQuote * 2, "the registration's extra work must be priced");
   }
 
-  /// @dev Gas on hand is not priced. The window measures what the sweep consumed, not what the call was handed, so
-  ///      a sweep driven with room to spare quotes what the same sweep driven on a tight budget quotes.
-  ///
-  ///      Warmth has to be held constant for that to be the only variable: two different SIPAs meter differently
-  ///      and correctly so, which is what measurement is for. A fixed-work stand-in swept three times, the first
-  ///      discarded, leaves the gas budget as the one thing that changes.
   function test_GivenMoreGasOnHand_ThenTheQuoteDoesNotMove() external {
     vm.mockCall(
       address(sipaFactory),

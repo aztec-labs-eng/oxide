@@ -60,7 +60,6 @@ contract OperationExecutorTest is Test {
     vm.prank(RELAYER);
     _executeCall(REWARD);
 
-    // Second execution loses the race: the target's revert bubbles up.
     vm.expectRevert("already executed");
     vm.prank(RELAYER);
     _executeCall(0);

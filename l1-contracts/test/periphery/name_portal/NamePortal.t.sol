@@ -12,7 +12,6 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 
-/// @notice The name portal: the registration-time notification and the permissionless `notify`.
 contract NamePortalTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -39,8 +38,6 @@ contract NamePortalTest is RegistrationTestBase {
     assertEq(secretHash, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
   }
 
-  // ── registration-time notification ──
-
   function test_registrationNotifiesRecipientBeforeBridging() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -54,7 +51,6 @@ contract NamePortalTest is RegistrationTestBase {
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
 
-    // The notification is sent inside `register`; the deposit bridge follows in the SIPA base.
     assertEq(inbox.callCount(), 2);
     _assertNotification(0, NAME_PORTAL_RECIPIENT, ROLLUP_VERSION);
   }
@@ -105,7 +101,7 @@ contract NamePortalTest is RegistrationTestBase {
       AccountMetadataRegistry.K1Point(G_X, G_Y),
       L2_ADDRESS,
       resolverOperatorAddr,
-      ROLLUP_VERSION + 99, // unknown to the Aztec registry
+      ROLLUP_VERSION + 99,
       REGISTRATION_FEE,
       FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
@@ -141,8 +137,6 @@ contract NamePortalTest is RegistrationTestBase {
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
     _sweepRegistration(sipa, swapped, consent, auth, _noTerms());
   }
-
-  // ── permissionless notify ──
 
   function test_notifyIsPermissionless() external {
     _sweep(_registrationData(NAME_HASH, defaultOwner));

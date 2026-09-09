@@ -14,7 +14,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xC1A1));
 
   function test_GivenPortalIsUninitialized_WhenRefundFrozenDepositIsCalled() external {
-    // The Uninitialized guard fires before any other check.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
@@ -28,7 +27,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unspent-not-frozen")
   {
-    // The frozen-deposit escape is only available after freeze.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
@@ -43,9 +41,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent")
     givenPortalIsFrozen
   {
-    // it should verify the Noir proof against the frozen archive public inputs
-    // it should mark the siloed nullifier as spent
-    // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
@@ -80,7 +75,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-over-cap")
     givenPortalIsFrozen
   {
-    // it should revert before verifying the proof so a refund cannot exceed the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
@@ -95,7 +89,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-replaced-rollup")
     givenRollupIsNonCanonical
   {
-    // it should allow frozen-deposit withdrawals against the permissionlessly-frozen archive
     vm.prank(USER);
     portal.freeze();
 
@@ -121,7 +114,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-zero")
     givenPortalIsFrozen
   {
-    // The zero nullifier is the padding sentinel; it must never count as a real spend.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, bytes32(0)));
@@ -136,7 +128,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-replay")
     givenPortalIsFrozen
   {
-    // it should revert on the second call against the same siloed nullifier
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
@@ -159,9 +150,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-invalid-proof")
     givenPortalIsFrozen
   {
-    // The portal marks the nullifier spent BEFORE the verifier runs (defense-in-depth: even if
-    // the verifier is buggy, a replay still hits the spent-nullifier guard). When the verifier
-    // then rejects, the require() reverts the whole tx, including the nullifier write.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     frozenDepositRefundVerifier.setShouldVerify(false);
@@ -180,7 +168,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenPortalIsInitialized
     givenPortalIsFrozen
   {
-    // it should revert with UnregisteredTEE
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unspent-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
@@ -199,18 +186,12 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-wrong-domain")
     givenPortalIsFrozen
   {
-    // Cross-domain signature replay: a frozen-notes-refund signature must NOT validate for the
-    // frozen-deposit-refund. The two domains pad with different `TEE_SIG_DOMAIN_*` bytes, so
-    // ECDSA recovery against the frozen-deposit digest yields a junk address that isn't in
-    // `$teeBindings`.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
       _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
 
-    // Construct a sig over the frozen-notes-refund digest, then submit it through the
-    // frozen-deposit path. The portal must reject.
     bytes32[] memory pretendNullifiers = new bytes32[](1);
     pretendNullifiers[0] = DEFAULT_SILOED_NULLIFIER;
     bytes memory wrongDomainSig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, pretendNullifiers));
@@ -225,8 +206,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-withdraw-domain")
     givenPortalIsFrozen
   {
-    // Same idea as the frozen-notes-refund test for the normal withdrawal domain: a sig produced
-    // for the `TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED` digest must not unlock the frozen-deposit path.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
@@ -244,8 +223,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-unspent-mutated-inputs")
     givenPortalIsFrozen
   {
-    // The TEE signed (recipient, amount, siloedNullifier). If the caller changes amount on the
-    // wire, ECDSA recovery against the mutated public inputs yields a junk address.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
@@ -261,8 +238,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-pool-dispatch-frozen-deposit")
     givenPortalIsFrozen
   {
-    // it should route the operation through the Pool dispatcher and return a context anchored
-    // to the freeze snapshot with a zero processor tip
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs =
@@ -308,7 +283,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     givenTeeIsRegistered("tee-pool-dispatch-frozen-deposit-tipped")
     givenPortalIsFrozen
   {
-    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 5 ether;
     bytes memory proof = hex"c0ffee";
@@ -344,7 +318,6 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
 
     assertEq(ctx.tip, p.processorTip);
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
-    // The tip stays in the portal's escrow for the Pool to drain via `release`.
     assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
   }
 }

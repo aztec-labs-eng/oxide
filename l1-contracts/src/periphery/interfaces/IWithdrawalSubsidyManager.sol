@@ -14,6 +14,5 @@ interface IWithdrawalSubsidyManager {
 
   function batchProverSubsidy(uint256 _numClaims) external view returns (uint256);
 
-  /// @notice Pay the quoted subsidy out of the manager to `_to`. The Pool calls this once per batch.
   function release(IERC20 _token, uint256 _amount, address _to) external;
 }

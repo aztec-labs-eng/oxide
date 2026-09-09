@@ -21,7 +21,6 @@ contract CapsTest is Test {
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 10_000 ether;
 
-  // The production deploy values from DeployOxide.s.sol: a $50k bucket that refills over one day.
   uint256 internal constant PROD_RATE = uint256(50_000 ether) / 86_400;
   uint256 internal constant PROD_GLOBAL_LIMIT = 50_000 ether;
 
@@ -58,7 +57,6 @@ contract CapsTest is Test {
   }
 
   function test_markUsage_revertsWhenOverGlobalLimit() public {
-    // Empty the bucket exactly to zero, then one more unit must revert.
     _drain(caps);
     vm.expectRevert(Errors.Caps__GlobalLimitSurpassed.selector);
     caps.markUsage(1);
@@ -90,7 +88,6 @@ contract CapsTest is Test {
   function test_prodValues_refillsOverOneDay() public {
     _drain(prodCaps);
     vm.warp(block.timestamp + 1 days);
-    // Integer division on the rate makes the daily refill land negligibly below the $50k limit.
     uint256 available = prodCaps.getCurrentAvailable();
     assertEq(available, 86_400 * PROD_RATE);
     assertLt(available, PROD_GLOBAL_LIMIT);

@@ -19,15 +19,15 @@ contract AccountMetadataRegistry {
 
   struct UserRecord {
     bytes32 l2Address;
-    uint256 rollupVersion; // updated in tandem with l2Address
+    uint256 rollupVersion;
     K1Point publicKey;
-    address resolverOperator; // which gateway operator serves this user
+    address resolverOperator;
   }
 
   struct ResolverOperator {
     K1Point publicKey;
-    bytes32 l2Address; // L2 account the resolver operator broadcasts SIPA notes from
-    string url; // CCIP gateway URL of the operator's resolver service
+    bytes32 l2Address;
+    string url;
     address oxidePortal;
   }
 
@@ -40,10 +40,6 @@ contract AccountMetadataRegistry {
     require(address(nameRegistry) != address(0), Errors.AccountMetadataRegistry__ZeroNameRegistry());
     NAME_REGISTRY = nameRegistry;
   }
-
-  // ---------------------------------------------------------------------------
-  // User records
-  // ---------------------------------------------------------------------------
 
   function setUserRecord(address user, UserRecord calldata record) external {
     _checkMsgSenderAuthorizedToUpdate(user);
@@ -60,12 +56,6 @@ contract AccountMetadataRegistry {
     emit UserRecordUpdated(user, record);
   }
 
-  /// @notice Updates the user's public key. The new key applies to later resolutions only.
-  ///
-  ///         This function does not invalidate any previous keys. A SIPA resolved under a previous key keeps the
-  ///         recovery address derived from that key, because the recovery address is part of the SIPA's preimage. The
-  ///         holder of a previous key can still recover funds sent to those SIPAs, but not funds sent to SIPAs
-  ///         resolved after the update, which use the new key.
   function updatePublicKey(address user, K1Point calldata publicKey) external {
     _checkMsgSenderAuthorizedToUpdate(user);
     _isValidPublicKey(publicKey);
@@ -81,7 +71,6 @@ contract AccountMetadataRegistry {
     emit UserRecordUpdated(user, record);
   }
 
-  /// @notice The user's record; reverts when the user has none.
   function getUserRecord(address user) external view returns (UserRecord memory) {
     return _getUserRecordStorage(user);
   }
@@ -99,15 +88,9 @@ contract AccountMetadataRegistry {
 
   function _getUserRecordStorage(address user) internal view returns (UserRecord storage record) {
     record = userRecords[user];
-    // publicKey.x guaranteed nonzero in _isValidPublicKey
     require(record.publicKey.x != 0, Errors.AccountMetadataRegistry__UserRecordNotFound(user));
   }
 
-  // ---------------------------------------------------------------------------
-  // Resolver operators
-  // ---------------------------------------------------------------------------
-
-  /// @notice Write the caller's operator entry.
   function setResolverOperator(ResolverOperator calldata entry) external {
     if (bytes(entry.url).length == 0) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorURL();
     if (entry.oxidePortal == address(0)) revert Errors.AccountMetadataRegistry__EmptyOxidePortal();
@@ -120,7 +103,6 @@ contract AccountMetadataRegistry {
 
   function getResolverOperator(address resolverOperator) external view returns (ResolverOperator memory) {
     ResolverOperator memory entry = resolverOperators[resolverOperator];
-    // url guaranteed non-empty in setResolverOperator
     if (bytes(entry.url).length == 0) {
       revert Errors.AccountMetadataRegistry__ResolverOperatorNotFound(resolverOperator);
     }
@@ -131,7 +113,6 @@ contract AccountMetadataRegistry {
     if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
       revert Errors.AccountMetadataRegistry__InvalidPublicKey();
     }
-    // On-curve check `y^2 == x^3 + 7`, matching OpenZeppelin's internal `P256.isValidPublicKey`.
     uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
     uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
     uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);

@@ -59,7 +59,6 @@ contract NameRegistryOwnerSettersTest is RegistriesTestBase {
     nameRegistry.updateResolver(address(0));
   }
 
-  // Owner-gated, not domain-owner-gated: the hot signing key must not move the module.
   function test_updateResolverRevertsForNonOwner() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, domainOwner));
     vm.prank(domainOwner);
@@ -87,7 +86,6 @@ contract NameRegistryOwnerSettersTest is RegistriesTestBase {
     nameRegistry.updateRegistrationController(makeAddr("x"));
   }
 
-  // A new controller takes over the gate; the old one loses it.
   function test_updateRegistrationControllerMovesTheGate() public {
     address next = makeAddr("nextController");
     vm.prank(registryOwner);
@@ -127,7 +125,6 @@ contract DomainOwnerRotationTest is RegistriesTestBase {
     assertEq(nameRegistry.domainOwner(), newDomainOwner);
   }
 
-  // The hot signing key must not rotate itself.
   function test_updateDomainOwnerRevertsForDomainOwner() public {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, domainOwner));
     vm.prank(domainOwner);
@@ -164,8 +161,6 @@ contract ClaimForTest is RegistriesTestBase {
     nameRegistry.claimName(nameHash, owner, domainAuth);
   }
 
-  // ── caller gate ──
-
   function test_revertsForNonControllerCaller() public {
     vm.expectRevert(abi.encodeWithSelector(Errors.NameRegistry__CallerNotRegistrationController.selector, userAddr));
     vm.prank(userAddr);
@@ -179,8 +174,6 @@ contract ClaimForTest is RegistriesTestBase {
     vm.prank(registryOwner);
     nameRegistry.claimName(NAME_HASH, userAddr, _emptyDomainAuth());
   }
-
-  // ── happy path ──
 
   function test_storesBothMappings() public {
     _claimName(NAME_HASH, userAddr);
@@ -202,8 +195,6 @@ contract ClaimForTest is RegistriesTestBase {
     assertTrue(nameRegistry.usedDomainOwnerNonces(nonce));
   }
 
-  // ── input validation ──
-
   function test_revertsOnEmptyNameHash() public {
     vm.expectRevert(Errors.NameRegistry__EmptyNameHash.selector);
     _claim(bytes32(0), userAddr, _emptyDomainAuth());
@@ -220,8 +211,6 @@ contract ClaimForTest is RegistriesTestBase {
     vm.expectRevert(Errors.NameRegistry__NameAlreadyRegistered.selector);
     _claim(NAME_HASH, userAddr2, _domainAuth(NAME_HASH, userAddr2, 1, block.timestamp + 1 days));
   }
-
-  // ── domain-owner authorization ──
 
   function test_revertsWhenAuthBoundToDifferentAddress() public {
     DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp + 1 days);
@@ -290,7 +279,6 @@ contract ChangeNameTest is RegistriesTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
     assertTrue(nameRegistry.usedDomainOwnerNonces(1));
 
-    // The freed name is claimable again.
     _claimName(NAME_HASH, userAddr2);
     assertEq(nameRegistry.ownerOf(NAME_HASH), userAddr2);
   }
@@ -311,7 +299,6 @@ contract ChangeNameTest is RegistriesTestBase {
     _change(userAddr, NAME_HASH_2, _emptyDomainAuth());
   }
 
-  // Re-claiming the held name trips the collision check because the mapping already points at this owner.
   function test_revertsOnOwnCurrentNameHash() public {
     vm.expectRevert(Errors.NameRegistry__NameAlreadyRegistered.selector);
     _change(userAddr, NAME_HASH, _emptyDomainAuth());
@@ -323,7 +310,6 @@ contract ChangeNameTest is RegistriesTestBase {
   }
 
   function test_revertsOnReusedDomainNonce() public {
-    // Nonce 1000 was consumed by the claim in setUp.
     vm.expectRevert(Errors.NameRegistry__DomainNonceAlreadyUsed.selector);
     _change(userAddr, NEW_NAME_HASH, _domainAuth(NEW_NAME_HASH, userAddr, 1000, block.timestamp + 1 days));
   }
@@ -342,7 +328,6 @@ contract ChangeNameTest is RegistriesTestBase {
   }
 }
 
-/// A zero domain owner disables the NameClaim requirement: any auth passes and no nonce is burned.
 contract DisabledDomainOwnerTest is RegistriesTestBase {
   function setUp() public override {
     super.setUp();
@@ -372,7 +357,6 @@ contract DisabledDomainOwnerTest is RegistriesTestBase {
     nameRegistry.claimName(NAME_HASH, userAddr, auth);
     assertFalse(nameRegistry.usedDomainOwnerNonces(5));
 
-    // The same nonce is reusable while disabled.
     vm.prank(registrationControllerAddr);
     nameRegistry.claimName(NAME_HASH_2, userAddr2, auth);
     assertEq(nameRegistry.ownerOf(NAME_HASH_2), userAddr2);
@@ -388,7 +372,6 @@ contract DisabledDomainOwnerTest is RegistriesTestBase {
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
   }
 
-  // Name invariants still hold with the claim check off.
   function test_collisionChecksStillApply() public {
     DomainAuth memory empty;
     vm.prank(registrationControllerAddr);

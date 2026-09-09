@@ -17,17 +17,14 @@ contract ResolutionTest is RegistriesTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
   uint256 internal constant DAY_BOUNDARY_GRACE = 30 minutes;
 
-  // Opaque proof bytes: the verifier is mocked, the Resolver must pass them through untouched.
   bytes internal constant PROOF = hex"50524f4f46";
 
-  // The resolver circuit's `valid()` vector: salt, commitment, and the recovery address the TS mirror derives.
   bytes32 internal constant FIXTURE_SHARED_SECRET_SALT =
     bytes32(0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb);
   bytes32 internal constant FIXTURE_RECIPIENT_COMMITMENT =
     bytes32(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171);
   address internal constant FIXTURE_RECOVERY_ADDRESS = 0xFD9DF8EA9D7350063dA52e60e7E1B6d78449786a;
 
-  // DNS-encoded "alice.oxide.eth"; opaque to the Resolver.
   bytes internal name = hex"05616c696365056f7869646503657468";
   bytes internal data;
 
@@ -37,10 +34,6 @@ contract ResolutionTest is RegistriesTestBase {
     _registerDefaultUser();
     data = abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH);
   }
-
-  // ---------------------------------------------------------------------------
-  // Public-inputs serialization (mirrors the resolver circuit's layout)
-  // ---------------------------------------------------------------------------
 
   function _writeK1(bytes32[] memory inputs, uint256 offset, AccountMetadataRegistry.K1Point memory point)
     internal
@@ -63,7 +56,6 @@ contract ResolutionTest is RegistriesTestBase {
     return inputs;
   }
 
-  /// @dev Public inputs matching the canonical user + resolver-operator records, dated today.
   function _validResolution() internal view returns (Resolver.ResolutionPublicInputs memory resolution) {
     resolution.recipientCommitment = FIXTURE_RECIPIENT_COMMITMENT;
     resolution.sharedSecretSalt = FIXTURE_SHARED_SECRET_SALT;
@@ -71,7 +63,6 @@ contract ResolutionTest is RegistriesTestBase {
     resolution.userL2Address = USER_L2_ADDRESS;
     resolution.resolverPublicKey =
       AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
-    // The warped test timestamp keeps the day count well inside uint32.
     // forge-lint: disable-next-line(unsafe-typecast)
     resolution.day = uint32(block.timestamp / SECONDS_PER_DAY);
   }
@@ -97,10 +88,6 @@ contract ResolutionTest is RegistriesTestBase {
   function _response(Resolver.ResolutionPublicInputs memory resolution) internal view returns (bytes memory) {
     return _response(resolution, _sipaWith(ROLLUP_VERSION));
   }
-
-  // ---------------------------------------------------------------------------
-  // resolve (EIP-3668 OffchainLookup)
-  // ---------------------------------------------------------------------------
 
   function test_resolve_revertsWithOffchainLookupPayload() public {
     string[] memory urls = new string[](1);
@@ -131,7 +118,6 @@ contract ResolutionTest is RegistriesTestBase {
     resolver.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
   }
 
-  // Writing a record does not require the resolver operator to exist; resolution is where that gap surfaces.
   function test_resolve_revertsOnUnregisteredResolverOperator() public {
     address ghost = makeAddr("ghostResolverOperator");
     AccountMetadataRegistry.UserRecord memory record2 = _recordFixture2();
@@ -168,10 +154,6 @@ contract ResolutionTest is RegistriesTestBase {
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__UnsupportedResolverFunction.selector, selector));
     resolver.resolve(name, abi.encodeWithSelector(selector, NAME_HASH));
   }
-
-  // ---------------------------------------------------------------------------
-  // resolveWithProof
-  // ---------------------------------------------------------------------------
 
   function test_resolveWithProof_returnsDeterministicSIPA() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
@@ -291,17 +273,12 @@ contract ResolutionTest is RegistriesTestBase {
 
   function test_resolveWithProof_revertsOnTamperedKeyLimb() public {
     bytes32[] memory inputs = _serialize(_validResolution());
-    inputs[3] = bytes32(uint256(inputs[3]) ^ 1); // user pk x, high limb
+    inputs[3] = bytes32(uint256(inputs[3]) ^ 1);
 
     vm.expectRevert(Errors.Resolver__UserRecordMismatch.selector);
     resolver.resolveWithProof(abi.encode(PROOF, inputs, address(0)), abi.encode(NAME_HASH));
   }
 
-  // ---------------------------------------------------------------------------
-  // Recovery-address derivation from the proven salt
-  // ---------------------------------------------------------------------------
-
-  // With pk = G and salt = 1 the derivation `address(pk + salt * G)` collapses to the address of 2G.
   function test_recoveryAddressMatchesGeneratorMultiples() public {
     AccountMetadataRegistry.UserRecord memory record2 = _recordFixture2();
     record2.publicKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
@@ -325,16 +302,6 @@ contract ResolutionTest is RegistriesTestBase {
     assertEq(abi.decode(result, (address)), expected);
   }
 
-  // ---------------------------------------------------------------------------
-  // Expected-SIPA binding: registry state moving between prediction and callback must revert.
-  // ---------------------------------------------------------------------------
-
-  /// @dev A resolution derives against the implementation the operator's pool is pointed at, and that pointer is
-  ///      written once, so two resolutions against the same pool always agree. An operator that repoints its record
-  ///      at a second blessed pool therefore moves where new payers are sent — but only among pools the factory
-  ///      owner blessed, only forward, and visibly: the expected-SIPA binding refuses the stale prediction rather
-  ///      than returning an address the resolver is not watching. A SIPA already funded is out of reach, because its
-  ///      address commits to the implementation it was resolved against.
   function test_resolveWithProof_derivesAgainstTheOperatorsPoolImplementation() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory staleResponse = _response(resolution);
@@ -342,7 +309,6 @@ contract ResolutionTest is RegistriesTestBase {
     address funded = _sipaDeployed(ROLLUP_VERSION);
     assertEq(funded, before, "the first resolution's address is the one a payer funds");
 
-    // A second generation on the same rollup version: its own pool, its own implementation, blessed beside the first.
     MockDepositPool nextPool = new MockDepositPool(ROLLUP_VERSION);
     DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE);
     vm.prank(registryOwner);
@@ -373,9 +339,6 @@ contract ResolutionTest is RegistriesTestBase {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
 
-    // Coordinated migration: pool, user and implementations move together, so only the expected-SIPA check catches
-    // the drift. The new version brings its own pool and its own implementations, blessed beside the old ones rather
-    // than replacing them, which is what keeps a SIPA funded against the old pair sweepable.
     MockDepositPool nextPool = new MockDepositPool(ROLLUP_VERSION + 1);
     DepositSIPA nextDeposit = new DepositSIPA(IDepositPool(address(nextPool)), DEPOSIT_FEE);
     RegistrationSIPA nextRegistration = new RegistrationSIPA(IDepositPool(address(nextPool)), REGISTRATION_SWEEP_FEE);
@@ -402,12 +365,9 @@ contract ResolutionTest is RegistriesTestBase {
     vm.expectRevert(abi.encodeWithSelector(Errors.Resolver__SIPAMismatch.selector, predicted, live));
     resolver.resolveWithProof(response, abi.encode(NAME_HASH));
 
-    // And the retired pair is still blessed: an in-flight SIPA of the old implementation still authenticates.
     assertTrue(sipaFactory.isBlessed(_sipaDeployed(ROLLUP_VERSION)), "an older implementation must stay blessed");
   }
 
-  /// @dev A pool nobody has blessed an implementation against has nothing to resolve into, so the resolution
-  ///      refuses rather than deriving an address no sweep can reach.
   function test_resolveWithProof_revertsWhenNoImplementationServesThePool() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     bytes memory response = _response(resolution);
@@ -432,7 +392,6 @@ contract ResolutionTest is RegistriesTestBase {
     );
   }
 
-  // A tampered expected SIPA can only force a revert, never redirect the returned address.
   function test_resolveWithProof_revertsOnTamperedExpectedSIPA() public {
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     address live = _sipaWith(ROLLUP_VERSION);

@@ -3,13 +3,9 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-/// @notice UniversalRouter stand-in for the swap-on-withdraw tests. The existing `test/fixtures/MockSwapRouter.sol`
-///         is FPC-funder-coupled (reads `FEE_ASSET()` off its caller) and not reusable here.
 contract MockUniversalRouter {
-  /// @dev Asserted as a literal on purpose — an independent check of the `Commands` constant the escrow encodes.
   uint8 internal constant UNWRAP_WETH_COMMAND = 0x0c;
 
-  /// @notice Output token units paid per 1e18 input units.
   mapping(address tokenOut => uint256 outPerInputWad) public rate;
 
   uint256 public callCount;
@@ -41,7 +37,6 @@ contract MockUniversalRouter {
     (address recipient, uint256 amountIn, uint256 amountOutMinimum, bytes memory path,) =
       abi.decode(_inputs[0], (address, uint256, uint256, bytes, bool));
     uint256 amountOut = (amountIn * rate[_lastPathToken(path)]) / 1e18;
-    // Enforced like the real router's `V3TooLittleReceived`, so the escrow's minOuts are exercised.
     require(amountOut >= amountOutMinimum, "MockUniversalRouter: too little received");
 
     if (_hasUnwrapWeth(_commands)) {
@@ -63,7 +58,6 @@ contract MockUniversalRouter {
     return false;
   }
 
-  /// @dev The last 20 bytes of a v3 path are the output token.
   function _lastPathToken(bytes memory _path) private pure returns (address token) {
     uint256 length = _path.length;
     require(length >= 20, "MockUniversalRouter: path too short");

@@ -12,15 +12,10 @@ import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowF
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 
-/// @notice The three `SwapEscrow` routes through the real 3pool, UniversalRouter and USDC/WETH pool at the pinned
-///         block: fund the predicted escrow, `deployAndExecute` as a relayer, near-spot output to the recipient, tip
-///         in DAI.
 contract SwapEscrowRoutesForkTest is MainnetForkFixture {
-  // Canonical addresses as pinned in `FPCFunderDAI.sol` (DAI/USDC/USDT come from `Pool.sol`).
   address internal constant UNIVERSAL_ROUTER = 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af;
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
   ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
-  /// @dev Chainlink ETH/USD, as pinned in `DeploySwapOnWithdraw.s.sol`; its slots are in the offline allocs fixture.
   AggregatorV3Interface internal constant ETH_USD_FEED =
     AggregatorV3Interface(0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419);
 
@@ -28,8 +23,6 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   uint256 internal constant TIP = 5e18;
   uint256 internal constant SWAPPED = AMOUNT - TIP;
 
-  /// @dev ETH/USDC spot at `FORK_BLOCK` is ~1878.7 (see `FPCFunderDAI.fork.t.sol`), so 2495 DAI is ~1.328 ETH; the
-  ///      band allows ~1.5% for fees and impact across the two hops.
   uint256 internal constant ETH_OUT_BAND_LOW = 1.308e18;
   uint256 internal constant ETH_OUT_BAND_HIGH = 1.348e18;
 
@@ -39,7 +32,6 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
 
   function setUp() public override {
     _selectMainnetFork();
-    // No `super.setUp()`: the escrow swaps against the real Uniswap deployment, not the base's mock stack.
     factory = new SwapEscrowFactory(
       OzIERC20(address(DAI)),
       address(USDC),
@@ -54,7 +46,6 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   function test_GivenUsdcRoute_WhenDeployed_ThenNearParityUsdcToRecipient() external {
     address escrow = _fundAndDeploy(0);
 
-    // Single 3pool hop (0.015%): within 0.5% of parity (USDC is 6 decimals).
     uint256 usdcOut = USDC.balanceOf(recipient);
     assertGt(usdcOut, 2482e6);
     assertLt(usdcOut, 2508e6);
@@ -65,7 +56,6 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
   function test_GivenUsdtRoute_WhenDeployed_ThenNearParityUsdtToRecipient() external {
     address escrow = _fundAndDeploy(1);
 
-    // Single 3pool hop (0.015%): within 1% of parity (USDT is 6 decimals).
     uint256 usdtOut = USDT.balanceOf(recipient);
     assertGt(usdtOut, 2470e6);
     assertLt(usdtOut, 2520e6);
@@ -78,7 +68,6 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
 
     assertGt(recipient.balance, ETH_OUT_BAND_LOW);
     assertLt(recipient.balance, ETH_OUT_BAND_HIGH);
-    // The live feed at `FORK_BLOCK` answers ~1878.76 USD/ETH, so the 200 bps minOut is ~1.3014 ETH, below the band.
     assertGe(recipient.balance, _ethMinOut());
     _assertTipPaidAndNothingSticks(escrow);
   }
@@ -98,13 +87,11 @@ contract SwapEscrowRoutesForkTest is MainnetForkFixture {
     factory.deployAndExecute(args);
   }
 
-  /// @dev The escrow's stable minOut for `SWAPPED`, in 6-decimal units.
   function _stableMinOut() internal view returns (uint256) {
     SwapEscrow escrow = SwapEscrow(factory.IMPLEMENTATION());
     return (SWAPPED * (escrow.BPS_DENOMINATOR() - escrow.STABLE_MAX_SLIPPAGE_BPS())) / escrow.BPS_DENOMINATOR() / 1e12;
   }
 
-  /// @dev The escrow's ETH minOut for `SWAPPED`, from the live feed read the escrow itself makes.
   function _ethMinOut() internal view returns (uint256) {
     SwapEscrow escrow = SwapEscrow(factory.IMPLEMENTATION());
     (, int256 answer,, uint256 updatedAt,) = ETH_USD_FEED.latestRoundData();

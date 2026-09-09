@@ -57,7 +57,6 @@ contract SetRecordTest is RegistriesTestBase {
     metadataRegistry.setUserRecord(userAddr, _recordFixture());
   }
 
-  // No name gate: a user with no name can post metadata.
   function test_userWithoutNameCanWrite() public {
     assertEq(nameRegistry.nameOf(userAddr), bytes32(0));
     vm.prank(userAddr);
@@ -96,7 +95,6 @@ contract SetRecordTest is RegistriesTestBase {
     metadataRegistry.setUserRecord(userAddr, record);
   }
 
-  // The controller is read from the NameRegistry at call time.
   function test_controllerFollowsNameRegistryPointer() public {
     address next = makeAddr("nextController");
     vm.prank(registryOwner);
@@ -121,8 +119,6 @@ contract RecordUpdatesTest is RegistriesTestBase {
     super.setUp();
     _setUserRecord(userAddr, _recordFixture());
   }
-
-  // ── updateL2Address ──
 
   function test_updateL2Address_byUser() public {
     bytes32 newL2 = keccak256("alice-l2-v2");
@@ -158,8 +154,6 @@ contract RecordUpdatesTest is RegistriesTestBase {
     metadataRegistry.updateL2Address(userAddr2, keccak256("x"), 1);
   }
 
-  // ── updatePublicKey ──
-
   function test_updatePublicKey_byUser() public {
     AccountMetadataRegistry.K1Point memory newKey = AccountMetadataRegistry.K1Point(G_X, G_Y);
     AccountMetadataRegistry.UserRecord memory expected = metadataRegistry.getUserRecord(userAddr);
@@ -186,8 +180,6 @@ contract RecordUpdatesTest is RegistriesTestBase {
     metadataRegistry.updatePublicKey(userAddr2, AccountMetadataRegistry.K1Point(G_X, G_Y));
   }
 
-  // ── public-key validation ──
-
   function _expectInvalidKey(uint256 x, uint256 y) internal {
     vm.prank(userAddr);
     vm.expectRevert(Errors.AccountMetadataRegistry__InvalidPublicKey.selector);
@@ -202,7 +194,6 @@ contract RecordUpdatesTest is RegistriesTestBase {
     _expectInvalidKey(SECP256K1_N, G_Y);
   }
 
-  // x = 5 is in range but no curve point has it.
   function test_updatePublicKey_revertsOnOffCurveX() public {
     _expectInvalidKey(5, G_Y);
   }
@@ -214,8 +205,6 @@ contract RecordUpdatesTest is RegistriesTestBase {
   function test_updatePublicKey_revertsOnMismatchedY() public {
     _expectInvalidKey(G_X, USER_PUBLIC_KEY_Y);
   }
-
-  // ── updateUserResolverOperator ──
 
   function test_updateUserResolverOperator_byUser() public {
     address next = makeAddr("newResolverOperator");
