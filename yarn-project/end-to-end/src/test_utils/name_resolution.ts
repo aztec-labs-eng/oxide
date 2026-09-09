@@ -7,7 +7,6 @@ import {
   buildNameClaimTypedData,
   claimName,
   deployMockDepositPool,
-  deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
   setResolverOperator,
@@ -28,6 +27,8 @@ import {
   toBytes,
 } from 'viem';
 import { foundry } from 'viem/chains';
+
+import { deployNameRegistryStack } from './name_registry_stack.js';
 
 export const ROLLUP_VERSION = 7n;
 export const SECONDS_PER_DAY = 86_400n;

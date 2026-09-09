@@ -5,19 +5,35 @@ import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deploym
 import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
+  deployAccountMetadataRegistry,
   deployNamePortal,
-  deployNameRegistryStack,
+  deployNameRegistry,
   deployOxideAccountFactory,
   deployOxidePaymaster,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
+  deploySIPAFactory,
+  deploySIPAResolver,
+  readAccountMetadataRegistry,
+  readRegistrationController,
+  readResolver,
+  updateAccountMetadataRegistry,
   updateRegistrationController,
+  updateResolver,
 } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, type Hex, createPublicClient, createWalletClient, encodeAbiParameters, http } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  http,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
@@ -44,10 +60,19 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
  *
  * Idempotent: a no-op once all six addresses are recorded, unless --force.
+ *
+ * `--preserve-legacy-settlement` keeps the recorded NameRegistry, NamePortal, OxideAccountFactory and
+ * AccountMetadataRegistry, and deploys the rest. The first three are what a wallet's ClaimFPC binds in its
+ * one-shot `configure`, and the fourth holds every user's resolution record, so keeping them keeps every claimed
+ * name payable and lets the existing ClaimFPC serve the new generation. It implies `--force`, because the whole
+ * point is to redeploy a deployment env that already has contracts. A preserved registry carries live pointers,
+ * so `planPointerUpdates` decides which of them this run may move.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
-  const force = opts?.force ?? process.argv.includes('--force');
+  const preserve = process.argv.includes(PRESERVE_FLAG);
+  // The mode exists to redeploy a populated deployment env, so it carries its own intent past the gate below.
+  const force = preserve || (opts?.force ?? process.argv.includes('--force'));
   const verify = process.argv.includes('--verify');
   const profile = profileFor(deploymentEnv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
@@ -103,23 +128,30 @@ export async function run(opts?: StepOpts): Promise<void> {
     publicClient,
   );
 
+  // The contracts a wallet's ClaimFPC binds in its one-shot `configure` — the NameRegistry it signs NameClaims
+  // against, the NamePortal it relays through and the account factory it deploys owners with — plus the metadata
+  // registry that holds every user's resolution record. Keeping them keeps every claimed name payable and lets the
+  // existing ClaimFPC serve the new generation.
+  const survivors = await preservedContracts(state, process.argv);
+
   // The registration path deploys each owner's 4337 account through this factory and the RegistrationController's
   // constructor binds to it, so the factory is deployed first and on every profile — even where account abstraction
   // is otherwise not provisioned. The paymaster below reuses this same factory.
-  const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
+  const accountFactory = survivors?.accountFactory ?? (await deployOxideAccountFactory(wallet, publicClient));
 
-  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
-    wallet,
-    publicClient,
-    resolverProofVerifier,
-    domainOwner,
-  );
+  const nameRegistry =
+    survivors?.nameRegistry ?? (await deployNameRegistry(wallet, publicClient, deployer.address, domainOwner));
+  const sipaFactory = await deploySIPAFactory(wallet, publicClient, deployer.address);
+  const accountMetadataRegistry =
+    survivors?.accountMetadataRegistry ?? (await deployAccountMetadataRegistry(wallet, publicClient, nameRegistry));
+  const sipaResolver = await deploySIPAResolver(wallet, publicClient, nameRegistry, sipaFactory, resolverProofVerifier);
 
   // The NamePortal relays a claimed name to the L2 address a registration names. It resolves the target rollup
   // version through the Aztec Registry the shared L1 deploy recorded, and the controller binds it immutably, so a
   // portal roll is a controller roll.
   const aztecRegistry = (await state.aztecRegistry()) as Address;
-  const namePortal = await deployNamePortal(wallet, publicClient, nameRegistry, aztecRegistry);
+  const namePortal =
+    survivors?.namePortal ?? (await deployNamePortal(wallet, publicClient, nameRegistry, aztecRegistry));
 
   // Registration policy lives in the RegistrationController the NameRegistry blesses, so the fee schedule can roll
   // without redeploying the registries or re-pinning names. The fee is paid in the shared bridge underlying (the
@@ -139,8 +171,38 @@ export async function run(opts?: StepOpts): Promise<void> {
     registrationFee,
     domainOwner,
   );
+  // ── NameRegistry pointers ─────────────────────────────────────────────────────
+  // Decided here, after every deployment, so the state the decision reads is the state the writes below meet. A
+  // preserved NameRegistry carries pointers the generation already on chain still reads, and two of them carry user
+  // funds, so which of them may move is a decision rather than a default.
+  const pointers = planPointerUpdates(survivors !== undefined, await readPointers(publicClient, nameRegistry), {
+    legacyRegistrationsRetired: process.argv.includes('--retire-legacy-registrations'),
+  });
+
+  if (pointers.updateAccountMetadataRegistry) {
+    await updateAccountMetadataRegistry(wallet, publicClient, nameRegistry, accountMetadataRegistry);
+  }
+
+  if (pointers.updateResolver) {
+    await updateResolver(wallet, publicClient, nameRegistry, sipaResolver);
+  } else {
+    console.error(
+      `Left NameRegistry.resolver naming the previous generation's module. The Pool deployed against that ` +
+        `registry reads the pointer to admit a sweep, and this generation's module does not answer that call, so ` +
+        `a move would strand every SIPA that still holds funds. The ENS record takes ${sipaResolver} directly.`,
+    );
+  }
+
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
-  await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
+  if (pointers.updateRegistrationController) {
+    await requirePointerUnmoved(
+      publicClient,
+      nameRegistry,
+      'registrationController',
+      pointers.registrationControllerWas,
+    );
+    await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
+  }
 
   // ── Paymaster (profile-gated) ─────────────────────────────────────────────────
   let paymaster: string = ZERO_ADDRESS;
@@ -181,6 +243,144 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (verify) {
     await verifyDeploymentEnvContracts(state, profile);
+  }
+}
+
+/** The contracts {@link PRESERVE_FLAG} keeps, read off the recorded deployment-env state. */
+export interface PreservedContracts {
+  nameRegistry: Address;
+  namePortal: Address;
+  accountFactory: Address;
+  accountMetadataRegistry: Address;
+}
+
+export const PRESERVE_FLAG = '--preserve-legacy-settlement';
+
+/**
+ * The contracts to keep, or `undefined` to deploy the whole set.
+ *
+ * Refuses a run the state cannot serve. The flag keeps a live generation's names, records and ClaimFPC, so a
+ * deployment env missing any one of them has nothing to keep, and naming the flag there is a typo rather than a
+ * request. Each address is checked on its own: `hasContracts` passes without a recorded NamePortal.
+ */
+async function preservedContracts(state: DeploymentEnvState, argv: string[]): Promise<PreservedContracts | undefined> {
+  if (!argv.includes(PRESERVE_FLAG)) {
+    return undefined;
+  }
+  const contracts = await state.getContracts();
+  const kept = {
+    nameRegistry: contracts?.nameRegistry,
+    namePortal: contracts?.namePortal,
+    accountFactory: contracts?.accountFactory,
+    accountMetadataRegistry: contracts?.accountMetadataRegistry,
+  };
+  const missing = Object.entries(kept)
+    .filter(([, address]) => !address || address.toLowerCase() === ZERO_ADDRESS)
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    throw new Error(
+      `${PRESERVE_FLAG} keeps contracts this deployment env has not recorded: ${missing.join(', ')}. Deploy the ` +
+        'set without the flag.',
+    );
+  }
+  return kept as PreservedContracts;
+}
+
+/** The replaceable contracts a NameRegistry points at. */
+export interface NameRegistryPointers {
+  resolver: string;
+  accountMetadataRegistry: string;
+  registrationController: string;
+}
+
+/** What the operator states about the previously deployed generation. */
+export interface LegacyDecisions {
+  legacyRegistrationsRetired: boolean;
+}
+
+/** Which of the three pointers this run may move, and the controller value the decision read. */
+export interface PointerPlan {
+  updateResolver: boolean;
+  updateAccountMetadataRegistry: boolean;
+  updateRegistrationController: boolean;
+  registrationControllerWas: string;
+}
+
+function readPointers(publicClient: PublicClient, nameRegistry: Address): Promise<NameRegistryPointers> {
+  return Promise.all([
+    readResolver(publicClient, nameRegistry),
+    readAccountMetadataRegistry(publicClient, nameRegistry),
+    readRegistrationController(publicClient, nameRegistry),
+  ]).then(([resolver, accountMetadataRegistry, registrationController]) => ({
+    resolver,
+    accountMetadataRegistry,
+    registrationController,
+  }));
+}
+
+function isUnset(address: string): boolean {
+  return !address || address.toLowerCase() === ZERO_ADDRESS;
+}
+
+/**
+ * Which pointers of the NameRegistry this run may move.
+ *
+ * A registry this run deploys carries no pointer that any deployed contract reads, so every pointer moves. A
+ * preserved registry is the opposite: its pointers are live wiring of the generation already on chain.
+ *
+ * The resolver pointer never moves on a preserved registry that carries one. The Pool deployed against that
+ * registry reads it on every sweep to admit the caller, and this generation's module does not answer that call, so
+ * the move would leave every funded SIPA unable to settle. Nothing in this generation reads the pointer, so keeping
+ * it costs nothing: the ENS record names the current module directly.
+ *
+ * The metadata pointer does not move either, because the preserved set keeps the registry it already names. A roll
+ * would hide every user record behind it, and a user whose record is hidden cannot be paid.
+ *
+ * The controller pointer must move — a name cannot be claimed except through the controller the registry names — so
+ * it fails closed instead. A registration SIPA of the previous generation reads that pointer when it settles, and
+ * this generation's controller admits only clones of the new SIPA factory. This step cannot enumerate those SIPAs,
+ * and it cannot stop one being funded after any check, so the flag records a decision to retire them rather than
+ * evidence that none exist.
+ */
+export function planPointerUpdates(
+  preserveLegacySettlement: boolean,
+  current: NameRegistryPointers,
+  decided: LegacyDecisions,
+): PointerPlan {
+  const plan = { registrationControllerWas: current.registrationController };
+  if (!preserveLegacySettlement) {
+    return { ...plan, updateResolver: true, updateAccountMetadataRegistry: true, updateRegistrationController: true };
+  }
+  if (!isUnset(current.registrationController) && !decided.legacyRegistrationsRetired) {
+    throw new Error(
+      `NameRegistry.registrationController names ${current.registrationController}, which the previous ` +
+        "generation still settles registrations through. This generation's controller admits only clones of the " +
+        'new SIPA factory, so moving the pointer retires every registration SIPA of that generation: one holding ' +
+        'funds, or funded after this run, can no longer register or sweep and needs manual recovery. Stop issuing ' +
+        'legacy registration addresses, settle the ones you can, then pass --retire-legacy-registrations.',
+    );
+  }
+  return {
+    ...plan,
+    updateResolver: isUnset(current.resolver),
+    updateAccountMetadataRegistry: isUnset(current.accountMetadataRegistry),
+    updateRegistrationController: true,
+  };
+}
+
+/** Refuse a pointer write against state that moved after the plan read it. */
+async function requirePointerUnmoved(
+  publicClient: PublicClient,
+  nameRegistry: Address,
+  pointer: 'registrationController',
+  expected: string,
+): Promise<void> {
+  const live = await readRegistrationController(publicClient, nameRegistry);
+  if (live.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(
+      `NameRegistry.${pointer} moved from ${expected} to ${live} while this run deployed. The decision to move it ` +
+        'was made against the old value, so this run stops rather than overwrite a pointer it did not read.',
+    );
   }
 }
 

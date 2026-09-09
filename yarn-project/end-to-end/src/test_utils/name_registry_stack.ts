@@ -1,19 +1,20 @@
+import {
+  deployAccountMetadataRegistry,
+  deployNameRegistry,
+  deploySIPAFactory,
+  deploySIPAResolver,
+  updateAccountMetadataRegistry,
+  updateResolver,
+} from '@oxide/l1-contracts';
+
 import type { Address, PublicClient, WalletClient } from 'viem';
 
-import { updateAccountMetadataRegistry, updateResolver } from '../name_registry.js';
-import { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
-import { deployNameRegistry } from './deploy_name_registry.js';
-import { deploySIPAFactory } from './deploy_sipa_factory.js';
-import { deploySIPAResolver } from './deploy_sipa_resolver.js';
-
 /**
- * Deploys the name-resolution stack: the permanent `NameRegistry` (owned by the deployer) and `SIPAFactory`, the
- * replaceable `AccountMetadataRegistry` and the `SIPAResolver` module bound to `verifier`, then points the name
- * registry at the last two.
+ * A fresh name-resolution stack for a test: the `NameRegistry` and `SIPAFactory`, the `AccountMetadataRegistry` and
+ * the `SIPAResolver` module bound to `verifier`, with the registry pointed at the last two.
  *
- * Everything here is environment-level and version-independent. The factory takes only its owner — it constructs no
- * implementation — so it has no dependency on the registry and none on any rollup version. Each version's pool and
- * intent implementations are deployed later, by that version's deploy, and blessed on this factory.
+ * A test starts from an empty chain, so every pointer is free to set. The deploy step is the opposite case — it can
+ * meet a registry a previous generation still reads — so it owns that decision and does not come through here.
  */
 export async function deployNameRegistryStack(
   walletClient: WalletClient,

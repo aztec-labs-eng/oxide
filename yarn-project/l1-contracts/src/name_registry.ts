@@ -95,7 +95,8 @@ export function readDomainOwner(publicClient: PublicClient, nameRegistry: Addres
   return read<Address>(publicClient, nameRegistry, 'domainOwner', []);
 }
 
-/// The current resolution module; the `resolve` target and the Pool's `isSIPA` gate.
+/// The resolution module the registry points at. A Pool deployed against an earlier generation reads this to admit
+/// a sweep, so on a registry that outlives a generation the pointer stays where that Pool needs it.
 export function readResolver(publicClient: PublicClient, nameRegistry: Address): Promise<Address> {
   return read<Address>(publicClient, nameRegistry, 'resolver', []);
 }
