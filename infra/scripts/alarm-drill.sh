@@ -27,6 +27,10 @@
 #           delta baseline. Only the three count alarms can be driven this way.
 #   notify  Drive the alarm to ALARM with `set-alarm-state` and have a NAMED PERSON WHO IS NOT
 #           THE AUTHOR confirm that the Slack message arrived.
+#   reset   Drive the alarm back to OK. An injected datapoint leaves the alarm in ALARM until a
+#           real evaluation replaces the state, which on a quiet environment does not come. Run
+#           this after every `fire` and `notify`, or the alarm stays red and stops meaning
+#           anything.
 #
 # CAUTION: `fire` and `notify` send real notifications to the environment's Slack channel.
 # Tell the channel before you run either one.
@@ -45,6 +49,7 @@
 #   infra/scripts/alarm-drill.sh --deployment-env staging --step bind
 #   infra/scripts/alarm-drill.sh --deployment-env staging --step fire --alarm relayer-sipa-blocked
 #   infra/scripts/alarm-drill.sh --deployment-env staging --step notify --alarm resolver-sdn-screener-down
+#   infra/scripts/alarm-drill.sh --deployment-env staging --step reset --alarm relayer-sipa-blocked
 
 set -euo pipefail
 
@@ -74,8 +79,8 @@ done
 
 [ -n "$DEPLOYMENT_ENV" ] || { echo "--deployment-env is required" >&2; usage; }
 case "$STEP" in
-  bind|fire|notify) ;;
-  *) echo "--step must be bind, fire or notify" >&2; usage ;;
+  bind|fire|notify|reset) ;;
+  *) echo "--step must be bind, fire, notify or reset" >&2; usage ;;
 esac
 
 TFVARS="$TFVARS_DIR/${DEPLOYMENT_ENV}.tfvars"
@@ -226,6 +231,13 @@ notify_one() {
   printf 'notify %-26s SENT        confirm the Slack message with a named person who is not the author\n' "$name"
 }
 
+reset_one() {
+  local name="$1" alarm_name="$2"
+  aws cloudwatch set-alarm-state --alarm-name "$alarm_name" --state-value OK \
+    --state-reason "alarm drill finished $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf 'reset %-27s OK          state cleared; the next real evaluation owns it again\n' "$name"
+}
+
 await_state() {
   local name="$1" alarm_name="$2" want="$3" waited=0 state
   while [ "$waited" -lt "$WAIT_SECONDS" ]; do
@@ -251,6 +263,7 @@ while IFS='|' read -r name alarm_name injection; do
     bind) bind_one "$name" "$alarm_name" || status=$? ;;
     fire) fire_one "$name" "$alarm_name" "$injection" || status=$? ;;
     notify) notify_one "$name" "$alarm_name" || status=$? ;;
+    reset) reset_one "$name" "$alarm_name" || status=$? ;;
   esac
   [ "$status" -eq 0 ] || failed=1
 done <<< "$(selected_drills)"
