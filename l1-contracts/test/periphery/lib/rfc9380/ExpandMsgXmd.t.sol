@@ -4,13 +4,6 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {ExpandMsgXmd, InvalidDst, OutputTooLong} from "@periphery/lib/rfc9380/ExpandMsgXmd.sol";
 
-/**
- * @notice Tests the RFC 9380 expander against the Appendix K.1 conformance set.
- *
- * The vectors come from `yarn-project/resolver-lib/src/hash_to_g1.test.ts`. Regenerate them with
- * `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/resolver-lib test hash_to_g1`.
- */
-/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract ExpandMsgXmdHarness {
   function expand(bytes memory message, bytes memory dst, uint256 lenInBytes) external pure returns (bytes memory) {
     return ExpandMsgXmd.expand(message, dst, lenInBytes);
@@ -26,7 +19,6 @@ contract ExpandMsgXmdTest is Test {
     harness = new ExpandMsgXmdHarness();
   }
 
-  /// @dev The first ten cases are the RFC set; the rest use output lengths the RFC set never reaches.
   function test_conformanceVectors() public view {
     uint256 count = vm.parseJsonUint(json, ".expanderCount");
     for (uint256 i = 0; i < count; i++) {
@@ -41,7 +33,6 @@ contract ExpandMsgXmdTest is Test {
     }
   }
 
-  /// @dev A partial final block must be truncated, not padded, and must not overrun the output buffer.
   function test_outputLengthIsExact() public view {
     bytes memory dst = vm.parseJsonBytes(json, ".dstIndex");
     for (uint256 lenInBytes = 1; lenInBytes <= 96; lenInBytes++) {
@@ -49,7 +40,6 @@ contract ExpandMsgXmdTest is Test {
     }
   }
 
-  /// @dev The tag is part of the preimage, so two tags must never give the same bytes.
   function test_theTagSeparatesTheOutput() public pure {
     bytes memory a = ExpandMsgXmd.expand("message", "TAG-A", 96);
     bytes memory b = ExpandMsgXmd.expand("message", "TAG-B", 96);
@@ -61,10 +51,6 @@ contract ExpandMsgXmdTest is Test {
     harness.expand("message", "", 96);
   }
 
-  /**
-   * @notice RFC 9380 hashes a tag longer than 255 bytes. gnark-crypto rejects it, and this follows gnark.
-   * @dev Every SIPA tag is far below the bound, so the two behaviours never diverge in production.
-   */
   function test_rejectsAnOverlongTag() public {
     bytes memory dst = new bytes(256);
     vm.expectRevert(abi.encodeWithSelector(InvalidDst.selector, 256));
@@ -77,7 +63,6 @@ contract ExpandMsgXmdTest is Test {
     harness.expand("message", "TAG", lenInBytes);
   }
 
-  /// @dev A 255-byte tag and a 255-block output are the largest inputs the library accepts.
   function test_acceptsTheBoundaryInputs() public pure {
     bytes memory dst = new bytes(255);
     assertEq(ExpandMsgXmd.expand("message", dst, 96).length, 96, "255-byte tag");

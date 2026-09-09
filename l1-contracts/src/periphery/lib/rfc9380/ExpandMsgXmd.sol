@@ -1,25 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/// @dev The domain separation tag is empty or longer than 255 bytes.
 error InvalidDst(uint256 length);
-/// @dev The requested output length needs more than 255 SHA-256 blocks.
 error OutputTooLong(uint256 lenInBytes);
 
-/**
- * @title RFC 9380 `expand_message_xmd`, instantiated with SHA-256.
- * @notice Expands a message and a domain separation tag into `lenInBytes` uniform bytes.
- * byte-identical with gnark-crypto v0.21.0 `ExpandMsgXmd` in `field/hash/hashutils.go`
- */
 library ExpandMsgXmd {
-  /// @dev SHA-256 digest size, RFC 9380 `b_in_bytes`.
   uint256 private constant B_IN_BYTES = 32;
-  /// @dev SHA-256 block size, RFC 9380 `s_in_bytes`.
   uint256 private constant S_IN_BYTES = 64;
 
   function expand(bytes memory message, bytes memory dst, uint256 lenInBytes) internal pure returns (bytes memory) {
-    // RFC 9380 allows tags > 255 bytes, gnark rejects it;
-    // We rely on the gnark implementation.
     if (dst.length == 0 || dst.length > 255) revert InvalidDst(dst.length);
     uint256 ell = (lenInBytes + B_IN_BYTES - 1) / B_IN_BYTES;
     if (ell > 255) revert OutputTooLong(lenInBytes);
@@ -38,7 +27,6 @@ library ExpandMsgXmd {
     }
     bytes32 b0 = sha256(head);
 
-    // Every later block hashes `32 || i || DST || I2OSP(len(DST), 1)`, so one buffer serves the whole chain.
     bytes memory block_ = new bytes(32 + 1 + dstLen + 1);
     assembly ("memory-safe") {
       let ptr := add(block_, 32)
@@ -63,7 +51,6 @@ library ExpandMsgXmd {
     return out;
   }
 
-  /// @dev Write `word` at `offset` in `out`, truncated to `lenInBytes` so a partial final block never overruns.
   function _copy(bytes memory out, bytes32 word, uint256 offset, uint256 lenInBytes) private pure {
     uint256 remaining = lenInBytes - offset;
     if (remaining >= B_IN_BYTES) {

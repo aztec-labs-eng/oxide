@@ -8,9 +8,12 @@ error ModExpFailed();
 error UnsupportedFrobeniusPower();
 error InverseOfZero();
 <<<<<<< HEAD
+<<<<<<< HEAD
 =======
 /// @dev An input is not a canonical field element.
 >>>>>>> 7f42251d (t)
+=======
+>>>>>>> e2d7aba2 (remove comments hash_to_curve)
 error NonCanonicalInput(uint256 value);
 
 function requireCanonicalFr(uint256 value) pure {
@@ -18,8 +21,11 @@ function requireCanonicalFr(uint256 value) pure {
 }
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 =======
 /// @dev Reject a value that is not the unique representative of its base field class.
+=======
+>>>>>>> e2d7aba2 (remove comments hash_to_curve)
 function requireCanonicalFp(uint256 value) pure {
   if (value >= P) revert NonCanonicalInput(value);
 }
@@ -36,20 +42,15 @@ library Fp {
     }
   }
 
-  /// @notice RFC 9380 `inv0`, which sends zero to zero rather than reverting.
   function inv0(uint256 a) internal view returns (uint256) {
     return a == 0 ? 0 : inv(a);
   }
 
-  /// @notice Return `(root, isSquare)`, where `root^2 == a` when `a` is a square.
-  /// @dev One `0x05` call answers both questions: `a^((P+1)/4)` is a root exactly when its square is `a`.
-  /// Using it in place of a Legendre symbol plus a separate square root halves the cost of the common branch.
   function sqrt(uint256 a) internal view returns (uint256 root, bool isSquare) {
     root = pow(a, SQRT_EXPONENT);
     isSquare = mulmod(root, root, P) == a;
   }
 
-  /// @dev Compute `a^e mod P` with the `0x05` precompile.
   function pow(uint256 a, uint256 e) internal view returns (uint256 result) {
     uint256 p = P;
     bool ok;
