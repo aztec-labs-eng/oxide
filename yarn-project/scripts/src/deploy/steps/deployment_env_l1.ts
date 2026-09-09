@@ -175,9 +175,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Decided here, after every deployment, so the state the decision reads is the state the writes below meet. A
   // preserved NameRegistry carries pointers the generation already on chain still reads, and two of them carry user
   // funds, so which of them may move is a decision rather than a default.
-  const pointers = planPointerUpdates(survivors !== undefined, await readPointers(publicClient, nameRegistry), {
-    legacyRegistrationsRetired: process.argv.includes('--retire-legacy-registrations'),
-  });
+  const pointers = planPointerUpdates(
+    survivors !== undefined,
+    await readPointers(publicClient, nameRegistry),
+    { legacyRegistrationsRetired: process.argv.includes('--retire-legacy-registrations') },
+    accountMetadataRegistry,
+  );
 
   if (pointers.updateAccountMetadataRegistry) {
     await updateAccountMetadataRegistry(wallet, publicClient, nameRegistry, accountMetadataRegistry);
@@ -322,6 +325,10 @@ function isUnset(address: string): boolean {
   return !address || address.toLowerCase() === ZERO_ADDRESS;
 }
 
+function sameAddress(a: string, b: string | undefined): boolean {
+  return b !== undefined && a.toLowerCase() === b.toLowerCase();
+}
+
 /**
  * Which pointers of the NameRegistry this run may move.
  *
@@ -346,10 +353,20 @@ export function planPointerUpdates(
   preserveLegacySettlement: boolean,
   current: NameRegistryPointers,
   decided: LegacyDecisions,
+  keptMetadata?: string,
 ): PointerPlan {
   const plan = { registrationControllerWas: current.registrationController };
   if (!preserveLegacySettlement) {
     return { ...plan, updateResolver: true, updateAccountMetadataRegistry: true, updateRegistrationController: true };
+  }
+  // The preserved set comes from recorded state and the pointers come from the chain, so the two can disagree.
+  // Keeping a metadata registry the registry does not name would leave every user reading a third address.
+  if (!isUnset(current.accountMetadataRegistry) && !sameAddress(current.accountMetadataRegistry, keptMetadata)) {
+    throw new Error(
+      `This deployment env records accountMetadataRegistry ${keptMetadata}, but its NameRegistry names ` +
+        `${current.accountMetadataRegistry}. The recorded state and the chain disagree, so this run cannot tell ` +
+        'which registry holds the user records. Reconcile them before you preserve the set.',
+    );
   }
   if (!isUnset(current.registrationController) && !decided.legacyRegistrationsRetired) {
     throw new Error(

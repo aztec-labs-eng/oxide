@@ -88,12 +88,17 @@ describe('planPointerUpdates', () => {
   // The Pool deployed against a preserved registry reads this pointer on every sweep and this generation's module
   // does not answer that call, so a move strands every SIPA that holds funds. No decision unlocks it.
   it('never moves the resolver pointer of a preserved registry that already carries one', () => {
-    expect(planPointerUpdates(true, LIVE, RETIRED).updateResolver).toBe(false);
+    expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).updateResolver).toBe(false);
   });
 
   // The preserved set keeps the registry the pointer already names, so there is nothing to re-point.
   it('leaves the metadata pointer of a preserved registry alone', () => {
-    expect(planPointerUpdates(true, LIVE, RETIRED).updateAccountMetadataRegistry).toBe(false);
+    expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).updateAccountMetadataRegistry).toBe(false);
+  });
+
+  // The preserved address comes from recorded state and the pointer comes from the chain, so they can disagree.
+  it('refuses a preserved metadata registry the NameRegistry does not name', () => {
+    expect(() => planPointerUpdates(true, LIVE, RETIRED, RESOLVER)).toThrow(/recorded state and the chain disagree/);
   });
 
   it('refuses to move the registration controller of a preserved registry without the retirement decision', () => {
@@ -103,7 +108,7 @@ describe('planPointerUpdates', () => {
   });
 
   it('moves the registration controller once the operator decides to retire the previous generation', () => {
-    expect(planPointerUpdates(true, LIVE, RETIRED)).toEqual({
+    expect(planPointerUpdates(true, LIVE, RETIRED, METADATA)).toEqual({
       updateResolver: false,
       updateAccountMetadataRegistry: false,
       updateRegistrationController: true,
@@ -113,6 +118,6 @@ describe('planPointerUpdates', () => {
 
   // The controller value the decision read is carried out, so the write can refuse state that moved under it.
   it('reports the controller the decision was made against', () => {
-    expect(planPointerUpdates(true, LIVE, RETIRED).registrationControllerWas).toBe(CONTROLLER);
+    expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).registrationControllerWas).toBe(CONTROLLER);
   });
 });
