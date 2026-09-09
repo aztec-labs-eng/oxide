@@ -92,13 +92,12 @@ export async function readResolverOperator(
   registry: Address,
   resolverOperator: Address,
 ): Promise<ResolverOperatorArg> {
-  const [publicKey, bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal] =
-    (await publicClient.readContract({
-      address: registry,
-      abi: AccountMetadataRegistryAbi,
-      functionName: 'resolverOperators',
-      args: [resolverOperator],
-    } as any)) as [K1PointArg, G1PointArg, G2PointArg, Hex, string, Address];
+  const [publicKey, bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal] = (await publicClient.readContract({
+    address: registry,
+    abi: AccountMetadataRegistryAbi,
+    functionName: 'resolverOperators',
+    args: [resolverOperator],
+  } as any)) as [K1PointArg, G1PointArg, G2PointArg, Hex, string, Address];
   return { publicKey, bn254KeyG1, bn254KeyG2, l2Address, url, oxidePortal };
 }
 
