@@ -136,6 +136,7 @@ async function startStubbedGateway(opts: {
     mode: opts.mode ?? 'gateway',
     proxyKind: opts.proxyKind ?? ((opts.mode ?? 'gateway') === 'gateway' ? 'apigw' : 'none'),
     nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+    resolverAddress: EthAddress.fromString(SIPA_RESOLVER),
     httpHost: '127.0.0.1',
     httpPort: 0,
     pollIntervalMs: 1000,
@@ -194,7 +195,9 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('rejects a module that is not the current resolver', async () => {
+  // The gateway answers for the module it is configured with, not for whichever module the NameRegistry names: a
+  // deployment env that preserves its registry keeps that pointer on an earlier generation's module.
+  it('rejects a module that is not the one this gateway answers for', async () => {
     const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
     try {
       const res = await fetch(`${t.url}/${OLD_SIPA_RESOLVER}/${resolveCallData()}.json`);

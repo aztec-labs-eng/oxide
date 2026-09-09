@@ -3,13 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import {
-  SipaIntent,
-  encodeDepositIntentData,
-  predictSIPA,
-  readResolver,
-  readSIPAImplementation,
-} from '@oxide/l1-contracts';
+import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -50,9 +44,6 @@ export type GatewayDeps = {
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
-  /** Senders confirmed to be the NameRegistry's `resolver`; a positive result is cached for the life of the
-   *  instance. Misses re-check the chain behind the rate limiter. */
-  knownSenders: Set<string>;
   now: () => Date;
   telemetry?: ResolverTelemetry;
   /**
@@ -326,26 +317,12 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
   }
 }
 
-/** Accepts only the NameRegistry's `resolver`. `sender` is client-supplied, so this is a fail-fast check for a
- *  mismatched module, not a security control. */
-async function checkSender(deps: GatewayDeps, sender: Hex): Promise<void> {
-  const key = addressKey(sender);
-  if (deps.knownSenders.has(key)) {
-    return;
-  }
-  let listed: boolean;
-  try {
-    const nameRegistry = deps.config.nameRegistryAddress.toString();
-    listed = addressKey(await readResolver(deps.publicClient, nameRegistry)) === key;
-  } catch (err) {
-    deps.log.error(`sender membership check failed: ${(err as Error).message}`);
-    // Fail closed: an unreachable registry must never become a sender-check bypass.
-    throw new GatewayError(503, 'sender check unavailable');
-  }
-  if (!listed) {
+/** Accepts only the Resolver module this gateway answers for. `sender` is client-supplied, so this is a fail-fast
+ *  check for a mismatched module, not a security control. */
+function checkSender(deps: GatewayDeps, sender: Hex): void {
+  if (addressKey(sender) !== addressKey(deps.config.resolverAddress.toString())) {
     throw new GatewayError(400, `unexpected sender ${sender}`);
   }
-  deps.knownSenders.add(key);
 }
 
 async function checkWatcherReady(deps: GatewayDeps): Promise<void> {
@@ -369,7 +346,7 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
     // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
-    await checkSender(deps, sender);
+    checkSender(deps, sender);
     await checkWatcherReady(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;
@@ -415,7 +392,6 @@ export async function startGateway(
     rateLimiter,
     log,
     resolve: computeResolveResponse,
-    knownSenders: new Set<string>(),
     now: () => new Date(),
     // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
     flushAfterEachRequest: config.mode === 'gateway',

@@ -81,6 +81,7 @@ export async function stageServices(
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: contracts.nameRegistry,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: contracts.sipaFactory,
+    OXIDE_RESOLVER_ADDRESS: contracts.sipaResolver,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
     OXIDE_RESOLVER_REDIS_URL: redisUrl,
