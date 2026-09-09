@@ -117,7 +117,7 @@ locals {
         alarm_name_pattern = "oxide-relayer-sipa-unscreenable-${var.deployment_env_name}"
         title              = "SIPA cannot be screened"
         impact             = "Deposits for that SIPA stop moving until an operator repairs the record."
-        condition          = "The relayer holds no discovery block or no funder for a SIPA, so it defers the sweep instead of screening it."
+        condition          = "The relayer cannot screen a SIPA, so it defers the sweep instead of sweeping it unscreened."
         dashboard_url      = local.relayer_dashboard_url
         dashboard_label    = "relayer dashboard"
         first_step         = "Read the relayer host logs for the SIPA, then its rows in known_sipas and sipa_funders."
