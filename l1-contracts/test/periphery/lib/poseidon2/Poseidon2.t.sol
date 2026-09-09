@@ -5,8 +5,6 @@ import {Test} from "forge-std/Test.sol";
 import {NonCanonicalInput, R} from "@periphery/lib/bn254/Fp.sol";
 import {Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
 
-/// @dev Ported test vectors from barretenberg `barretenberg/cpp/src/barretenberg/crypto/poseidon2/`
-/// (gh aztec-packages, commit 3827e14505a9b219aa98a48e71ba3ec6ba4e38c0)
 contract Poseidon2Test is Test {
   function test_hashMatchesBarretenbergLength1Vectors() public pure {
     uint256[] memory inputs;
@@ -94,7 +92,6 @@ contract Poseidon2Test is Test {
     );
   }
 
-  /// @dev The three-input case is the production path, so these vectors run through `hash3` itself.
   function test_hash3MatchesBarretenbergLength3Vectors() public pure {
     assertEq(
       Poseidon2.hash3(
@@ -152,7 +149,6 @@ contract Poseidon2Test is Test {
     );
   }
 
-  /// @dev A non-canonical input must revert.
   function test_hash3RejectsANonCanonicalInput() public {
     vm.expectPartialRevert(NonCanonicalInput.selector);
     Poseidon2.hash3(R, 1, 2);
@@ -162,7 +158,6 @@ contract Poseidon2Test is Test {
     Poseidon2.hash3(1, 2, type(uint256).max);
   }
 
-  /// @dev Small helper to hash <3 elements
   function _hashShort(uint256[] memory inputs) private pure returns (uint256) {
     require(inputs.length > 0 && inputs.length <= 3, "the test sponge takes 1 to 3 inputs");
     uint256[4] memory state;
