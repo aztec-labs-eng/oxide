@@ -9,12 +9,13 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Hex, type TransactionReceipt, decodeFunctionData } from 'viem';
+import { type Hex, type Log, type TransactionReceipt, decodeFunctionData, pad, toEventSelector } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
+import { L1OperationScreener } from './screening.js';
 import { L1OperationSubmitter } from './submitter.js';
 
 const SENDER = EthAddress.random();
@@ -24,6 +25,19 @@ const PAYOUT_TOKEN = EthAddress.random();
 const CALLDATA = Buffer.from('deadbeef', 'hex');
 const OPERATION_ID = `0x${'ab'.repeat(32)}` as Hex;
 const PAYOUT = 500_000n;
+const RECIPIENT = EthAddress.random();
+const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
+
+/** The log the payout token emits when the target pays `RECIPIENT`. */
+const RECIPIENT_TRANSFER_LOG = {
+  address: PAYOUT_TOKEN.toString() as Hex,
+  topics: [TRANSFER, pad(TARGET.toString() as Hex, { size: 32 }), pad(RECIPIENT.toString() as Hex, { size: 32 })],
+  data: '0x',
+} as unknown as Log;
+
+type SimulatedCall =
+  | { status: 'success'; result: bigint; logs?: Log[] }
+  | { status: 'failure'; error: Error; logs?: Log[] };
 
 const OPERATION: PendingL1Operation = {
   operationId: OPERATION_ID,
@@ -98,41 +112,59 @@ const identityOracle = {
 function buildSubmitter(
   store: StateStore,
   overrides: {
-    quote?: () => Promise<{ result: bigint }>;
+    /** The simulated call each quote resolves with; a successful `PAYOUT` quote when omitted. */
+    quote?: () => Promise<SimulatedCall>;
+    /** Addresses the fake SDN list holds. */
+    listed?: EthAddress[];
+    predicate?: { isCompliant: (address: EthAddress) => Promise<boolean> };
     config?: Partial<L1OperationsSubmissionConfig>;
     gasPrice?: GasPrice;
     outcome?: FakeL1TxUtilsOpts['outcome'];
   } = {},
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
-  const quote = overrides.quote ?? (() => Promise.resolve({ result: PAYOUT }));
-  const simulateContract = jest.fn((_args: unknown) => quote());
-  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateContract };
+  const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
+  const simulateBlocks = jest.fn(async (_args: unknown) => [{ calls: [await quote()] }]);
+  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateBlocks };
+  const listed = overrides.listed ?? [];
+  const screener = new L1OperationScreener(
+    { isListed: address => listed.some(entry => entry.equals(address)) },
+    overrides.predicate,
+  );
   const submitter = new L1OperationSubmitter({
     executor: EXECUTOR,
     l1TxUtils: l1.l1TxUtils,
     store,
     priceOracle: identityOracle,
+    screener,
     config: {
       retryBackoffMs: 0,
       maxRetries: 2,
       ...overrides.config,
     },
   });
-  return { submitter, ...l1, simulateContract };
+  return { submitter, ...l1, simulateBlocks };
 }
 
 describe('L1OperationSubmitter', () => {
   it('submits with break-even pinned as minPayout', async () => {
     await withStore(async store => {
-      const { submitter, sendTransaction, simulateContract } = buildSubmitter(store);
+      const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store);
       const summary = await submitter.runOnce();
       // The operation is submitted, awaited to a receipt, and confirmed within the same poll.
-      expect(summary).toMatchObject({ submitted: 1, confirmed: 1, dropped: 0 });
+      expect(summary).toMatchObject({ submitted: 1, confirmed: 1, dropped: 0, blocked: 0 });
 
-      expect(simulateContract).toHaveBeenCalledWith(
-        expect.objectContaining({ address: EXECUTOR.toString(), functionName: 'execute' }),
-      );
+      // One block, one call, from the sender, with transfer tracing so ETH moves show up as logs.
+      expect(simulateBlocks).toHaveBeenCalledWith({
+        blocks: [
+          {
+            calls: [
+              expect.objectContaining({ to: EXECUTOR.toString(), functionName: 'execute', from: SENDER.toString() }),
+            ],
+          },
+        ],
+        traceTransfers: true,
+      });
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
@@ -162,7 +194,7 @@ describe('L1OperationSubmitter', () => {
   it('defers on a reverting quote and drops once the retry budget is spent', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction } = buildSubmitter(store, {
-        quote: () => Promise.reject(new Error('execution reverted')),
+        quote: () => Promise.resolve({ status: 'failure', error: new Error('execution reverted') }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
@@ -210,12 +242,94 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it('defers a simulation transport error without burning an attempt', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        quote: () => Promise.reject(new Error('HTTP request failed')),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        lastReason: undefined,
+      });
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('blocks an operation with a listed target before any RPC call', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction, simulateBlocks, l1TxUtils } = buildSubmitter(store, { listed: [TARGET] });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ blocked: 1, deferred: 0, submitted: 0 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'blocked' });
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+      expect(simulateBlocks).not.toHaveBeenCalled();
+      expect(l1TxUtils.estimateGas).not.toHaveBeenCalled();
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('blocks an operation whose simulation pays a listed recipient', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction, l1TxUtils } = buildSubmitter(store, {
+        listed: [RECIPIENT],
+        quote: () => Promise.resolve({ status: 'success', result: PAYOUT, logs: [RECIPIENT_TRANSFER_LOG] }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ blocked: 1, submitted: 0 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'blocked' });
+      expect(l1TxUtils.estimateGas).not.toHaveBeenCalled();
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('defers with screening_error when Predicate fails, without burning an attempt', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        predicate: { isCompliant: () => Promise.reject(new Error('predicate down')) },
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, blocked: 0 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        lastReason: 'screening_error',
+      });
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('re-screens a deferred operation and blocks it once the list gains its recipient', async () => {
+    await withStore(async store => {
+      const listed: EthAddress[] = [];
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        listed,
+        // Break-even (100k gas x 10^13 wei) far exceeds the 500k-unit payout, so the first poll defers.
+        gasPrice: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
+        quote: () => Promise.resolve({ status: 'success', result: PAYOUT, logs: [RECIPIENT_TRANSFER_LOG] }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, blocked: 0 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+        status: 'pending',
+        lastReason: 'unprofitable',
+      });
+
+      listed.push(RECIPIENT);
+      await expect(submitter.runOnce()).resolves.toMatchObject({ blocked: 1 });
+      await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'blocked' });
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
   it('defers a zero-payout quote even below the retry budget (OX-905: no zero-floor bypass)', async () => {
     await withStore(async store => {
       // A break-even floor above zero, from a nonzero gas price, always applies regardless of caller intent —
       // there is no config knob that pins `minPayout` to 0 for this unauthenticated broadcast channel.
       const { submitter, sendTransaction } = buildSubmitter(store, {
-        quote: () => Promise.resolve({ result: 0n }),
+        quote: () => Promise.resolve({ status: 'success', result: 0n }),
       });
       await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1 });
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({

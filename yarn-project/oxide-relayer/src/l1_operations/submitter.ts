@@ -14,12 +14,13 @@ import {
   type SentL1Tx,
   enqueueL1Submission,
 } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, encodeFunctionData } from 'viem';
+import { type Hex, type Log, type TransactionReceipt, encodeFunctionData } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
+import { type L1OperationScreener, collectScreenedAddresses } from './screening.js';
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -28,6 +29,8 @@ export interface L1OperationSubmitterDeps {
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
+  /** Sanctions screen every operation passes before it is priced and again before it is submitted. */
+  screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
@@ -43,16 +46,21 @@ export interface L1OperationRunSummary {
   deferred: number;
   /** Deferrals whose cause differs from the one the operation was last deferred with. The cycle summary reads this. */
   deferredChanged: number;
+  blocked: number;
 }
 
 /**
  * Polls due L1 operations, quotes each through the executor, and submits the profitable ones.
  *
- * An `eth_call` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields right
- * now. The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is
- * sent with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss
- * when raced or when the payout shrinks. Those reverts are free on a chain with a Flashbots Protect endpoint,
- * because submission routes through it on its own (`relayer_submission.ts`).
+ * An `eth_simulateV1` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields
+ * right now, plus the logs of the execution. The broadcast `target` and `payoutToken` are screened before the
+ * simulation, and every address the logs expose is screened after it (`screening.ts`); a listed address blocks the
+ * operation for good.
+ *
+ * The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is sent
+ * with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss when raced
+ * or when the payout shrinks. Those reverts are free on a chain with a Flashbots Protect endpoint, because
+ * submission routes through it on its own (`relayer_submission.ts`).
  *
  * A poll broadcasts all prepared operations in its application batch before their monitors settle. Monitor results
  * update the store in the background. There is no persisted tx state; an operation whose process dies between mine
@@ -70,6 +78,7 @@ export class L1OperationSubmitter {
     dropped: 0,
     deferred: 0,
     deferredChanged: 0,
+    blocked: 0,
   };
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
@@ -109,11 +118,31 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    let payout: bigint;
+    if (await this.screenOrDefer(operation, [operation.target, operation.payoutToken], summary)) {
+      return;
+    }
+
+    let quote: Quote;
     try {
-      payout = await this.quotePayout(operation);
+      quote = await this.quotePayout(operation);
     } catch (err) {
-      await this.handleQuoteFailure(operation, err, summary);
+      // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
+      this.log.warn('L1 operation simulation failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'evaluation_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, undefined, summary, { cause: 'evaluation_error' });
+      return;
+    }
+    if (quote.status === 'failure') {
+      await this.handleQuoteFailure(operation, quote.error, summary);
+      return;
+    }
+    const { payout, logs } = quote;
+
+    if (await this.screenOrDefer(operation, collectScreenedAddresses(operation, logs), summary)) {
       return;
     }
 
@@ -167,6 +196,43 @@ export class L1OperationSubmitter {
       gasPrice,
       summary,
     );
+  }
+
+  /**
+   * Screens `addresses`; a listed one blocks the operation, a screener error defers it. Returns whether the
+   * operation was settled here and must not proceed to submission.
+   */
+  private async screenOrDefer(
+    operation: PendingL1Operation,
+    addresses: EthAddress[],
+    summary: L1OperationRunSummary,
+  ): Promise<boolean> {
+    let listed: EthAddress[];
+    try {
+      listed = await this.deps.screener.screen(addresses);
+    } catch (err) {
+      this.log.warn('L1 operation screening failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'screening_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, 'screening_error', summary, { cause: 'screening_error' });
+      return true;
+    }
+    if (listed.length === 0) {
+      return false;
+    }
+    await this.deps.store.setL1OperationStatus(operation.operationId, 'blocked');
+    this.deferrals.forget(operation.operationId);
+    summary.blocked++;
+    this.deps.telemetry?.l1OperationOutcome('blocked');
+    this.log.warn('L1 operation blocked by sanctions screening', {
+      event: 'l1_operation_blocked',
+      listed: listed.map(address => address.toString().toLowerCase()),
+      ...operationLogFields(operation),
+    });
+    return true;
   }
 
   private async broadcast(
@@ -283,6 +349,7 @@ export class L1OperationSubmitter {
     this.backgroundSummary.dropped = 0;
     this.backgroundSummary.deferred = 0;
     this.backgroundSummary.deferredChanged = 0;
+    this.backgroundSummary.blocked = 0;
     return summary;
   }
 
@@ -322,21 +389,39 @@ export class L1OperationSubmitter {
     });
   }
 
-  /** `eth_call` the exact execution with `minPayout = 0`: the return value is the payout the operation yields now. */
-  private async quotePayout(operation: PendingL1Operation): Promise<bigint> {
-    const { result } = await this.deps.l1TxUtils.client.simulateContract({
-      address: this.deps.executor.toString(),
-      abi: OperationExecutorAbi,
-      functionName: 'execute',
-      args: [
-        operation.target.toString(),
-        `0x${operation.calldata.toString('hex')}`,
-        operation.payoutToken.toString(),
-        0n,
+  /**
+   * `eth_simulateV1` the exact execution with `minPayout = 0`: the return value is the payout the operation yields
+   * now, and the logs expose the addresses the execution touches. `traceTransfers` adds a synthetic `Transfer` log
+   * for every ETH move. One block with one call is a thin wrapper over the RPC method; `simulateCalls` would append
+   * extra calls. The split transport routes the method to the read RPC, never to the Flashbots endpoint.
+   */
+  private async quotePayout(operation: PendingL1Operation): Promise<Quote> {
+    const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+      blocks: [
+        {
+          calls: [
+            {
+              to: this.deps.executor.toString(),
+              abi: OperationExecutorAbi,
+              functionName: 'execute',
+              args: [
+                operation.target.toString(),
+                `0x${operation.calldata.toString('hex')}`,
+                operation.payoutToken.toString(),
+                0n,
+              ],
+              from: this.deps.l1TxUtils.getSenderAddress().toString(),
+            },
+          ],
+        },
       ],
-      account: this.deps.l1TxUtils.getSenderAddress().toString(),
+      traceTransfers: true,
     });
-    return result;
+    const [call] = block.calls;
+    if (call.status === 'failure') {
+      return { status: 'failure', error: call.error };
+    }
+    return { status: 'success', payout: call.result, logs: call.logs ?? [] };
   }
 
   private executeCalldata(operation: PendingL1Operation, minPayout: bigint): Hex {
@@ -387,6 +472,8 @@ export class L1OperationSubmitter {
     return this.dateProvider.nowAsDate();
   }
 }
+
+type Quote = { status: 'success'; payout: bigint; logs: Log[] } | { status: 'failure'; error: unknown };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

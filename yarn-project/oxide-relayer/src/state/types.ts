@@ -24,14 +24,14 @@ export const LogCursorSources = {
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
 /** Last observed reason an L1 operation stayed pending after a retry check. */
-export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverted'] as const;
+export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverted', 'screening_error'] as const;
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
 /**
- * Terminal statuses stay in the table so a re-scan of the L2 broadcast log cannot resurrect an operation that was
- * already executed or given up on.
+ * Terminal statuses (`executed`, `dropped`, `blocked`) stay in the table so a re-scan of the L2 broadcast log cannot
+ * resurrect an operation that was already executed, given up on, or refused by the sanctions screen.
  */
-export const L1_OPERATION_STATUSES = ['pending', 'executed', 'dropped'] as const;
+export const L1_OPERATION_STATUSES = ['pending', 'executed', 'dropped', 'blocked'] as const;
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
 /**

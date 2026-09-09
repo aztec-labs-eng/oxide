@@ -4,6 +4,9 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
+import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
+
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -11,6 +14,7 @@ import { l2NetworkName } from '../deposits/l1_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
+import { createL1OperationScreener } from './screening.js';
 import { L1OperationSubmitter } from './submitter.js';
 
 export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
@@ -21,13 +25,17 @@ export interface L1OperationRelayerConfig {
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
   /**
-   * Submission policy; `executor` and `l1TxUtils` are required alongside it. Undefined runs sync-only:
-   * operations are still discovered and persisted (the payload window is short-lived) but never executed.
+   * Submission policy; `executor`, `l1TxUtils`, and `sanctionsList` are required alongside it. Undefined runs
+   * sync-only: operations are still discovered and persisted (the payload window is short-lived) but never executed.
    */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
   executor?: EthAddress;
   l1TxUtils?: RelayerL1TxUtils;
+  /** The list every address an operation touches is screened against before it is executed. */
+  sanctionsList?: SanctionsList;
+  /** When set, addresses the Predicate policy declines also block the operation. */
+  predicate?: PredicateScreenerConfig;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   priceOracle: ChainlinkPriceOracle;
   telemetry?: RelayerTelemetry;
@@ -69,12 +77,16 @@ export class L1OperationRelayer {
       if (!config.l1TxUtils || !config.executor) {
         throw new Error('L1 operation submission requires l1TxUtils and an executor');
       }
+      if (!config.sanctionsList) {
+        throw new Error('L1 operation submission requires a sanctions list');
+      }
       submitter = new L1OperationSubmitter({
         executor: config.executor,
         l1TxUtils: config.l1TxUtils,
         l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         priceOracle: config.priceOracle,
+        screener: createL1OperationScreener({ sanctionsList: config.sanctionsList, predicate: config.predicate }),
         config: config.l1OperationsSubmission,
         telemetry: config.telemetry,
         logger: log.createChild('l1-operation-submitter'),
@@ -112,7 +124,11 @@ export class L1OperationRelayer {
     const activity =
       discovered > 0 ||
       (summary !== undefined &&
-        (summary.submitted > 0 || summary.confirmed > 0 || summary.deferredChanged > 0 || summary.dropped > 0));
+        (summary.submitted > 0 ||
+          summary.confirmed > 0 ||
+          summary.deferredChanged > 0 ||
+          summary.dropped > 0 ||
+          summary.blocked > 0));
     if (activity) {
       this.log.info('L1 operation poll cycle finished', {
         event: 'l1_operation_poll_cycle',
@@ -122,6 +138,7 @@ export class L1OperationRelayer {
         confirmed: summary?.confirmed ?? 0,
         deferred: summary?.deferred ?? 0,
         dropped: summary?.dropped ?? 0,
+        blocked: summary?.blocked ?? 0,
       });
     }
   }

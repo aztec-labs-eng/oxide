@@ -43,7 +43,7 @@ The relayer:
 
 The relayer keeps the deposit fee and the subsidy that the deposit subsidy manager pays for the sweep. It only sweeps for resolvers inside the configured scope (`--resolver-scope`, `--resolver-allowlist`).
 
-Before each sweep the relayer reads every deposit-token `Transfer` into the SIPA and checks each sender, plus the SIPA's recovery address, against the OFAC SDN list it downloads from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export) at startup and refreshes daily. Those transfers are read from a window that starts `--funder-lookback-blocks` (`OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS`, default 50400, about 7 days) below the block where the SIPA was discovered and ends at the chain tip, in `--log-scan-window` (`OXIDE_RELAYER_LOG_SCAN_WINDOW`) block requests. The start of the window never moves, so delaying a sweep cannot age the funding out of it. The sender of each deposit is also screened when its `Transfer` is ingested, which blocks a listed sender before a sweep is queued. A match blocks the SIPA for good (the recipient's path is the recovery kit); a failed funder lookup defers the sweep, as does a SIPA with no recorded discovery block. When Predicate screening is on (`--predicate-*`), the SIPA and recovery addresses must also pass the Predicate policy. The deposits mode does not start while the list cannot be fetched; a failed refresh keeps the previous list and the `oxide.relayer.sdn_list.age` gauge keeps growing.
+Before each sweep the relayer reads every deposit-token `Transfer` into the SIPA and checks each sender, plus the SIPA's recovery address, against the OFAC SDN list it downloads from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export) at startup and refreshes daily. Those transfers are read from a window that starts `--funder-lookback-blocks` (`OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS`, default 50400, about 7 days) below the block where the SIPA was discovered and ends at the chain tip, in `--log-scan-window` (`OXIDE_RELAYER_LOG_SCAN_WINDOW`) block requests. The start of the window never moves, so delaying a sweep cannot age the funding out of it. The sender of each deposit is also screened when its `Transfer` is ingested, which blocks a listed sender before a sweep is queued. A match blocks the SIPA for good (the recipient's path is the recovery kit); a failed funder lookup defers the sweep, as does a SIPA with no recorded discovery block. When Predicate screening is on (`--predicate-*`), the SIPA and recovery addresses must also pass the Predicate policy. The deposits mode does not start while the list cannot be fetched, and a failed daily refresh exits the process; the `oxide.relayer.sdn_list.age` gauge reports the age of the loaded list.
 
 ### 2. Withdrawals (`--modes withdrawals`)
 
@@ -73,15 +73,17 @@ The relayer then automatically claims the prover tips.
 
 ### 4. L1 operations (`--modes l1-operations`)
 
-A user needs an L1 call made from a rollup version that no longer has sequencers. This channel exists for withdrawals and refunds out of a frozen portal, but it carries an arbitrary L1 call: the user publishes `(target, payoutToken, l1Calldata)` on the canonical version as an L1 operation broadcast, and a relayer there can execute it without knowing anything about the old version. The relayer never interprets the call — it only prices the payout.
+A user needs an L1 call made from a rollup version that no longer has sequencers. This channel exists for withdrawals and refunds out of a frozen portal, but it carries an arbitrary L1 call: the user publishes `(target, payoutToken, l1Calldata)` on the canonical version as an L1 operation broadcast, and a relayer there can execute it without knowing anything about the old version. The relayer does not decode the call. It screens `target`, `payoutToken`, and every address the simulation's logs expose against the OFAC SDN list (and Predicate when configured); a match blocks the operation for good.
 
 The relayer:
 
 1. Watches the small `L1Operation` public logs of the L2 SIPA broadcaster through the _pending_ L2 head,
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
-3. simulates the call, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
+3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
 
 The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer, and reverts when the payout is below `minPayout`, so a lost race or a garbage broadcast costs the relayer nothing but the simulation.
+
+The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
 See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
