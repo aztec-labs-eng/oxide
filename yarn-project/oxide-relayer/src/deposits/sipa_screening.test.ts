@@ -82,7 +82,7 @@ function screener(
   return createSipaScreener({
     sanctionsList: opts.sanctionsList ?? sdnList,
     publicClient: opts.client ?? fakeClient([{ from: FUNDER, block: ANCHOR - 1n }]).client,
-    store: opts.store ?? fakeStore({ discoveryL1Block: ANCHOR }),
+    store: opts.store ?? fakeStore({ broadcastL1Block: ANCHOR }),
     tokens: [TOKEN],
     lookbackBlocks: opts.lookbackBlocks ?? LOOKBACK,
     logScanWindow: 10_000n,
@@ -90,7 +90,7 @@ function screener(
 }
 
 describe('createSipaScreener', () => {
-  it('starts a first screen below the discovery block, however long the sweep has been deferred', async () => {
+  it('starts a first screen below the broadcast block, however long the sweep has been deferred', async () => {
     // The start is pinned to the anchor, not to the tip, so funding cannot age out of the window while a sweep
     // waits. A sweep cannot outlast the screen.
     const { client, ranges } = fakeClient([{ from: LISTED, block: ANCHOR - 100n }], ANCHOR + 900_000n);
@@ -102,7 +102,7 @@ describe('createSipaScreener', () => {
 
   it('resumes a re-screen from the blocks it has not read, not from the whole history', async () => {
     const { client, ranges } = fakeClient([{ from: FUNDER, block: ANCHOR - 100n }]);
-    const store = fakeStore({ discoveryL1Block: ANCHOR });
+    const store = fakeStore({ broadcastL1Block: ANCHOR });
     const sipaScreener = screener({ client, store });
 
     await expect(sipaScreener.isSanctioned(ADDRESSES)).resolves.toBe(false);
@@ -117,7 +117,7 @@ describe('createSipaScreener', () => {
   it('records the funders it read before it moves the cursor past them', async () => {
     // Reversing these loses a funder to any crash in between: the cursor would say the range was read.
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR - 100n }]);
-    const store = fakeStore({ discoveryL1Block: ANCHOR });
+    const store = fakeStore({ broadcastL1Block: ANCHOR });
 
     await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(false);
 
@@ -128,7 +128,7 @@ describe('createSipaScreener', () => {
     // The list is refreshed daily. A funder that was clean when its transfer was read must still be caught once
     // OFAC lists it, even though its block is below the scan cursor and is never read again.
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR - 100n }]);
-    const store = fakeStore({ discoveryL1Block: ANCHOR });
+    const store = fakeStore({ broadcastL1Block: ANCHOR });
     const listed = new Set<string>();
     const refreshableList: SanctionsList = { isListed: address => listed.has(address.toString()) };
 
@@ -145,7 +145,7 @@ describe('createSipaScreener', () => {
 
   it('advances the cursor even when it reads no funder, so a stuck SIPA does not re-read its whole history', async () => {
     const { client, ranges } = fakeClient();
-    const store = fakeStore({ discoveryL1Block: ANCHOR });
+    const store = fakeStore({ broadcastL1Block: ANCHOR });
     const sipaScreener = screener({ client, store });
 
     await expect(sipaScreener.isSanctioned(ADDRESSES)).rejects.toThrow(UnscreenableSipaError);
@@ -158,7 +158,7 @@ describe('createSipaScreener', () => {
 
   it('keeps blocking on a listed funder across re-screens, without re-reading its block', async () => {
     const { client } = fakeClient([{ from: LISTED, block: ANCHOR - 1n }]);
-    const store = fakeStore({ discoveryL1Block: ANCHOR });
+    const store = fakeStore({ broadcastL1Block: ANCHOR });
 
     await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(true);
     await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(true);
@@ -166,7 +166,7 @@ describe('createSipaScreener', () => {
 
   it('passes a re-screen that finds no new transfer, once a funder has been read', async () => {
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR - 1n }]);
-    const store = fakeStore({ discoveryL1Block: ANCHOR });
+    const store = fakeStore({ broadcastL1Block: ANCHOR });
 
     await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(false);
     const quiet = fakeClient([], TIP + 1_000n);
@@ -196,7 +196,7 @@ describe('createSipaScreener', () => {
     await expect(screener({ client }).isSanctioned(ADDRESSES)).rejects.toThrow(UnscreenableSipaError);
   });
 
-  it('keeps screening a SIPA whose tip has run far above its discovery block', async () => {
+  it('keeps screening a SIPA whose tip has run far above its broadcast block', async () => {
     // A late top-up, or a long deferral, must not make a SIPA permanently unsweepable: the scan widens.
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR + 200n }], ANCHOR + 100_000n);
 
@@ -207,13 +207,13 @@ describe('createSipaScreener', () => {
     const { client, ranges } = fakeClient([{ from: FUNDER, block: 5n }], 10n);
 
     await expect(
-      screener({ client, store: fakeStore({ discoveryL1Block: 10n }) }).isSanctioned(ADDRESSES),
+      screener({ client, store: fakeStore({ broadcastL1Block: 10n }) }).isSanctioned(ADDRESSES),
     ).resolves.toBe(false);
 
     expect(ranges).toEqual([{ fromBlock: 0n, toBlock: 10n }]);
   });
 
-  it('refuses to screen a SIPA with no recorded discovery block', async () => {
+  it('refuses to screen a SIPA with no recorded broadcast block', async () => {
     const { client, ranges } = fakeClient();
 
     await expect(screener({ client, store: fakeStore({}) }).isSanctioned(ADDRESSES)).rejects.toThrow(
@@ -222,6 +222,11 @@ describe('createSipaScreener', () => {
     await expect(screener({ client, store: fakeStore(undefined) }).isSanctioned(ADDRESSES)).rejects.toThrow(
       UnscreenableSipaError,
     );
+    // The shape a store written before the broadcast anchor takes after the upgrade: a screen cursor and no anchor.
+    // The cursor must not stand in for the anchor, or the screen reads a range that starts after the funding.
+    await expect(
+      screener({ client, store: fakeStore({ screenedThroughL1Block: ANCHOR }) }).isSanctioned(ADDRESSES),
+    ).rejects.toThrow(UnscreenableSipaError);
     expect(ranges).toEqual([]);
   });
 

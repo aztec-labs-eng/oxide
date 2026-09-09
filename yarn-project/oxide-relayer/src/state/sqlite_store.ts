@@ -213,7 +213,7 @@ export class SqliteStateStore implements StateStore {
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, implementation, intent_hash, intent_payload,
             recovery_address, rollup_version, deposit_pool, resweepable, created_at, updated_at,
-            discovery_l1_block
+            broadcast_l1_block
           )
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -230,7 +230,7 @@ export class SqliteStateStore implements StateStore {
           deposit_pool = excluded.deposit_pool,
           resweepable = excluded.resweepable,
           updated_at = excluded.updated_at,
-          discovery_l1_block = known_sipas.discovery_l1_block
+          broadcast_l1_block = known_sipas.broadcast_l1_block
       `,
       normalizeAddress(sipa.sipa),
       normalizeAddress(sipa.registry),
@@ -246,7 +246,7 @@ export class SqliteStateStore implements StateStore {
       sipa.resweepable ? 1 : 0,
       createdAt,
       now,
-      sipa.discoveryL1Block?.toString() ?? null,
+      sipa.broadcastL1Block?.toString() ?? null,
     );
   }
 
@@ -695,7 +695,7 @@ export class SqliteStateStore implements StateStore {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         last_balance_checked_at TEXT,
-        discovery_l1_block TEXT,
+        broadcast_l1_block TEXT,
         screened_through_l1_block TEXT
       );
 
@@ -763,16 +763,32 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
     `);
-    await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
+    await this.addColumnIfMissing('known_sipas', 'broadcast_l1_block', 'TEXT');
+    await this.dropColumnIfPresent('known_sipas', 'discovery_l1_block');
     await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
   }
 
   /** `CREATE TABLE IF NOT EXISTS` never reaches a database that already has the table, so columns are added here. */
   private async addColumnIfMissing(table: string, column: string, definition: string): Promise<void> {
-    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
-    if (!columns.some(row => stringField(row, 'name') === column)) {
+    if (!(await this.hasColumn(table, column))) {
       await this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
+  }
+
+  /**
+   * Drops a column a newer schema replaced. The values are not carried across: a row that needs the new column reaches
+   * the unscreenable state, which an alarm reports and an operator repairs, rather than passing a screen on a value
+   * the new column does not mean.
+   */
+  private async dropColumnIfPresent(table: string, column: string): Promise<void> {
+    if (await this.hasColumn(table, column)) {
+      await this.db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    }
+  }
+
+  private async hasColumn(table: string, column: string): Promise<boolean> {
+    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
+    return columns.some(row => stringField(row, 'name') === column);
   }
 }
 
@@ -823,7 +839,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
     lastBalanceCheckedAt: dateField(row, 'last_balance_checked_at', { optional: true }),
-    discoveryL1Block: bigintField(row, 'discovery_l1_block', { optional: true }),
+    broadcastL1Block: bigintField(row, 'broadcast_l1_block', { optional: true }),
     screenedThroughL1Block: bigintField(row, 'screened_through_l1_block', { optional: true }),
   };
 }

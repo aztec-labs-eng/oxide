@@ -342,7 +342,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const known = await broadcastSipa(await prepareSipa(true));
       expect(known.implementation.equals(implementation)).toBe(true);
       expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
-      expect(known.discoveryL1Block).toBeGreaterThan(0n);
+      expect(known.broadcastL1Block).toBeGreaterThan(0n);
       expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
       expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
       await expectNoContractCode(l1Client, known.sipa.toString());

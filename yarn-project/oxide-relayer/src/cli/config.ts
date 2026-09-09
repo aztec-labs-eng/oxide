@@ -81,7 +81,7 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   sdnUrl?: string;
-  /** Blocks of funder history screened below a SIPA's discovery block before its sweep is submitted. */
+  /** Blocks of funder history screened below a SIPA's broadcast block before its sweep is submitted. */
   funderLookbackBlocks?: bigint;
   /** Blocks per L1 `eth_getLogs` call, for transfer discovery and funder screening alike. */
   logScanWindow?: bigint;

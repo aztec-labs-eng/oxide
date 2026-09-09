@@ -22,7 +22,7 @@ import { DepositSweepSubmitter } from './submitter.js';
 
 export const DEFAULT_DEPOSIT_POLL_INTERVAL_MS = 10_000;
 
-/** Roughly 7 days of 12s L1 blocks: ~500x the funding-to-discovery lag a SIPA actually takes. */
+/** Roughly 7 days of 12s L1 blocks. It bounds how long a SIPA may sit funded before the resolver broadcasts it. */
 export const DEFAULT_FUNDER_LOOKBACK_BLOCKS = 50_400n;
 
 /** Blocks per `eth_getLogs` call for deposit discovery and funder screening. Bounded by what the L1 RPC accepts. */
@@ -60,7 +60,7 @@ export interface DepositRelayerConfig {
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
   sanctionsList: SanctionsList;
-  /** Blocks of funder history read below a SIPA's discovery block when screening its sweep. */
+  /** Blocks of funder history read below a SIPA's broadcast block when screening its sweep. */
   funderLookbackBlocks?: bigint;
   /** Blocks per `eth_getLogs` call; lower it for an L1 RPC with a tighter span limit. */
   logScanWindow?: bigint;

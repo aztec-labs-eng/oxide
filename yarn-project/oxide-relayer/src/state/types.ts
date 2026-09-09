@@ -90,11 +90,11 @@ export interface KnownSIPA {
   retiredAt?: Date;
   sipa: EthAddress;
   /**
-   * L1 block observed when this SIPA was first discovered. It is the fixed start, less the configured lookback, of
-   * the range the funder screen reads. A later observation never supplies it: a late anchor reads a range that can
-   * miss the funding.
+   * Highest L1 block that cannot postdate the L2 broadcast of this SIPA. It is the fixed start, less the configured
+   * lookback, of the range the funder screen reads. It comes from the broadcast rather than from the observation, so
+   * an outage cannot move it forward and shorten that range. A row without it is refused as unscreenable.
    */
-  discoveryL1Block?: bigint;
+  broadcastL1Block?: bigint;
   /**
    * Highest L1 block whose transfers into this SIPA the funder screen has read, held back below the tip so a reorg
    * cannot strand a transfer above it. It is a scan cursor and nothing more: whether a funder is listed is decided

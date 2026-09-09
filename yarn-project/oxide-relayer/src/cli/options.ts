@@ -225,7 +225,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--funder-lookback-blocks <blocks>',
-    description: "blocks of funder history screened below a SIPA's discovery block",
+    description: "blocks of funder history screened below a SIPA's broadcast block",
     env: 'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
     defaultValue: Number(DEFAULT_FUNDER_LOOKBACK_BLOCKS),
     parseVal: value => parsePositiveInteger(value, 'funder lookback blocks'),
