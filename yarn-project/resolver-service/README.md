@@ -38,8 +38,7 @@ the record waits. Startup fails while the list cannot be fetched, and a failed r
 restart it.
 
 A screen that repeats `cannot have its funders screened` (the `unscreenable` broadcast outcome in telemetry) means the
-index lost the blocks that funded the SIPA (a wiped data dir); refill it by moving `last_scanned_block` back to a block
-below the funding transfer, which makes the next poll re-ingest that range.
+index lost the blocks that funded the SIPA. [Refill the transfer index](#refill-the-transfer-index) to repair it.
 
 The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503)
 rather than admitted unchecked. Gateway instances also refuse to resolve unless the shared store holds a watcher
@@ -50,6 +49,59 @@ Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and
 wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
 the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading
 `CloudFront-Viewer-Address` — set by CloudFront itself, unforgeable by the client.
+
+## Refill the transfer index
+
+The transfer index holds the funder evidence the sanctions screen reads. A wiped `OXIDE_RESOLVER_DATA_DIR`, or a
+schema-version bump that drops the file, leaves every funded resolution unscreenable: the screen refuses, the record
+waits, and the `unscreenable` broadcast outcome repeats every poll. Refill the index by rewinding the scan cursor, so
+the next poll re-ingests the range that holds the funding transfers.
+
+CAUTION: Stop the watcher first. A running watcher advances the cursor over your write, and the rewind is lost.
+
+1. Stop the watcher.
+
+   ```bash
+   aws ssm start-session --target <service host instance id>
+   sudo systemctl stop oxide-resolver-watcher.service
+   ```
+
+2. Choose the refill block. It must be at or below the oldest funding transfer of every affected resolution. A
+   resolution carries the `day` it was issued and cannot be funded before that day starts, so the L1 block at the
+   start of the oldest affected `day`, less a margin, is always low enough. A block that is too low costs one longer
+   scan. A block that is too high leaves the screen refusing.
+
+3. Rewind the cursor. It is a `(block, hash)` pair and the next poll checks both: it reads the canonical hash of
+   `block` and treats a mismatch as a reorg, which rewinds by the maximum reorg depth instead of starting where you
+   asked. Write the canonical hash of the block you chose.
+
+   ```bash
+   cast block <refill block> --field hash --rpc-url "$OXIDE_RESOLVER_L1_RPC_URL"
+   ```
+
+   In `gateway` / `watcher` mode the cursor is the single row of the `last_scanned_block` table in the Postgres store:
+
+   ```sql
+   UPDATE last_scanned_block SET block = <refill block>, hash = '<canonical hash>' WHERE id = TRUE;
+   ```
+
+   In `all` mode it is the `last_scanned_block` singleton in the LMDB store under `OXIDE_RESOLVER_DATA_DIR`. Stop the
+   process, delete the data directory, and let `initScanCursor` seed a fresh cursor only when no resolution predates
+   it; otherwise restore the directory from a copy.
+
+4. Start the watcher.
+
+   ```bash
+   sudo systemctl start oxide-resolver-watcher.service
+   ```
+
+5. Confirm the refill. All three must hold:
+
+   - `oxide.resolver.scan.lag` rises as the watcher re-ingests, then returns to its normal value of a few blocks.
+   - The `unscreenable` broadcast outcome stops arriving on the resolver dashboard.
+   - Each affected resolution reaches `BROADCASTED`, or reaches `BLOCKED` because a listed address funded it. A
+     resolution that stays `FUNDED` means the refill block was still above its funding transfer. Repeat from step 1
+     with a lower block.
 
 ## Configuration
 

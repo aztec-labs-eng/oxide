@@ -85,6 +85,68 @@ The `OperationExecutor` transfers the whole resulting `payoutToken` balance to t
 
 See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
+## Recover a relayer that lost its SQLite state
+
+The relayer host's root volume is deleted when the instance terminates, and the SQLite state lives on it. A terminated
+host, a replaced host, or a corrupt file therefore loses `known_sipas` with its intent payloads, `blocked_sipas`,
+`sipa_funders`, the pending sweeps and every cursor. Read this before you replace a relayer host.
+
+**What a fresh store recovers.** `SIPASyncer` bootstraps at the proven L2 tip rather than replaying the broadcast log,
+because the node prunes the public call arguments that carry the intent payload. Every SIPA broadcast after the
+bootstrap is rediscovered, screened from scratch, and swept as usual.
+
+**What a fresh store does not recover.** A SIPA broadcast before the bootstrap is never rediscovered. Its deposit stops
+moving. The funds are not lost: the recipient reaches them through the recovery kit, which needs no relayer. There is
+no source to rebuild those rows from, so do not write a procedure that pretends otherwise. Treat every affected
+deposit as an escalation to the recipient's recovery path.
+
+**What losing `blocked_sipas` does not cost.** The screen is the control, not the block list. A rediscovered SIPA is
+screened again against the current OFAC SDN list, so a sanctioned one is blocked again. A SIPA that is never
+rediscovered is never swept. Neither path sweeps an unscreened SIPA.
+
+To keep the loss to zero, snapshot the volume before you replace a host, and restore the snapshot onto the new host.
+An untested snapshot is not a recovery source. Restore one into a test host and start the relayer against it before
+you rely on it.
+
+### Repair a store that holds no broadcast block
+
+A store written before the funder screen anchored at the broadcast holds no `broadcast_l1_block` for any SIPA. The
+screen refuses every one of them as unscreenable, the `oxide-relayer-sipa-unscreenable-<env>` alarm fires, and no
+sweep moves. This is the intended state: the old value is an observation-time anchor, which reads a window that can
+start after the funding.
+
+Repair it by writing an anchor that is at or below the true broadcast block of every affected SIPA, and by clearing
+the screen cursor so the widened window is read rather than skipped.
+
+CAUTION: Stop the relayer first. A running relayer writes the rows you are editing.
+
+1. Stop the unit on the affected version's host.
+
+   ```bash
+   aws ssm start-session --target <relayer host instance id>
+   sudo systemctl stop oxide-relayer.service
+   ```
+
+2. Read the oldest affected row and pick a safe anchor. Any block at or below the true broadcast block is safe: too
+   low costs one longer scan, too high can miss the funding.
+
+   ```sql
+   SELECT MIN(created_at) FROM known_sipas WHERE broadcast_l1_block IS NULL;
+   ```
+
+   Take the L1 block whose timestamp is at or before that time, then subtract `--funder-lookback-blocks` as a margin.
+
+3. Write the anchor and clear the cursor.
+
+   ```sql
+   UPDATE known_sipas
+      SET broadcast_l1_block = '<safe anchor>', screened_through_l1_block = NULL
+    WHERE broadcast_l1_block IS NULL;
+   ```
+
+4. Start the unit, then confirm that `oxide-relayer-sipa-unscreenable-<env>` returns to OK and that sweeps resume on
+   the relayer dashboard.
+
 ## L1 submission batches
 
 All modes share one L1 signer and one application-wide submission batcher. A batch is a collection queued L1 operations. The relayer sends prioritizes retries first, SIPA sweeps second, and all other operations last. It broadcasts every transaction in the batch before it waits for the entire batch to settle.
