@@ -39,8 +39,9 @@ export interface SIPASyncerDeps {
  * Reads `SIPABroadcast` public logs into the `KnownSIPA` table. Intent-agnostic: the log is only a signal, the intent
  * payload lives in the broadcast tx's public call arguments, which the node holds until the tx finalizes, so the syncer
  * scans through the *pending* L2 head and commits the cursor only to the proven tip. The unproven window is re-scanned
- * every poll, which is idempotent because `KnownSIPA` is keyed by the SIPA address. A fresh store bootstraps at the
- * proven tip: older payloads are pruned, so a historical scan could only warn.
+ * every poll, which is idempotent because `KnownSIPA` is keyed by the SIPA address. A re-sight is not a discovery:
+ * `runOnce` counts and logs only the first sight of each SIPA. A fresh store bootstraps at the proven tip: older
+ * payloads are pruned, so a historical scan could only warn.
  */
 export class SIPASyncer {
   private readonly log: Logger;
@@ -191,8 +192,11 @@ export class SIPASyncer {
       sipa,
       discoveryL1Block,
     };
+    // The unproven window is re-scanned every poll, so the same broadcast arrives here many times. Only the first
+    // sight is a discovery: a re-sight writes the same row again and tells an operator nothing.
+    const firstSight = (await this.deps.store.getKnownSIPA(sipa)) === undefined;
     await this.deps.store.upsertKnownSIPA(known);
-    this.log.info('Discovered SIPA from L2 broadcast', {
+    const fields = {
       event: 'sipa_discovered',
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
@@ -203,7 +207,12 @@ export class SIPASyncer {
       resweepable,
       l1Block: Number(discoveryL1Block),
       l2LogId: known.l2LogId,
-    });
+    };
+    if (!firstSight) {
+      this.log.debug('Re-read a known SIPA from the unproven window', fields);
+      return false;
+    }
+    this.log.info('Discovered SIPA from L2 broadcast', fields);
     return true;
   }
 
