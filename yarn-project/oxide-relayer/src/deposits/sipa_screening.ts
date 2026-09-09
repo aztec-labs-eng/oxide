@@ -56,7 +56,7 @@ function predicateScreener(config: PredicateScreenerConfig): SipaScreener {
 
 /**
  * Every address known to have funded one SIPA, after reading any L1 blocks not read before. The first screen starts
- * `lookbackBlocks` below the discovery block; later screens read only from the recorded cursor, so the cost of a
+ * `lookbackBlocks` below the broadcast block; later screens read only from the recorded cursor, so the cost of a
  * re-screen is the blocks since the last one rather than the SIPA's whole history. The end follows the tip, so a
  * deposit that arrives after discovery is still attributed to its sender.
  *
@@ -64,7 +64,8 @@ function predicateScreener(config: PredicateScreenerConfig): SipaScreener {
  * to every funder. An address listed after its transfer was read is still caught.
  *
  * A SIPA that holds tokens and has no funder at all defers: its funding is older than the anchored start, so no
- * gate saw the sender, and a sweep would move tokens nobody screened.
+ * gate saw the sender, and a sweep would move tokens nobody screened. A SIPA with no recorded broadcast block defers
+ * for the same reason.
  *
  * A range is read once. An L1 provider that answers a range with an empty result it should have filled leaves that
  * funder unrecorded for good, the same trust the deposit cursor and the resolver's transfer index place in a range
@@ -72,9 +73,9 @@ function predicateScreener(config: PredicateScreenerConfig): SipaScreener {
  */
 async function findFunders(options: SipaScreeningOptions, sipa: EthAddress): Promise<EthAddress[]> {
   const known = await options.store.getKnownSIPA(sipa);
-  const anchor = known?.discoveryL1Block;
+  const anchor = known?.broadcastL1Block;
   if (anchor === undefined) {
-    throw new UnscreenableSipaError(sipa, 'no discovery block is recorded for it');
+    throw new UnscreenableSipaError(sipa, 'no broadcast block is recorded for it');
   }
   const windowStart = anchor > options.lookbackBlocks ? anchor - options.lookbackBlocks : 0n;
   const cursor = known?.screenedThroughL1Block;

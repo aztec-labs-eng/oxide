@@ -63,7 +63,7 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sipa_blocked" {
 
 resource "aws_cloudwatch_metric_alarm" "relayer_sipa_unscreenable" {
   alarm_name        = "oxide-relayer-sipa-unscreenable-${var.deployment_env_name}"
-  alarm_description = "The relayer cannot screen a SIPA, so it defers the sweep and retries it after the sweep retry backoff, 30 seconds by default. Two faults reach this state: the store holds no discovery block for the SIPA, or the funder index holds no funder for it at or after the start of the lookback window. Deposits for that SIPA stop moving until an operator repairs the record. This is a fault, not a compliance event. First, read the relayer host logs for the SIPA, then inspect its rows in known_sipas and sipa_funders in the relayer store."
+  alarm_description = "The relayer cannot screen a SIPA, so it defers the sweep and retries it after the sweep retry backoff, 30 seconds by default. Two faults reach this state: the store holds no broadcast block for the SIPA, or the funder index holds no funder for it at or after the start of the lookback window. A relayer store written before the broadcast anchor landed holds no broadcast block for any SIPA, so every SIPA in it reaches this state until an operator repairs the rows. Deposits for that SIPA stop moving until an operator repairs the record. This is a fault, not a compliance event. First, read the relayer host logs for the SIPA, then inspect its rows in known_sipas and sipa_funders in the relayer store."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1

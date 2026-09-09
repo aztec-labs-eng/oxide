@@ -21,7 +21,7 @@ import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { sipaBroadcastEventSelector } from './sipa_broadcast.js';
-import { SIPASyncer } from './sipa_syncer.js';
+import { SIPASyncer, broadcastAnchorL1Block } from './sipa_syncer.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const REGISTRY = EthAddress.random();
@@ -34,6 +34,10 @@ const SIPA = EthAddress.random();
 const TX_HASH = TxHash.random();
 const BROADCAST_BLOCK = 5;
 const L1_TIP = 4_321n;
+const L1_TIP_TIMESTAMP = 1_700_000_000n;
+// Twenty L1 slots before the tip, so the anchor lands twenty blocks below it.
+const L2_BROADCAST_TIMESTAMP = L1_TIP_TIMESTAMP - 240n;
+const BROADCAST_ANCHOR = L1_TIP - 20n;
 
 // A deposit intent: intentData is the abi-encoded recipient commitment, proofs empty.
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
@@ -55,8 +59,15 @@ async function fakeTx(): Promise<Tx> {
   return { publicFunctionCalldata: [{ values }] } as unknown as Tx;
 }
 
-function fakeNode(head: number, proven: number, opts: { txAvailable?: boolean } = {}) {
+function fakeNode(head: number, proven: number, opts: { txAvailable?: boolean; blockDataAvailable?: boolean } = {}) {
   return {
+    getBlockData: jest.fn(() =>
+      Promise.resolve(
+        opts.blockDataAvailable === false
+          ? undefined
+          : { header: { globalVariables: { timestamp: L2_BROADCAST_TIMESTAMP } } },
+      ),
+    ),
     getBlockNumber: jest.fn((status?: string) => Promise.resolve(status === 'proven' ? proven : head)),
     getPublicLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
       const logs =
@@ -72,7 +83,7 @@ function fakeNode(head: number, proven: number, opts: { txAvailable?: boolean } 
 function fakePublicClient() {
   return {
     readContract: jest.fn(() => Promise.resolve(SIPA.toString())),
-    getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
+    getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, timestamp: L1_TIP_TIMESTAMP })),
   } as any;
 }
 
@@ -138,13 +149,13 @@ describe('SIPASyncer', () => {
     });
   });
 
-  it('anchors a discovered SIPA to the L1 tip, read once per poll', async () => {
+  it('anchors a discovered SIPA to its L2 broadcast, reading the L1 tip once per poll', async () => {
     await withStore(async store => {
       const publicClient = fakePublicClient();
       await buildSyncer(store, fakeNode(10, 4), true, publicClient).runOnce();
 
-      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ discoveryL1Block: L1_TIP });
-      expect(publicClient.getBlockNumber).toHaveBeenCalledTimes(1);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ broadcastL1Block: BROADCAST_ANCHOR });
+      expect(publicClient.getBlock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -153,7 +164,36 @@ describe('SIPASyncer', () => {
       const publicClient = fakePublicClient();
       await buildSyncer(store, fakeNode(10, 6), true, publicClient).runOnce();
 
-      expect(publicClient.getBlockNumber).not.toHaveBeenCalled();
+      expect(publicClient.getBlock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('leaves the cursor where it is when the L2 block data the anchor needs is missing', async () => {
+    await withStore(async store => {
+      const syncer = buildSyncer(store, fakeNode(10, 4, { blockDataAvailable: false }));
+
+      await expect(syncer.runOnce()).rejects.toThrow('cannot anchor the funder screen');
+
+      await expect(store.getKnownSIPA(SIPA)).resolves.toBeUndefined();
+      await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('broadcastAnchorL1Block', () => {
+    const tip = { number: 1_000n, timestamp: 12_000n };
+
+    it('counts whole slots back from the tip, rounding away from the tip', () => {
+      expect(broadcastAnchorL1Block(tip, 12_000n - 240n)).toBe(980n);
+      expect(broadcastAnchorL1Block(tip, 12_000n - 241n)).toBe(979n);
+    });
+
+    it('never returns a block above the tip', () => {
+      expect(broadcastAnchorL1Block(tip, 12_000n)).toBe(1_000n);
+      expect(broadcastAnchorL1Block(tip, 99_000n)).toBe(1_000n);
+    });
+
+    it('clamps at genesis for a timestamp older than the whole chain', () => {
+      expect(broadcastAnchorL1Block(tip, 0n)).toBe(0n);
     });
   });
 

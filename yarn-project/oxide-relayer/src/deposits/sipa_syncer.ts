@@ -35,6 +35,22 @@ export interface SIPASyncerDeps {
   logger?: Logger;
 }
 
+/** L1 produces at most one block per slot, which bounds how many blocks separate two L1 timestamps. */
+const L1_SLOT_SECONDS = 12n;
+
+/**
+ * The highest L1 block that cannot postdate `l2Timestamp`, read from the L1 tip. L1 produces at most one block per
+ * slot, so the true block at that time is never below this estimate, and an estimate that is too low only widens the
+ * range the funder screen reads.
+ */
+export function broadcastAnchorL1Block(tip: { number: bigint; timestamp: bigint }, l2Timestamp: bigint): bigint {
+  if (l2Timestamp >= tip.timestamp) {
+    return tip.number;
+  }
+  const slots = (tip.timestamp - l2Timestamp + L1_SLOT_SECONDS - 1n) / L1_SLOT_SECONDS;
+  return slots >= tip.number ? 0n : tip.number - slots;
+}
+
 /**
  * Reads `SIPABroadcast` public logs into the `KnownSIPA` table. Intent-agnostic: the log is only a signal, the intent
  * payload lives in the broadcast tx's public call arguments, which the node holds until the tx finalizes, so the syncer
@@ -119,13 +135,24 @@ export class SIPASyncer {
       return 0;
     }
 
-    // The anchor of the funder screen: the screen reads L1 from `lookbackBlocks` below this block, so it must not
-    // postdate the discovery. A later observation never replaces it.
-    const discoveryL1Block = await this.deps.publicClient.getBlockNumber();
+    // The anchor of the funder screen: the screen reads L1 from `lookbackBlocks` below this block. It comes from the
+    // broadcast, not from the observation, so a relayer outage cannot shorten the range. A later observation never
+    // replaces it. A failed read throws, which leaves the L2 cursor where it is so the next poll reads the event again.
+    const [blockData, tip] = await Promise.all([
+      this.deps.node.getBlockData(BlockNumber(Number(l2BlockNumber))),
+      this.deps.publicClient.getBlock({ blockTag: 'latest' }),
+    ]);
+    if (!blockData) {
+      throw new Error(`no L2 block data for block ${l2BlockNumber}; cannot anchor the funder screen for ${l2TxHash}`);
+    }
+    const broadcastL1Block = broadcastAnchorL1Block(
+      { number: tip.number, timestamp: tip.timestamp },
+      blockData.header.globalVariables.timestamp,
+    );
 
     let discovered = 0;
     for (let index = 0; index < broadcasts.length; index++) {
-      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index, discoveryL1Block)) {
+      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index, broadcastL1Block)) {
         discovered++;
       }
     }
@@ -138,7 +165,7 @@ export class SIPASyncer {
     l2BlockNumber: bigint,
     l2TxHash: string,
     index: number,
-    discoveryL1Block: bigint,
+    broadcastL1Block: bigint,
   ): Promise<boolean> {
     const { implementation, recoveryAddress, depositPool, resweepable, intentData, proofs } = broadcast;
 
@@ -190,7 +217,7 @@ export class SIPASyncer {
       depositPool,
       resweepable,
       sipa,
-      discoveryL1Block,
+      broadcastL1Block,
     };
     // The unproven window is re-scanned every poll, so the same broadcast arrives here many times. Only the first
     // sight is a discovery: a re-sight writes the same row again and tells an operator nothing.
@@ -205,7 +232,7 @@ export class SIPASyncer {
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,
       resweepable,
-      l1Block: Number(discoveryL1Block),
+      l1Block: Number(broadcastL1Block),
       l2LogId: known.l2LogId,
     };
     if (!firstSight) {

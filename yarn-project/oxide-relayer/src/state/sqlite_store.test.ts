@@ -165,28 +165,28 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('pins the discovery block of a known SIPA to its first observation', async () => {
+  it('pins the broadcast block of a known SIPA to its first observation', async () => {
     await withStore(async store => {
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 900n });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 900n });
       // A broadcast-log rescan re-observes the SIPA at a later L1 tip; the anchor the funder scan reads must not move.
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 1_500n });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 1_500n });
 
-      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: 900n });
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ broadcastL1Block: 900n });
     });
   });
 
-  it('adds the discovery block column to a database created before it existed', async () => {
+  it('adds the broadcast block column to a database created before it existed', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
     const filename = path.join(dir, 'state.sqlite3');
     try {
       const first = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
       await first.close();
-      await dropColumn(filename, 'known_sipas', 'discovery_l1_block');
+      await dropColumn(filename, 'known_sipas', 'broadcast_l1_block');
 
       const migrated = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
       try {
-        await migrated.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 77n });
-        await expect(migrated.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: 77n });
+        await migrated.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 77n });
+        await expect(migrated.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ broadcastL1Block: 77n });
       } finally {
         await migrated.close();
       }
@@ -195,11 +195,34 @@ describe('SqliteStateStore', () => {
     }
   });
 
-  it('leaves the discovery block unset for a SIPA recorded without one', async () => {
+  it('leaves the broadcast block unset for a SIPA recorded without one', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: undefined });
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ broadcastL1Block: undefined });
     });
+  });
+
+  it('drops the observation-time anchor a legacy database holds, so its SIPAs fail closed', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
+    const filename = path.join(dir, 'state.sqlite3');
+    try {
+      const first = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      await first.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 900n });
+      await first.markSIPAScreenedThrough(KNOWN_SIPA.sipa, 950n);
+      await first.close();
+      await renameColumn(filename, 'known_sipas', 'broadcast_l1_block', 'discovery_l1_block');
+
+      const migrated = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      try {
+        const known = await migrated.getKnownSIPA(KNOWN_SIPA.sipa);
+        expect(known).toMatchObject({ sipa: KNOWN_SIPA.sipa, broadcastL1Block: undefined });
+        expect(known?.screenedThroughL1Block).toBe(950n);
+      } finally {
+        await migrated.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('keeps a set of funders per SIPA and ignores repeats', async () => {
@@ -248,23 +271,23 @@ describe('SqliteStateStore', () => {
 
   it('keeps the screened mark when the SIPA is re-observed', async () => {
     await withStore(async store => {
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 900n });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 900n });
       await store.markSIPAScreenedThrough(KNOWN_SIPA.sipa, 950n);
 
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 900n });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 900n });
 
       await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ screenedThroughL1Block: 950n });
     });
   });
 
-  it('never gives a SIPA recorded without a discovery block a later one', async () => {
+  it('never gives a SIPA recorded without a broadcast block a later one', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       // A re-observation must not supply the missing anchor: a late anchor reads a window that can miss the
       // funding, which turns an unscreenable SIPA into one that passes.
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 1_500n });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, broadcastL1Block: 1_500n });
 
-      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: undefined });
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ broadcastL1Block: undefined });
     });
   });
 
@@ -508,6 +531,14 @@ describe('SqliteStateStore', () => {
     });
   });
 });
+
+/** Rewinds the anchor rename so the next open exercises the upgrade path an already-deployed database takes. */
+async function renameColumn(filename: string, table: string, from: string, to: string): Promise<void> {
+  // eslint-disable-next-line import-x/no-named-as-default-member
+  const db = await open({ filename, driver: sqlite3Driver.Database });
+  await db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
+  await db.close();
+}
 
 /** Rewinds a schema change so the next open exercises the upgrade path an already-deployed database takes. */
 async function dropColumn(filename: string, table: string, column: string): Promise<void> {
