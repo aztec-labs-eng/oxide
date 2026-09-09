@@ -178,7 +178,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const pointers = planPointerUpdates(
     survivors !== undefined,
     await readPointers(publicClient, nameRegistry),
-    { legacyRegistrationsRetired: process.argv.includes('--retire-legacy-registrations') },
+    { retireController: parseStringFlag(process.argv, 'retire-legacy-registrations') },
     accountMetadataRegistry,
   );
 
@@ -296,9 +296,9 @@ export interface NameRegistryPointers {
   registrationController: string;
 }
 
-/** What the operator states about the previously deployed generation. */
+/** The controller the operator agrees to retire, or `undefined` when they name none. */
 export interface LegacyDecisions {
-  legacyRegistrationsRetired: boolean;
+  retireController?: string;
 }
 
 /** Which of the three pointers this run may move, and the controller value the decision read. */
@@ -368,13 +368,17 @@ export function planPointerUpdates(
         'which registry holds the user records. Reconcile them before you preserve the set.',
     );
   }
-  if (!isUnset(current.registrationController) && !decided.legacyRegistrationsRetired) {
+  if (
+    !isUnset(current.registrationController) &&
+    !sameAddress(current.registrationController, decided.retireController)
+  ) {
     throw new Error(
       `NameRegistry.registrationController names ${current.registrationController}, which the previous ` +
         "generation still settles registrations through. This generation's controller admits only clones of the " +
         'new SIPA factory, so moving the pointer retires every registration SIPA of that generation: one holding ' +
         'funds, or funded after this run, can no longer register or sweep and needs manual recovery. Stop issuing ' +
-        'legacy registration addresses, settle the ones you can, then pass --retire-legacy-registrations.',
+        'legacy registration addresses, settle the ones you can, then name the controller you retire with ' +
+        `--retire-legacy-registrations ${current.registrationController}.`,
     );
   }
   return {
@@ -385,7 +389,11 @@ export function planPointerUpdates(
   };
 }
 
-/** Refuse a pointer write against state that moved after the plan read it. */
+/** Refuse a pointer write against state that moved after the plan read it.
+ *
+ * This narrows the window rather than closing it: `updateRegistrationController` takes only the new value, so the
+ * chain cannot compare and set in one act. What closes the retry case is the flag, which names the controller the
+ * operator agreed to retire, so a second run against a moved pointer refuses in `planPointerUpdates` instead. */
 async function requirePointerUnmoved(
   publicClient: PublicClient,
   nameRegistry: Address,

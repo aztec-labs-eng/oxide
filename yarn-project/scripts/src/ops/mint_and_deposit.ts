@@ -3,7 +3,7 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
-import { type SweepEvent, TestERC20Abi, getSipaSweeps, readResolver, resolveName } from '@oxide/l1-contracts';
+import { type SweepEvent, TestERC20Abi, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
@@ -51,11 +51,10 @@ async function main() {
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
   const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
-  const nameRegistry = env.nameRegistryAddress();
   const token = env.tokenAddress();
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
-  const sipaResolver = await readResolver(l1Public, nameRegistry);
+  const sipaResolver = env.sipaResolverAddress();
   console.log(`Resolving ${name} via CCIP-Read on SIPAResolver ${sipaResolver}...`);
   const sipa = await resolveName(l1Public, sipaResolver, name);
   console.log(`  → deposit address (SIPA): ${sipa}`);

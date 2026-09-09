@@ -59,8 +59,8 @@ const UNSET = { resolver: ZERO_ADDRESS, accountMetadataRegistry: ZERO_ADDRESS, r
 const LIVE = { resolver: RESOLVER, accountMetadataRegistry: METADATA, registrationController: CONTROLLER };
 
 describe('planPointerUpdates', () => {
-  const FRESH = { legacyRegistrationsRetired: false };
-  const RETIRED = { legacyRegistrationsRetired: true };
+  const FRESH = {};
+  const RETIRED = { retireController: CONTROLLER };
 
   it('sets every pointer on a registry this run deploys', () => {
     expect(planPointerUpdates(false, UNSET, FRESH)).toEqual({
@@ -103,6 +103,14 @@ describe('planPointerUpdates', () => {
 
   it('refuses to move the registration controller of a preserved registry without the retirement decision', () => {
     expect(() => planPointerUpdates(true, { ...UNSET, registrationController: CONTROLLER }, FRESH)).toThrow(
+      /--retire-legacy-registrations/,
+    );
+  });
+
+  // The setter cannot compare and set, so naming the controller is what makes a retry against a moved pointer
+  // refuse rather than retire a generation the operator never saw.
+  it('refuses a retirement decision that names a different controller', () => {
+    expect(() => planPointerUpdates(true, LIVE, { retireController: RESOLVER }, METADATA)).toThrow(
       /--retire-legacy-registrations/,
     );
   });

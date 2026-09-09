@@ -49,6 +49,13 @@ export function nameRegistryAddress(): Hex {
   return requireEnv('NAME_REGISTRY_ADDRESS') as Hex;
 }
 
+/** L1 Resolver — the deployment-env-shared `shared.sipaResolver` module CCIP resolution goes through. Named
+ *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
+ *  generations keeps that pointer on the module an earlier Pool needs. */
+export function sipaResolverAddress(): Hex {
+  return requireEnv('SIPA_RESOLVER_ADDRESS') as Hex;
+}
+
 /** L1 SIPAFactory — the deployment-env-shared `shared.sipaFactory` SIPA create2 deployer. */
 export function sipaFactoryAddress(): Hex {
   return requireEnv('SIPA_FACTORY_ADDRESS') as Hex;
