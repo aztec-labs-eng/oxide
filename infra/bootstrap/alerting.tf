@@ -403,8 +403,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_unavailable" {
   comparison_operator = "LessThanThreshold"
   threshold           = 1
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+  alarm_actions       = [aws_sns_topic.environment_alarms.arn]
+  ok_actions          = [aws_sns_topic.environment_alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
@@ -421,8 +421,8 @@ resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
   comparison_operator = "LessThanThreshold"
   threshold           = 1
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+  alarm_actions       = [aws_sns_topic.environment_alarms.arn]
+  ok_actions          = [aws_sns_topic.environment_alarms.arn]
 }
 
 # These AWS-owned metrics remain available if the custom telemetry exporter is the failing component. The
@@ -440,8 +440,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.alert_thresholds.resolver_lambda_error_count
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+  alarm_actions       = [aws_sns_topic.environment_alarms.arn]
+  ok_actions          = [aws_sns_topic.environment_alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
@@ -457,8 +457,8 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.alert_thresholds.resolver_lambda_throttle_count
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+  alarm_actions       = [aws_sns_topic.environment_alarms.arn]
+  ok_actions          = [aws_sns_topic.environment_alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
@@ -509,6 +509,6 @@ resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
   comparison_operator = "GreaterThanThreshold"
   threshold           = var.alert_thresholds.resolver_slow_latency_ms
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
+  alarm_actions       = [aws_sns_topic.environment_alarms.arn]
+  ok_actions          = [aws_sns_topic.environment_alarms.arn]
 }

@@ -122,7 +122,7 @@ variable "budget_limit_usd" {
 }
 
 variable "budget_alert_email" {
-  description = "Email subscribed to the budget + resolver-alarm SNS topic. Must be confirmed once, by hand, from the AWS confirmation mail. Empty leaves the topic unsubscribed — the alarm and budget still evaluate, nobody is told."
+  description = "Email subscribed to the environment alarm SNS topic. Must be confirmed once, by hand, from the AWS confirmation mail. Empty leaves the topic unsubscribed — the alarm and budget still evaluate, nobody is told."
   type        = string
   default     = ""
   validation {
