@@ -109,6 +109,13 @@ org CloudTrail/StackSets) — those belong to the management account.
 
    The bootstrap reads it via a data source and fails loudly if it is absent.
 
+5. Slack delivery of critical alarms, when `slack_workspace_id` and `slack_channel_id` are set. Two steps have no API and must be done by hand, once per account:
+
+   - Authorize the Slack workspace in Amazon Q Developer in chat applications, in **us-east-2**, from the console. `aws_chatbot_slack_channel_configuration.alerts` fails on its first apply until the workspace is authorized in the target account. Confirm the state with `aws chatbot describe-slack-workspaces --region us-east-2`, which must list the workspace as `ENABLED`.
+   - Run `/invite @aws` in the Slack channel. Amazon Q Developer resolves the channel without it, but cannot post into a channel it is not a member of.
+
+   Alarms outside `local.critical_alerts` in `alerting.tf` publish only to the environment alarm SNS topic, which has no subscriber. They are detection and alarm history. Do not record them as a notification control.
+
 ## First-time apply (local state → S3 migration)
 
 This is the only time you apply with local state — this root creates the bucket

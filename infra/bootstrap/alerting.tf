@@ -84,6 +84,15 @@ locals {
         dashboard_label    = "TEE dashboard"
         first_step         = "Check target response outcomes, router logs, and TEE host health."
       }
+      resolver_sipa_blocked = {
+        alarm_name_pattern = "oxide-resolver-watcher-sipa-blocked-${var.deployment_env_name}"
+        title              = "Sanctioned SIPA blocked by the resolver"
+        impact             = "A compliance event, not a fault. The resolution stays blocked and is never broadcast to L2."
+        condition          = "The resolver watcher refused to broadcast a SIPA that a sanctioned address funded or recovers to."
+        dashboard_url      = local.resolver_dashboard_url
+        dashboard_label    = "resolver dashboard"
+        first_step         = "Record the event, then read the blocked resolution in the resolver store for the complete record."
+      }
       telemetry_missing = {
         alarm_name_pattern = "oxide-otel-collector-heartbeat-${var.deployment_env_name}"
         title              = "Telemetry pipeline stopped"
@@ -95,6 +104,24 @@ locals {
       }
     },
     var.deployment_env_name == "prod" ? {} : {
+      relayer_sipa_blocked = {
+        alarm_name_pattern = "oxide-relayer-sipa-blocked-${var.deployment_env_name}"
+        title              = "Sanctioned SIPA blocked by the relayer"
+        impact             = "A compliance event, not a fault. The deposit sweep is refused and the SIPA is blocked for good."
+        condition          = "The relayer refused a deposit sweep because a sanctioned address funded the SIPA or is its recovery address."
+        dashboard_url      = local.relayer_dashboard_url
+        dashboard_label    = "relayer dashboard"
+        first_step         = "Record the event, then read the blocked SIPA in the relayer store for the complete record."
+      }
+      relayer_sipa_unscreenable = {
+        alarm_name_pattern = "oxide-relayer-sipa-unscreenable-${var.deployment_env_name}"
+        title              = "SIPA cannot be screened"
+        impact             = "Deposits for that SIPA stop moving until an operator repairs the record."
+        condition          = "The relayer holds no discovery block or no funder for a SIPA, so it defers the sweep instead of screening it."
+        dashboard_url      = local.relayer_dashboard_url
+        dashboard_label    = "relayer dashboard"
+        first_step         = "Read the relayer host logs for the SIPA, then its rows in known_sipas and sipa_funders."
+      }
       labs_relayer = {
         alarm_name_pattern = "oxide-critical-labs-relayer-stopped-${var.deployment_env_name}"
         title              = "Labs relayer stopped"
