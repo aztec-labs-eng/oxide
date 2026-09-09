@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
+import { type Address, type PublicClient, getContractAddress } from 'viem';
 
 import { type DeploymentManifest, parseManifest } from './deployment_manifest.js';
 import { readL1Stats } from './l1_stats.js';
@@ -8,8 +8,11 @@ const ZERO = '0x0000000000000000000000000000000000000000';
 const TOKEN = '0x0000000000000000000000000000000000000001' as Address;
 const PORTAL_A = '0x0000000000000000000000000000000000000002' as Address;
 const PORTAL_B = '0x0000000000000000000000000000000000000003' as Address;
-const SIPA_FACTORY = '0x0000000000000000000000000000000000000004' as Address;
-const ACCOUNT_FACTORY = '0x0000000000000000000000000000000000000005' as Address;
+const PORTAL_C = '0x0000000000000000000000000000000000000013' as Address;
+const SIPA_FACTORY_A = '0x0000000000000000000000000000000000000004' as Address;
+const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
+const ACCOUNT_FACTORY_A = '0x0000000000000000000000000000000000000005' as Address;
+const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const NAME_REGISTRY_A = '0x0000000000000000000000000000000000000006' as Address;
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000016' as Address;
 const DEPOSIT_SUBSIDY_A = '0x0000000000000000000000000000000000000007' as Address;
@@ -42,8 +45,8 @@ describe('readL1Stats', () => {
       blockNumber: 123n,
       decimals: 6,
       depositSubsidyBalance: 44_000_000n,
-      deployedAccountCount: 2,
-      deployedSipaCount: 2,
+      deployedAccountCount: 3,
+      deployedSipaCount: 5,
       fpcFunderBalance: 66_000_000n,
       fpcFunderBounty: 6_600_000n,
       frozenPortalCount: 1,
@@ -51,7 +54,7 @@ describe('readL1Stats', () => {
       tokenSymbol: 'TST',
       withdrawalSubsidyBalance: 55_000_000n,
     });
-    expect(client.blockNumbers).toHaveLength(18);
+    expect(client.blockNumbers).toHaveLength(28);
     expect(client.blockNumbers.every(blockNumber => blockNumber === 123n)).toBe(true);
   });
 
@@ -100,7 +103,7 @@ describe('readL1Stats', () => {
   });
 
   it('excludes factory constructor creations from deployment counts', async () => {
-    const client = new FakeL1Client({ nonces: { [SIPA_FACTORY]: 3, [ACCOUNT_FACTORY]: 2 } });
+    const client = new FakeL1Client({ nonces: { [SIPA_FACTORY_A]: 3, [ACCOUNT_FACTORY_A]: 2 } });
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
       deployedAccountCount: 0,
@@ -108,12 +111,39 @@ describe('readL1Stats', () => {
     });
   });
 
-  it('rejects a factory nonce below its initial nonce', async () => {
-    const client = new FakeL1Client({ nonces: { [SIPA_FACTORY]: 2, [ACCOUNT_FACTORY]: 2 } });
+  it('counts each factory once when two entries share a registry generation', async () => {
+    const client = new FakeL1Client();
+    const manifest = manifest4([
+      entry({ portal: PORTAL_A }),
+      entry({ portal: PORTAL_B, label: 'v2' }),
+      entry({ portal: PORTAL_C, label: 'v3', sipaFactory: SIPA_FACTORY_B, accountFactory: ACCOUNT_FACTORY_B }),
+    ]);
+
+    await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
+      deployedAccountCount: 3,
+      deployedSipaCount: 5,
+    });
+    expect(client.nonceReads).toEqual([SIPA_FACTORY_A, SIPA_FACTORY_B, ACCOUNT_FACTORY_A, ACCOUNT_FACTORY_B]);
+  });
+
+  it('rejects a factory address that holds no contract', async () => {
+    const client = new FakeL1Client({ nonces: { [ACCOUNT_FACTORY_A]: 2 } });
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).rejects.toThrow(
-      `factory ${SIPA_FACTORY} has nonce 2, below expected initial nonce 3`,
+      `factory ${SIPA_FACTORY_A} has nonce 0 at block 123 and holds no contract`,
     );
+  });
+
+  it('counts every clone of a factory that creates nothing in its constructor', async () => {
+    const client = new FakeL1Client({
+      nonces: { [SIPA_FACTORY_A]: 4, [ACCOUNT_FACTORY_A]: 2 },
+      constructorCreations: { [SIPA_FACTORY_A]: 0, [ACCOUNT_FACTORY_A]: 1 },
+    });
+
+    await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
+      deployedAccountCount: 0,
+      deployedSipaCount: 3,
+    });
   });
 
   it('reports token dust as zero', async () => {
@@ -152,6 +182,7 @@ describe('readL1Stats', () => {
 
 class FakeL1Client {
   readonly blockNumbers: bigint[] = [];
+  readonly nonceReads: Address[] = [];
   private readonly balances: Record<Address, bigint>;
   private readonly chainId: number;
   private readonly decimals: number;
@@ -159,6 +190,7 @@ class FakeL1Client {
   private readonly fpcQuotes: Record<Address, readonly [bigint, bigint]>;
   private readonly frozenPortals: Address[];
   private readonly nonces: Record<Address, number>;
+  private readonly constructorCode: Set<string>;
   private readonly tokenSymbol: string | Error;
   private readonly underlying: Address;
 
@@ -171,6 +203,7 @@ class FakeL1Client {
       fpcQuotes?: Record<Address, readonly [bigint, bigint]>;
       frozenPortals?: Address[];
       nonces?: Record<Address, number>;
+      constructorCreations?: Record<Address, number>;
       tokenSymbol?: string | Error;
       underlying?: Address;
     } = {},
@@ -181,7 +214,20 @@ class FakeL1Client {
     this.fpcQuoteError = options.fpcQuoteError ?? false;
     this.fpcQuotes = options.fpcQuotes ?? {};
     this.frozenPortals = options.frozenPortals ?? [];
-    this.nonces = options.nonces ?? { [SIPA_FACTORY]: 5, [ACCOUNT_FACTORY]: 4 };
+    this.nonces = options.nonces ?? {
+      [SIPA_FACTORY_A]: 5,
+      [SIPA_FACTORY_B]: 4,
+      [ACCOUNT_FACTORY_A]: 4,
+      [ACCOUNT_FACTORY_B]: 3,
+    };
+    this.constructorCode = constructorCode(
+      options.constructorCreations ?? {
+        [SIPA_FACTORY_A]: 2,
+        [SIPA_FACTORY_B]: 0,
+        [ACCOUNT_FACTORY_A]: 1,
+        [ACCOUNT_FACTORY_B]: 1,
+      },
+    );
     this.tokenSymbol = options.tokenSymbol ?? 'TST';
     this.underlying = options.underlying ?? TOKEN;
   }
@@ -196,7 +242,13 @@ class FakeL1Client {
 
   getTransactionCount(args: { address: Address; blockNumber: bigint }): Promise<number> {
     this.blockNumbers.push(args.blockNumber);
+    this.nonceReads.push(args.address);
     return Promise.resolve(this.nonces[args.address] ?? 0);
+  }
+
+  getCode(args: { address: Address; blockNumber: bigint }): Promise<string | undefined> {
+    this.blockNumbers.push(args.blockNumber);
+    return Promise.resolve(this.constructorCode.has(args.address.toLowerCase()) ? '0x60006000fd' : undefined);
   }
 
   readContract(args: {
@@ -227,6 +279,16 @@ class FakeL1Client {
   }
 }
 
+function constructorCode(creations: Record<Address, number>): Set<string> {
+  return new Set(
+    Object.entries(creations).flatMap(([factory, count]) =>
+      Array.from({ length: count }, (_, index) =>
+        getContractAddress({ from: factory as Address, nonce: BigInt(index + 1), opcode: 'CREATE' }).toLowerCase(),
+      ),
+    ),
+  );
+}
+
 function singleEntryManifest(): DeploymentManifest {
   return manifest4([entry()]);
 }
@@ -238,6 +300,8 @@ function twoEntryManifest(): DeploymentManifest {
       portal: PORTAL_B,
       label: 'v2',
       nameRegistry: NAME_REGISTRY_B,
+      sipaFactory: SIPA_FACTORY_B,
+      accountFactory: ACCOUNT_FACTORY_B,
       depositSubsidyManager: DEPOSIT_SUBSIDY_B,
       withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_B,
       fpcFunder: FPC_FUNDER_B,
@@ -255,8 +319,8 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     label: 'v1',
     chainId: '11155111',
     token: TOKEN,
-    sipaFactory: SIPA_FACTORY,
-    accountFactory: ACCOUNT_FACTORY,
+    sipaFactory: SIPA_FACTORY_A,
+    accountFactory: ACCOUNT_FACTORY_A,
     nameRegistry: NAME_REGISTRY_A,
     depositSubsidyManager: DEPOSIT_SUBSIDY_A,
     withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_A,

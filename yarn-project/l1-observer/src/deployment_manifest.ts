@@ -2,7 +2,6 @@ import { type Address, getAddress, isAddress } from 'viem';
 
 const MANIFEST_SCHEMA_VERSION = '4';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
-const AGREED_ADDRESS_FIELDS = ['token', 'sipaFactory', 'accountFactory'] as const;
 
 export interface DeploymentManifest {
   schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
@@ -53,9 +52,7 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
   assertUniqueEntries(url, deployments);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
-  for (const field of AGREED_ADDRESS_FIELDS) {
-    singleAddress(manifest, field);
-  }
+  singleAddress(manifest, 'token');
   return manifest;
 }
 

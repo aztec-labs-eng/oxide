@@ -17,8 +17,10 @@ const PORTAL_B = '0x00000000000000000000000000000000000000bb';
 const TOKEN = '0x0000000000000000000000000000000000000001' as Address;
 const REGISTRY_A = '0x0000000000000000000000000000000000000002' as Address;
 const REGISTRY_B = '0x0000000000000000000000000000000000000003' as Address;
-const SIPA_FACTORY = '0x0000000000000000000000000000000000000004' as Address;
-const ACCOUNT_FACTORY = '0x0000000000000000000000000000000000000005' as Address;
+const SIPA_FACTORY_A = '0x0000000000000000000000000000000000000004' as Address;
+const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
+const ACCOUNT_FACTORY_A = '0x0000000000000000000000000000000000000005' as Address;
+const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const OTHER = '0x0000000000000000000000000000000000000021' as Address;
 
 describe('readManifest', () => {
@@ -82,8 +84,6 @@ describe('parseManifest', () => {
   it.each([
     ['chainId', '11155111', '1'],
     ['token', TOKEN, OTHER],
-    ['sipaFactory', SIPA_FACTORY, OTHER],
-    ['accountFactory', ACCOUNT_FACTORY, OTHER],
   ])('rejects entries that disagree on %s', (field, first, second) => {
     const value = document([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2', [field]: second })]);
 
@@ -92,13 +92,24 @@ describe('parseManifest', () => {
     );
   });
 
-  it('accepts entries that disagree on the name registry', () => {
+  it('accepts entries from two registry generations', () => {
     const manifest = parseManifest(
       URL,
-      document([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B, label: 'v2', nameRegistry: REGISTRY_B })]),
+      document([
+        entry({ portal: PORTAL_A }),
+        entry({
+          portal: PORTAL_B,
+          label: 'v2',
+          nameRegistry: REGISTRY_B,
+          sipaFactory: SIPA_FACTORY_B,
+          accountFactory: ACCOUNT_FACTORY_B,
+        }),
+      ]),
     );
 
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([REGISTRY_A, REGISTRY_B]);
+    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY_A, SIPA_FACTORY_B]);
+    expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY_A, ACCOUNT_FACTORY_B]);
   });
 
   it('rejects two entries with the same portal in different case', () => {
@@ -186,8 +197,8 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     label: 'v1',
     chainId: '11155111',
     token: TOKEN,
-    sipaFactory: SIPA_FACTORY,
-    accountFactory: ACCOUNT_FACTORY,
+    sipaFactory: SIPA_FACTORY_A,
+    accountFactory: ACCOUNT_FACTORY_A,
     nameRegistry: REGISTRY_A,
     depositSubsidyManager: '0x0000000000000000000000000000000000000006',
     withdrawalSubsidyManager: '0x0000000000000000000000000000000000000007',

@@ -1,6 +1,6 @@
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 
-import { type Address, type PublicClient, erc20Abi, getAddress, parseAbi } from 'viem';
+import { type Address, type PublicClient, erc20Abi, getAddress, getContractAddress, parseAbi } from 'viem';
 
 import {
   type DeploymentManifest,
@@ -10,8 +10,6 @@ import {
   singleAddress,
 } from './deployment_manifest.js';
 
-const SIPA_FACTORY_INITIAL_NONCE = 3;
-const ACCOUNT_FACTORY_INITIAL_NONCE = 2;
 const TOKEN_DUST_DECIMAL_PLACES = 6;
 const TOKEN_SYMBOL_PATTERN = /^[A-Za-z0-9._-]{1,16}$/;
 const PORTAL_STATUS_ABI = parseAbi(['function $frozen() view returns (bool)']);
@@ -68,18 +66,8 @@ async function readSnapshot(args: {
     await Promise.all([
       readPortalBalanceSum({ client, portals, token, blockNumber }),
       readTokenMetadata({ client, token, blockNumber }),
-      readCreatedCount({
-        client,
-        factory: singleAddress(manifest, 'sipaFactory'),
-        blockNumber,
-        initialNonce: SIPA_FACTORY_INITIAL_NONCE,
-      }),
-      readCreatedCount({
-        client,
-        factory: singleAddress(manifest, 'accountFactory'),
-        blockNumber,
-        initialNonce: ACCOUNT_FACTORY_INITIAL_NONCE,
-      }),
+      readDeployedCount({ client, factories: distinctAddresses(manifest, 'sipaFactory'), blockNumber }),
+      readDeployedCount({ client, factories: distinctAddresses(manifest, 'accountFactory'), blockNumber }),
       readFrozenPortalCount(client, portals, blockNumber),
       readSubsidyReserves({ client, token, manifest, blockNumber }),
       readFpcFunding({ client, token, funders: distinctAddresses(manifest, 'fpcFunder'), blockNumber }),
@@ -249,15 +237,38 @@ function excludeTokenDust(amount: bigint, decimals: number): bigint {
   return amount < threshold ? 0n : amount;
 }
 
-async function readCreatedCount(args: {
+async function readDeployedCount(args: {
+  client: PublicClient;
+  factories: Address[];
+  blockNumber: bigint;
+}): Promise<number> {
+  const counts = await Promise.all(
+    args.factories.map(async factory => {
+      const { client, blockNumber } = args;
+      const nonce = await client.getTransactionCount({ address: factory, blockNumber });
+      if (nonce === 0) {
+        throw new Error(`factory ${factory} has nonce 0 at block ${blockNumber} and holds no contract`);
+      }
+      return nonce - (await readInitialNonce({ client, factory, blockNumber, nonce }));
+    }),
+  );
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+async function readInitialNonce(args: {
   client: PublicClient;
   factory: Address;
   blockNumber: bigint;
-  initialNonce: number;
+  nonce: number;
 }): Promise<number> {
-  const nonce = await args.client.getTransactionCount({ address: args.factory, blockNumber: args.blockNumber });
-  if (nonce < args.initialNonce) {
-    throw new Error(`factory ${args.factory} has nonce ${nonce}, below expected initial nonce ${args.initialNonce}`);
+  let initialNonce = 1;
+  while (initialNonce < args.nonce) {
+    const address = getContractAddress({ from: args.factory, nonce: BigInt(initialNonce), opcode: 'CREATE' });
+    const code = await args.client.getCode({ address, blockNumber: args.blockNumber });
+    if (code === undefined || code === '0x') {
+      return initialNonce;
+    }
+    initialNonce += 1;
   }
-  return nonce - args.initialNonce;
+  return initialNonce;
 }
