@@ -9,8 +9,6 @@ import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol
 import {ResolverV2} from "@periphery/ResolverV2.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 
-/// @dev Exposes the module's internal transcript builders and decoders, so the differential test can compare
-///      every intermediate byte string against the TypeScript-generated fixture. The harness IS the module.
 contract ResolverV2Harness is ResolverV2 {
   constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory) ResolverV2(_nameRegistry, _sipaFactory) {}
 
@@ -51,20 +49,12 @@ contract ResolverV2Harness is ResolverV2 {
   }
 }
 
-/// Shared fixture for the resolution module tests.
-///
-/// Every transcript and the CREATE2 derivation bind concrete deployment addresses, so the TypeScript vector
-/// generator (`yarn-project/resolver-lib/src/resolution_v2.test.ts`) pins them and this base etches the real
-/// contracts at exactly those addresses with `deployCodeTo`. The module itself is deployed normally: no
-/// transcript binds its address.
 abstract contract ResolverV2TestBase is Test {
-  // Mirrors of the NameRegistry's private EIP-712 constants, for real domain-owner signatures.
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
 
-  // The fixture's pinned deployment (the `deployment` block of resolver_v2_vectors.json).
   address internal constant REGISTRY_ADDR = 0x1000000000000000000000000000000000000001;
   address internal constant FACTORY_ADDR = 0x1000000000000000000000000000000000000002;
   address internal constant DEPOSIT_SIPA_V2_IMPL = 0x1000000000000000000000000000000000000003;
@@ -72,13 +62,11 @@ abstract contract ResolverV2TestBase is Test {
   uint256 internal constant SWEEP_FEE = 25e16;
   uint256 internal constant ROLLUP_VERSION = 7;
 
-  // secp256k1 generator: a valid stealth-unrelated key for the operator entry, which the flow never reads.
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
   uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
 
   uint256 internal constant SECONDS_PER_DAY = 86_400;
 
-  /// @dev One fixture case: the record inputs, every derivation intermediate, and the CCIP response.
   struct Case {
     bytes32 node;
     uint32 day;
@@ -125,7 +113,6 @@ abstract contract ResolverV2TestBase is Test {
     (domainOwner, domainOwnerKey) = makeAddrAndKey("domainOwner");
     registrationControllerAddr = makeAddr("registrationController");
 
-    // The contracts every transcript and derivation bind, at the fixture's pinned addresses.
     address factoryOwner = makeAddr("factoryOwner");
     deployCodeTo("src/periphery/SIPAFactory.sol:SIPAFactory", abi.encode(factoryOwner), FACTORY_ADDR);
     deployCodeTo(
@@ -134,12 +121,9 @@ abstract contract ResolverV2TestBase is Test {
     deployCodeTo(
       "src/periphery/DepositSIPAV2.sol:DepositSIPAV2", abi.encode(POOL_ADDR, SWEEP_FEE), DEPOSIT_SIPA_V2_IMPL
     );
-    // The module derives against the pool's blessed v2 implementation, so the factory has to point at it.
     vm.prank(factoryOwner);
     SIPAFactory(FACTORY_ADDR).bless(DEPOSIT_SIPA_V2_IMPL);
 
-    // The transcripts bind only the permanent NameRegistry, so it lands at the fixture's pinned address; the
-    // module and the replaceable metadata registry deploy normally and the pointers wire them together.
     resolver = new ResolverV2Harness(INameRegistry(REGISTRY_ADDR), SIPAFactory(FACTORY_ADDR));
     deployCodeTo("src/periphery/NameRegistry.sol:NameRegistry", abi.encode(registryOwner, domainOwner), REGISTRY_ADDR);
     nameRegistry = NameRegistry(REGISTRY_ADDR);
@@ -152,10 +136,6 @@ abstract contract ResolverV2TestBase is Test {
     vm.stopPrank();
   }
 
-  // ---------------------------------------------------------------------------
-  // Fixture parsing
-  // ---------------------------------------------------------------------------
-
   function _caseCount() internal view returns (uint256) {
     return vm.parseJsonUint(json, ".count");
   }
@@ -163,7 +143,6 @@ abstract contract ResolverV2TestBase is Test {
   function _case(uint256 i) internal view returns (Case memory c_) {
     string memory at = string.concat(".cases[", vm.toString(i), "]");
     c_.node = vm.parseJsonBytes32(json, string.concat(at, ".node"));
-    // casting to 'uint32' is safe because the generator bounds both values as u32.
     // forge-lint: disable-start(unsafe-typecast)
     c_.day = uint32(vm.parseJsonUint(json, string.concat(at, ".day")));
     c_.nonce = uint32(vm.parseJsonUint(json, string.concat(at, ".nonce")));
@@ -198,19 +177,12 @@ abstract contract ResolverV2TestBase is Test {
     (out[0], out[1]) = (limbs[0], limbs[1]);
   }
 
-  /// @dev Fixture G2 points are `[xIm, xRe, yIm, yRe]`, the metadata registry's field order.
   function _g2(string memory path) private view returns (AccountMetadataRegistry.G2Point memory out) {
     uint256[] memory limbs = vm.parseJsonUintArray(json, path);
     require(limbs.length == 4, "expected 4 limbs");
     out = AccountMetadataRegistry.G2Point(limbs[0], limbs[1], limbs[2], limbs[3]);
   }
 
-  // ---------------------------------------------------------------------------
-  // Record registration
-  // ---------------------------------------------------------------------------
-
-  /// @dev Registers the case's operator and user records through the real registry validation, and warps to
-  ///      noon of the case's day so the response is inside the acceptance window.
   function _registerCase(Case memory c_, uint256 i) internal returns (address userAddr, address operatorAddr) {
     operatorAddr = makeAddr(string.concat("operator", vm.toString(i)));
     userAddr = makeAddr(string.concat("user", vm.toString(i)));

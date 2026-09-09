@@ -15,16 +15,8 @@ import {Poseidon2} from "@periphery/lib/poseidon2/Poseidon2.sol";
 import {MockDepositPool} from "../registries/mocks/MockDepositPool.sol";
 import {ResolverV2TestBase} from "./ResolverV2TestBase.sol";
 
-// Differential test of the v2 resolution module against the TypeScript reference.
-//
-// The vectors come from `yarn-project/resolver-lib/src/resolution_v2.test.ts`. Regenerate them with
-// `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/resolver-lib test resolution_v2`.
 contract ResolverV2Test is ResolverV2TestBase {
   uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
-
-  // ---------------------------------------------------------------------------
-  // The full callback over every fixture case
-  // ---------------------------------------------------------------------------
 
   function test_resolveWithProof_acceptsEveryFixtureCase() public {
     for (uint256 i = 0; i < _caseCount(); i++) {
@@ -34,10 +26,6 @@ contract ResolverV2Test is ResolverV2TestBase {
       assertEq(result, abi.encode(c_.expectedSipa), string.concat("case ", vm.toString(i)));
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Every intermediate, against the TypeScript reference
-  // ---------------------------------------------------------------------------
 
   function test_transcriptsMatchTheReference() public {
     for (uint256 i = 0; i < _caseCount(); i++) {
@@ -86,17 +74,11 @@ contract ResolverV2Test is ResolverV2TestBase {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // The rejection matrix (case 0, mutated)
-  // ---------------------------------------------------------------------------
-
-  /// @dev Registers case 0 and returns it; each rejection test then mutates one thing.
   function _registeredCaseZero() private returns (Case memory c_) {
     c_ = _case(0);
     _registerCase(c_, 0);
   }
 
-  /// @dev Rebuilds the 224-byte response from parts, so a test can mutate one word.
   function _response(Case memory c_, uint256 vx, uint256 vy, uint256 c, uint256 z, uint256 day, uint256 nonce)
     private
     pure
@@ -129,7 +111,6 @@ contract ResolverV2Test is ResolverV2TestBase {
 
   function test_resolveWithProof_revertsOnNonZeroPadding() public {
     Case memory c_ = _registeredCaseZero();
-    // The `day` word's top byte: `abi.decode(uint32)` must reject the dirty upper bits.
     bytes memory dirty = c_.response;
     dirty[4 * 32] = 0x01;
     vm.expectRevert();
@@ -151,12 +132,9 @@ contract ResolverV2Test is ResolverV2TestBase {
     resolver.resolveWithProof(c_.response, abi.encode(c_.node));
   }
 
-  // Within the midnight grace window two adjacent days are acceptable, so a flipped `day` passes the window
-  // check and must die in the transcripts instead.
   function test_resolveWithProof_revertsOnTamperedDayInsideWindow() public {
     Case memory c_ = _registeredCaseZero();
     vm.warp((uint256(c_.day) + 1) * SECONDS_PER_DAY + 10 minutes);
-    // The untampered response still verifies at this timestamp.
     resolver.resolveWithProof(c_.response, abi.encode(c_.node));
 
     bytes memory mutated = _response(c_, c_.v[0], c_.v[1], c_.c, c_.z, uint256(c_.day) + 1, c_.nonce);
@@ -173,7 +151,6 @@ contract ResolverV2Test is ResolverV2TestBase {
 
   function test_resolveWithProof_revertsOnTamperedV() public {
     Case memory c_ = _registeredCaseZero();
-    // Flipping a bit of V.x leaves the curve with overwhelming probability.
     bytes memory mutated = _response(c_, c_.v[0] ^ 1, c_.v[1], c_.c, c_.z, c_.day, c_.nonce);
     vm.expectRevert(Pairing.InvalidG1Point.selector);
     resolver.resolveWithProof(mutated, abi.encode(c_.node));
@@ -200,7 +177,6 @@ contract ResolverV2Test is ResolverV2TestBase {
     resolver.resolveWithProof(mutated, abi.encode(c_.node));
   }
 
-  // The DLEQ context binds `expectedSIPA`, so a swapped address dies in the proof, before the SIPA equality.
   function test_resolveWithProof_revertsOnTamperedExpectedSipa() public {
     Case memory c_ = _registeredCaseZero();
     bytes memory mutated =
@@ -218,8 +194,6 @@ contract ResolverV2Test is ResolverV2TestBase {
     resolver.resolveWithProof(c_.response, abi.encode(c_.node));
   }
 
-  // A response replayed against another user's record dies in the transcripts: the prefix binds the node and
-  // both keys.
   function test_resolveWithProof_revertsOnReplayAgainstAnotherRecord() public {
     Case memory c0 = _case(0);
     _registerCase(c0, 0);
@@ -230,10 +204,6 @@ contract ResolverV2Test is ResolverV2TestBase {
     resolver.resolveWithProof(c0.response, abi.encode(c1.node));
   }
 
-  // ---------------------------------------------------------------------------
-  // Gas
-  // ---------------------------------------------------------------------------
-
   function test_gasResolveWithProof() public {
     Case memory c_ = _registeredCaseZero();
     uint256 before = gasleft();
@@ -242,8 +212,6 @@ contract ResolverV2Test is ResolverV2TestBase {
   }
 }
 
-/// @notice The v2 deposit implementation is blessed as its own intent family, so the factory gate that
-///         `DepositSubsidyManager` consults admits a v2 clone. The module itself is no longer the gate.
 contract ResolverV2BlessedIntentTest is ResolverV2TestBase {
   SIPAFactory private factory;
 
