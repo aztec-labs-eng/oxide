@@ -90,8 +90,6 @@ const TARGETS = {
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
-  // The SIPA v2 resolution module and the deposit-intent implementation its resolutions clone. The module links
-  // three public-entry-point libraries (deployed once, then patched into the bytecode via its link references).
   ResolverV2: { root: FOUNDRY_OUT, rel: 'ResolverV2.sol/ResolverV2.json' },
   DepositSIPAV2: { root: FOUNDRY_OUT, rel: 'DepositSIPAV2.sol/DepositSIPAV2.json' },
   Pairing: { root: FOUNDRY_OUT, rel: 'Pairing.sol/Pairing.json' },

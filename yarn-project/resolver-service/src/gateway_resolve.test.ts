@@ -14,7 +14,7 @@ import { serializeProofContext, verifyDleq } from '@oxide/resolver-lib/dleq.js';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { resolutionNonce } from '@oxide/resolver-lib/resolution_index.js';
 import {
-  RESPONSE_V2_BYTES,
+  RESPONSE_BYTES,
   deriveRecoveryAddressV2,
   deriveResolutionV2,
   deriveSharedSecretAsRecipient,
@@ -143,7 +143,7 @@ describe('computeResolveResponse', () => {
       const response = await computeResolveResponse(makeDeps(storeA), NAME_HASH);
       const repeat = await computeResolveResponse(makeDeps(storeB), NAME_HASH);
       expect(repeat).toBe(response);
-      expect(hexToBytes(response).length).toBe(RESPONSE_V2_BYTES);
+      expect(hexToBytes(response).length).toBe(RESPONSE_BYTES);
 
       // Both stores handed out counter 0, so the response carries the FF1 nonce of counter 0.
       const registry = hexToBytes(REGISTRY);

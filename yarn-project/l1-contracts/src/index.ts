@@ -119,6 +119,7 @@ export {
   deployNameRegistryStack,
   deployRegistrationController,
   deployDepositSIPA,
+  deployDepositSIPAV2,
   deployRegistrationSIPA,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
@@ -186,7 +187,6 @@ export {
   readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
-export { readDepositSIPAV2Implementation } from './resolver_v2.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,

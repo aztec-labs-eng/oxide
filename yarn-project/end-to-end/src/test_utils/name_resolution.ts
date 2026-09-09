@@ -144,12 +144,15 @@ export async function deployAndInstallResolverV2(params: {
   publicClient: PublicClient;
   nameRegistryAddress: Address;
   sipaFactoryAddress: Address;
+  /** The pool the v2 deposit implementation settles into; the module reads it off the factory per resolution. */
+  depositPoolAddress: Address;
 }): Promise<Address> {
   const { resolverV2 } = await deployResolverV2Stack(
     params.deployerWallet,
     params.publicClient,
     params.nameRegistryAddress,
     params.sipaFactoryAddress,
+    params.depositPoolAddress,
   );
   await updateResolver(params.deployerWallet, params.publicClient, params.nameRegistryAddress, resolverV2);
   return resolverV2;

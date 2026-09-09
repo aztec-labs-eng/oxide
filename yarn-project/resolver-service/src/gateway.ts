@@ -71,17 +71,17 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** v2 deposit-intent implementations by portal, memoized. One per portal, and the factory writes a portal's
-   *  pointer once, so a memoized entry can never drift from what the on-chain resolver reads live. */
-  depositSIPAV2Implementations?: Map<string, Address>;
+  /** Deposit SIPA implementations by portal, memoized. One per portal, and the factory writes a portal's pointer
+   *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
+  depositSIPAImplementations?: Map<string, Address>;
   /** The L1 chain id the transcripts bind. Chain-constant; read once and memoized here. */
   chainId?: bigint;
 };
 
-/** The v2 deposit implementation serving `portal`, memoized. Zero means the portal has no v2 implementation
- *  blessed yet - predicting against it would hand the payer an address no sweep can reach. */
-async function depositV2Implementation(deps: GatewayDeps, portal: Address): Promise<Address> {
-  const cache = (deps.depositSIPAV2Implementations ??= new Map());
+/** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
+ *  yet — predicting against it would hand the payer an address no sweep can reach. */
+async function depositImplementation(deps: GatewayDeps, portal: Address): Promise<Address> {
+  const cache = (deps.depositSIPAImplementations ??= new Map());
   const key = portal.toLowerCase();
   const cached = cache.get(key);
   if (cached) {
@@ -94,7 +94,7 @@ async function depositV2Implementation(deps: GatewayDeps, portal: Address): Prom
     SipaIntent.DepositV2,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no v2 deposit implementation blessed for portal ${portal}`);
+    throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
   }
   cache.set(key, implementation);
   return implementation;
@@ -105,9 +105,8 @@ async function chainId(deps: GatewayDeps): Promise<bigint> {
 }
 
 /**
- * Fails the resolve when the registered operator pair (A1, A2) does not match the configured scalar `a`
- * (sipa_v2.md section 6.12): a response minted under a mismatched key can never verify on-chain, and serving it
- * would burn nonces for nothing.
+ * Fails the resolve when the registered operator pair (A1, A2) does not match the configured scalar `a`: a response
+ * minted under a mismatched key can never verify on-chain, and serving it would burn nonces for nothing.
  */
 function requireRegisteredOperatorKeys(config: ResolverConfig, operator: ResolverOperatorArg): void {
   const { bn254KeyG1: a1, bn254KeyG2: a2 } = operator;
@@ -195,9 +194,9 @@ export function decodeNameHash(callData: Hex): Hex {
 }
 
 /**
- * Core CCIP work: name → fresh resolution index → SIPA v2 derivation and DLEQ proof (sipa_v2.md section 6.12),
- * persisted as a {@link ResolutionRecord}. Returns the 224-byte response the ResolverV2 module's `resolveWithProof`
- * consumes. Deterministic for a fixed `(a, counter)`: FF1 fixes the nonce and RFC 6979 fixes the DLEQ nonce.
+ * Core CCIP work: name → fresh resolution index → SIPA derivation and DLEQ proof, persisted as a
+ * {@link ResolutionRecord}. Returns the 224-byte response the resolution module's `resolveWithProof` consumes.
+ * Deterministic for a fixed `(a, counter)`: FF1 fixes the nonce and RFC 6979 fixes the DLEQ nonce.
  *
  * @dev `expectedSIPA` is the address persisted for the deposit watcher; the module reverts if its own derivation
  * disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched address.
@@ -250,10 +249,10 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     EthAddress.fromString(userAddress),
   );
 
-  // The SIPA commits to the keccak of the v2 intent data; `day` and `nonce` ride inside it, revealed at sweep.
+  // The SIPA commits to the keccak of the intent data; `day` and `nonce` ride inside it, revealed at sweep.
   const intentHash = keccak256(encodeDepositIntentV2Data(recipientCommitment, day, nonce));
-  // The pool's v2 implementation, not a module-wide one: #705 made the implementation what fixes a clone's pool.
-  const implementation = await depositV2Implementation(deps, resolverOperator.oxidePortal);
+  // The pool's implementation, not a module-wide one: #705 made the implementation what fixes a clone's pool.
+  const implementation = await depositImplementation(deps, resolverOperator.oxidePortal);
   const sipa = predictSIPALocally(config.sipaFactoryAddress.toString() as Address, {
     implementation,
     intentHash,

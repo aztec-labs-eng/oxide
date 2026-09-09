@@ -3,6 +3,8 @@ import type { Address, PublicClient, WalletClient } from 'viem';
 import {
   DepositSIPAAbi,
   DepositSIPABytecode,
+  DepositSIPAV2Abi,
+  DepositSIPAV2Bytecode,
   RegistrationSIPAAbi,
   RegistrationSIPABytecode,
   SIPAFactoryAbi,
@@ -36,6 +38,17 @@ export function deployDepositSIPA(
   fee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
+}
+
+/** The v2 deposit-intent implementation for one rollup version. Its intent data carries the resolution index as
+ *  well as the commitment, so it is a separate `(portal, intent)` pair on the factory, on the same sweep fee. */
+export function deployDepositSIPAV2(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  portal: Address,
+  fee: bigint = DEPOSIT_SWEEP_FEE,
+): Promise<Address> {
+  return deployContract(walletClient, publicClient, DepositSIPAV2Abi, DepositSIPAV2Bytecode, [portal, fee]);
 }
 
 /** The registration-intent implementation for one rollup version; the deposit one's sibling over the same portal, on

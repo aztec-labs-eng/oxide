@@ -28,6 +28,7 @@ export {
   type SIPAImplementations,
   blessSIPAImplementation,
   deployDepositSIPA,
+  deployDepositSIPAV2,
   deployRegistrationSIPA,
   deploySIPAImplementations,
 } from './deploy_sipa_implementations.js';

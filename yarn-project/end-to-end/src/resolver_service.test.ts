@@ -162,6 +162,7 @@ describe('resolver service e2e', () => {
       publicClient,
       nameRegistryAddress,
       sipaFactoryAddress,
+      depositPoolAddress,
     });
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.

@@ -37,12 +37,12 @@ export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
 
 export type ResolverConfig = {
   mode: ResolverMode;
-  /** The resolver scalar `a` behind the registered operator pair (A1, A2); the DLEQ witness. */
+  /** The resolver secret BN254 scalar `a`; the DLEQ witness. */
   resolverBn254Secret: bigint;
-  /** `[a]g1` and `[a]g2`, derived at load; every resolve checks them against the registered operator record. */
+  /** `A1 = [a]g1` and `A2 = [a]g2`, derived at load. */
   resolverKeyG1: G1Affine;
   resolverKeyG2: G2Affine;
-  /** `K_nonce_master` (32 uniform bytes): the HKDF input of the per-day FF1 nonce keys. Independent of `a`. */
+  /** `K_nonce_master` (32 uniform bytes): the HKDF input used for nonce allocation. */
   nonceMasterKey: Uint8Array;
   /** NameRegistry — the root every record read and the gateway's sender check go through. */
   nameRegistryAddress: EthAddress;

@@ -1,8 +1,6 @@
 import type { Address, PublicClient, WalletClient } from 'viem';
 
 import {
-  DepositSIPAV2Abi,
-  DepositSIPAV2Bytecode,
   HashToG1Abi,
   HashToG1Bytecode,
   PairingAbi,
@@ -14,6 +12,7 @@ import {
   ResolverV2LinkReferences,
 } from '../artifacts.js';
 import { deployContract } from './deploy_contract.js';
+import { DEPOSIT_SWEEP_FEE, blessSIPAImplementation, deployDepositSIPAV2 } from './deploy_sipa_implementations.js';
 import { linkBytecode } from './link_bytecode.js';
 
 /** The v2 resolution deployment: the module, the deposit-intent implementation it predicts, and its libraries. */
@@ -26,24 +25,26 @@ export type ResolverV2Deployment = {
 
 /**
  * Deploys the SIPA v2 resolution stack: the three public-entry-point libraries (`Pairing`, `HashToG1`, `Poseidon2`),
- * the standalone `DepositSIPAV2` implementation, and the library-linked `ResolverV2` module. The module does not
- * resolve anything until the registry owner points `NameRegistry.updateResolver` at it.
+ * the pool's `DepositSIPAV2` implementation blessed on the factory, and the library-linked `ResolverV2` module. The
+ * module does not resolve anything until the registry owner points `NameRegistry.updateResolver` at it.
+ *
+ * The module reads the implementation off the factory per resolution, so the implementation must be blessed for
+ * `depositPool` before the first resolve. `walletClient` must sign as the factory's owner, and `bless` accepts one
+ * implementation per `(pool, intent)` pair, so this runs once per pool.
  */
 export async function deployResolverV2Stack(
   walletClient: WalletClient,
   publicClient: PublicClient,
   nameRegistry: Address,
   sipaFactory: Address,
+  depositPool: Address,
+  depositFee: bigint = DEPOSIT_SWEEP_FEE,
 ): Promise<ResolverV2Deployment> {
   const pairing = await deployContract(walletClient, publicClient, PairingAbi, PairingBytecode);
   const hashToG1 = await deployContract(walletClient, publicClient, HashToG1Abi, HashToG1Bytecode);
   const poseidon2 = await deployContract(walletClient, publicClient, Poseidon2Abi, Poseidon2Bytecode);
-  const depositSIPAV2Implementation = await deployContract(
-    walletClient,
-    publicClient,
-    DepositSIPAV2Abi,
-    DepositSIPAV2Bytecode,
-  );
+  const depositSIPAV2Implementation = await deployDepositSIPAV2(walletClient, publicClient, depositPool, depositFee);
+  await blessSIPAImplementation(walletClient, publicClient, sipaFactory, depositSIPAV2Implementation);
   const bytecode = linkBytecode(ResolverV2Bytecode, ResolverV2LinkReferences, {
     Pairing: pairing,
     HashToG1: hashToG1,
@@ -52,7 +53,6 @@ export async function deployResolverV2Stack(
   const resolverV2 = await deployContract(walletClient, publicClient, ResolverV2Abi, bytecode, [
     nameRegistry,
     sipaFactory,
-    depositSIPAV2Implementation,
   ]);
   return { resolverV2, depositSIPAV2Implementation, libraries: { pairing, hashToG1, poseidon2 } };
 }
