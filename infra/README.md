@@ -55,6 +55,18 @@ no AWS; deploy is hand-run, local), and
 `.github/workflows/infra-{format,lint,jest,e2e}.yml` (prettier + nargo fmt,
 eslint, TS unit tests, and the registry e2e for the noir / yarn subprojects).
 
+## Alarm drills
+
+Terraform proves that an alarm exists. It does not prove that the alarm watches anything. Each sanctions alarm selects its metric with a Metrics Insights query or a log metric filter, and a wrong metric name or a wrong dimension set returns an empty result, not an error, so `terraform plan` and `terraform validate` both pass. Three of the five treat missing data as not breaching, so a wrong selection reports a compliance control as healthy for ever.
+
+Run [`scripts/alarm-drill.sh`](scripts/alarm-drill.sh) to close that gap. Its `bind` step is read-only and safe at any time; its `fire` and `notify` steps write real datapoints and send real notifications.
+
+```bash
+AWS_PROFILE=<sso admin profile> infra/scripts/alarm-drill.sh --deployment-env staging --step bind
+```
+
+Record each run and its result. The `notify` step needs a named person who is not the author to confirm that the Slack message arrived.
+
 ## IAM model
 
 The bootstrap mutates IAM, so it is applied **by hand** by an SSO Admin (a human, MFA-gated, short-lived session), never by a workflow.
