@@ -139,7 +139,6 @@ pub contract OxideToken {
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
 
-        // Emit an onchain `Transfer` event and deliver it to both parties.
         let event_msg = self.emit(Transfer { from, to, amount, meta });
         event_msg.deliver_to(to, MessageDelivery::onchain_unconstrained());
         event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
