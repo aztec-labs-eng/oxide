@@ -5,11 +5,8 @@ import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 
-/// @notice An `AccountMetadataRegistry` whose `ResolverOperator` carries the extra trailing `depositFeeStore` word
-/// that the tuple held before it was dropped. It stands in for a registry a deployment env deployed under the
-/// earlier generation and now preserves, so this generation's `Resolver` meets the older return shape.
-contract WiderResolverOperatorRegistry {
-  struct WiderResolverOperator {
+contract RegistryWithTrailingDepositFeeStore {
+  struct ResolverOperatorWithDepositFeeStore {
     AccountMetadataRegistry.K1Point publicKey;
     bytes32 l2Address;
     string url;
@@ -17,10 +14,10 @@ contract WiderResolverOperatorRegistry {
     address depositFeeStore;
   }
 
-  mapping(address => WiderResolverOperator) public entries;
+  mapping(address => ResolverOperatorWithDepositFeeStore) public entries;
   mapping(address => AccountMetadataRegistry.UserRecord) public records;
 
-  function setResolverOperator(address operator, WiderResolverOperator calldata entry) external {
+  function setResolverOperator(address operator, ResolverOperatorWithDepositFeeStore calldata entry) external {
     entries[operator] = entry;
   }
 
@@ -28,7 +25,7 @@ contract WiderResolverOperatorRegistry {
     records[user] = record;
   }
 
-  function getResolverOperator(address operator) external view returns (WiderResolverOperator memory) {
+  function getResolverOperator(address operator) external view returns (ResolverOperatorWithDepositFeeStore memory) {
     return entries[operator];
   }
 
@@ -37,22 +34,19 @@ contract WiderResolverOperatorRegistry {
   }
 }
 
-/// A deployment env that preserves its `NameRegistry` keeps the `AccountMetadataRegistry` the registry already
-/// names, so this generation's `Resolver` reads records written under the earlier one. The tuple the earlier
-/// registry returns carries one member this generation dropped.
 contract PreservedMetadataRegistryTest is RegistriesTestBase {
   bytes internal name = hex"05616c696365056f7869646503657468";
   bytes internal data;
-  WiderResolverOperatorRegistry internal preserved;
+  RegistryWithTrailingDepositFeeStore internal preserved;
 
   function setUp() public override {
     super.setUp();
     data = abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH);
 
-    preserved = new WiderResolverOperatorRegistry();
+    preserved = new RegistryWithTrailingDepositFeeStore();
     preserved.setResolverOperator(
       resolverOperatorAddr,
-      WiderResolverOperatorRegistry.WiderResolverOperator({
+      RegistryWithTrailingDepositFeeStore.ResolverOperatorWithDepositFeeStore({
         publicKey: AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y),
         l2Address: RESOLVER_OPERATOR_L2_ADDRESS,
         url: RESOLVER_OPERATOR_URL,
@@ -67,9 +61,7 @@ contract PreservedMetadataRegistryTest is RegistriesTestBase {
     nameRegistry.updateAccountMetadataRegistry(address(preserved));
   }
 
-  /// The decision to preserve the registry rests on this: the dropped member is the last of the tuple, so it lands
-  /// past every head word this generation reads, and the string offset it follows still resolves.
-  function test_resolvesAgainstAPreservedRegistryCarryingTheWiderTuple() public {
+  function test_resolvesAgainstARegistryWhoseResolverOperatorCarriesATrailingDepositFeeStore() public {
     string[] memory urls = new string[](1);
     urls[0] = RESOLVER_OPERATOR_URL;
     vm.expectRevert(
