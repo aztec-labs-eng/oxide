@@ -216,6 +216,13 @@ export {
 } from './paymaster.js';
 export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
+export {
+  MULTICALL3_ADDRESS,
+  buildSipaSweepOperation,
+  encodeAggregate3,
+  isContractDeployed,
+} from './sipa_sweep_operation.js';
+export type { Aggregate3Call, BuildSipaSweepOperationParams, SipaSweepOperation } from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
@@ -236,5 +243,6 @@ export {
   MAINNET_DEPOSIT_TOKENS,
   MAINNET_USDC,
   MAINNET_USDT,
+  depositPayoutTokenFor,
   depositTokensFor,
 } from './deposit_tokens.js';

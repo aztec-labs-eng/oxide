@@ -6,7 +6,16 @@ import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type L1OperationBroadcaster, encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
+import {
+  type BroadcastL1Operation,
+  type L1OperationBroadcaster,
+  SIPA_BROADCAST_CALLDATA_FIELDS,
+  type SipaBroadcaster,
+  encodeL1OperationCalldata,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
+
+import type { Hex } from 'viem';
 
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
@@ -25,6 +34,40 @@ export function broadcastL1Operation(
 ): ContractFunctionInteraction {
   const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata);
   return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
+}
+
+/** The `SIPANote` a `broadcast_sipa` delivers: what the recipient re-derives the SIPA address from. */
+export interface SipaNoteArgs {
+  recipient: AztecAddress;
+  sharedSecretSalt: Fr;
+  resweepable: boolean;
+  /** `keccak256(intentData)`, the word the SIPA address commits to; carried as two big-endian u128 limbs. */
+  intentHash: Hex;
+}
+
+/**
+ * Publish a funded SIPA: the recipient's `SIPANote` plus the L1 operation that sweeps it, which relayers
+ * discover and execute exactly like a {@link broadcastL1Operation} broadcast. The calldata must fit the 2k
+ * tier; a deposit bundle uses less than half of it.
+ */
+export function broadcastSipa(
+  broadcaster: SipaBroadcaster,
+  note: SipaNoteArgs,
+  operation: BroadcastL1Operation,
+): ContractFunctionInteraction {
+  const fields = packBytesToFields(operation.calldata, SIPA_BROADCAST_CALLDATA_FIELDS);
+  const intentHash = BigInt(note.intentHash);
+  return broadcaster.methods.broadcast_sipa(
+    note.recipient,
+    note.sharedSecretSalt,
+    note.resweepable,
+    intentHash >> 128n,
+    intentHash & ((1n << 128n) - 1n),
+    operation.target,
+    operation.payoutToken,
+    operation.calldata.length,
+    fields,
+  );
 }
 
 /** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */

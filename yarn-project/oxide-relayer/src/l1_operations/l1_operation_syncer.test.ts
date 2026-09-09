@@ -5,7 +5,7 @@ import { BlockHash } from '@aztec/stdlib/block';
 import type { Tx } from '@aztec/stdlib/tx';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { encodeL1OperationCalldata, l1OperationEventSelector } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -15,7 +15,6 @@ import path from 'node:path';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
-import { l1OperationEventSelector } from './l1_operation_broadcast.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
