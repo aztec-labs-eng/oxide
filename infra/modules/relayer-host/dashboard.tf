@@ -30,7 +30,6 @@ locals {
   # The widgets keep the per-version breakdown, the only view of one dead relayer.
   relayer_alarm_mi = {
     sdn_list_age      = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where}"
-    sipa_blocked      = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'blocked'"
     sipa_unscreenable = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'unscreenable'"
   }
 }

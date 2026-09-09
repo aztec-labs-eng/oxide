@@ -308,21 +308,35 @@ resource "aws_cloudwatch_metric_alarm" "resolver_watcher_fee_juice_low" {
   tags = var.tags
 }
 
+# The watcher writes the block to the resolution store before it writes this line, so the store is the complete
+# record and the alarm is the notification. A log metric filter counts every matching line, with no delta baseline
+# to spend, which a cumulative counter cannot do for the first block of a series.
+resource "aws_cloudwatch_log_metric_filter" "resolver_watcher_sipa_blocked" {
+  name           = "oxide-resolver-watcher-${var.deployment_env_name}-sipa-blocked"
+  log_group_name = var.resolver_watcher_log_group_name
+  pattern        = "\"sipa_resolution_blocked\""
+
+  metric_transformation {
+    name          = "SipaBlocked"
+    namespace     = "Oxide/ResolverWatcher"
+    value         = "1"
+    unit          = "Count"
+    default_value = 0
+  }
+}
+
 resource "aws_cloudwatch_metric_alarm" "resolver_watcher_sipa_blocked" {
   alarm_name        = "oxide-resolver-watcher-sipa-blocked-${var.deployment_env_name}"
-  alarm_description = "The resolver watcher blocked a SIPA resolution: a sanctioned address funded the SIPA or is its recovery address. This is a compliance event, not a fault. Record it. The SIPA stays blocked in the resolution store. This alarm can miss a block, so read the resolution store for the complete record."
+  alarm_description = "The resolver watcher blocked a SIPA resolution: a sanctioned address funded the SIPA or is its recovery address. This is a compliance event, not a fault. Record it. The SIPA stays blocked in the resolution store. The watcher ships this line with the awslogs driver in non-blocking mode, so a long CloudWatch outage can still drop it. Read the resolution store for the complete record."
 
+  namespace           = aws_cloudwatch_log_metric_filter.resolver_watcher_sipa_blocked.metric_transformation[0].namespace
+  metric_name         = aws_cloudwatch_log_metric_filter.resolver_watcher_sipa_blocked.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 300
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
   evaluation_periods  = 1
   treat_missing_data  = "notBreaching"
-
-  metric_query {
-    id          = "blocked"
-    expression  = local.resolver_alarm_mi.sipa_blocked
-    period      = 300
-    return_data = true
-  }
 
   alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
   ok_actions    = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]

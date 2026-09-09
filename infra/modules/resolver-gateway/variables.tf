@@ -133,3 +133,8 @@ variable "deployment_env_name" {
     error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
+
+variable "resolver_watcher_log_group_name" {
+  description = "CloudWatch log group the resolver watcher ships stdout to. The watcher alarms and the blocked-SIPA metric filter read it, and the service-host module owns it."
+  type        = string
+}

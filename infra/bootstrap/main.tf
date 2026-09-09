@@ -958,6 +958,8 @@ module "resolver_gateway" {
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
 
+  resolver_watcher_log_group_name = module.service_host.resolver_watcher_log_group_name
+
   failed_request_threshold                 = var.alert_thresholds.resolver_failure_count
   failed_request_window_minutes            = var.alert_thresholds.resolver_failure_window_minutes
   watcher_stall_threshold_seconds          = var.alert_thresholds.watcher_stall_minutes * 60

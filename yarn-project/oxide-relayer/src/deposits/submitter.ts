@@ -533,13 +533,13 @@ export class DepositSweepSubmitter {
       return false;
     }
     if (sanctioned) {
+      await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
       this.log.warn('Blocking sanctioned SIPA', {
         event: 'deposit_sweep_blocked',
         cause: 'non_compliant',
         recoveryAddress: known.recoveryAddress.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
-      await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
       this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
       this.deps.telemetry?.sweepOutcome('blocked');

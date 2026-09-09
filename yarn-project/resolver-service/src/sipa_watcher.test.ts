@@ -16,8 +16,11 @@ import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
-import { SIPAWatcher } from './sipa_watcher.js';
+import { SIPAWatcher, type WatcherDeps } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
+
+/** The token `aws_cloudwatch_log_metric_filter.resolver_watcher_sipa_blocked` matches. Keep the two in step. */
+const BLOCKED_LOG_EVENT = 'sipa_resolution_blocked';
 
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000aaaa');
 const FUNDER = EthAddress.fromString('0x000000000000000000000000000000000000000f');
@@ -126,6 +129,7 @@ describe('SIPAWatcher', () => {
     sipaScreener?: SipaScreener;
     telemetry?: ResolverTelemetry;
     now?: () => Date;
+    log?: WatcherDeps['log'];
   }) =>
     new SIPAWatcher({
       config,
@@ -138,7 +142,7 @@ describe('SIPAWatcher', () => {
       sipaScreener: opts.sipaScreener ?? clean,
       telemetry: opts.telemetry,
       now: opts.now ?? (() => NOW),
-      log: createLogger('test'),
+      log: opts.log ?? createLogger('test'),
     });
 
   /** A real ingester wired like `ResolverService.create`: cursor in the resolver store, events in `transferStore`. */
@@ -207,6 +211,27 @@ describe('SIPAWatcher', () => {
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BLOCKED);
     expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.BROADCASTED);
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_B]);
+  });
+
+  it('logs the blocked resolution under the event the blocked-SIPA metric filter matches', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    const { store: transferStore } = fakeTransferStore();
+    const { ingester } = fakeTransferIngester();
+    const log = createLogger('test');
+    const warn = jest.spyOn(log, 'warn');
+
+    await watcher({
+      publicClient: fakeClient({ tip: () => 42n }),
+      transferStore,
+      transferIngester: ingester,
+      sipaScreener: { isSanctioned: () => Promise.resolve(true) },
+      log,
+    }).pollOnce();
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ event: BLOCKED_LOG_EVENT, sipa: SIPA_A.toString().toLowerCase() }),
+    );
   });
 
   it('keeps a funded SIPA unbroadcast while screening fails, then broadcasts it once screening works', async () => {
