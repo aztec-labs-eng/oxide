@@ -696,10 +696,7 @@ module "relayer_host" {
 
   vpc_id = data.aws_vpc.default.id
 
-  # This topic takes every resolver and relayer alarm, not just resolver ones, and keeps the name it was
-  # created with. It is the only topic in this file whose policy grants cloudwatch.amazonaws.com publish
-  # rights; the fleet alarms use their own topic.
-  alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
+  alarm_sns_topic_arn = aws_sns_topic.environment_alarms.arn
 
   telemetry_missing_minutes = var.alert_thresholds.labs_relayer_missing_minutes
 
@@ -850,29 +847,46 @@ resource "aws_secretsmanager_secret_version" "resolver_redis_url" {
   secret_string_wo_version = parseint(substr(sha256(local.resolver_redis_url), 0, 8), 16)
 }
 
-# Budget alert (no automated breaker — the concurrency and throttle knobs are the enforcement; this is the notification
-# that a knob is set wrong).
-resource "aws_sns_topic" "resolver_budget" {
-  # checkov:skip=CKV_AWS_26:Topic carries budget and alarm notifications — no secret material — so the default AWS-managed key is sufficient.
-  name = "oxide-resolver-budget-${var.deployment_env_name}"
+# The environment-wide alarm topic: the monthly budget notification and every resolver, relayer and gateway alarm
+# publish here. The TEE fleet keeps its own topic, because the per-version deploy reads that ARN from a module output.
+# The budget carries no automated breaker — the concurrency and throttle knobs are the enforcement, and this is the
+# notification that a knob is set wrong.
+moved {
+  from = aws_sns_topic.resolver_budget
+  to   = aws_sns_topic.environment_alarms
 }
 
-resource "aws_sns_topic_subscription" "resolver_budget_email" {
+moved {
+  from = aws_sns_topic_subscription.resolver_budget_email
+  to   = aws_sns_topic_subscription.environment_alarms_email
+}
+
+moved {
+  from = aws_sns_topic_policy.resolver_budget
+  to   = aws_sns_topic_policy.environment_alarms
+}
+
+resource "aws_sns_topic" "environment_alarms" {
+  # checkov:skip=CKV_AWS_26:Topic carries budget and alarm notifications — no secret material — so the default AWS-managed key is sufficient.
+  name = "oxide-alarms-${var.deployment_env_name}"
+}
+
+resource "aws_sns_topic_subscription" "environment_alarms_email" {
   count     = var.budget_alert_email == "" ? 0 : 1
-  topic_arn = aws_sns_topic.resolver_budget.arn
+  topic_arn = aws_sns_topic.environment_alarms.arn
   protocol  = "email"
   endpoint  = var.budget_alert_email
 }
 
 # Both publishers reach SNS as service principals, which the default topic policy (account principals only) does not
 # cover — without this the budget and the alarm both fail to notify, silently.
-data "aws_iam_policy_document" "resolver_budget_topic" {
+data "aws_iam_policy_document" "environment_alarms_topic" {
   # checkov:skip=CKV_AWS_356:Topic policies attach to the topic itself, so resources = [its arn] is already the tightest scope; the service grants are further scoped by SourceAccount/SourceArn.
   statement {
     sid       = "AllowBudgetsAndAlarmsPublish"
     effect    = "Allow"
     actions   = ["SNS:Publish"]
-    resources = [aws_sns_topic.resolver_budget.arn]
+    resources = [aws_sns_topic.environment_alarms.arn]
     principals {
       type        = "Service"
       identifiers = ["budgets.amazonaws.com", "cloudwatch.amazonaws.com"]
@@ -885,9 +899,9 @@ data "aws_iam_policy_document" "resolver_budget_topic" {
   }
 }
 
-resource "aws_sns_topic_policy" "resolver_budget" {
-  arn    = aws_sns_topic.resolver_budget.arn
-  policy = data.aws_iam_policy_document.resolver_budget_topic.json
+resource "aws_sns_topic_policy" "environment_alarms" {
+  arn    = aws_sns_topic.environment_alarms.arn
+  policy = data.aws_iam_policy_document.environment_alarms_topic.json
 }
 
 resource "aws_budgets_budget" "resolver" {
@@ -903,7 +917,7 @@ resource "aws_budgets_budget" "resolver" {
     threshold                 = 100
     threshold_type            = "PERCENTAGE"
     notification_type         = "ACTUAL"
-    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.environment_alarms.arn]
   }
 
   notification {
@@ -911,11 +925,11 @@ resource "aws_budgets_budget" "resolver" {
     threshold                 = 80
     threshold_type            = "PERCENTAGE"
     notification_type         = "FORECASTED"
-    subscriber_sns_topic_arns = [aws_sns_topic.resolver_budget.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.environment_alarms.arn]
   }
 
   # CreateBudget validates that it may publish to the topic, so the policy granting that has to land first.
-  depends_on = [aws_sns_topic_policy.resolver_budget]
+  depends_on = [aws_sns_topic_policy.environment_alarms]
 }
 
 module "resolver_gateway" {
@@ -937,7 +951,7 @@ module "resolver_gateway" {
     aws_secretsmanager_secret.resolver_redis_url.arn,
   ]
 
-  alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
+  alarm_sns_topic_arn = aws_sns_topic.environment_alarms.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
 
