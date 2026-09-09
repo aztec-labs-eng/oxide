@@ -44,7 +44,7 @@ const portalContext: PortalContext = {
 };
 
 const createdNote = (amount: bigint, owner = AztecAddress.ZERO, randomness = Fr.ZERO): NoteData => ({
-  amount: new Fr(amount),
+  amount,
   owner,
   randomness,
 });

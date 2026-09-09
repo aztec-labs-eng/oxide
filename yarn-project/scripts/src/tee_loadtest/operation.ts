@@ -42,7 +42,7 @@ function pickDistinct(indexes: number[], poolSize: number): number[] {
 
 function spendValidationData(history: SpendHistory, note: SpendableNote): SpendValidationData {
   return {
-    note: { amount: note.amount, owner: note.ownerAddressPreimage.address, randomness: note.randomness },
+    note: { amount: note.amount.toBigInt(), owner: note.ownerAddressPreimage.address, randomness: note.randomness },
     ownerAddressPreimage: note.ownerAddressPreimage,
     masterNullifierHidingKey: note.masterNullifierHidingKey,
     hints: {
@@ -75,7 +75,7 @@ function buildOutputs(total: bigint, variant: Variant): { createdNotes: NoteData
   const amounts = Array.from({ length: count }, (_, i) => share + (i === 0 ? total % BigInt(count) : 0n));
 
   const createdNotes = variant.noteRandomness.map((randomness, i) => ({
-    amount: new Fr(amounts[i]),
+    amount: amounts[i],
     owner: variant.l2Owner,
     randomness,
   }));

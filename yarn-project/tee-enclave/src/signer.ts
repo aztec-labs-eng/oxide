@@ -438,7 +438,7 @@ export class LocalTeeSigner implements TeeSigner {
 
       requiredNullifiers.push(nullifier);
       uniqueNoteHashes.push(uniqueNoteHash);
-      amountSpent += spend.note.amount.toBigInt();
+      amountSpent += spend.note.amount;
     }
 
     return { requiredNullifiers, uniqueNoteHashes, amountSpent };
@@ -495,7 +495,7 @@ export class LocalTeeSigner implements TeeSigner {
     const requiredNullifiers = [...spendNullifiers, ...depositMessageNullifiers];
 
     const amountCreated = operation.createdNotes.reduce((acc, createdNote) => {
-      const amount = createdNote.amount.toBigInt();
+      const amount = createdNote.amount;
       // Assert that each note amount doesn't cross per tx limits.
       if (amount > TX_AMOUNT_CAP) {
         throw new Error(`Created note amount ${amount} exceeds cap ${TX_AMOUNT_CAP}`);
