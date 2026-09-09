@@ -16,6 +16,7 @@ import {
   PoolContract,
   SIPAAbi,
   deployDepositSubsidyManager,
+  deployNameRegistryStack,
   deployOxidePortal,
   deployPool,
   deploySIPAImplementations,
@@ -69,7 +70,6 @@ import {
   getL1RpcUrl,
   waitForL1,
 } from './test_utils/l1.js';
-import { deployNameRegistryStack } from './test_utils/name_registry_stack.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
 import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';

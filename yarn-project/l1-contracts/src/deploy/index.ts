@@ -15,6 +15,7 @@ export { deployMockDepositPool } from './deploy_mock_deposit_pool.js';
 export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
 export { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
 export { deployNameRegistry } from './deploy_name_registry.js';
+export { deployNameRegistryStack } from './deploy_name_registry_stack.js';
 export { deployRegistrationController } from './deploy_registration_controller.js';
 export { deployNamePortal } from './deploy_name_portal.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
