@@ -8,13 +8,6 @@ import {Pairing} from "@periphery/lib/bn254/Pairing.sol";
 import {CommitmentAtInfinity, Dleq, InvalidContextLength, InvalidDleqProof} from "@periphery/lib/dleq/Dleq.sol";
 import {HashToScalar} from "@periphery/lib/rfc9380/HashToScalar.sol";
 
-/**
- * @notice Tests the DLEQ verifier against the SIPA v2 Appendix A conformance vector and the TypeScript prover.
- *
- * The vectors come from `yarn-project/resolver-lib/src/dleq.test.ts`. Regenerate them with
- * `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/resolver-lib test dleq`.
- */
-/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract DleqHarness {
   function verify(
     bytes memory ctx,
@@ -34,7 +27,6 @@ contract DleqHarness {
 }
 
 contract DleqTest is Test {
-  /// @dev The proof scalars of the Appendix A conformance vector; fixture case 0 must carry exactly them.
   uint256 private constant APPENDIX_C =
     17_674_091_507_340_912_667_288_374_313_773_412_402_107_232_211_670_676_577_814_300_807_080_951_164_044;
   uint256 private constant APPENDIX_Z =
@@ -133,7 +125,6 @@ contract DleqTest is Test {
     harness.verify(c_.ctx, c_.a1, c_.p, c_.v, c_.c, c_.z, OxideConstants.DST_INDEX);
   }
 
-  /// @dev Case 0 has `A1 = [42]g1`, so `z = 42 * c` makes `[z]g1 - [c]A1` the point at infinity.
   function test_rejectsACommitmentAtInfinity() public {
     ProofCase memory c_ = _case(0);
     c_.c = 5;
