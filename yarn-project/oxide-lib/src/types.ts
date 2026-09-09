@@ -69,6 +69,13 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
   );
 }
 
+const u128Schema = schemas.BigInt.pipe(
+  z
+    .bigint()
+    .min(0n)
+    .max(2n ** 128n - 1n),
+);
+
 const LEAF_INDEX_BYTES = 32;
 const VECTOR_COUNT_BYTES = 4;
 
@@ -263,14 +270,14 @@ export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>
 );
 
 export interface NoteData {
-  amount: Fr;
+  amount: bigint;
   owner: AztecAddress;
   randomness: Fr;
 }
 
 export const NoteDataSchema = zodFor<NoteData>()(
   z.object({
-    amount: schemas.Fr,
+    amount: u128Schema,
     owner: aztecAddressSchema('note.owner'),
     randomness: schemas.Fr,
   }),
@@ -318,7 +325,7 @@ export const SpentDepositSchema = zodFor<SpentDeposit>()(
     recipient: aztecAddressSchema('spentDeposit.recipient'),
     recipientAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    amount: schemas.BigInt,
+    amount: u128Schema,
     sharedSecretSalt: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
     siblingPath: boundedArray(schemas.Fr, L1_TO_L2_MSG_TREE_HEIGHT, 'siblingPath', { exact: true }).transform(
@@ -342,9 +349,9 @@ export interface OutboxWithdrawal {
 export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   z.object({
     l1Recipient: EthAddress.schema,
-    amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
-    proverTip: schemas.BigInt,
+    amount: u128Schema,
+    processorTip: u128Schema,
+    proverTip: u128Schema,
     randomness: schemas.Fr,
   }),
 );
@@ -484,7 +491,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
     l1Recipient: EthAddress.schema,
-    processorTip: schemas.BigInt,
+    processorTip: u128Schema,
     lowNullifierMembershipWitnesses: boundedArray(
       nullifierMembershipWitnessSchema,
       MAX_FROZEN_NOTES_PER_REFUND,
@@ -537,8 +544,8 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     frozenArchiveRoot: schemas.Fr,
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
-    amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
+    amount: u128Schema,
+    processorTip: u128Schema,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
@@ -592,8 +599,8 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     frozenArchiveRoot: schemas.Fr,
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
-    amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
+    amount: u128Schema,
+    processorTip: u128Schema,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),

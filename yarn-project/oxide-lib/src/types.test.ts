@@ -9,6 +9,7 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
@@ -21,6 +22,7 @@ import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   NoteDataSchema,
+  OutboxWithdrawalSchema,
   TokenOperationSchema,
   TxEffectsHintsSchema,
   WithdrawalFinalizationInputSchema,
@@ -207,7 +209,31 @@ describe('attacker-controlled addresses', () => {
   });
 
   it('still accepts addresses encoded the way the client sends them', async () => {
-    const note = { amount: Fr.random(), owner: await AztecAddress.random(), randomness: Fr.random() };
+    const note = { amount: 1n, owner: await AztecAddress.random(), randomness: Fr.random() };
     await expect(NoteDataSchema.parseAsync(JSON.parse(jsonStringify(note)))).resolves.toEqual(note);
+  });
+});
+
+describe('u128 amounts and tips', () => {
+  const withdrawal = (fields: Partial<Record<'amount' | 'processorTip' | 'proverTip', bigint>>) => ({
+    l1Recipient: EthAddress.fromField(new Fr(1)),
+    amount: 0n,
+    processorTip: 0n,
+    proverTip: 0n,
+    randomness: Fr.ZERO,
+    ...fields,
+  });
+
+  it('rejects a negative amount', async () => {
+    await expect(OutboxWithdrawalSchema.parseAsync(withdrawal({ amount: -1n }))).rejects.toThrow(/Too small/);
+  });
+
+  it('rejects a tip of 2^128', async () => {
+    await expect(OutboxWithdrawalSchema.parseAsync(withdrawal({ proverTip: 2n ** 128n }))).rejects.toThrow(/Too big/);
+  });
+
+  it('accepts the u128 maximum encoded the way the client sends it', async () => {
+    const max = withdrawal({ amount: 2n ** 128n - 1n });
+    await expect(OutboxWithdrawalSchema.parseAsync(JSON.parse(jsonStringify(max)))).resolves.toEqual(max);
   });
 });

@@ -1,9 +1,10 @@
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Tuple } from '@aztec/foundation/serialize';
+import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeAddress, deriveKeys } from '@aztec/stdlib/keys';
@@ -44,7 +45,7 @@ const portalContext: PortalContext = {
 };
 
 const createdNote = (amount: bigint, owner = AztecAddress.ZERO, randomness = Fr.ZERO): NoteData => ({
-  amount: new Fr(amount),
+  amount,
   owner,
   randomness,
 });
@@ -265,6 +266,12 @@ describe('LocalTeeSigner token operations', () => {
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(1n, EthAddress.ZERO)] })),
     ).rejects.toThrow(/l1Recipient is the zero address/);
   });
+
+  it('refuses to sign a withdrawal whose tips exceed the amount', async () => {
+    await expect(
+      signer.signTokenOperation(operation({ withdrawals: [{ ...withdrawal(0n), proverTip: 1n }] })),
+    ).rejects.toThrow(/tips exceed amount/);
+  });
 });
 
 // These tests are mirrored in noir-projects/oxide_token_contract/src/validation.nr: every case here has a same-named
@@ -352,6 +359,43 @@ describe('LocalTeeSigner refund recipients', () => {
         l1Recipient: EthAddress.ZERO,
       } as unknown as UnprocessedDepositRefundFinalizationInput),
     ).rejects.toThrow(/Refund l1Recipient is the zero address/);
+  });
+});
+
+describe('LocalTeeSigner refund tips', () => {
+  const signer = LocalTeeSigner.random(portalContext);
+  const l1Recipient = EthAddress.fromField(new Fr(1));
+
+  it('refuses to finalize a frozen-notes refund whose tip exceeds the amount', async () => {
+    const frozen = await frozenTipFixture();
+    await expect(
+      signer.signFrozenNotesRefundFinalization({
+        ...frozen,
+        l1Recipient,
+        notes: [],
+        processorTip: 1n,
+      } as unknown as FrozenNotesRefundFinalizationInput),
+    ).rejects.toThrow(/processorTip exceeds amount/);
+  });
+
+  it('refuses to finalize a frozen-deposit refund whose tip exceeds the amount', async () => {
+    await expect(
+      signer.signFrozenDepositRefundFinalization({
+        l1Recipient,
+        amount: 0n,
+        processorTip: 1n,
+      } as unknown as FrozenDepositRefundFinalizationInput),
+    ).rejects.toThrow(/processorTip exceeds amount/);
+  });
+
+  it('refuses to finalize an unprocessed-deposit refund whose tip exceeds the amount', async () => {
+    await expect(
+      signer.signUnprocessedDepositRefundFinalization({
+        l1Recipient,
+        amount: 0n,
+        processorTip: 1n,
+      } as unknown as UnprocessedDepositRefundFinalizationInput),
+    ).rejects.toThrow(/processorTip exceeds amount/);
   });
 });
 
@@ -478,6 +522,23 @@ async function depositFixture(amounts: bigint[]): Promise<DepositFixture> {
   );
 
   return { anchorBlockHeader, deposits, nullifiers };
+}
+
+// A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
+async function frozenTipFixture() {
+  const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
+  const frozenTip = BlockHeader.empty({ lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0) });
+  const blockHash = new Fr((await frozenTip.hash()).toBuffer());
+  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
+  return {
+    frozenArchiveRoot: archive.root,
+    frozenTip,
+    frozenTipMembershipWitness: new MembershipWitness(
+      ARCHIVE_HEIGHT,
+      0n,
+      archive.siblingPath<typeof ARCHIVE_HEIGHT>(0),
+    ),
+  };
 }
 
 async function makeSyntheticOwner(): Promise<SyntheticOwner> {
