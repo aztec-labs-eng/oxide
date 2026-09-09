@@ -165,6 +165,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
     process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
+    process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';

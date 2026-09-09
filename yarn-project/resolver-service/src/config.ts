@@ -39,8 +39,12 @@ export type ResolverConfig = {
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
   resolverPrivateKey: Uint8Array;
   resolverPublicKey: Secp256k1Point;
-  /** NameRegistry — the root every record read and the gateway's sender check go through. */
+  /** NameRegistry — the root every record read goes through. */
   nameRegistryAddress: EthAddress;
+  /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
+   *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
+   *  generations keeps that pointer on the module an earlier Pool needs. */
+  resolverAddress: EthAddress;
   /** SIPAFactory — SIPA create2 address prediction targets it. */
   sipaFactoryAddress: EthAddress;
   l1RpcUrl: string;
@@ -168,6 +172,7 @@ export function loadConfig(): ResolverConfig {
     resolverPrivateKey,
     resolverPublicKey,
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
+    resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
     sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,

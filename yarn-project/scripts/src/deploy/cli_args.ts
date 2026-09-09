@@ -104,6 +104,8 @@ const DEPLOY_FLAGS: ReadonlySet<string> = new Set([
   '--frozen-notes-refund-vk-sha256',
   '--frozen-deposit-refund-vk-sha256',
   '--unprocessed-deposit-refund-vk-sha256',
+  '--preserve-legacy-settlement',
+  '--retire-legacy-registrations',
   '--patch-endpoints',
   '--remove',
 ]);
