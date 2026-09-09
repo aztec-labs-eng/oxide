@@ -3,7 +3,6 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import type { SipaIntentBroadcaster } from '@oxide/oxide-lib/intent_payload.js';
 import type { L1OperationBroadcaster, SipaBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { SipaNoteReader } from './broadcaster_calls.js';
@@ -23,7 +22,7 @@ export {
 type Satisfies<T extends U, U> = T;
 type _BindingsSatisfyStructuralTypes = Satisfies<
   SIPABroadcasterContract,
-  L1OperationBroadcaster & SipaBroadcaster & SipaIntentBroadcaster & SipaNoteReader
+  L1OperationBroadcaster & SipaBroadcaster & SipaNoteReader
 >;
 
 /**

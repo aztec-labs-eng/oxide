@@ -1,37 +1,15 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['deposits', 'withdrawals', 'l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
+export const RELAYER_MODES = ['withdrawals', 'l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
 export const SIGNER_BACKENDS = ['env', 'keystore'] as const;
 export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
-
-/** Resolver filtering mode for SIPA registry entries. */
-export const RESOLVER_SCOPES = ['all', 'allowlist'] as const;
-export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
-
-/**
- * Operator-local policy for submitting deposit sweeps. Only meaningful (and only present on `RunConfig`) when
- * the deposits mode is enabled and submission is not disabled.
- *
- * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
- * Profit is evaluated in the price oracle's common quote currency.
- */
-export interface DepositSubmissionConfig {
-  /** Address credited the sweep reward; defaults to the signer address. */
-  rewardReceiver?: EthAddress;
-  /** Minimum acceptable profit in the price oracle's common quote currency. */
-  minProfit: bigint;
-  /** Backoff before re-checking a deferred target. */
-  retryBackoffMs: number;
-  /** Maximum number of sweep transactions in one Protect submission batch. */
-  batchSize: number;
-}
 
 /**
  * Operator-local policy for executing broadcast L1 operations. Only present when the l1-operations mode is
@@ -74,22 +52,14 @@ export interface RunConfig {
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
-  resolverScope: ResolverScope;
-  resolverAllowlist: EthAddress[];
   workerId: string;
   leaseTtlMs: number;
-  /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
-  depositPollIntervalMs: number;
   sdnUrl?: string;
-  /** Blocks of funder history screened below a SIPA's discovery block before its sweep is submitted. */
-  funderLookbackBlocks?: bigint;
-  /** Blocks per L1 `eth_getLogs` call, for transfer discovery and funder screening alike. */
+  /** Blocks per L1 `eth_getLogs` call of the funder screen. */
   logScanWindow?: bigint;
   disableSubmission: boolean;
-  /** Submit sweeps and withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */
+  /** Submit withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */
   allowUnprofitable: boolean;
-  /** Present only when the deposits mode is enabled and submission is not disabled. */
-  depositSubmission?: DepositSubmissionConfig;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
@@ -147,13 +117,9 @@ export interface CommanderRunOptions {
   stateBackend?: string;
   state?: string;
   sqlitePath?: string;
-  resolverScope?: ResolverScope;
-  resolverAllowlist?: string;
   workerId?: string;
   leaseTtlMs?: number;
-  depositPollIntervalMs?: number;
   sdnUrl?: string;
-  funderLookbackBlocks?: number;
   logScanWindow?: number;
   disableSubmission?: boolean;
   withdrawalStartCheckpoint?: number;
@@ -166,11 +132,7 @@ export interface CommanderRunOptions {
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;
-  rewardReceiver?: string;
-  minProfit?: string;
   allowUnprofitable?: boolean;
-  sweepRetryBackoffMs?: number;
-  depositBatchSize?: number;
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;

@@ -75,7 +75,6 @@ export class RelayerHarness {
         portal: args.deployment.portal,
         l2Token: args.deployment.l2Token,
         rollupVersion: args.deployment.rollupVersion,
-        registry: args.deployment.nameRegistry,
         sipaBroadcaster: args.deployment.sipaBroadcaster,
       });
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);

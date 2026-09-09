@@ -147,7 +147,6 @@ describe('resolveDeploymentEnvManifest', () => {
 describe('requireSubsidyManager', () => {
   it('returns the published address', async () => {
     const { current } = await resolve(document(entry()));
-    expect(requireSubsidyManager(current, 'depositSubsidyManager').toString()).toBe(DEPOSIT_SUBSIDY_MANAGER);
     expect(requireSubsidyManager(current, 'withdrawalSubsidyManager').toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 

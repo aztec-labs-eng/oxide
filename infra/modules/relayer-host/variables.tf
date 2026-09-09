@@ -83,7 +83,7 @@ variable "region" {
 }
 
 variable "alarm_sns_topic_arn" {
-  description = "SNS topic the SDN and blocked-SIPA alarms notify. Empty disables notification (the alarms still evaluate)."
+  description = "SNS topic the SDN and blocked-L1-operation alarms notify. Empty disables notification (the alarms still evaluate)."
   type        = string
   default     = ""
 }

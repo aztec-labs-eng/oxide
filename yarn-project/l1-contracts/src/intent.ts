@@ -4,24 +4,11 @@ import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
 
 /**
- * The intent codec a SIPA broadcast and sweep share. Each SIPA commits to `intentHash = keccak256(intentData)`; the
- * data plus any `proofs` are revealed at sweep. The L2 broadcast carries the two blobs opaquely — `encodeIntentPayload`
- * frames them, `@oxide/oxide-lib` packs the frame into fields — and the relayer feeds them straight into
- * `SIPA.sweep(token, relayer, intentData, proofs)` without knowing the intent. Only the per-intent
- * encoders below understand a specific record; the transport is generic.
+ * The intent codec a SIPA sweep reveals. Each SIPA commits to `intentHash = keccak256(intentData)`; the data plus any
+ * `proofs` are fed to `SIPA.sweep(token, relayer, intentData, proofs)` inside the L1 operation a broadcaster
+ * publishes (`buildSipaSweepOperation`), so a relayer never inspects them. Only the per-intent encoders below
+ * understand a specific record.
  */
-
-/** `abi.encode(bytes intentData, bytes proofs)` — the opaque frame the broadcast payload carries. */
-const INTENT_PAYLOAD_ABI = [{ type: 'bytes' }, { type: 'bytes' }] as const;
-
-export function encodeIntentPayload(intentData: Hex, proofs: Hex): Hex {
-  return encodeAbiParameters(INTENT_PAYLOAD_ABI, [intentData, proofs]);
-}
-
-export function decodeIntentPayload(payload: Hex): { intentData: Hex; proofs: Hex } {
-  const [intentData, proofs] = decodeAbiParameters(INTENT_PAYLOAD_ABI, payload);
-  return { intentData, proofs };
-}
 
 /** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment)`. Proofs are empty. */
 export function encodeDepositIntentData(recipientCommitment: Hex): Hex {

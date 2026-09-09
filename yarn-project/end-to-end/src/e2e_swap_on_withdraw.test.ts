@@ -182,11 +182,8 @@ describe('e2e_swap_on_withdraw', () => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: statePath },
-          resolverScope: 'all',
-          resolverAllowlist: [],
           workerId: 'e2e-swap-withdrawal-relayer',
           leaseTtlMs: 30_000,
-          depositPollIntervalMs: 10_000,
           disableSubmission: false,
           // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow
           // quotes payout 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup),

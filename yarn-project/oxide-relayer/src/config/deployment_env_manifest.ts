@@ -17,11 +17,11 @@ export interface DeploymentEnvManifestPublicConfig {
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
-  /** NameRegistry the entry was built against; the deposit relayer's state pins it. */
+  /** NameRegistry the entry was built against; exempt from the L1-operation screen. */
   registry: EthAddress;
-  /** AccountMetadataRegistry the entry was built against; resolver-operator records are read from it. */
+  /** AccountMetadataRegistry the entry was built against; exempt from the L1-operation screen. */
   accountMetadataRegistry: EthAddress;
-  /** SIPAFactory — the CREATE2 deployer every SIPA address commits to; sweep deploys target it. */
+  /** SIPAFactory — the CREATE2 deployer every SIPA address commits to; exempt from the L1-operation screen. */
   sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
   depositSubsidyManager: EthAddress;
@@ -48,7 +48,7 @@ export interface ResolveDeploymentEnvManifestOptions {
   fetch?: typeof fetch;
 }
 
-type SubsidyManagerField = 'depositSubsidyManager' | 'withdrawalSubsidyManager';
+type SubsidyManagerField = 'withdrawalSubsidyManager';
 
 interface RawDeployment {
   portal?: unknown;

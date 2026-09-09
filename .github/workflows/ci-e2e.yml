@@ -138,8 +138,6 @@ jobs:
         suite:
           - account
           - e2e_deposit_l1_operation_relayer
-          - e2e_deposit_relayer_submission
-          - e2e_deposit_to_withdrawal_relayer
           - e2e_l1_operation_relayer_submission
           - e2e_registration_relayer_submission
           - e2e_fpc_funding

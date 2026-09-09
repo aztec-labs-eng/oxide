@@ -107,7 +107,7 @@ function enqueueSend(
 }
 
 describe('RelayerL1SubmissionBatcher', () => {
-  it('orders retries first, SIPA sweeps second, and other named types by FIFO', async () => {
+  it('orders retries first and everything else by FIFO', async () => {
     const fake = fakeL1TxUtils();
     const batcher = new RelayerL1SubmissionBatcher({
       l1TxUtils: fake.l1TxUtils,
@@ -117,7 +117,7 @@ describe('RelayerL1SubmissionBatcher', () => {
 
     const submissions = [
       enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'withdrawal'),
-      enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'sipa'),
+      enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'operation'),
       enqueueSend(batcher, fake, L1SubmissionType.FpcFunding, 'fpc'),
       enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'retry', true),
       enqueueSend(batcher, fake, L1SubmissionType.ProverClaim, 'prover'),
@@ -127,7 +127,7 @@ describe('RelayerL1SubmissionBatcher', () => {
       fake.statuses.set(hash, { status: 'INCLUDED' });
     }
 
-    expect(fake.sends.map(send => send.label)).toEqual(['retry', 'sipa', 'withdrawal', 'fpc', 'prover']);
+    expect(fake.sends.map(send => send.label)).toEqual(['retry', 'withdrawal', 'operation', 'fpc', 'prover']);
     await batcher.stop();
   });
 
@@ -139,7 +139,7 @@ describe('RelayerL1SubmissionBatcher', () => {
       statusPollIntervalMs: 1,
     });
 
-    const first = await enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
+    const first = await enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'first');
     fake.statuses.set(first.txHash, { status: 'PENDING', simError: 'NonceTooHigh' });
     const secondPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
     await new Promise<void>(resolve => setTimeout(resolve, 5));
@@ -160,7 +160,7 @@ describe('RelayerL1SubmissionBatcher', () => {
       statusPollIntervalMs: 1,
     });
 
-    const first = await enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
+    const first = await enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'first');
     fake.statuses.set(first.txHash, { status: 'FAILED', simError: 'ExecutionReverted' });
     await expect(enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second')).resolves.toMatchObject({
       state: { nonce: 0 },
@@ -180,11 +180,11 @@ describe('RelayerL1SubmissionBatcher', () => {
 
     const first = await enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'failed withdrawal');
     fake.statuses.set(first.txHash, { status: 'FAILED', simError: 'ExecutionReverted' });
-    const sipa = enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'sipa');
+    const operation = enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'operation');
     const withdrawalRetry = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'withdrawal retry');
-    await Promise.all([sipa, withdrawalRetry]);
+    await Promise.all([operation, withdrawalRetry]);
 
-    expect(fake.sends.map(send => send.label)).toEqual(['failed withdrawal', 'sipa', 'withdrawal retry']);
+    expect(fake.sends.map(send => send.label)).toEqual(['failed withdrawal', 'operation', 'withdrawal retry']);
     await batcher.stop();
   });
 
@@ -196,8 +196,8 @@ describe('RelayerL1SubmissionBatcher', () => {
       statusPollIntervalMs: 1,
     });
     const [first, second] = await Promise.all([
-      enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first'),
-      enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'second'),
+      enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'first'),
+      enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'second'),
     ]);
     const thirdPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'third');
     fake.setBlockNumber(200n);
@@ -219,7 +219,7 @@ describe('RelayerL1SubmissionBatcher', () => {
       blockWindow: 5,
       statusPollIntervalMs: 1,
     });
-    const first = await enqueueSend(batcher, fake, L1SubmissionType.SipaSweep, 'first');
+    const first = await enqueueSend(batcher, fake, L1SubmissionType.L1Operation, 'first');
     const secondPromise = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'second');
     await new Promise<void>(resolve => setTimeout(resolve, 5));
     expect(fake.sends.map(send => send.label)).toEqual(['first']);
@@ -238,7 +238,7 @@ describe('RelayerL1SubmissionBatcher', () => {
       statusPollIntervalMs: 1,
     });
     const failed = batcher.enqueue({
-      kind: L1SubmissionType.SipaSweep,
+      kind: L1SubmissionType.L1Operation,
       submit: () => Promise.reject(new Error('prepare failed')),
     });
     const succeeded = enqueueSend(batcher, fake, L1SubmissionType.Withdrawal, 'withdrawal');

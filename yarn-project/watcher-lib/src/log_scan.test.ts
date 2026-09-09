@@ -1,8 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
 import { LimitExceededRpcError, RpcRequestError } from 'viem';
 
-import { findContractCreationBlock, isProviderCapError, scanWindows } from './log_scan.js';
+import { isProviderCapError, scanWindows } from './log_scan.js';
 
 const INFURA_RESULT_CAP = 'query returned more than 10000 results. Try with this block range [0x1, 0x2].';
 const INFURA_RANGE_CAP = 'range 25887126 - 25897126 exceeds limit of 10000';
@@ -137,37 +136,6 @@ describe('scanWindows', () => {
   it('rejects a non-positive window', async () => {
     await expect(collect(scanWindows({ fromBlock: 0n, toBlock: 9n, window: 0n }, fetchWithCap(9n)))).rejects.toThrow(
       /must be positive/,
-    );
-  });
-});
-
-describe('findContractCreationBlock', () => {
-  const ADDRESS = '0x468424dae502355ea0b7555b009562e51703ddc4' as Address;
-  function clientWithCodeFrom(creation: bigint, calls: bigint[] = []): Pick<PublicClient, 'getCode'> {
-    return {
-      getCode: ({ blockNumber }: { blockNumber?: bigint }) => {
-        calls.push(blockNumber!);
-        return Promise.resolve(blockNumber! >= creation ? ('0x60' as `0x${string}`) : undefined);
-      },
-    } as unknown as Pick<PublicClient, 'getCode'>;
-  }
-
-  it('finds the first block with code in logarithmic calls', async () => {
-    const calls: bigint[] = [];
-    await expect(findContractCreationBlock(clientWithCodeFrom(25_885_000n, calls), ADDRESS, 25_887_000n)).resolves.toBe(
-      25_885_000n,
-    );
-    expect(calls.length).toBeLessThan(30);
-  });
-
-  it('handles a contract created at block 0 and at latest', async () => {
-    await expect(findContractCreationBlock(clientWithCodeFrom(0n), ADDRESS, 50n)).resolves.toBe(0n);
-    await expect(findContractCreationBlock(clientWithCodeFrom(50n), ADDRESS, 50n)).resolves.toBe(50n);
-  });
-
-  it('throws when the address has no code at latest', async () => {
-    await expect(findContractCreationBlock(clientWithCodeFrom(51n), ADDRESS, 50n)).rejects.toThrow(
-      /no code at block 50/,
     );
   });
 });

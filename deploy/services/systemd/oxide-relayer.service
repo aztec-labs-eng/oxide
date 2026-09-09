@@ -1,5 +1,5 @@
 [Unit]
-Description=Oxide relayer (SIPA deposit sweeper + tipped withdrawal processor)
+Description=Oxide relayer (L1 operation executor + tipped withdrawal processor)
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service

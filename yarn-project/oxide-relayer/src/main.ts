@@ -24,11 +24,10 @@ import {
   requireSubsidyManager,
   resolveDeploymentEnvManifest,
 } from './config/deployment_env_manifest.js';
-import { DepositRelayer } from './deposits/deposit_relayer.js';
-import { getL1PublicClient } from './deposits/l1_utils.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { assertNotFlashbots } from './l1_submission_rpc.js';
+import { getL1PublicClient } from './l1_utils.js';
 import { startEarlyProofStarter } from './prover/start_early_proof_starter.js';
 import { startProverClaimCollector } from './prover/start_prover_claim_collector.js';
 import { RelayerL1SubmissionBatcher } from './relayer_l1_submission_batcher.js';
@@ -106,7 +105,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     serviceVersion: manifest.current.label,
   });
   const telemetry = new RelayerTelemetry(telemetryClient);
-  if (telemetryClient.isEnabled() && (config.modes.includes('deposits') || config.modes.includes('withdrawals'))) {
+  if (telemetryClient.isEnabled() && config.modes.includes('withdrawals')) {
     // Default 18 until the read lands. Tips recorded before that use the same scale as the failure fallback
     // This is to ensure that a delayed L1 RPC does not delay main work loop.
     void readPortalTokenDecimals(publicClient, currentPublicConfig.portal).then(decimals =>
@@ -114,10 +113,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     );
   }
 
-  // One list serves every mode that screens: deposit sweeps, and L1 operations when they are executed. Sync-only
-  // L1 operations execute nothing, so they screen nothing.
-  const needsSdn =
-    config.modes.includes('deposits') || (config.modes.includes('l1-operations') && !config.disableSubmission);
+  // The list screens L1 operations when they are executed. Sync-only L1 operations execute nothing, so they
+  // screen nothing.
+  const needsSdn = config.modes.includes('l1-operations') && !config.disableSubmission;
   const sdn = needsSdn ? await OfacSdnList.start(config.sdnUrl) : undefined;
   if (sdn) {
     telemetry.observeSdnListAge(() => sdn.lastRefreshedAt);
@@ -162,10 +160,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const { address } = signer;
       telemetry.observeSignerBalance(() => publicClient.getBalance({ address }));
     }
-    if (config.modes.includes('deposits')) {
-      telemetry.observeSweepBacklog(async () => (await state.listPendingSIPASweeps()).length);
-      telemetry.observeKnownSipas(() => state.countKnownSIPAs());
-    }
     if (config.modes.includes('l1-operations')) {
       telemetry.observeL1OperationBacklog(async () => (await state.listPendingL1Operations()).length);
       telemetry.observeL1OperationWaiting(async () => {
@@ -175,26 +169,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         ]);
         return balance.length + proven.length;
       });
-    }
-
-    const deposits =
-      config.modes.includes('deposits') && sdn
-        ? await startDepositRelayer(
-            config,
-            currentPublicConfig,
-            state,
-            node,
-            publicClient,
-            chainId,
-            l1TxUtils,
-            l1SubmissionBatcher,
-            priceOracle,
-            telemetry,
-            sdn,
-          )
-        : undefined;
-    if (deposits) {
-      currentServices.push(deposits);
     }
 
     const l1Operations = config.modes.includes('l1-operations')
@@ -334,7 +308,6 @@ function createHistoricalWithdrawalSupervisor(opts: {
       const config: RunConfig = {
         ...opts.baseConfig,
         modes: ['withdrawals'],
-        depositSubmission: undefined,
         withdrawalStartCheckpoint: undefined,
       };
       const state = await openSqliteStateStore(
@@ -387,13 +360,14 @@ export async function assertSimulateV1Supported(
   }
 }
 
+/** The tokens the balance watcher ingests `Transfer` logs for, so a Balance condition on one of them can fire. */
 async function readSupportedTokens(
   publicClient: ViemPublicClient,
   portal: EthAddress,
   chainId: bigint,
-): Promise<{ portalToken: EthAddress; supportedTokens: EthAddress[] }> {
+): Promise<{ supportedTokens: EthAddress[] }> {
   const portalToken = await new OxidePortalContract(publicClient, portal).getUnderlying();
-  return { portalToken, supportedTokens: depositTokensFor(chainId, portalToken) };
+  return { supportedTokens: depositTokensFor(chainId, portalToken) };
 }
 
 /** Tip amounts are denominated in the portal underlying; a failed read keeps the 18-decimals default. */
@@ -414,9 +388,6 @@ function assertSubsidyManagersPublished(
   if (config.disableSubmission) {
     return;
   }
-  if (config.modes.includes('deposits')) {
-    requireSubsidyManager(current, 'depositSubsidyManager');
-  }
   if (config.modes.includes('withdrawals') || config.modes.includes('epoch-proofs')) {
     requireSubsidyManager(current, 'withdrawalSubsidyManager');
   }
@@ -436,63 +407,10 @@ function relayerDeploymentFromConfig(
     l2Token: publicConfig.l2Token.toString(),
     rollupVersion: publicConfig.rollupVersion,
   };
-  if (modes.includes('deposits')) {
-    deployment.registry = publicConfig.registry.toString();
-  }
-  if (modes.includes('deposits') || modes.includes('l1-operations')) {
+  if (modes.includes('l1-operations')) {
     deployment.sipaBroadcaster = publicConfig.sipaBroadcaster.toString();
   }
   return deployment;
-}
-
-/** Build the deposit-mode clients, start the deposit poll loop, and return its stop handle. */
-async function startDepositRelayer(
-  config: RunConfig,
-  publicConfig: DeploymentEnvManifestPublicConfig,
-  state: StateStore,
-  node: AztecNode,
-  publicClient: ViemPublicClient,
-  chainId: bigint,
-  l1TxUtils: RelayerL1TxUtils | undefined,
-  l1SubmissionBatcher: L1SubmissionBatcher | undefined,
-  priceOracle: ChainlinkPriceOracle,
-  telemetry: RelayerTelemetry,
-  sdn: SanctionsList,
-): Promise<{ stop(): Promise<void> }> {
-  const registry = publicConfig.registry;
-  const sipaBroadcaster = publicConfig.sipaBroadcaster;
-  const { portalToken, supportedTokens } = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
-
-  const depositRelayer = await DepositRelayer.create({
-    node,
-    publicClient,
-    l1TxUtils,
-    l1SubmissionBatcher,
-    store: state,
-    registry,
-    accountMetadataRegistry: publicConfig.accountMetadataRegistry,
-    sipaFactory: publicConfig.sipaFactory,
-    pool: publicConfig.pool,
-    sipaBroadcaster,
-    portalToken,
-    supportedTokens,
-    rollupVersion: publicConfig.rollupVersion,
-    depositSubsidyManager: publicConfig.depositSubsidyManager,
-    priceOracle,
-    chainId,
-    resolverScope: config.resolverScope,
-    resolverAllowlist: config.resolverAllowlist,
-    depositSubmission: config.depositSubmission,
-    allowUnprofitable: config.allowUnprofitable,
-    sanctionsList: sdn,
-    funderLookbackBlocks: config.funderLookbackBlocks,
-    logScanWindow: config.logScanWindow,
-    predicate: config.predicate,
-    telemetry,
-    pollIntervalMs: config.depositPollIntervalMs,
-  });
-  depositRelayer.start();
-  return depositRelayer;
 }
 
 /** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
@@ -519,7 +437,6 @@ async function startL1OperationRelayer(
     store: state,
     sipaBroadcaster: publicConfig.sipaBroadcaster,
     supportedTokens,
-    logScanWindow: config.logScanWindow,
     l1OperationsSubmission: config.l1OperationsSubmission,
     allowUnprofitable: config.allowUnprofitable,
     executor: publicConfig.operationExecutor,
@@ -527,6 +444,7 @@ async function startL1OperationRelayer(
     l1SubmissionBatcher,
     sanctionsList,
     predicate: config.predicate,
+    logScanWindow: config.logScanWindow,
     priceOracle,
     telemetry,
     pollIntervalMs: config.l1OperationsPollIntervalMs,

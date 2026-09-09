@@ -4,7 +4,7 @@
 # sets and the WHERE filter that the relayer dashboard already defines.
 resource "aws_cloudwatch_metric_alarm" "relayer_sdn_screener_down" {
   alarm_name        = "oxide-relayer-sdn-screener-down-${var.deployment_env_name}"
-  alarm_description = "No SDN list age arrives for the relayer in this environment. Either every relayer host is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops a relayer by design, and so does any other fatal fault. If every relayer is down, no deposit sweep is screened. First, look at the collector heartbeat on the relayer dashboard. Then read the relayer host logs and restart the unit. If the heartbeat is healthy and a relayer is running, check the host clock: the age is a clock subtraction, so a backward adjustment drives it below zero and also fires this alarm."
+  alarm_description = "No SDN list age arrives for the relayer in this environment. Either every relayer host is down, or the telemetry path to CloudWatch is down. The query holds all versions in one series, so one reporting version keeps this alarm OK. A failed OFAC list download stops a relayer by design, and so does any other fatal fault. If every relayer is down, no L1 operation (deposit sweeps included) is screened or executed. First, look at the collector heartbeat on the relayer dashboard. Then read the relayer host logs and restart the unit. If the heartbeat is healthy and a relayer is running, check the host clock: the age is a clock subtraction, so a backward adjustment drives it below zero and also fires this alarm."
 
   comparison_operator = "LessThanThreshold"
   threshold           = 0
@@ -25,9 +25,9 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sdn_screener_down" {
   tags = var.tags
 }
 
-resource "aws_cloudwatch_metric_alarm" "relayer_sipa_blocked" {
-  alarm_name        = "oxide-relayer-sipa-blocked-${var.deployment_env_name}"
-  alarm_description = "The relayer blocked a deposit sweep: a sanctioned address funded the SIPA or is its recovery address. This is a compliance event, not a fault. Record it. The SIPA is blocked in the relayer store with cause non_compliant. This alarm can miss a block, so read the relayer store for the complete record."
+resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_blocked" {
+  alarm_name        = "oxide-relayer-l1-operation-blocked-${var.deployment_env_name}"
+  alarm_description = "The relayer blocked an L1 operation: a sanctioned address is a party of its simulated execution, or funded an address it drains (a deposit sweep whose SIPA a sanctioned address paid). This is a compliance event, not a fault. Record it. The operation is blocked in the relayer store (pending_l1_operations, status blocked) and the relayer log names the listed addresses. This alarm can miss a block, so read the relayer store for the complete record."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
@@ -36,7 +36,7 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sipa_blocked" {
 
   metric_query {
     id          = "blocked"
-    expression  = local.relayer_alarm_mi.sipa_blocked
+    expression  = local.relayer_alarm_mi.l1_operation_blocked
     period      = 300
     return_data = true
   }
@@ -47,9 +47,9 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sipa_blocked" {
   tags = var.tags
 }
 
-resource "aws_cloudwatch_metric_alarm" "relayer_sipa_unscreenable" {
-  alarm_name        = "oxide-relayer-sipa-unscreenable-${var.deployment_env_name}"
-  alarm_description = "The relayer cannot screen a SIPA, so it defers the sweep and retries it after the sweep retry backoff, 30 seconds by default. Two faults reach this state: the store holds no discovery block for the SIPA, or the funder index holds no funder for it at or after the start of the lookback window. Deposits for that SIPA stop moving until an operator repairs the record. This is a fault, not a compliance event. First, read the relayer host logs for the SIPA, then inspect its rows in known_sipas and sipa_funders in the relayer store."
+resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_unscreenable" {
+  alarm_name        = "oxide-relayer-l1-operation-unscreenable-${var.deployment_env_name}"
+  alarm_description = "The relayer cannot screen the funders of an address an L1 operation drains, so it defers the operation and retries it after the L1 operations retry backoff, 30 seconds by default. Two faults reach this state: the store holds no discovery block for the operation, or no funder reached the drained address at or after the start of the lookback window. That operation (a deposit sweep, usually) stops moving until an operator acts. This is a fault, not a compliance event. First, read the relayer host logs for the operation, then inspect its row in pending_l1_operations and the drained address in screened_addresses and address_funders in the relayer store."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
@@ -58,7 +58,7 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sipa_unscreenable" {
 
   metric_query {
     id          = "unscreenable"
-    expression  = local.relayer_alarm_mi.sipa_unscreenable
+    expression  = local.relayer_alarm_mi.l1_operation_unscreenable
     period      = 300
     return_data = true
   }
