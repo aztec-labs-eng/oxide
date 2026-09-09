@@ -120,6 +120,12 @@ relayer-sipa-blocked|oxide-relayer-sipa-blocked-${DEPLOYMENT_ENV}|derive
 relayer-sipa-unscreenable|oxide-relayer-sipa-unscreenable-${DEPLOYMENT_ENV}|Oxide;oxide.relayer.sweep.count;deployment.environment.name=${DEPLOYMENT_ENV},service.name=oxide-relayer,service.version=drill,oxide.relayer.outcome=deferred,oxide.relayer.defer_reason=unscreenable
 "
 
+if [ -n "$ALARM" ] && ! printf '%s' "$DRILLS" | grep -q "^${ALARM}|"; then
+  echo "unknown --alarm $ALARM; the drills are:" >&2
+  printf '%s' "$DRILLS" | sed -n 's/^\([^|]\{1,\}\)|.*/  \1/p' >&2
+  exit 1
+fi
+
 selected_drills() {
   echo "$DRILLS" | while IFS='|' read -r name alarm_name injection; do
     [ -n "$name" ] || continue
