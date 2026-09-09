@@ -31,10 +31,12 @@
 # CAUTION: `fire` and `notify` send real notifications to the environment's Slack channel.
 # Tell the channel before you run either one.
 #
-# A state change takes longer than one period. A probe alarm in staging on 2026-08-31 measured
-# 6.5 minutes on a 60-second period, because CloudWatch waits for late data before it treats a
-# period as missing. These alarms use a 300-second period, so expect 10 to 15 minutes. A shorter
-# expectation makes a correct alarm look broken.
+# A transition into ALARM on MISSING data takes longer than one period, because CloudWatch waits
+# for late data before it treats a period as missing. A probe alarm in staging on 2026-08-31
+# measured 6.5 minutes on a 60-second period, so expect 10 to 15 minutes on the 300-second period
+# these alarms use. A shorter expectation makes a correct alarm look broken. A transition driven
+# by an injected datapoint is much faster: a `fire` run in staging on 2026-09-08 reached ALARM in
+# 60 seconds.
 #
 # `set-alarm-state` needs an SSO Admin identity. The deploy role does not hold
 # `cloudwatch:SetAlarmState`.
@@ -100,16 +102,17 @@ fi
 #   derive   The alarm names a namespace and a metric, so read the target from the alarm itself.
 #   none     The fault needs a stopped service, so `fire` does not drive it. `bind` still proves
 #            the selection and `notify` still proves the delivery.
-#   <ns>;<metric>;<dimensions>
+#   <ns>;<metric>;<name>=<value>,<name>=<value>...
 #            The alarm selects with a Metrics Insights query, which names no single series. The
 #            dimensions MUST match the query's SCHEMA() clause and its WHERE filter exactly, or
-#            the written datapoint lands in a series the alarm does not read.
+#            the written datapoint lands in a series the alarm does not read. `put-metric-data`
+#            takes them as one comma-separated list of `name=value`, not as `Name=,Value=` pairs.
 DRILLS="
 resolver-sdn-screener-down|oxide-resolver-watcher-sdn-screener-down-${DEPLOYMENT_ENV}|none
 relayer-sdn-screener-down|oxide-relayer-sdn-screener-down-${DEPLOYMENT_ENV}|none
 resolver-sipa-blocked|oxide-resolver-watcher-sipa-blocked-${DEPLOYMENT_ENV}|derive
 relayer-sipa-blocked|oxide-relayer-sipa-blocked-${DEPLOYMENT_ENV}|derive
-relayer-sipa-unscreenable|oxide-relayer-sipa-unscreenable-${DEPLOYMENT_ENV}|Oxide;oxide.relayer.sweep.count;Name=deployment.environment.name,Value=${DEPLOYMENT_ENV} Name=service.name,Value=oxide-relayer Name=service.version,Value=drill Name=oxide.relayer.outcome,Value=deferred Name=oxide.relayer.defer_reason,Value=unscreenable
+relayer-sipa-unscreenable|oxide-relayer-sipa-unscreenable-${DEPLOYMENT_ENV}|Oxide;oxide.relayer.sweep.count;deployment.environment.name=${DEPLOYMENT_ENV},service.name=oxide-relayer,service.version=drill,oxide.relayer.outcome=deferred,oxide.relayer.defer_reason=unscreenable
 "
 
 selected_drills() {
@@ -194,7 +197,7 @@ fire_one() {
     dimensions="$(python3 -c '
 import json, sys
 a = json.loads(sys.argv[1])
-print(" ".join(f"Name={d[\"Name\"]},Value={d[\"Value\"]}" for d in a.get("Dimensions", [])))' "$spec")"
+print(",".join(f"{d[\"Name\"]}={d[\"Value\"]}" for d in a.get("Dimensions", [])))' "$spec")"
     if [ -z "$namespace" ] || [ "$namespace" = "None" ]; then
       printf 'fire %-28s NO TARGET   alarm selects with a query; give this row an explicit target\n' "$name"
       return 1
@@ -205,11 +208,11 @@ print(" ".join(f"Name={d[\"Name\"]},Value={d[\"Value\"]}" for d in a.get("Dimens
     dimensions="$(echo "$injection" | cut -d';' -f3-)"
   fi
   local args=(--namespace "$namespace" --metric-name "$metric" --value 1 --unit Count)
-  if [ -n "$dimensions" ]; then
-    # shellcheck disable=SC2086
-    args+=(--dimensions $dimensions)
+  [ -n "$dimensions" ] && args+=(--dimensions "$dimensions")
+  if ! aws cloudwatch put-metric-data "${args[@]}"; then
+    printf 'fire %-28s REJECTED    put-metric-data refused the target %s/%s\n' "$name" "$namespace" "$metric"
+    return 1
   fi
-  aws cloudwatch put-metric-data "${args[@]}"
   sleep 60
   aws cloudwatch put-metric-data "${args[@]}"
   printf 'fire %-28s SENT        two datapoints into %s/%s\n' "$name" "$namespace" "$metric"
@@ -243,11 +246,13 @@ echo "deployment env: $DEPLOYMENT_ENV   account: $ACTUAL_ACCOUNT   region: $REGI
 failed=0
 while IFS='|' read -r name alarm_name injection; do
   [ -n "$name" ] || continue
+  status=0
   case "$STEP" in
-    bind) bind_one "$name" "$alarm_name" || failed=1 ;;
-    fire) fire_one "$name" "$alarm_name" "$injection" || failed=1 ;;
-    notify) notify_one "$name" "$alarm_name" || failed=1 ;;
+    bind) bind_one "$name" "$alarm_name" || status=$? ;;
+    fire) fire_one "$name" "$alarm_name" "$injection" || status=$? ;;
+    notify) notify_one "$name" "$alarm_name" || status=$? ;;
   esac
+  [ "$status" -eq 0 ] || failed=1
 done <<< "$(selected_drills)"
 exit "$failed"
 
