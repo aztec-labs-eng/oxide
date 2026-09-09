@@ -71,6 +71,7 @@ const HEAD = 10;
 const PROVEN = 4;
 const BROADCAST_BLOCK = 5;
 const L1_TIP = 4_321n;
+const L1_TIP_TIMESTAMP = 1_700_000_000n;
 
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
 const INTENT_HASH = keccak256(INTENT_DATA);
@@ -98,6 +99,7 @@ async function fakeTx(recovery: EthAddress): Promise<Tx> {
 
 function fakeNode(): AztecNode {
   return {
+    getBlockData: jest.fn(() => Promise.resolve({ header: { globalVariables: { timestamp: L1_TIP_TIMESTAMP } } })),
     getBlockNumber: jest.fn((status?: string) => Promise.resolve(status === 'proven' ? PROVEN : HEAD)),
     getPublicLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
       if (query.fromBlock > BROADCAST_BLOCK || query.toBlock <= BROADCAST_BLOCK) {
@@ -152,7 +154,9 @@ function fakePublicClient() {
   return {
     readContract,
     getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
-    getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
+    getBlock: jest.fn(() =>
+      Promise.resolve({ number: L1_TIP, timestamp: L1_TIP_TIMESTAMP, hash: `0x${'cd'.repeat(32)}` }),
+    ),
     getLogs: jest.fn(() => Promise.resolve([])),
     getContractEvents: jest.fn(() => Promise.resolve([])),
     getCode: jest.fn(() => Promise.resolve('0x')),
