@@ -878,8 +878,11 @@ resource "aws_sns_topic_subscription" "environment_alarms_email" {
   endpoint  = var.budget_alert_email
 }
 
-# Both publishers reach SNS as service principals, which the default topic policy (account principals only) does not
-# cover — without this the budget and the alarm both fail to notify, silently.
+# A topic with no policy of its own carries the AWS default, whose `AWS:SourceOwner` condition already admits a
+# same-account CloudWatch alarm: `oxide-tee-fleet-alarms-<env>` holds no policy and its alarm actions execute. AWS
+# Budgets is the publisher that needs a grant, and CreateBudget refuses a topic it cannot publish to. Attaching a
+# policy REPLACES the default rather than adding to it, so the CloudWatch grant below is load-bearing: remove it and
+# every alarm action on this topic starts failing silently.
 data "aws_iam_policy_document" "environment_alarms_topic" {
   # checkov:skip=CKV_AWS_356:Topic policies attach to the topic itself, so resources = [its arn] is already the tightest scope; the service grants are further scoped by SourceAccount/SourceArn.
   statement {
