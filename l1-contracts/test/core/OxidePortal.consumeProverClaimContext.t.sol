@@ -233,7 +233,7 @@ contract OxidePortalConsumeProverClaimContextTest is OxidePortalBase {
 }
 
 contract OxidePortalConsumeProverClaimContextFpcCutTest is OxidePortalConsumeProverClaimContextTest {
-  uint256 internal constant CUT = 25e16;
+  uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
     fpcFundingCut = CUT;

@@ -86,7 +86,7 @@ contract DeployOxide is Script {
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
     i.fpcBeneficiary = vm.envBytes32("OXIDE_FPC_BENEFICIARY");
-    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(25e16));
+    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
   }
 
   struct Deployment {

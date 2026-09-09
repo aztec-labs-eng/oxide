@@ -62,7 +62,7 @@ export interface DeploymentEnvProfile {
  * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 3.00 of it is the
  * registration SIPA implementation's relayer cut, paid through the Pool, and the FPC funder takes the remaining
  * 2.00. 10.00 has to bridge on top, so a registration at the floor deposits 15.00 — of which the portal's own FPC
- * funding cut then takes 0.25, crediting 9.75 on L2.
+ * funding cut then takes 0.10, crediting 9.90 on L2.
  */
 const REGISTRATION_SCHEDULE = { min: '10000000000000000000', fee: '5000000000000000000' } as const;
 
@@ -75,7 +75,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
-    fpcFundingCut: '250000000000000000',
+    fpcFundingCut: '100000000000000000',
     registrationSchedule: REGISTRATION_SCHEDULE,
     requiresExplicitRegistrationSchedule: false,
     teeFleet: {
@@ -97,7 +97,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: true,
     requiresRelayer: true,
-    fpcFundingCut: '250000000000000000',
+    fpcFundingCut: '100000000000000000',
     registrationSchedule: REGISTRATION_SCHEDULE,
     requiresExplicitRegistrationSchedule: false,
     teeFleet: {
@@ -119,7 +119,7 @@ const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
     stagesServices: true,
     doesEns: false,
     requiresRelayer: false,
-    fpcFundingCut: '250000000000000000',
+    fpcFundingCut: '100000000000000000',
     registrationSchedule: REGISTRATION_SCHEDULE,
     // Real money: a prod deploy must pass --registration-min and --registration-fee matching the schedule above, so
     // the numbers are restated deliberately rather than inherited by running the same command as a test env.
