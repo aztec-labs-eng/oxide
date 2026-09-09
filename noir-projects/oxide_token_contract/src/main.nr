@@ -152,8 +152,9 @@ pub contract OxideToken {
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
 
-        // Emit an onchain event to the recipient for discovery
-        self.emit(Transfer { from, to, amount, meta }).deliver_to(to, MessageDelivery::onchain_unconstrained());
+        let event_msg = self.emit(Transfer { from, to, amount, meta });
+        event_msg.deliver_to(to, MessageDelivery::onchain_unconstrained());
+        event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
     }
 
     // Withdraws `amount` from `from`'s private balance to L1.
