@@ -265,6 +265,12 @@ describe('LocalTeeSigner token operations', () => {
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(1n, EthAddress.ZERO)] })),
     ).rejects.toThrow(/l1Recipient is the zero address/);
   });
+
+  it('refuses to sign a withdrawal whose tips exceed the amount', async () => {
+    await expect(
+      signer.signTokenOperation(operation({ withdrawals: [{ ...withdrawal(0n), proverTip: 1n }] })),
+    ).rejects.toThrow(/tips exceed amount/);
+  });
 });
 
 // These tests are mirrored in noir-projects/oxide_token_contract/src/validation.nr: every case here has a same-named
