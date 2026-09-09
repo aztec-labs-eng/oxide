@@ -9,7 +9,6 @@ import {
   SipaIntent,
   encodeDepositIntentV2Data,
   predictSIPALocally,
-  readResolver,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';

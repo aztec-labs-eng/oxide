@@ -10,6 +10,7 @@ import {
   claimName,
   deployMockPortal,
   deployNameRegistryStack,
+  deployResolverV2Stack,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAImplementations,
   setResolverOperator,

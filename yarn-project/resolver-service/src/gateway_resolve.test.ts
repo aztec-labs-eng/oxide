@@ -126,7 +126,6 @@ function makeDeps(store: ResolverStore, config = testConfig()): GatewayDeps {
     rateLimiter: { allow: () => Promise.resolve(true) },
     log: createLogger('oxide:resolver:gateway:test'),
     resolve: computeResolveResponse,
-    knownSenders: new Set<string>(),
     now: () => new Date(),
     flushAfterEachRequest: false,
   };
