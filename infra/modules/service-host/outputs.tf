@@ -32,3 +32,8 @@ output "instance_profile_arn" {
   description = "Instance profile ARN. RunInstances references this profile."
   value       = aws_iam_instance_profile.this.arn
 }
+
+output "resolver_watcher_log_group_name" {
+  description = "CloudWatch log group the resolver watcher container ships stdout to."
+  value       = aws_cloudwatch_log_group.resolver_watcher.name
+}

@@ -14,7 +14,7 @@ The alarm exists because failing closed makes a routine cache blip and a persist
 
 ## Inputs
 
-`name`, `account_id`, `region`, `vpc_id`, `kms_key_arn`, `runtime_secret_arns` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `throttle_rate`, `throttle_burst`, `integration_timeout_ms`, `geo_blocked_countries`, `tags`.
+`name`, `account_id`, `region`, `vpc_id`, `kms_key_arn`, `runtime_secret_arns`, `resolver_watcher_log_group_name` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `throttle_rate`, `throttle_burst`, `integration_timeout_ms`, `geo_blocked_countries`, `tags`.
 
 ## Outputs
 

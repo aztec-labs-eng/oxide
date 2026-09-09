@@ -157,7 +157,11 @@ export class SIPAWatcher {
         if (await sipaScreener.isSanctioned(record)) {
           await store.blockResolution(record.sipa);
           telemetry?.broadcastOutcome('blocked');
-          log.warn(`sipa ${record.sipa} was funded by or recovers to a sanctioned address, resolution blocked`);
+          log.warn('Sanctioned SIPA blocked; resolution is never broadcast', {
+            event: 'sipa_resolution_blocked',
+            cause: 'non_compliant',
+            sipa: record.sipa.toString().toLowerCase(),
+          });
           continue;
         }
         const broadcastTxHash = await broadcaster.broadcast(record);

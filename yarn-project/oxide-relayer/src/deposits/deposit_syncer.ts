@@ -173,6 +173,7 @@ export class DepositSyncer {
   /** Blocks a SIPA for good: pending sweeps go with it, and the recipient's funds are only recoverable via the
    *  recovery kit. */
   private async blockSIPA(event: TransferEvent): Promise<void> {
+    await this.deps.store.blockSIPA(event.recipient, 'non_compliant');
     this.log.warn('L1 ERC20 Transfer into SIPA from a sanctioned address; blocking SIPA', {
       event: 'deposit_sweep_blocked',
       cause: 'non_compliant',
@@ -182,7 +183,6 @@ export class DepositSyncer {
       sipa: event.recipient.toString().toLowerCase(),
       token: event.token.toString().toLowerCase(),
     });
-    await this.deps.store.blockSIPA(event.recipient, 'non_compliant');
     this.deps.telemetry?.sweepOutcome('blocked');
   }
 
