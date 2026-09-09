@@ -15,7 +15,6 @@ contract Fp6Harness {
   }
 }
 
-/// @notice Property tests for Fp6 = Fp2[v] / (v^3 - xi).
 contract Fp6Test is TowerTestBase {
   Fp6Harness private harness;
 
@@ -50,7 +49,6 @@ contract Fp6Test is TowerTestBase {
     _assertFp6Eq(Fp6.add(a, Fp6.neg(a)), zero, "a + (-a)");
   }
 
-  /// @dev `frobenius(_, 1)` twice is `frobenius(_, 2)`, and once more is `frobenius(_, 3)`.
   function testFuzz_frobeniusPowersCompose(uint256 seed) public pure {
     uint256[6] memory a = _fp6(seed);
     uint256[6] memory once = Fp6.frobenius(a, 1);
@@ -58,7 +56,6 @@ contract Fp6Test is TowerTestBase {
     _assertFp6Eq(Fp6.frobenius(Fp6.frobenius(once, 1), 1), Fp6.frobenius(a, 3), "phi^3");
   }
 
-  /// @dev Fp6 has degree 6 over Fp, so `phi^6` is the identity and `frobenius(_, 3)` is an involution.
   function testFuzz_frobeniusPower3IsAnInvolution(uint256 seed) public pure {
     uint256[6] memory a = _fp6(seed);
     _assertFp6Eq(Fp6.frobenius(Fp6.frobenius(a, 3), 3), a, "phi^6");

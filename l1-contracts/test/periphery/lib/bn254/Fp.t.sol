@@ -10,7 +10,6 @@ contract FpHarness {
   }
 }
 
-/// @notice Property tests for the BN254 base field.
 contract FpTest is Test {
   FpHarness private harness;
 
@@ -34,7 +33,6 @@ contract FpTest is Test {
     assertEq(Fp.inv(1), 1);
   }
 
-  /// @dev Reverts on 0, matches noble.
   function test_invOfZeroReverts() public {
     vm.expectRevert(InverseOfZero.selector);
     harness.inv(0);

@@ -4,8 +4,6 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {P} from "@periphery/lib/bn254/Fp.sol";
 
-/// @title Element generators and comparisons shared by the BN254 tower property tests.
-/// @dev Limbs come from `keccak256(seed, index) mod P`, so one fuzz parameter drives a whole tower element.
 abstract contract TowerTestBase is Test {
   function _fp(uint256 seed, uint256 index) internal pure returns (uint256) {
     return uint256(keccak256(abi.encodePacked(seed, index))) % P;
@@ -27,7 +25,6 @@ abstract contract TowerTestBase is Test {
     }
   }
 
-  /// @dev `1` in Fp6, as the six-word buffer.
   function _fp6One() internal pure returns (uint256[6] memory a) {
     a[0] = 1;
   }

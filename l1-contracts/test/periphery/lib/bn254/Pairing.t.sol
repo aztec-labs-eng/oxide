@@ -8,13 +8,6 @@ import {Fp2} from "@periphery/lib/bn254/Fp2.sol";
 import {Fp6} from "@periphery/lib/bn254/Fp6.sol";
 import {Pairing} from "@periphery/lib/bn254/Pairing.sol";
 
-/**
- * @notice Tests the BN254 tower and pairing against vectors that noble-curves produced.
- *
- * The vectors come from `yarn-project/resolver-lib/src/bn254.test.ts`. Regenerate them with
- * `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/resolver-lib test bn254`.
- */
-/// @dev Exposes the internal library externally, so `expectRevert` sees a call frame to unwind.
 contract PairingHarness {
   function requireG2InSubgroup(uint256[4] memory q) external pure {
     Pairing.requireG2InSubgroup(q);
@@ -29,10 +22,6 @@ contract PairingTest is Test {
     json = vm.readFile("test/fixtures/bn254_vectors.json");
     harness = new PairingHarness();
   }
-
-  // ---------------------------------------------------------------------------------------------------------
-  // Fp2
-  // ---------------------------------------------------------------------------------------------------------
 
   function test_fp2Mul() public view {
     uint256[] memory a = _read(".fp2.a");
@@ -71,10 +60,6 @@ contract PairingTest is Test {
     _assertFp2(".fp2.mulByNonresidue", r0, r1);
   }
 
-  // ---------------------------------------------------------------------------------------------------------
-  // Fp6
-  // ---------------------------------------------------------------------------------------------------------
-
   function test_fp6Mul() public view {
     _assertFp6(".fp6.mul", Fp6.mul(_read6(".fp6.a"), _read6(".fp6.b")));
   }
@@ -109,10 +94,6 @@ contract PairingTest is Test {
     uint256[] memory b1 = _read(".fp6.sparseB1");
     _assertFp6(".fp6.mul1", Fp6.mul1(_read6(".fp6.a"), b1[0], b1[1]));
   }
-
-  // ---------------------------------------------------------------------------------------------------------
-  // Fp12
-  // ---------------------------------------------------------------------------------------------------------
 
   function test_fp12Mul() public view {
     _assertFp12(".fp12.mul", Fp12.mul(_read12(".fp12.a"), _read12(".fp12.b")));
@@ -150,10 +131,6 @@ contract PairingTest is Test {
     _assertFp12(".fp12.cyclotomicSqr", Fp12.cyclotomicSquare(_read12(".fp12.cyclotomic")));
   }
 
-  // ---------------------------------------------------------------------------------------------------------
-  // Pairing
-  // ---------------------------------------------------------------------------------------------------------
-
   function test_pairingMatchesVectors() public view {
     uint256 count = _pairingCount();
     for (uint256 i = 0; i < count; i++) {
@@ -163,7 +140,6 @@ contract PairingTest is Test {
     }
   }
 
-  /// @dev `ser_gt` emits the imaginary limb of each Fp2 first, while the Fp12 buffer holds the real limb first.
   function test_serializePutsTheImaginaryLimbOfEachFp2First() public view {
     uint256[12] memory s = _read12(_key(0, "full"));
     bytes memory got = Pairing.serialize(s);
@@ -196,8 +172,6 @@ contract PairingTest is Test {
     _assertFp12(".fp12.finalExponentiate", Pairing.finalExponentiate(_read12(".fp12.a")));
   }
 
-  /// @dev `e([a]g1, [b]g2)` depends only on `a*b`, so the three entries must share one scalar product. Reading
-  /// `scalars` keeps that tie to the fixture explicit instead of hiding it in the indices.
   function test_pairingIsBilinear() public view {
     uint256 product = _scalarProduct(1);
     assertEq(_scalarProduct(5), product, "fixture 5 has a different scalar product");
@@ -257,11 +231,6 @@ contract PairingTest is Test {
     Pairing.pairing(p, q);
   }
 
-  // ---------------------------------------------------------------------------------------------------------
-  // G2 subgroup
-  // ---------------------------------------------------------------------------------------------------------
-
-  /// @dev On the twist curve, so `requireG2` accepts it, but of composite order.
   uint256 private constant OFF_SUBGROUP_X0 = 2;
   uint256 private constant OFF_SUBGROUP_X1 = 1;
   uint256 private constant OFF_SUBGROUP_Y0 = 0x101f7278419308b95099eca02dcee0c5381f4d26d1d62313f057167f064101ce;
@@ -287,15 +256,10 @@ contract PairingTest is Test {
     harness.requireG2InSubgroup(q);
   }
 
-  // ---------------------------------------------------------------------------------------------------------
-  // Fixture helpers
-  // ---------------------------------------------------------------------------------------------------------
-
   function _key(uint256 i, string memory field) private pure returns (string memory) {
     return string.concat(".pairings[", vm.toString(i), "].", field);
   }
 
-  /// @dev `a * b` for the fixture entry, where `g1 = [a]G1` and `g2 = [b]G2`.
   function _scalarProduct(uint256 i) private view returns (uint256) {
     uint256[] memory s = _read(_key(i, "scalars"));
     require(s.length == 2, "expected 2 scalars");
@@ -306,7 +270,6 @@ contract PairingTest is Test {
     return vm.parseJsonUint(json, ".pairingCount");
   }
 
-  /// @dev The 32-byte word at index `i` of `b`.
   function _word(bytes memory b, uint256 i) private pure returns (uint256 out) {
     assembly ("memory-safe") {
       out := mload(add(add(b, 32), mul(i, 32)))

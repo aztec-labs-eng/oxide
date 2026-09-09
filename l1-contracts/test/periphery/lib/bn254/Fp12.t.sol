@@ -15,7 +15,6 @@ contract Fp12Harness {
   }
 }
 
-/// @notice Property tests for Fp12 = Fp6[w] / (w^2 - v).
 contract Fp12Test is TowerTestBase {
   Fp12Harness private harness;
 
@@ -48,7 +47,6 @@ contract Fp12Test is TowerTestBase {
     _assertFp12Eq(Fp12.frobenius(a, 6), Fp12.conjugate(a), "phi^6 vs conjugate");
   }
 
-  /// @dev Both sides are `a^(P^4)`, which ties the coefficients for powers 1, 2 and 3 together.
   function testFuzz_frobeniusPowersCompose(uint256 seed) public pure {
     uint256[12] memory a = _fp12(seed);
     uint256[12] memory viaTwo = Fp12.frobenius(Fp12.frobenius(a, 2), 2);
@@ -56,7 +54,6 @@ contract Fp12Test is TowerTestBase {
     _assertFp12Eq(viaTwo, viaOneThree, "phi^2 . phi^2 vs phi^3 . phi^1");
   }
 
-  /// @dev `mul034` multiplies by the sparse `l0 + l1*w + l2*v*w`, so the dense form fills limbs 0, 1, 6..9.
   function testFuzz_mul034MatchesMul(uint256 seedA, uint256 seedL) public pure {
     uint256[12] memory a = _fp12(seedA);
     uint256[6] memory l;
@@ -70,14 +67,11 @@ contract Fp12Test is TowerTestBase {
     _assertFp12Eq(Fp12.mul034(a, l), Fp12.mul(a, dense), "mul034 vs mul");
   }
 
-  /// @dev `cyclotomicSquare` is only valid inside the cyclotomic subgroup, so the input is mapped there first
-  /// by the easy part of the final exponentiation, exactly as `Pairing` does.
   function testFuzz_cyclotomicSquareMatchesSqrInTheSubgroup(uint256 seed) public view {
     uint256[12] memory z = _cyclotomic(seed);
     _assertFp12Eq(Fp12.cyclotomicSquare(z), Fp12.sqr(z), "cyclotomicSquare(z) vs sqr(z)");
   }
 
-  /// @dev Outside the subgroup the two disagree, which is what makes the guard above load bearing.
   function test_cyclotomicSquareDiffersFromSqrOutsideTheSubgroup() public pure {
     uint256[12] memory a = _fp12(1);
     uint256[12] memory fast = Fp12.cyclotomicSquare(a);
@@ -104,7 +98,6 @@ contract Fp12Test is TowerTestBase {
     }
   }
 
-  /// @dev `s = conjugate(a) / a` raised to `P^2 + 1` lands in the cyclotomic subgroup.
   function _cyclotomic(uint256 seed) private view returns (uint256[12] memory) {
     uint256[12] memory a = _fp12(seed);
     uint256[12] memory s = Fp12.mul(Fp12.conjugate(a), Fp12.inv(a));

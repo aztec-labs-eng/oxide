@@ -11,9 +11,7 @@ contract Fp2Harness {
   }
 }
 
-/// @notice Property tests for Fp2 = Fp[u] / (u^2 + 1).
 contract Fp2Test is TowerTestBase {
-  /// @dev The Fp6 nonresidue, `xi = 9 + u`.
   uint256 private constant XI0 = 9;
   uint256 private constant XI1 = 1;
 
@@ -81,7 +79,6 @@ contract Fp2Test is TowerTestBase {
     _assertFp2Eq(s0, s1, m0, m1, "mulByFp(a, k) vs a * (k, 0)");
   }
 
-  /// @dev Reverts on 0, matches noble.
   function test_invOfZeroReverts() public {
     vm.expectRevert(InverseOfZero.selector);
     harness.inv(0, 0);
