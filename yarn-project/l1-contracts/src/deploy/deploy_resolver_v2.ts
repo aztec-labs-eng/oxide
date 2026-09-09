@@ -25,12 +25,7 @@ export type ResolverV2Deployment = {
 
 /**
  * Deploys the SIPA v2 resolution stack: the three public-entry-point libraries (`Pairing`, `HashToG1`, `Poseidon2`),
- * the pool's `DepositSIPAV2` implementation blessed on the factory, and the library-linked `ResolverV2` module. The
- * module does not resolve anything until the registry owner points `NameRegistry.updateResolver` at it.
- *
- * The module reads the implementation off the factory per resolution, so the implementation must be blessed for
- * `depositPool` before the first resolve. `walletClient` must sign as the factory's owner, and `bless` accepts one
- * implementation per `(pool, intent)` pair, so this runs once per pool.
+ * the pool's `DepositSIPAV2` implementation blessed on the factory, and the library-linked `ResolverV2` module.
  */
 export async function deployResolverV2Stack(
   walletClient: WalletClient,

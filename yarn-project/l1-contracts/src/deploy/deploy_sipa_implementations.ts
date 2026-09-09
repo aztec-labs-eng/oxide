@@ -40,8 +40,8 @@ export function deployDepositSIPA(
   return deployContract(walletClient, publicClient, DepositSIPAAbi, DepositSIPABytecode, [portal, fee]);
 }
 
-/** The v2 deposit-intent implementation for one rollup version. Its intent data carries the resolution index as
- *  well as the commitment, so it is a separate `(portal, intent)` pair on the factory, on the same sweep fee. */
+/** The deposit-intent implementation for one rollup version. `portal` is that version's OxidePortal; the portal and
+ *  the fee both become implementation immutables, so every clone settles through the one and charges the other. */
 export function deployDepositSIPAV2(
   walletClient: WalletClient,
   publicClient: PublicClient,

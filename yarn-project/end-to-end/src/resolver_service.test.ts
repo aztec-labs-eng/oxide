@@ -155,8 +155,6 @@ describe('resolver service e2e', () => {
         domainOwner,
       }));
 
-    // The service resolves with the v2 module (sipa_v2.md section 6.12), so it must be installed before the service
-    // boots: the broadcaster pins the module's deposit-intent implementation at create.
     resolverV2Address = await deployAndInstallResolverV2({
       deployerWallet,
       publicClient,

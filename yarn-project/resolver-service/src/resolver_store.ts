@@ -51,7 +51,7 @@ export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: numb
  */
 export interface ResolverStore {
   /**
-   * Allocates the next counter for `(node, day)`, starting at 0 (sipa_v2.md section 6.5). The row pins `dayKeyId` on
+   * Allocates the next counter for `(node, day)`, starting at 0. The row pins `dayKeyId` on
    * creation and rejects an allocation under a different id, so a rotated `K_nonce_master` cannot reuse a day's
    * already-issued counters. A committed counter stays consumed if the resolution later fails.
    */

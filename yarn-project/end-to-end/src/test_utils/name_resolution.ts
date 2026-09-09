@@ -65,7 +65,7 @@ export const RESOLVER_OPERATOR_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ff
 const USER_BN254_SCALAR = 7n;
 const RESOLVER_BN254_SCALAR = 42n;
 
-/** The operator scalar `a` as the 32-byte env value the v2 resolver service loads. */
+/** The operator BN254 scalar `a`. */
 export const RESOLVER_BN254_KEY = `0x${RESOLVER_BN254_SCALAR.toString(16).padStart(64, '0')}` as Hex;
 /** A fixed `K_nonce_master` for the v2 resolver service under test. */
 export const RESOLVER_NONCE_MASTER_KEY = `0x${'33'.repeat(32)}` as Hex;

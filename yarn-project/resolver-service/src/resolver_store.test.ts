@@ -64,7 +64,7 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCounte
     });
 
     // A rotated or restored `K_nonce_master` derives a different day key; handing out counters under it would
-    // repeat already-issued nonces, so the row must fail closed instead (sipa_v2.md section 6.5).
+    // repeat already-issued nonces, so the row must fail closed instead.
     it('rejects an allocation under a different day key and keeps serving the pinned one', async () => {
       expect(await store.allocateNonceCounter(NODE, 100, DAY_KEY)).toBe(0);
       await expect(store.allocateNonceCounter(NODE, 100, OTHER_DAY_KEY)).rejects.toThrow('nonce day key mismatch');

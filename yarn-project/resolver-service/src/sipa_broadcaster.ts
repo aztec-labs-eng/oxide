@@ -113,7 +113,7 @@ export class SipaBroadcaster {
 
   /**
    * The calls that make up the broadcast: one sweep operation per funded token, the first of them carried by
-   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A v2 deposit's intent is
+   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A deposit's intent is
    * `(recipientCommitment, day, nonce)`, with no proofs; the SIPA address commits to its keccak.
    */
   async #buildInteractions(record: ResolutionRecord, tokens: EthAddress[]): Promise<ContractFunctionInteraction[]> {

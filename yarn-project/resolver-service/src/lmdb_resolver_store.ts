@@ -30,7 +30,7 @@ function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
   };
 }
 
-/** One durable `(node, day)` counter row (section 6.5): the next counter to hand out, under a pinned day key. */
+/** One durable `(node, day)` counter row: the next counter to hand out, under a pinned day key. */
 type NonceCounterRow = { nextCounter: number; dayKeyId: string };
 
 /** LMDB-backed {@link ResolverStore}: single-process state for dev/e2e and the `all` mode. */

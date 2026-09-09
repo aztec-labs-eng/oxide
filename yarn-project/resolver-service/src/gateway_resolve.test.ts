@@ -1,6 +1,3 @@
-// `computeResolveResponse` against a stubbed registry and a real LMDB store: the v2 derivation wiring, the
-// byte-determinism the design requires for a fixed `(a, counter)`, and the section 6.5 commit ordering. The
-// derivation itself is differential-tested against `ResolverV2.sol` in resolver-lib and l1-contracts.
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
@@ -197,7 +194,7 @@ describe('computeResolveResponse', () => {
       });
       expect(verifyDleq(a1, derivation.p, derivation.v, proof, ctx)).toBe(true);
 
-      // The recipient reaches the same secret from its own key (section 6.13) — the note stays derivable.
+      // The recipient reaches the same secret from its own key — the note stays derivable.
       expect(deriveSharedSecretAsRecipient(B, a2, derivation.p).equals(derivation.gtBytes)).toBe(true);
 
       // The persisted record carries what the watcher and broadcaster need.

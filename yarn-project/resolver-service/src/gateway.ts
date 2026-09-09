@@ -196,7 +196,6 @@ export function decodeNameHash(callData: Hex): Hex {
 /**
  * Core CCIP work: name → fresh resolution index → SIPA derivation and DLEQ proof, persisted as a
  * {@link ResolutionRecord}. Returns the 224-byte response the resolution module's `resolveWithProof` consumes.
- * Deterministic for a fixed `(a, counter)`: FF1 fixes the nonce and RFC 6979 fixes the DLEQ nonce.
  *
  * @dev `expectedSIPA` is the address persisted for the deposit watcher; the module reverts if its own derivation
  * disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched address.
@@ -213,8 +212,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   ]);
   requireRegisteredOperatorKeys(config, resolverOperator);
 
-  // Section 6.5: derive the day key, then commit the counter before any response bytes exist. A committed counter
-  // stays consumed if a later step fails, so a crash retry can never reuse a nonce.
+  // derive the day key, then commit the counter. A committed counter
+  // stays consumed if a later step fails.
   const day = dayFromTimestamp(block.timestamp);
   const registry = hexToBytes(config.nameRegistryAddress.toString() as Hex);
   const node = hexToBytes(nameHash);
@@ -224,7 +223,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   });
   const nonce = allocateNonce(dayKey, nonceTweak(node), counter);
 
-  // Sections 6.6-6.9: index point, V = [a]P, shared secret, both scalars, and the DLEQ proof over the full context.
+  // index point, V = [a]P, shared secret, both scalars, and the DLEQ proof over the full context.
   const b2: G2Affine = {
     x: { c0: user.bn254Key.xRe, c1: user.bn254Key.xIm },
     y: { c0: user.bn254Key.yRe, c1: user.bn254Key.yIm },
@@ -249,7 +248,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     EthAddress.fromString(userAddress),
   );
 
-  // The SIPA commits to the keccak of the intent data; `day` and `nonce` ride inside it, revealed at sweep.
+  // The SIPA commits to the keccak of the intent data; `day` and `nonce`.
   const intentHash = keccak256(encodeDepositIntentV2Data(recipientCommitment, day, nonce));
   // The pool's implementation, not a module-wide one: #705 made the implementation what fixes a clone's pool.
   const implementation = await depositImplementation(deps, resolverOperator.oxidePortal);

@@ -145,7 +145,7 @@ export class ResolverService {
   }
 }
 
-/** The v2 deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
+/** The deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
  *  so the cache can never go stale against it. A portal with none blessed yet has no address a sweep can reach, so
  *  this refuses rather than broadcasting against the zero address. */
 const depositImplementations = new Map<string, EthAddress>();
