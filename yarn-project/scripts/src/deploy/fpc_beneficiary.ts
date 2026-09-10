@@ -5,8 +5,9 @@ import { computeContractAddressFromInstance, computeInitializationHash } from '@
 import { PublicKeys } from '@aztec/stdlib/keys';
 
 import type { ClaimFpcInputs, FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
+import { readDomainOwner } from '@oxide/l1-contracts';
 
-import { createPublicClient, http, parseAbi } from 'viem';
+import type { Address, PublicClient } from 'viem';
 
 /** The constants ClaimFPC's one-shot `configure` binds that oxide can see. The portal and the funder
  *  are NOT among them, so reuse stays legitimate while these hold. */
@@ -15,18 +16,13 @@ export interface ClaimFpcEligibility {
   domainOwner: string;
 }
 
-const REGISTRY_ABI = parseAbi(['function domainOwner() view returns (address)']);
-
 /** Read the eligibility pair off L1. `domainOwner` is mutable storage, so a rotation moves it without
  *  moving the registry address. */
-export async function readClaimFpcEligibility(l1RpcUrl: string, nameRegistry: string): Promise<ClaimFpcEligibility> {
-  const client = createPublicClient({ transport: http(l1RpcUrl) });
-  const domainOwner = await client.readContract({
-    address: nameRegistry as `0x${string}`,
-    abi: REGISTRY_ABI,
-    functionName: 'domainOwner',
-  });
-  return { nameRegistry, domainOwner };
+export async function readClaimFpcEligibility(
+  publicClient: PublicClient,
+  nameRegistry: Address,
+): Promise<ClaimFpcEligibility> {
+  return { nameRegistry, domainOwner: await readDomainOwner(publicClient, nameRegistry) };
 }
 
 /** Only `name` and `parameters` feed `computeInitializationHash`; the ABI is not loaded from an artifact. */

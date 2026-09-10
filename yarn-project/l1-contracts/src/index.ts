@@ -125,6 +125,7 @@ export {
   linkBytecode,
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
+export { addBeneficiary, readIsBeneficiary, readRegistrationFee } from './registration_controller.js';
 export {
   buildNameClaimTypedData,
   changeName,
@@ -135,7 +136,6 @@ export {
   readResolver,
   readNameOf,
   readRegistrationController,
-  readRegistrationFee,
   readUserAddress,
   updateAccountMetadataRegistry,
   updateDomainOwner,

@@ -1,6 +1,9 @@
-import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { createEthereumChain } from '@aztec/ethereum/chain';
+
+import { type DeploymentEnv, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { l1PriorityFeeWei } from '@oxide/deploy-lib/l1_fees.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { l1PriorityFeeWei, withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
@@ -9,12 +12,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, http } from 'viem';
+import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibility } from '../fpc_beneficiary.js';
+import { allowlistFunder } from '../fpc_funder_allowlist.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
@@ -116,6 +120,21 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
     console.log('Re-deploy with --force, or re-run explorer verification with --verify.');
+    try {
+      const [fpcFunder, l1RpcUrl, nameRegistry] = await Promise.all([
+        state.getFpcFunder(),
+        state.l1RpcUrl(),
+        state.nameRegistry(),
+      ]);
+      if (!fpcFunder) {
+        console.error(`No fpc-funder recorded for '${version}'; nothing to allowlist.`);
+        return;
+      }
+      const chainId = await chainGuard(state, l1RpcUrl);
+      await allowlistRecordedFunder(deploymentEnv, { l1RpcUrl, chainId, nameRegistry, fpcFunder });
+    } catch (err: unknown) {
+      console.error(`WARNING: could not check the FPC funder allowlist: ${(err as Error).message}`);
+    }
     return;
   }
 
@@ -159,12 +178,13 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
+  const client = createPublicClient({ transport: http(l1RpcUrl) });
 
   // Immutable all the way down (portal -> funder -> beneficiary), so this is the last point a
   // beneficiary whose ClaimFPC binds retired constants can be caught.
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
   const fpcSalt = claimFpc.salt;
-  const eligibility = await readClaimFpcEligibility(l1RpcUrl, nameRegistry);
+  const eligibility = await readClaimFpcEligibility(client, nameRegistry as Address);
   assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, { deploymentEnv, eligibility });
 
   console.error(
@@ -218,7 +238,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   try {
     forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? ks.address;
 
-    const client = createPublicClient({ transport: http(l1RpcUrl) });
     const balance = await client.getBalance({ address: ks.address as `0x${string}` });
     if (balance === 0n) {
       throw new Error(`deployer ${ks.address} has zero balance on chain ${chainId}. Fund it (faucet for testnets).`);
@@ -346,6 +365,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     });
     console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${manifest.pool}.`);
 
+    await allowlistRecordedFunder(deploymentEnv, { l1RpcUrl, chainId, nameRegistry, fpcFunder: manifest.fpcFunder });
+
     if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
     } else {
@@ -354,6 +375,28 @@ export async function run(opts?: StepOpts): Promise<void> {
   } finally {
     ks.cleanup();
   }
+}
+
+async function allowlistRecordedFunder(
+  deploymentEnv: DeploymentEnv,
+  a: { l1RpcUrl: string; chainId: string; nameRegistry: string; fpcFunder: string },
+): Promise<void> {
+  const chain = withL1PriorityFee(createEthereumChain([a.l1RpcUrl], Number(a.chainId)).chainInfo);
+  await allowlistFunder({
+    publicClient: createPublicClient({ transport: http(a.l1RpcUrl) }),
+    nameRegistry: a.nameRegistry as Address,
+    fpcFunder: a.fpcFunder as Address,
+    hotDomainOwner: async () => {
+      const account = privateKeyToAccount(
+        (await DeploymentEnvState.forDeploymentEnv(deploymentEnv).domainOwnerKey()) as Hex,
+      );
+      return {
+        address: account.address,
+        walletClient: createWalletClient({ account, chain, transport: http(a.l1RpcUrl) }),
+      };
+    },
+    log: line => console.error(line),
+  });
 }
 
 function ensureBuilt(): void {
