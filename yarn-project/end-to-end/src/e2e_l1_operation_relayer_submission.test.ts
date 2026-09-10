@@ -236,9 +236,19 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 
   it(
-    'blocks an operation whose target is listed without touching L1',
+    'blocks an operation whose target is listed',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      // The screen runs on the simulated execution, so the listed target must be an operation that executes: the
+      // runtime of a freshly deployed one is relocated to the listed address (immutables travel with the code) and
+      // funded like any other.
+      const operation = await deployOperation();
+      await l1Client.request({
+        method: 'anvil_setCode' as never,
+        params: [SDN_LISTED_ADDRESS, await l1Client.getCode({ address: operation })] as never,
+      });
+      const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
+      await waitForL1(l1Client, await tokenContract.write.mint([SDN_LISTED_ADDRESS, REWARD]));
       const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
       const runCalldata = Buffer.from(
         encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
@@ -248,6 +258,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
       await waitForStatus(operationId, 'blocked');
 
+      expect(await readExecuted(SDN_LISTED_ADDRESS)).toBe(false);
       expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
     },
     TIMEOUT,
