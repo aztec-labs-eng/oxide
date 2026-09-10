@@ -13,6 +13,9 @@ import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MintableToken} from "@test/mocks/MintableToken.sol";
 
 contract MockDepositPortal is IOxidePortalDeposit {
   IERC20 internal immutable TOKEN;
@@ -43,14 +46,16 @@ contract MockDepositPortal is IOxidePortalDeposit {
 
 contract MockDepositPool is IDepositPool {
   IOxidePortalDeposit internal immutable PORTAL;
+  IERC20 internal immutable TOKEN;
   uint256 internal immutable VERSION;
 
   address public lastRelayer;
   address public lastToken;
   uint256 public lastFee;
 
-  constructor(IOxidePortalDeposit _portal, uint256 _version) {
+  constructor(IOxidePortalDeposit _portal, IERC20 _token, uint256 _version) {
     PORTAL = _portal;
+    TOKEN = _token;
     VERSION = _version;
   }
 
@@ -63,6 +68,7 @@ contract MockDepositPool is IDepositPool {
     override
     returns (bytes32 key, uint256 index, uint256 forwardedAmount)
   {
+    require(token == address(TOKEN), Errors.Pool__NoPortalForToken(token));
     lastRelayer = relayer;
     lastToken = token;
     lastFee = fee;
@@ -79,7 +85,7 @@ contract FeeRoutingSIPA is SIPABase {
     return Intent.Deposit;
   }
 
-  function _execute(address, bytes calldata intentData, bytes calldata)
+  function _execute(address token, bytes calldata intentData, bytes calldata)
     internal
     pure
     override
@@ -87,7 +93,7 @@ contract FeeRoutingSIPA is SIPABase {
   {
     (bytes32 recipientCommitment, address feeRecipient, uint256 fee) =
       abi.decode(intentData, (bytes32, address, uint256));
-    return Routing({feeRecipient: feeRecipient, fee: fee, remainderRecipient: recipientCommitment});
+    return Routing({token: token, feeRecipient: feeRecipient, fee: fee, remainderRecipient: recipientCommitment});
   }
 }
 
@@ -108,7 +114,7 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
-    pool = new MockDepositPool(portal, ROLLUP_VERSION);
+    pool = new MockDepositPool(portal, IERC20(address(token)), ROLLUP_VERSION);
     implementation = new DepositSIPA(IDepositPool(address(pool)), fee);
   }
 
@@ -385,5 +391,143 @@ contract DepositSIPATest is Test {
       MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(deposit, block.chainid, target, nonce)));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
     return abi.encodePacked(r, s, v);
+  }
+}
+
+contract DepositSIPAStableSettleTest is Test {
+  uint256 internal constant ROLLUP_VERSION = 7;
+  bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
+  uint256 internal constant AMOUNT_6DEC = 1000e6;
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
+  uint256 internal constant PAR_RATE = STABLE_TO_DAI_DECIMAL_SCALE * 1e18;
+
+  MockCurve3Pool internal threePool;
+  MockDepositPortal internal daiPortal;
+  MockDepositPool internal daiPool;
+  DepositSIPA internal implementation;
+
+  address internal relayer = makeAddr("relayer");
+
+  function setUp() public {
+    vm.chainId(1);
+    vm.etch(address(DAI), address(new MintableToken()).code);
+    vm.etch(address(USDC), address(new MintableToken()).code);
+    vm.etch(address(USDT), address(new MintableToken()).code);
+    vm.etch(address(THREE_POOL), address(new MockCurve3Pool()).code);
+    threePool = MockCurve3Pool(address(THREE_POOL));
+    threePool.setCoins(address(DAI), address(USDC), address(USDT));
+    threePool.setRate(address(DAI), PAR_RATE);
+    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
+
+    daiPortal = new MockDepositPortal(DAI);
+    daiPool = new MockDepositPool(daiPortal, DAI, ROLLUP_VERSION);
+    implementation = new DepositSIPA(IDepositPool(address(daiPool)), DEPOSIT_FEE);
+  }
+
+  function test_usdcSweepSwapsIntoDaiBeforeTheDeposit() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    vm.expectEmit(true, true, true, true, address(sipa));
+    emit SIPABase.Sweep(0, AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE);
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+
+    assertEq(daiPool.lastToken(), address(DAI), "the pool must be paid in DAI");
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE);
+    assertEq(threePool.lastI(), 1);
+    assertEq(threePool.lastJ(), 0);
+    assertEq(threePool.lastDx(), AMOUNT_6DEC);
+    assertEq(threePool.lastMinDy(), (AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE * 9900) / 10_000);
+    assertEq(USDC.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+  }
+
+  function test_usdtSweepSwapsIntoDaiBeforeTheDeposit() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    MintableToken(address(USDT)).mint(address(sipa), AMOUNT_6DEC);
+
+    sipa.sweep(address(USDT), relayer, _intent(), "");
+
+    assertEq(daiPool.lastToken(), address(DAI));
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE);
+    assertEq(threePool.lastI(), 2);
+    assertEq(USDT.balanceOf(address(sipa)), 0);
+  }
+
+  function test_idleDaiIsSweptAlongWithTheSwapOutput() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    uint256 idleDai = 5e18;
+    MintableToken(address(DAI)).mint(address(sipa), idleDai);
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+
+    assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE + idleDai);
+    assertEq(DAI.balanceOf(address(sipa)), 0, "the sweep settles the whole balance in the settled token");
+  }
+
+  function test_swapBelowTheMinOutReverts() public {
+    threePool.setRate(address(DAI), (PAR_RATE * 9899) / 10_000);
+    DepositSIPA sipa = _sipaOf(implementation);
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    vm.expectRevert("Exchange resulted in fewer coins than expected");
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+  }
+
+  function test_emptyStableBalanceReverts() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+  }
+
+  function test_tokenOutsideTheRouteIsPassedThroughAndRejectedByThePool() public {
+    DepositSIPA sipa = _sipaOf(implementation);
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    other.mint(address(sipa), AMOUNT_6DEC);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
+    sipa.sweep(address(other), relayer, _intent(), "");
+    assertEq(threePool.callCount(), 0);
+  }
+
+  function test_offMainnetUsdcIsPassedThroughUnchanged() public {
+    vm.chainId(31_337);
+    DepositSIPA sipa = _sipaOf(implementation);
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(USDC)));
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+    assertEq(threePool.callCount(), 0);
+  }
+
+  function test_offMainnetAPortalForUsdcTakesTheDirectPath() public {
+    vm.chainId(31_337);
+    MockDepositPortal usdcPortal = new MockDepositPortal(USDC);
+    MockDepositPool usdcPool = new MockDepositPool(usdcPortal, USDC, ROLLUP_VERSION);
+    DepositSIPA sipa = _sipaOf(new DepositSIPA(IDepositPool(address(usdcPool)), 25e4));
+    MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
+
+    sipa.sweep(address(USDC), relayer, _intent(), "");
+
+    assertEq(usdcPortal.escrowed(), AMOUNT_6DEC);
+    assertEq(usdcPool.lastToken(), address(USDC));
+    assertEq(threePool.callCount(), 0);
+  }
+
+  function _intent() internal pure returns (bytes memory) {
+    return abi.encode(RECIPIENT_HASH);
+  }
+
+  function _sipaOf(DepositSIPA _implementation) internal returns (DepositSIPA) {
+    bytes memory args = abi.encode(
+      SIPABase.Args({
+        intentHash: keccak256(_intent()),
+        recoveryAddress: makeAddr("recovery"),
+        rollupVersion: ROLLUP_VERSION,
+        resweepable: true
+      })
+    );
+    return DepositSIPA(Clones.cloneWithImmutableArgs(address(_implementation), args));
   }
 }

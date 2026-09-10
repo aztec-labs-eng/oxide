@@ -13,7 +13,7 @@ import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstan
 import {UniversalRouterLib} from "./UniversalRouterLib.sol";
 import {IFPCFunder} from "../interfaces/IFPCFunder.sol";
 import {AggregatorV3Interface} from "../interfaces/AggregatorV3Interface.sol";
-import {ICurve3Pool} from "../interfaces/ICurve3Pool.sol";
+import {DAI, USDC, THREE_POOL, POOL3_DAI_IDX, POOL3_USDC_IDX} from "../ThreePoolLib.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -32,13 +32,7 @@ contract FPCFunderDAI is IFPCFunder {
   IUniversalRouter internal constant UNISWAP_UNIVERSAL_ROUTER =
     IUniversalRouter(0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af);
 
-  IERC20 internal constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
-  IERC20 internal constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
   address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-
-  ICurve3Pool internal constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
-  int128 internal constant POOL3_DAI_IDX = 0;
-  int128 internal constant POOL3_USDC_IDX = 1;
 
   uint24 internal constant USDC_WETH_POOL_FEE = 500;
 

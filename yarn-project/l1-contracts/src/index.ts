@@ -136,6 +136,7 @@ export {
   readNameOf,
   readRegistrationController,
   readRegistrationFee,
+  readRegistrationMin,
   readUserAddress,
   updateAccountMetadataRegistry,
   updateDomainOwner,

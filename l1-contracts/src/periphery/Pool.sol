@@ -10,16 +10,11 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IWithdrawalSubsidyManager} from "./interfaces/IWithdrawalSubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-
-IERC20 constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
-IERC20 constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
-IERC20 constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
 
 contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   using SafeERC20 for IERC20;
@@ -30,18 +25,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   uint256 public immutable ROLLUP_VERSION;
 
   address public immutable NAME_REGISTRY;
-
-  ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
-
-  int128 internal constant POOL3_DAI_IDX = 0;
-  int128 internal constant POOL3_USDC_IDX = 1;
-  int128 internal constant POOL3_USDT_IDX = 2;
-
-  uint256 internal constant BPS_DENOMINATOR = 10_000;
-  uint256 internal constant DEPOSIT_SWAP_MAX_SLIPPAGE_BPS = 100;
-  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
-
-  uint256 internal constant MAINNET_CHAIN_ID = 1;
 
   mapping(IERC20 token => ITippedPortal portal) public $portalFor;
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
@@ -75,11 +58,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
     NAME_REGISTRY = _nameRegistry;
-
-    if (block.chainid == MAINNET_CHAIN_ID) {
-      USDC.forceApprove(address(THREE_POOL), type(uint256).max);
-      USDT.forceApprove(address(THREE_POOL), type(uint256).max);
-    }
   }
 
   function registerPortal(ITippedPortal _portal) external onlyOwner {
@@ -98,53 +76,21 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     return ROLLUP_VERSION;
   }
 
-  function relayedDeposit(address sentToken, address relayer, uint256 amount, bytes32 recipientCommitment, uint256 fee)
+  function relayedDeposit(address token, address relayer, uint256 amount, bytes32 recipientCommitment, uint256 fee)
     external
     override
     returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
-    IERC20 depositToken;
-    {
-      IOxidePortalDeposit portal;
-      uint256 depositAmount;
-      (portal, depositToken, depositAmount) = _pullDepositAndResolvePortal(IERC20(sentToken), amount);
+    IERC20 depositToken = IERC20(token);
+    IOxidePortalDeposit portal = IOxidePortalDeposit(address($portalFor[depositToken]));
+    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(token));
+    depositToken.safeTransferFrom(msg.sender, address(this), amount);
 
-      require(depositAmount > fee, Errors.Pool__DepositBelowFee(depositAmount, fee));
+    require(amount > fee, Errors.Pool__DepositBelowFee(amount, fee));
 
-      (key, index, creditedAmount) = portal.deposit(recipientCommitment, depositAmount - fee);
-    }
+    (key, index, creditedAmount) = portal.deposit(recipientCommitment, amount - fee);
 
     _rewardRelayer(depositToken, fee, relayer);
-  }
-
-  function _pullDepositAndResolvePortal(IERC20 _tokenIn, uint256 _amount)
-    internal
-    returns (IOxidePortalDeposit portal, IERC20 depositToken, uint256 depositAmount)
-  {
-    portal = IOxidePortalDeposit(address($portalFor[_tokenIn]));
-    if (address(portal) != address(0)) {
-      _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
-      return (portal, _tokenIn, _amount);
-    }
-
-    require(
-      block.chainid == MAINNET_CHAIN_ID && (address(_tokenIn) == address(USDC) || address(_tokenIn) == address(USDT)),
-      Errors.Pool__NoPortalForToken(address(_tokenIn))
-    );
-    depositToken = DAI;
-    portal = IOxidePortalDeposit(address($portalFor[DAI]));
-    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(address(DAI)));
-    _tokenIn.safeTransferFrom(msg.sender, address(this), _amount);
-    depositAmount = _swapToDai(_tokenIn, _amount);
-  }
-
-  function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) internal returns (uint256) {
-    int128 idxIn = address(_tokenIn) == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
-    uint256 minDy =
-      (_amountIn * STABLE_TO_DAI_DECIMAL_SCALE * (BPS_DENOMINATOR - DEPOSIT_SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR;
-    uint256 daiBefore = DAI.balanceOf(address(this));
-    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, minDy);
-    return DAI.balanceOf(address(this)) - daiBefore;
   }
 
   function _rewardRelayer(IERC20 _depositToken, uint256 _fee, address _relayer) internal {
