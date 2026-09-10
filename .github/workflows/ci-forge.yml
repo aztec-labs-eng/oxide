@@ -99,8 +99,10 @@ jobs:
         # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
         # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
         # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
-        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads.
-        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
+        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads. The
+        # fork tests exercise periphery against pinned mainnet state and reach the same WebAuthn
+        # dependency through the registration fixtures, so they are skipped for the same reason.
+        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts
