@@ -20,7 +20,7 @@ import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
-import { type L1OperationScreener, collectScreenedAddresses } from './screening.js';
+import type { L1OperationScreener } from './l1_operation_screener.js';
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -29,7 +29,7 @@ export interface L1OperationSubmitterDeps {
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
-  /** Sanctions screen every operation passes before it is priced and again before it is submitted. */
+  /** Sanctions screen every operation passes after it is simulated and before it is submitted. */
   screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
   telemetry?: RelayerTelemetry;
@@ -53,9 +53,8 @@ export interface L1OperationRunSummary {
  * Polls due L1 operations, quotes each through the executor, and submits the profitable ones.
  *
  * An `eth_simulateV1` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields
- * right now, plus the logs of the execution. The broadcast `target` and `payoutToken` are screened before the
- * simulation, and every address the logs expose is screened after it (`screening.ts`); a listed address blocks the
- * operation for good.
+ * right now, plus the logs of the execution. Every address the tuple and the logs expose is screened after the
+ * simulation (`l1_operation_screener.ts`); a listed address blocks the operation for good.
  *
  * The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is sent
  * with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss when raced
@@ -118,10 +117,6 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    if (await this.screenOrDefer(operation, [operation.target, operation.payoutToken], summary)) {
-      return;
-    }
-
     let quote: Quote;
     try {
       quote = await this.quotePayout(operation);
@@ -142,7 +137,7 @@ export class L1OperationSubmitter {
     }
     const { payout, logs } = quote;
 
-    if (await this.screenOrDefer(operation, collectScreenedAddresses(operation, logs), summary)) {
+    if (await this.blockOrDefer(operation, logs, summary)) {
       return;
     }
 
@@ -199,17 +194,17 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * Screens `addresses`; a listed one blocks the operation, a screener error defers it. Returns whether the
-   * operation was settled here and must not proceed to submission.
+   * Screens the operation and its simulated logs; a listed address blocks the operation, a screener error defers
+   * it. Returns whether the operation was settled here and must not proceed to submission.
    */
-  private async screenOrDefer(
+  private async blockOrDefer(
     operation: PendingL1Operation,
-    addresses: EthAddress[],
+    logs: readonly Log[],
     summary: L1OperationRunSummary,
   ): Promise<boolean> {
     let listed: EthAddress[];
     try {
-      listed = await this.deps.screener.screen(addresses);
+      listed = await this.deps.screener.screen(operation, logs);
     } catch (err) {
       this.log.warn('L1 operation screening failed; deferring', {
         event: 'l1_operation_deferred',

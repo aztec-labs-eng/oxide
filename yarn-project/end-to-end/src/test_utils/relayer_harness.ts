@@ -226,7 +226,6 @@ async function cleanupRelayerHarness(args: {
   await rm(args.dir, { recursive: true, force: true });
 }
 
-/** Serves the SDN fixture the relayer downloads at startup, so no test reaches the real OFAC endpoint. */
 export async function startSdnFixtureServer(): Promise<Server> {
   const server = createServer((_, res) => res.end(SDN_FIXTURE));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

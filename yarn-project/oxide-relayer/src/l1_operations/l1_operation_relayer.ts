@@ -4,7 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -13,8 +13,8 @@ import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { l2NetworkName } from '../deposits/l1_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
+import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
-import { createL1OperationScreener } from './screening.js';
 import { L1OperationSubmitter } from './submitter.js';
 
 export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
@@ -86,7 +86,10 @@ export class L1OperationRelayer {
         l1SubmissionBatcher: config.l1SubmissionBatcher,
         store: config.store,
         priceOracle: config.priceOracle,
-        screener: createL1OperationScreener({ sanctionsList: config.sanctionsList, predicate: config.predicate }),
+        screener: new L1OperationScreener(
+          config.sanctionsList,
+          config.predicate ? new PredicateScreener(config.predicate) : undefined,
+        ),
         config: config.l1OperationsSubmission,
         telemetry: config.telemetry,
         logger: log.createChild('l1-operation-submitter'),

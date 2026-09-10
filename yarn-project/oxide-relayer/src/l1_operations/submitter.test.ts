@@ -15,7 +15,7 @@ import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
-import { L1OperationScreener } from './screening.js';
+import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSubmitter } from './submitter.js';
 
 const SENDER = EthAddress.random();
@@ -258,14 +258,13 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('blocks an operation with a listed target before any RPC call', async () => {
+  it('blocks an operation with a listed target before it is priced', async () => {
     await withStore(async store => {
-      const { submitter, sendTransaction, simulateBlocks, l1TxUtils } = buildSubmitter(store, { listed: [TARGET] });
+      const { submitter, sendTransaction, l1TxUtils } = buildSubmitter(store, { listed: [TARGET] });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ blocked: 1, deferred: 0, submitted: 0 });
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'blocked' });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      expect(simulateBlocks).not.toHaveBeenCalled();
       expect(l1TxUtils.estimateGas).not.toHaveBeenCalled();
       expect(sendTransaction).not.toHaveBeenCalled();
     });
