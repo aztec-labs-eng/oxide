@@ -8,9 +8,8 @@ import { type Hex, type Log, toEventSelector } from 'viem';
 
 import type { PendingL1Operation } from '../state/types.js';
 
+/** ERC-20 `Transfer` has three topics: the selector and the indexed `from` and `to`. */
 const TRANSFER_SELECTOR = toEventSelector('Transfer(address,address,uint256)');
-/** `Transfer` has three topics: the selector and the indexed `from` and `to`. */
-const TRANSFER_TOPIC_COUNT = 3;
 
 /**
  * The screen an L1 operation passes after it is simulated and before it is submitted. It checks `target`,
@@ -50,8 +49,8 @@ export class L1OperationScreener {
     add(operation.payoutToken);
     for (const log of logs) {
       add(EthAddress.fromString(log.address.toLowerCase()));
-      const [selector, from, to] = log.topics;
-      if (selector !== TRANSFER_SELECTOR || log.topics.length !== TRANSFER_TOPIC_COUNT) {
+      const [selector, from, to, ...rest] = log.topics;
+      if (selector !== TRANSFER_SELECTOR || from === undefined || to === undefined || rest.length > 0) {
         continue;
       }
       add(this.#topicToAddress(from));
