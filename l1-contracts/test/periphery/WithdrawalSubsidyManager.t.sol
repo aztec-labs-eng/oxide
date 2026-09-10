@@ -311,8 +311,9 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenFeedDecimalsPastThePowerOfTen_WhenBatchQuoted_ThenZero() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
-    WithdrawalSubsidyManager wfm =
-      new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)));
+    WithdrawalSubsidyManager wfm = new WithdrawalSubsidyManager(
+      OWNER, address(portal), address(plainWithdrawalExecutor), AggregatorV3Interface(address(wideFeed))
+    );
     underlying.mint(address(wfm), 1_000_000 ether);
     vm.prank(OWNER);
     wfm.setPricing(
