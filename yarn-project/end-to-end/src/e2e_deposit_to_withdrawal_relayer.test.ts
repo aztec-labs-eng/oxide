@@ -79,13 +79,13 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
       const depositPeriphery = await deployDepositPeriphery(l1Client, {
         nameRegistry: rollupSetup.nameRegistry,
         sipaFactory: rollupSetup.sipaFactory,
-        depositPool: portal.depositGateway.address,
+        portal: portal.portal.address,
         resolverUrl: RESOLVER_URL,
       });
       const depositSubsidyManager = await deployDepositSubsidyManager(
         l1Client,
         EthAddress.fromString(l1Client.account.address),
-        portal.depositGateway.address,
+        portal.portal.address,
         rollupSetup.priceFeed,
         rollupSetup.sipaFactory,
       );
@@ -101,7 +101,6 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
             chainId,
             label: 'local',
             portal: portal.portal.address.toString(),
-            depositGateway: portal.depositGateway.address.toString(),
             l2Token: portal.contract.address.toString(),
             rollupVersion: BigInt(rollupVersion),
             nameRegistry: rollupSetup.nameRegistry.toString(),
@@ -167,7 +166,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           intentHashBig & ((1n << 128n) - 1n),
           implementation,
           recoveryAddress,
-          portal.depositGateway.address,
+          portal.portal.address,
           false,
           bytesLen,
           fields,
@@ -188,7 +187,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         expect(known.implementation.equals(implementation)).toBe(true);
         expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
-        expect(known.depositPool.equals(portal.depositGateway.address)).toBe(true);
+        expect(known.portal.equals(portal.portal.address)).toBe(true);
 
         const sweep = await retryUntil(
           async () => {

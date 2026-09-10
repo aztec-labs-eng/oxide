@@ -2,18 +2,18 @@
 pragma solidity >=0.8.27;
 
 contract GasBurningSIPA {
-  address internal immutable POOL;
+  address internal immutable PORTAL;
   uint256 internal immutable FEE;
   uint256 internal immutable BURN;
 
-  constructor(address _pool, uint256 _fee, uint256 _burn) {
-    POOL = _pool;
+  constructor(address _portal, uint256 _fee, uint256 _burn) {
+    PORTAL = _portal;
     FEE = _fee;
     BURN = _burn;
   }
 
-  function depositPool() external view returns (address) {
-    return POOL;
+  function portal() external view returns (address) {
+    return PORTAL;
   }
 
   function depositFee() external view returns (uint256) {

@@ -25,7 +25,7 @@ const SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS = new Set(
 export interface BroadcastSIPA {
   implementation: EthAddress;
   recoveryAddress: EthAddress;
-  depositPool: EthAddress;
+  portal: EthAddress;
   resweepable: boolean;
   intentData: Hex;
   proofs: Hex;
@@ -43,8 +43,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
     if (!SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS.has(values.length)) {
       continue;
     }
-    const [calldataSelector, implementation, recoveryAddress, depositPool, resweepable, bytesLen, ...payloadFields] =
-      values;
+    const [calldataSelector, implementation, recoveryAddress, portal, resweepable, bytesLen, ...payloadFields] = values;
     if (!calldataSelector.equals(selectorField)) {
       continue;
     }
@@ -54,7 +53,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
       broadcasts.push({
         implementation: EthAddress.fromField(implementation),
         recoveryAddress: EthAddress.fromField(recoveryAddress),
-        depositPool: EthAddress.fromField(depositPool),
+        portal: EthAddress.fromField(portal),
         resweepable: resweepable.toBigInt() === 1n,
         intentData,
         proofs,

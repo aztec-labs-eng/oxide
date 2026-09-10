@@ -14,7 +14,7 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { type Hex, keccak256 } from 'viem';
 
 import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPortalSet, ResolverRegistryReader } from './resolver_registry.js';
 import { predictSIPA } from './sipa.js';
 import { type BroadcastSIPA, extractSipaBroadcasts, sipaBroadcastEventSelector } from './sipa_broadcast.js';
 
@@ -63,7 +63,7 @@ export class SIPASyncer {
       return 0;
     }
 
-    const pools = await this.deps.resolverReader.inScopePools();
+    const portals = await this.deps.resolverReader.inScopePortals();
     let discovered = 0;
     const processedTxs = new Set<string>();
     let afterEvent: EventCursor | undefined;
@@ -84,7 +84,7 @@ export class SIPASyncer {
           continue;
         }
         processedTxs.add(txHash.toString());
-        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber), pools);
+        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber), portals);
       }
       afterEvent = nextCursor;
     } while (afterEvent);
@@ -97,7 +97,7 @@ export class SIPASyncer {
   }
 
   /** Fetch the broadcast tx and persist every SIPA it carries. */
-  private async processTx(txHash: TxHash, l2BlockNumber: bigint, pools: ResolverPoolSet): Promise<number> {
+  private async processTx(txHash: TxHash, l2BlockNumber: bigint, portals: ResolverPortalSet): Promise<number> {
     const l2TxHash = txHash.toString();
     const tx = await this.deps.node.getTxByHash(txHash);
     if (!tx) {
@@ -125,7 +125,7 @@ export class SIPASyncer {
 
     let discovered = 0;
     for (let index = 0; index < broadcasts.length; index++) {
-      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index, discoveryL1Block)) {
+      if (await this.persist(broadcasts[index], portals, l2BlockNumber, l2TxHash, index, discoveryL1Block)) {
         discovered++;
       }
     }
@@ -134,13 +134,13 @@ export class SIPASyncer {
 
   private async persist(
     broadcast: BroadcastSIPA,
-    pools: ResolverPoolSet,
+    portals: ResolverPortalSet,
     l2BlockNumber: bigint,
     l2TxHash: string,
     index: number,
     discoveryL1Block: bigint,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, resweepable, intentData, proofs } = broadcast;
+    const { implementation, recoveryAddress, portal, resweepable, intentData, proofs } = broadcast;
 
     // The sweep runs the implementation's code, so an unblessed one can take the funds without paying the relayer.
     if (!this.deps.blessedSIPAImplementations.some(blessed => blessed.equals(implementation))) {
@@ -153,11 +153,11 @@ export class SIPASyncer {
       return false;
     }
 
-    const match = pools.match(depositPool);
+    const match = portals.match(portal);
     if (!match.inScope) {
       this.log.debug('SIPA broadcast out of resolver scope', {
         event: 'sipa_broadcast_out_of_scope',
-        depositPool: depositPool.toString().toLowerCase(),
+        portal: portal.toString().toLowerCase(),
         l2Block: Number(l2BlockNumber),
         l2TxHash,
       });
@@ -187,7 +187,7 @@ export class SIPASyncer {
       intentPayload: Buffer.from(encodeIntentPayload(intentData, proofs).slice(2), 'hex'),
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
-      depositPool,
+      portal,
       resweepable,
       sipa,
       discoveryL1Block,
@@ -200,7 +200,7 @@ export class SIPASyncer {
       event: 'sipa_discovered',
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
-      depositPool: depositPool.toString().toLowerCase(),
+      portal: portal.toString().toLowerCase(),
       recoveryAddress: recoveryAddress.toString().toLowerCase(),
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,

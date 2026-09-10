@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
-import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
 import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
-interface IOxidePortal is IOxidePortalDeposit {
+interface IOxidePortal {
   struct WithdrawContent {
     address recipient;
     uint256 amount;
@@ -69,6 +68,10 @@ interface IOxidePortal is IOxidePortalDeposit {
     ProverClaimArgs args;
     ProverClaimLib.ProverClaim proof;
   }
+
+  function deposit(bytes32 recipientCommitment, uint256 amount)
+    external
+    returns (bytes32 key, uint256 index, uint256 creditedAmount);
 
   function approveTeePcr0(bytes32 _pcr0Hash) external;
 

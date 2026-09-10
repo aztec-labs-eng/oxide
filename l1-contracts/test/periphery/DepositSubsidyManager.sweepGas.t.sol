@@ -37,7 +37,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   function setUp() public virtual override {
     super.setUp();
     MockV3Aggregator feed = new MockV3Aggregator(8, PRICED_FEED_ANSWER);
-    sm = new DepositSubsidyManager(OWNER, address(gateway), AggregatorV3Interface(address(feed)), sipaFactory);
+    sm = new DepositSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)), sipaFactory);
     underlying.mint(address(sm), 1_000_000 ether);
     vm.prank(OWNER);
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, PRICED_MIN_PROFIT);
@@ -216,7 +216,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       address(sipaFactory),
       address(depositSIPAImplementation),
       address(registrationSIPAImplementation),
-      address(gateway),
+      address(portal),
       address(portal),
       address(wiredInbox),
       address(rollup),

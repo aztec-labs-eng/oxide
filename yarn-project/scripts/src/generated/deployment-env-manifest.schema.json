@@ -29,7 +29,6 @@
           "gitSha",
           "rollupVersion",
           "chainId",
-          "depositGateway",
           "l2Token",
           "l2SipaBroadcaster",
           "enclaveUrl",
@@ -101,7 +100,7 @@
             "pattern": "^[0-9]+$"
           },
           "depositGateway": {
-            "description": "L1 DepositGateway the resolver record is re-pointed at for this version; the contract a SIPA sweep bridges through.",
+            "description": "RETIRED. L1 DepositGateway a pre-purge deployment routed its SIPA sweeps through. The writer no longer produces it and a new entry never gains one; a stored entry keeps its value through a republish. A SIPA now settles straight into `portal`.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -181,12 +180,12 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "depositSIPAImplementation": {
-            "description": "L1 DepositSIPA implementation serving this deployment's `depositGateway`. A deposit SIPA address commits to it, and it fixes which DepositGateway that SIPA settles through and the sweep fee it pays. Recorded per deployment because each deployment brings its own DepositGateway; blessed on the entry's `sipaFactory`, which files it under that gateway, write-once, and never unblesses it — so an earlier deployment's implementation stays sweepable. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
+            "description": "L1 DepositSIPA implementation serving this deployment's `portal`. A deposit SIPA address commits to it, and it fixes which Portal that SIPA settles into and the sweep fee it pays. Recorded per deployment because each deployment brings its own Portal; blessed on the entry's `sipaFactory`, which files it under that portal, write-once, and never unblesses it — so an earlier deployment's implementation stays sweepable. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "registrationSIPAImplementation": {
-            "description": "L1 RegistrationSIPA implementation serving this deployment's `depositGateway` — the deposit implementation's sibling, cloned by a registration-by-deposit SIPA. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
+            "description": "L1 RegistrationSIPA implementation serving this deployment's `portal` — the deposit implementation's sibling, cloned by a registration-by-deposit SIPA. Not required, so entries that predate the per-deployment implementations stay valid; every new publish carries it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
@@ -241,7 +240,7 @@
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },
           "pool": {
-            "description": "Retired. The pre-rename name of `depositGateway` on an entry published before the DepositGateway rename. Nothing writes it; a reader takes `depositGateway` and, on an entry that predates it, falls back to this; a republish carries the stored value through unchanged, and a new entry omits it.",
+            "description": "RETIRED. The first name of the contract deposits routed through before a SIPA settled straight into `portal`, later renamed `depositGateway`. Nothing writes it; a republish carries the stored value through unchanged, and a new entry omits it.",
             "type": "string",
             "pattern": "^0x[0-9a-fA-F]{40}$"
           },

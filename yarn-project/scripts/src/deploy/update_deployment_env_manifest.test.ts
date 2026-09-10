@@ -11,7 +11,6 @@ function tuple(): VersionDeployment {
   const d = deployment('v2', 0x2000);
   return {
     portal: d.portal,
-    depositGateway: d.depositGateway,
     depositSubsidyManager: d.depositSubsidyManager,
     withdrawalSubsidyManager: d.withdrawalSubsidyManager,
     l2Token: d.l2Token,

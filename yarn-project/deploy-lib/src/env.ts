@@ -51,7 +51,7 @@ export function nameRegistryAddress(): Hex {
 
 /** L1 Resolver — the deployment-env-shared `shared.sipaResolver` module CCIP resolution goes through. Named
  *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
- *  generations keeps that pointer on the module an earlier DepositGateway needs. */
+ *  generations keeps that pointer on the module an earlier generation's SIPA implementations need. */
 export function sipaResolverAddress(): Hex {
   return requireEnv('SIPA_RESOLVER_ADDRESS') as Hex;
 }

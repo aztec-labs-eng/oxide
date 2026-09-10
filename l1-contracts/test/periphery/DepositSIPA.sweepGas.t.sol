@@ -8,10 +8,10 @@ import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
-contract DepositGatewayDepositSweepGasTest is OxidePortalBase {
+contract DepositSIPASweepGasTest is OxidePortalBase {
   uint256 internal constant SWEEP_AMOUNT = 100 ether;
 
-  uint256 internal constant STEADY_SWEEP_GAS = 117_434;
+  uint256 internal constant STEADY_SWEEP_GAS = 111_321;
   uint256 internal constant TOLERANCE = 1500;
 
   DepositSIPA internal sipa;

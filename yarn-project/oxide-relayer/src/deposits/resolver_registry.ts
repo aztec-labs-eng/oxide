@@ -44,23 +44,23 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
 /**
- * The deposit pools currently served, and which resolver each came from.
+ * The portals currently served, and which resolver each came from.
  *
  * This used to key on the `(pool, fee store)` pair, which made the fee store a second leg a squatting operator had
  * to match before its records would be swept. The fee store is gone — it is an implementation immutable now — so
- * only the pool is left, and the operator record carries nothing to put in its place: it holds a pool, a gateway
- * URL, a public key and an L2 address, but no implementation. The filter is therefore genuinely narrower than it
- * was, not renamed. Restoring a second leg means adding the implementation to `ResolverOperator`.
+ * only the portal is left, and the operator record carries nothing to put in its place: it holds a portal, a
+ * gateway URL, a public key and an L2 address, but no implementation. The filter is therefore genuinely narrower
+ * than it was, not renamed. Restoring a second leg means adding the implementation to `ResolverOperator`.
  */
-export class ResolverPoolSet {
-  constructor(private readonly byPool: Map<string, Set<string>>) {}
+export class ResolverPortalSet {
+  constructor(private readonly byPortal: Map<string, Set<string>>) {}
 
   /**
-   * Whether the pool is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a pool
-   * leave `resolver` undefined so the watcher records no single source.
+   * Whether the portal is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a
+   * portal leave `resolver` undefined so the watcher records no single source.
    */
-  match(depositPool: EthAddress): { inScope: boolean; resolver?: string } {
-    const resolvers = this.byPool.get(addressKey(depositPool));
+  match(portal: EthAddress): { inScope: boolean; resolver?: string } {
+    const resolvers = this.byPortal.get(addressKey(portal));
     if (!resolvers || resolvers.size === 0) {
       return { inScope: false };
     }
@@ -69,8 +69,8 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pools from the SIPA resolver registry, sourcing resolvers per the configured
- * scope, then reading each resolver's current entry.
+ * Builds the set of in-scope portals from the SIPA resolver registry, sourcing resolvers per the configured scope,
+ * then reading each resolver's current entry.
  */
 // TODO(benesjan): internal "resolver" naming here predates the on-chain ResolverOperator rename.
 export class ResolverRegistryReader {
@@ -80,24 +80,24 @@ export class ResolverRegistryReader {
 
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
-  async inScopePools(): Promise<ResolverPoolSet> {
+  async inScopePortals(): Promise<ResolverPortalSet> {
     const deps = this.deps;
     const metadataRegistry = deps.accountMetadataRegistry.toString() as ViemAddress;
     const resolvers =
       deps.scope === 'allowlist' ? deps.allowlist.map(addressKey) : await this.readResolvers(deps, metadataRegistry);
 
-    const byPool = new Map<string, Set<string>>();
+    const byPortal = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
       const entry = await this.readResolver(metadataRegistry, resolver as ViemAddress);
       if (!entry) {
         continue;
       }
-      const key = addressKey(entry.depositPool);
-      const set = byPool.get(key) ?? new Set<string>();
+      const key = addressKey(entry.portal);
+      const set = byPortal.get(key) ?? new Set<string>();
       set.add(resolver);
-      byPool.set(key, set);
+      byPortal.set(key, set);
     }
-    return new ResolverPoolSet(byPool);
+    return new ResolverPortalSet(byPortal);
   }
 
   private async readResolvers(deps: ResolverRegistryAllDeps, metadataRegistry: ViemAddress): Promise<string[]> {
@@ -141,12 +141,11 @@ export class ResolverRegistryReader {
   private async readResolver(
     metadataRegistry: ViemAddress,
     resolver: ViemAddress,
-  ): Promise<{ depositPool: EthAddress } | undefined> {
+  ): Promise<{ portal: EthAddress } | undefined> {
     const entry = await readResolverOperator(this.deps.publicClient, metadataRegistry, resolver);
     if (entry.url.length === 0) {
       return undefined;
     }
-    // TODO(benesjan): the record field is now `oxidePortal`; the relayer-side "depositPool" naming is stale.
-    return { depositPool: EthAddress.fromString(entry.oxidePortal) };
+    return { portal: EthAddress.fromString(entry.oxidePortal) };
   }
 }

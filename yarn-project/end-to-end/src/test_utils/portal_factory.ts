@@ -5,12 +5,10 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
-  DepositGatewayContract,
   OxidePortalContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
-  deployDepositGateway,
   deployDepositSubsidyManager,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -124,7 +122,6 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
-  depositGateway: DepositGatewayContract;
   depositSubsidyManagerAddress: EthAddress;
   withdrawalSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -283,12 +280,10 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const depositGatewayAddress = await deployDepositGateway(l1Client, portal.address, this.rollupSetup.nameRegistry);
-    const depositGateway = new DepositGatewayContract(l1Client, depositGatewayAddress);
     const depositSubsidyManagerAddress = await deployDepositSubsidyManager(
       l1Client,
       owner,
-      depositGatewayAddress,
+      portal.address,
       this.rollupSetup.priceFeed,
       this.rollupSetup.sipaFactory,
     );
@@ -354,7 +349,6 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
-      depositGateway,
       depositSubsidyManagerAddress,
       withdrawalSubsidyManagerAddress,
       token,

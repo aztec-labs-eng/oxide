@@ -32,7 +32,7 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   intentPayload: Buffer.from('abcdef', 'hex'),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
-  depositPool: EthAddress.random(),
+  portal: EthAddress.random(),
   resweepable: true,
   sipa,
 });

@@ -35,17 +35,17 @@ export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   });
 }
 
-/** The deposit pool and sweep fee an intent implementation pins. Every clone of it settles through the one and
- *  charges the other, so reading them off the implementation is how a deploy checks what it just blessed. */
+/** The portal and sweep fee an intent implementation pins. Every clone of it settles into the one and charges the
+ *  other, so reading them off the implementation is how a deploy checks what it just blessed. */
 export async function readSipaPlumbing(
   publicClient: PublicClient,
   implementation: Address,
-): Promise<{ depositPool: Address; depositFee: bigint }> {
-  const [depositPool, depositFee] = await Promise.all([
-    publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'DEPOSIT_POOL' }),
+): Promise<{ portal: Address; depositFee: bigint }> {
+  const [portal, depositFee] = await Promise.all([
+    publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'PORTAL' }),
     publicClient.readContract({ address: implementation, abi: SIPAAbi, functionName: 'DEPOSIT_FEE' }),
   ]);
-  return { depositPool: depositPool as Address, depositFee: depositFee as bigint };
+  return { portal: portal as Address, depositFee: depositFee as bigint };
 }
 
 /** Read a deployed SIPA's `swept` flag: true once a non-resweepable SIPA has been swept. */

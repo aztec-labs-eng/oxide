@@ -53,8 +53,8 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  *
  * The SIPAFactory is the permanent CREATE2 deployer every SIPA address commits to, and it is deployed exactly once
  * per environment. It builds no intent implementation, so it takes only its owner and can predate every rollup
- * version it will serve. The DepositGateway, the two intent implementations cloned against it, the subsidy managers, the
- * refund verifiers and the OxidePortal are all version-scoped and deployed by the per-version `01-l1` step.
+ * version it will serve. The two intent implementations, the subsidy managers, the refund verifiers and the
+ * OxidePortal they are cloned against are all version-scoped and deployed by the per-version `01-l1` step.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
  * EntryPoint, so the step verifies its presence and binds the Paymaster to it.
@@ -190,8 +190,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     await updateResolver(wallet, publicClient, nameRegistry, sipaResolver);
   } else {
     console.error(
-      `Left NameRegistry.resolver naming the previous generation's module. The DepositGateway deployed against that ` +
-        `registry reads the pointer to admit a sweep, and this generation's module does not answer that call, so ` +
+      `Left NameRegistry.resolver naming the previous generation's module. The contracts deployed against that ` +
+        `registry read the pointer to admit a sweep, and this generation's module does not answer that call, so ` +
         `a move would strand every SIPA that still holds funds. The ENS record takes ${sipaResolver} directly.`,
     );
   }
@@ -335,8 +335,9 @@ function sameAddress(a: string, b: string | undefined): boolean {
  * A registry this run deploys carries no pointer that any deployed contract reads, so every pointer moves. A
  * preserved registry is the opposite: its pointers are live wiring of the generation already on chain.
  *
- * The resolver pointer never moves on a preserved registry that carries one. The DepositGateway deployed against that
- * registry reads it on every sweep to admit the caller, and this generation's module does not answer that call, so
+ * The resolver pointer never moves on a preserved registry that carries one. The earlier generation's contracts
+ * deployed against that registry read it on every sweep to admit the caller, and this generation's module does not
+ * answer that call, so
  * the move would leave every funded SIPA unable to settle. Nothing in this generation reads the pointer, so keeping
  * it costs nothing: the ENS record names the current module directly.
  *

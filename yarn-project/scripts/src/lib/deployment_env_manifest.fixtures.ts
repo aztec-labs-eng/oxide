@@ -35,7 +35,6 @@ export function deployment(label: string, portalNumber: number, overrides: Parti
     updatedAt: FIXTURE_NOW,
     gitSha: 'a'.repeat(40),
     rollupVersion: '1821665230',
-    depositGateway: addr(portalNumber + 1),
     l2Token: field(portalNumber + 2),
     l2SipaBroadcaster: field(portalNumber + 3),
     enclaveUrl: `https://${label}.example/rpc`,

@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -13,10 +13,10 @@ contract SIPAFactory is Ownable {
 
   mapping(address implementation => SIPABase.Intent intent) public intentOf;
 
-  mapping(address pool => mapping(SIPABase.Intent intent => address implementation)) public implementationFor;
+  mapping(address portal => mapping(SIPABase.Intent intent => address implementation)) public implementationFor;
 
   event ImplementationBlessed(
-    address indexed pool, address indexed implementation, uint256 rollupVersion, SIPABase.Intent intent
+    address indexed portal, address indexed implementation, uint256 rollupVersion, SIPABase.Intent intent
   );
 
   constructor(address owner) Ownable(owner) {}
@@ -27,16 +27,18 @@ contract SIPAFactory is Ownable {
     SIPABase.Intent intent = SIPABase(implementation).INTENT();
     require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
 
-    IDepositPool depositPool = SIPABase(implementation).DEPOSIT_POOL();
-    address pool = address(depositPool);
+    IOxidePortal portal = SIPABase(implementation).PORTAL();
+    address portalAddress = address(portal);
     require(
-      implementationFor[pool][intent] == address(0),
-      Errors.SIPAFactory__PoolIntentAlreadyPointed(pool, uint8(intent), implementationFor[pool][intent])
+      implementationFor[portalAddress][intent] == address(0),
+      Errors.SIPAFactory__PortalIntentAlreadyPointed(
+        portalAddress, uint8(intent), implementationFor[portalAddress][intent]
+      )
     );
 
     intentOf[implementation] = intent;
-    implementationFor[pool][intent] = implementation;
-    emit ImplementationBlessed(pool, implementation, depositPool.rollupVersion(), intent);
+    implementationFor[portalAddress][intent] = implementation;
+    emit ImplementationBlessed(portalAddress, implementation, portal.ROLLUP_VERSION(), intent);
   }
 
   function sipaIntentOf(address caller) public view returns (SIPABase.Intent) {

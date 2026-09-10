@@ -30,15 +30,15 @@ import {
   estimateDepositReward,
   evaluateProfit,
 } from './profitability.js';
-import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPortalSet, ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
-/** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
-const DepositPoolAbi = [
-  { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
+/** `IOxidePortal.ROLLUP_VERSION()`; sweeps revalidate the portal still pins the SIPA's rollup version. */
+const PortalRollupVersionAbi = [
+  { type: 'function', name: 'ROLLUP_VERSION', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
 ] as const;
 
-const DepositGatewayDepositBelowFeeError = getAbiItem({ abi: ErrorsAbi, name: 'DepositGateway__DepositBelowFee' });
+const SIPASweepBelowDepositFeeError = getAbiItem({ abi: ErrorsAbi, name: 'SIPA__SweepBelowDepositFee' });
 const OxidePortalAmountNotAboveFpcFundingCutError = getAbiItem({
   abi: OxidePortalAbi,
   name: 'OxidePortal__AmountNotAboveFpcFundingCut',
@@ -148,14 +148,14 @@ export class DepositSweepSubmitter {
       dueCount: due.length,
     });
 
-    const pools = await this.deps.resolverReader.inScopePools();
+    const portals = await this.deps.resolverReader.inScopePortals();
     const prepared: PreparedSweep[] = [];
     const batchSize = this.deps.config.batchSize;
     for (const target of due) {
       if (prepared.length >= batchSize) {
         break;
       }
-      const sweep = await this.prepareTarget(target, pools, summary);
+      const sweep = await this.prepareTarget(target, portals, summary);
       if (sweep) {
         prepared.push(sweep);
       }
@@ -182,7 +182,7 @@ export class DepositSweepSubmitter {
 
   private async prepareTarget(
     target: PendingSIPASweep,
-    pools: ResolverPoolSet,
+    portals: ResolverPortalSet,
     summary: SweepRunSummary,
   ): Promise<PreparedSweep | undefined> {
     const known = await this.deps.store.getKnownSIPA(target.sipa);
@@ -233,7 +233,7 @@ export class DepositSweepSubmitter {
     }
 
     // The cached scope check costs nothing; the screen behind it can scan the chain. Cheap gate first.
-    if (!pools.match(known.depositPool).inScope) {
+    if (!portals.match(known.portal).inScope) {
       const changed = await this.defer(target, undefined, summary, {
         cause: 'pool_out_of_scope',
         deferReason: 'pool_out_of_scope',
@@ -242,7 +242,7 @@ export class DepositSweepSubmitter {
       write.call(this.log, 'Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
-        depositPool: known.depositPool.toString().toLowerCase(),
+        portal: known.portal.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
       return;
@@ -601,9 +601,9 @@ export class DepositSweepSubmitter {
 
   private async rollupVersionMatches(known: KnownSIPA): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
-      address: known.depositPool.toString(),
-      abi: DepositPoolAbi,
-      functionName: 'rollupVersion',
+      address: known.portal.toString(),
+      abi: PortalRollupVersionAbi,
+      functionName: 'ROLLUP_VERSION',
     });
     return BigInt(onchain) === known.rollupVersion;
   }
@@ -687,7 +687,7 @@ export function rewardPaidTo(receipt: TransactionReceipt, token: EthAddress, rec
 /** Viem exposes decoded custom errors in the cause chain when the RPC returns revert data. */
 function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' | undefined {
   for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
-    if (current.data?.errorName === DepositGatewayDepositBelowFeeError.name) {
+    if (current.data?.errorName === SIPASweepBelowDepositFeeError.name) {
       return 'below_fee';
     }
     if (current.data?.errorName === OxidePortalAmountNotAboveFpcFundingCutError.name) {

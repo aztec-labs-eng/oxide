@@ -48,7 +48,9 @@ describe('schema', () => {
 describe('validateDeployment / validateManifest', () => {
   it('validates one entry against the deployment schema', () => {
     expect(() => validateDeployment(deployment('v1', 0x1000))).not.toThrow();
-    expect(() => validateDeployment({ ...deployment('v1', 0x1000), depositGateway: 'nope' })).toThrow(/depositGateway/);
+    expect(() => validateDeployment({ ...deployment('v1', 0x1000), depositSubsidyManager: 'nope' })).toThrow(
+      /depositSubsidyManager/,
+    );
   });
 
   it('rejects two entries with one portal (any case) or one label', () => {
@@ -94,7 +96,6 @@ describe('upsertDeployment', () => {
 
   it('refuses a change to any frozen field of a known portal', () => {
     for (const [key, value] of [
-      ['depositGateway', addr(0x77)],
       ['l2Token', field(0x77)],
       ['l2SipaBroadcaster', field(0x77)],
       ['rollupVersion', '9'],
@@ -127,12 +128,12 @@ describe('upsertDeployment', () => {
   });
 
   it('carries a retired field through a republish and never adds one to a new entry', () => {
-    const stored = { ...v1, depositFeeStore: addr(0x106) } as Deployment;
-    const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
-    expect(after.deployments[0]).toMatchObject({ depositFeeStore: addr(0x106), updatedAt: LATER });
-    expect(upsertDeployment(manifest(), deployment('v2', 0x2000), LATER).deployments[0]).not.toHaveProperty(
-      'depositFeeStore',
-    );
+    for (const retired of ['depositFeeStore', 'pool', 'depositGateway'] as const) {
+      const stored = { ...v1, [retired]: addr(0x106) } as Deployment;
+      const after = upsertDeployment(manifest(stored), deployment('v1', 0x1000), LATER);
+      expect(after.deployments[0]).toMatchObject({ [retired]: addr(0x106), updatedAt: LATER });
+      expect(upsertDeployment(manifest(), deployment('v2', 0x2000), LATER).deployments[0]).not.toHaveProperty(retired);
+    }
   });
 
   it('lets a frozen optional handle appear on a republish and freezes it after', () => {
@@ -173,7 +174,7 @@ describe('upsertDeployment', () => {
   });
 
   it('keeps a zero chain handle frozen when it is not a late field', () => {
-    for (const key of ['depositGateway', 'token', 'nameRegistry', 'sipaFactory', 'depositSubsidyManager'] as const) {
+    for (const key of ['token', 'nameRegistry', 'sipaFactory', 'depositSubsidyManager'] as const) {
       const zero = deployment('v1', 0x1000, { [key]: addr(0) });
       expect(() => upsertDeployment(manifest(zero), deployment('v1', 0x1000), LATER)).toThrow(
         new RegExp(`${key} changed for portal`),
@@ -182,7 +183,9 @@ describe('upsertDeployment', () => {
   });
 
   it('accepts a frozen address that differs only in case', () => {
-    const same = deployment('v1', 0x1000, { depositGateway: v1.depositGateway.toUpperCase().replace('0X', '0x') });
+    const same = deployment('v1', 0x1000, {
+      depositSubsidyManager: v1.depositSubsidyManager.toUpperCase().replace('0X', '0x'),
+    });
     expect(() => upsertDeployment(manifest(v1), same, LATER)).not.toThrow();
   });
 

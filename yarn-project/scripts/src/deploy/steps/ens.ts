@@ -72,7 +72,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   //
   // The address comes from the recorded deployment-env state, not from `NameRegistry.resolver`. On a deployment env
   // that keeps a NameRegistry across generations, that pointer keeps naming the previous module on purpose, because
-  // the DepositGateway deployed against it reads the pointer to admit a sweep. The state names the module clients must reach.
+  // the contracts deployed against it read the pointer to admit a sweep. The state names the module clients must reach.
   const sipaResolver = (await state.getContracts())?.sipaResolver;
   if (!sipaResolver || /^0x0+$/i.test(sipaResolver)) {
     throw new Error('No sipaResolver recorded for this deployment env — run the deployment-env contracts step first.');

@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
 
 contract SIPAFactoryTest is RegistriesTestBase {
@@ -25,7 +25,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
     assertEq(sipa.recoveryAddress(), recoveryAddress);
     assertEq(sipa.rollupVersion(), rollupVersion);
     assertEq(sipa.resweepable(), resweepable);
-    assertEq(address(sipa.depositPool()), address(depositPool), "the pool is the implementation's, not an argument");
+    assertEq(address(sipa.portal()), address(mockPortal), "the portal is the implementation's, not an argument");
     assertEq(sipa.depositFee(), DEPOSIT_FEE, "the fee is the implementation's, not an argument");
   }
 
@@ -41,7 +41,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
   }
 
   function test_unblessedImplementationCloneFailsIsSIPA() public {
-    address rogue = address(new DepositSIPA(IDepositPool(address(depositPool)), DEPOSIT_FEE));
+    address rogue = address(new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE));
     address clone = sipaFactory.deploySIPA(rogue, keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true);
     assertFalse(sipaFactory.isBlessed(clone));
 

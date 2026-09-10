@@ -403,7 +403,6 @@ describe('DeploymentEnvState relayer secrets', () => {
 describe('VersionState.readDeployment', () => {
   function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
-    ssm.seed(st.versionParam('deposit-gateway'), '0xdepositGateway');
     ssm.seed(st.versionParam('deposit-subsidy-manager'), '0xsubsidy');
     ssm.seed(st.versionParam('withdrawal-subsidy-manager'), '0xexitsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
@@ -434,7 +433,6 @@ describe('VersionState.readDeployment', () => {
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
-      depositGateway: '0xdepositGateway',
       depositSubsidyManager: '0xsubsidy',
       withdrawalSubsidyManager: '0xexitsubsidy',
       l2Token: '0xl2',
@@ -454,15 +452,6 @@ describe('VersionState.readDeployment', () => {
       fpcBeneficiary: `0x${'11'.repeat(32)}`,
       swapEscrowFactory: '0xfactory',
     });
-  });
-
-  it('falls back to the legacy pool parameter for pre-rename versions', async () => {
-    const { st, ssm } = newState('v9');
-    seedOutputs(st, ssm);
-    ssm.seed(st.versionParam('pool'), '0xlegacyPool');
-    ssm.store.delete(st.versionParam('deposit-gateway'));
-    const tuple = await st.readDeployment({ requireRelayer: false });
-    expect(tuple.depositGateway).toBe('0xlegacyPool');
   });
 
   it('surfaces a pointed error when the relayer key was never seeded', async () => {

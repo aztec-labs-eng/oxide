@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
@@ -22,7 +22,7 @@ contract RegistrationRouter {
 
   struct RegisterParams {
     address recoveryAddress;
-    address pool;
+    address portal;
     bool resweepable;
     address token;
     uint256 amount;
@@ -37,13 +37,13 @@ contract RegistrationRouter {
 
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());
     SIPAFactory factory = SIPAFactory(controller.SIPA_FACTORY());
-    address implementation = factory.implementationFor(p.pool, SIPABase.Intent.Registration);
-    require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForPool(p.pool));
+    address implementation = factory.implementationFor(p.portal, SIPABase.Intent.Registration);
+    require(implementation != address(0), Errors.RegistrationRouter__NoImplementationForPortal(p.portal));
     sipa = factory.deploySIPA(
       implementation,
       keccak256(p.registrationData),
       p.recoveryAddress,
-      IDepositPool(p.pool).rollupVersion(),
+      IOxidePortal(p.portal).ROLLUP_VERSION(),
       p.resweepable
     );
 

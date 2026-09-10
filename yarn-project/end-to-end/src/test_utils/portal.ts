@@ -14,7 +14,7 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
-import type { DepositGatewayContract, OxidePortalContract } from '@oxide/l1-contracts';
+import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -73,7 +73,6 @@ export class Portal {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
-  readonly depositGateway: DepositGatewayContract;
   readonly depositSubsidyManagerAddress: EthAddress;
   readonly withdrawalSubsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -104,7 +103,6 @@ export class Portal {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
-    this.depositGateway = l1Contracts.depositGateway;
     this.depositSubsidyManagerAddress = l1Contracts.depositSubsidyManagerAddress;
     this.withdrawalSubsidyManagerAddress = l1Contracts.withdrawalSubsidyManagerAddress;
     this.token = l1Contracts.token;
