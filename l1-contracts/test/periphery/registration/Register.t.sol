@@ -675,7 +675,7 @@ contract RegisterTest is RegistrationTestBase {
 }
 
 contract RegisterFpcCutTest is RegistrationTestBase {
-  uint256 internal constant CUT = 25e16;
+  uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
     fpcFundingCut = CUT;
@@ -700,7 +700,7 @@ contract RegisterFpcCutTest is RegistrationTestBase {
     assertEq(
       underlying.balanceOf(address(portal)) - portalBefore,
       REGISTRATION_MIN - CUT,
-      "9.75 of the 15 deposited is what the registrant is credited"
+      "9.90 of the 15 deposited is what the registrant is credited"
     );
   }
 }

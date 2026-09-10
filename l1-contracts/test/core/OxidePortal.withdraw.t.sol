@@ -461,7 +461,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 }
 
 contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
-  uint256 internal constant CUT = 25e16;
+  uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
     fpcFundingCut = CUT;
