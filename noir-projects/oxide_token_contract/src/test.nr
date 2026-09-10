@@ -41,7 +41,7 @@ fn withdraw_event_fills_private_event_capacity() {
 fn withdraw_event_serialized_format() {
     let event = OxideToken::Withdraw {
         from: AztecAddress::from_field(1),
-        l1_recipient: EthAddress::from_field(2),
+        executor: EthAddress::from_field(2),
         amount: 3,
         meta: [4, 5, 6, 7, 8, 9, 10],
     };
