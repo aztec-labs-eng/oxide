@@ -25,7 +25,7 @@ source ../aztec-toolchain.sh
 require_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "$1 not found on PATH; $2" >&2; exit 1; }; }
 
 # Every command here runs toolchain binaries that are node programs (aztec, aztec-bb, aztec-txe) and extracts
-# bytecode with jq. Nothing is read from a node_modules directory.
+# bytecode with jq.
 require_tools() {
   require_cmd node "install Node.js 24"
   require_cmd jq "install jq (apt install jq / brew install jq)"
@@ -35,7 +35,7 @@ require_tools() {
 # Reads the `type = "..."` field from a package's Nargo.toml (empty if absent).
 pkg_type() { sed -n 's/^[[:space:]]*type[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1/Nargo.toml" | head -1; }
 
-# Compiles an Aztec contract. The toolchain's `aztec` wrapper resolves its own nargo and bb.
+# Compiles an Aztec contract.
 build_contract() {
   local name="$1"
   echo "==> aztec compile $name (contract)"

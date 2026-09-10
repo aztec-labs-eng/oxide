@@ -28,7 +28,7 @@ Do not symlink dependencies, submodules, generated files, or build outputs betwe
 
 ## Aztec toolchain
 
-Build scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`). Do not call a bare `nargo` or `bb`, do not add fallbacks to other installs, and do not read toolchain binaries from another workspace's `node_modules`. Install with `aztec-up install <version> && aztec-up use <version>`.
+Build scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`). Install with `aztec-up install <version> && aztec-up use <version>`.
 
 ## Solidity comments
 

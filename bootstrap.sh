@@ -24,10 +24,9 @@ build() {
     git submodule update --init --recursive l1-contracts/lib/nitro-validator
   fi
 
-  # noir-projects needs only the aztec-up toolchain (see aztec-toolchain.sh). `yarn install` runs first
-  # because yarn-project's bootstrap at the end (codegen + workspace build) needs node_modules once the
-  # contract JSON exists. l1-contracts has its own package.json + node_modules (for @aztec/l1-artifacts
-  # and @aztec/bb.js), so its bootstrap is self-contained.
+  # `yarn install` first: yarn-project's bootstrap at the end (codegen + workspace build) needs node_modules
+  # once the contract JSON exists. l1-contracts has its own package.json + node_modules (for
+  # @aztec/l1-artifacts and @aztec/bb.js), so its bootstrap is self-contained.
   (cd yarn-project && corepack enable && yarn install)
   if [ "${NOIR_BUILD_CACHE_HIT:-false}" != "true" ]; then
     ./noir-projects/bootstrap.sh

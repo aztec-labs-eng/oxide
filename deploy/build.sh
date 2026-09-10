@@ -10,8 +10,7 @@
 #      and the forge test fixtures import the cert-manager / validator forks,
 #      all resolving from the nitro-validator submodule under l1-contracts/lib.
 #   2. yarn install — the codegen and TS build steps below run from
-#      yarn-project/node_modules. noir-projects needs only the aztec-up toolchain
-#      (see aztec-toolchain.sh).
+#      yarn-project/node_modules.
 #   3. noir-projects — compile the oxide-token contract + both escape-door
 #      circuits, writing each circuit's vk.
 #   4. l1-contracts — `bb write_solidity_verifier` regenerates the two escape-door
