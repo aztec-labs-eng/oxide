@@ -37,16 +37,6 @@ pub contract SIPABroadcaster {
         notes: Owned<PrivateSet<SIPANote, Context>, Context>,
     }
 
-    // Broadcasts a funded SIPA to its recipient and to relayers. The recipient gets a private `SIPANote` it
-    // re-derives the SIPA address from. Relayers get an ordinary L1 operation: `target` is called with
-    // `l1_calldata` (the deploy-and-sweep bundle, or a bare sweep of a deployed SIPA) and the execution pays
-    // out in `payout_token`. The operation rides the enqueued public call's arguments, short-lived DA held until
-    // the tx finalizes and signalled by the `L1Operation` log, so a relayer never learns what a SIPA is. The
-    // sweep re-verifies every field on-chain, so a forged broadcast only wastes the caller's gas. Unconstrained
-    // note delivery is sufficient: the resolver is trusted to broadcast honestly.
-    //
-    // The 2k calldata tier fits a deposit bundle with room to spare; a top-up of a SIPA that already holds
-    // its note rides `broadcast_l1_operation_2k` instead, with no new note.
     #[external("private")]
     fn broadcast_sipa(
         recipient: AztecAddress,
