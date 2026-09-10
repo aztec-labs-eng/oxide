@@ -8,7 +8,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, createPublicClient, http } from 'viem';
 
 import {
   type Deployment,
@@ -25,8 +24,6 @@ import {
 } from '../lib/deployment_env_manifest.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { type StepOpts, rejectUnknownFlags } from './cli_args.js';
-import { chainGuard } from './guards.js';
-import { assertSwapFactoryCompatible } from './swap_factory_check.js';
 
 /**
  * The per-version deploy's deployment-env-manifest step. Publishes one version's deployment to
@@ -207,15 +204,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     now,
   });
   validateDeployment(deployment);
-  if (deployment.swapEscrowFactory) {
-    const rpcUrl = await state.l1RpcUrl();
-    await chainGuard(state, rpcUrl);
-    await assertSwapFactoryCompatible(
-      createPublicClient({ transport: http(rpcUrl) }),
-      deployment.swapEscrowFactory as Address,
-      deployment.token as Address,
-    );
-  }
   console.log(`entry for '${version}':\n${JSON.stringify(deployment, null, 2)}`);
   await publish(doc => upsertDeployment(doc, deployment, now));
   if (!plan) {

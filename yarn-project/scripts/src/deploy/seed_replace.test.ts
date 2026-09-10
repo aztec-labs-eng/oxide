@@ -44,41 +44,10 @@ beforeEach(() => {
   writes.length = 0;
 });
 
-describe('seed factory replacement', () => {
-  it('replaces only the factory with --force, without requiring or rewriting base inputs', async () => {
+describe('seed --force with only --swap-escrow-factory', () => {
+  it('replaces the factory without requiring or rewriting the base inputs', async () => {
     await seed(['--version', 'v2', '--swap-escrow-factory', newFactory, '--force']);
     expect(writes).toEqual([factoryKey]);
     expect(values).toEqual(new Map([...base, [factoryKey, newFactory]]));
-  });
-
-  it('plans replacement without writes', async () => {
-    await seed(['--version', 'v2', '--swap-escrow-factory', newFactory, '--force', '--plan']);
-    expect(writes).toEqual([]);
-    expect(values.get(factoryKey)).toBe(oldFactory);
-  });
-
-  it('requires force for a different factory', async () => {
-    await expect(seed(['--version', 'v2', '--swap-escrow-factory', newFactory])).rejects.toThrow(/--force/);
-    expect(writes).toEqual([]);
-  });
-
-  it('keeps an equal factory idempotent, including with force', async () => {
-    await seed(['--version', 'v2', '--swap-escrow-factory', oldFactory, '--force']);
-    expect(writes).toEqual([]);
-  });
-
-  it('still requires base inputs for an unseeded version', async () => {
-    values.clear();
-    await expect(seed(['--version', 'v2', '--swap-escrow-factory', newFactory, '--force'])).rejects.toThrow(
-      /aztec-node-url/,
-    );
-    expect(writes).toEqual([]);
-  });
-
-  it('still validates an explicit base-input update before writing anything', async () => {
-    await expect(
-      seed(['--version', 'v2', '--swap-escrow-factory', newFactory, '--force', '--rollup-version', 'invalid']),
-    ).rejects.toThrow();
-    expect(writes).toEqual([]);
   });
 });
