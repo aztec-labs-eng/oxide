@@ -11,7 +11,7 @@ import sqlite3Driver from 'sqlite3';
 
 import { openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
-import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore } from './types.js';
+import type { KnownSIPA, PendingL1Operation, PendingSIPASweep, RelayerDeployment, StateStore } from './types.js';
 import { LogCursorSources } from './types.js';
 
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
@@ -45,6 +45,18 @@ const PENDING_SWEEP: PendingSIPASweep = {
 };
 
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
+
+const PENDING_L1_OPERATION: PendingL1Operation = {
+  operationId: `0x${'cd'.repeat(32)}`,
+  sipaBroadcaster: SIPA_BROADCASTER,
+  l2TxHash: '0xl2tx',
+  l2BlockNumber: 5n,
+  target: EthAddress.fromString('0x0000000000000000000000000000000000000021'),
+  payoutToken: TOKEN,
+  calldata: Buffer.from('deadbeef', 'hex'),
+  status: 'pending',
+  attempts: 0,
+};
 
 describe('SqliteStateStore', () => {
   it('ties the database to one relayer deployment', async () => {
@@ -516,6 +528,44 @@ async function dropColumn(filename: string, table: string, column: string): Prom
   await db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
   await db.close();
 }
+
+describe('SqliteStateStore L1 operations', () => {
+  it('keeps a blocked operation as a terminal row that is neither listed nor resurrected', async () => {
+    await withStore(async store => {
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION);
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
+
+      await expect(store.setL1OperationStatus(PENDING_L1_OPERATION.operationId, 'blocked')).resolves.toBe(true);
+      await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
+        status: 'blocked',
+      });
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+
+      // A re-scan of the broadcast log upserts the same row again; the block must survive.
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION);
+      await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
+        status: 'blocked',
+      });
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+    });
+  });
+
+  it('persists screening_error as the last reason of a deferred operation', async () => {
+    await withStore(async store => {
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION);
+      await store.updatePendingL1OperationRetry(PENDING_L1_OPERATION.operationId, {
+        nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
+        lastReason: 'screening_error',
+      });
+      await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        lastReason: 'screening_error',
+        nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
+      });
+    });
+  });
+});
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));

@@ -209,7 +209,7 @@ function unprofitableOperationTxUtils(): RelayerL1TxUtils {
     getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     sendTransactionWithGasPrice: jest.fn(() => Promise.reject(new Error('the measurement never submits'))),
-    client: { simulateContract: jest.fn(() => Promise.resolve({ result: 1n })) },
+    client: { simulateBlocks: jest.fn(() => Promise.resolve([{ calls: [{ status: 'success', result: 1n }] }])) },
   } as unknown as RelayerL1TxUtils;
 }
 
@@ -325,6 +325,7 @@ describe('idle-cycle logging', () => {
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,
         l1TxUtils: unprofitableOperationTxUtils(),
+        sanctionsList: CLEAN_LIST,
         priceOracle: IDENTITY_ORACLE,
         logger: recorder.logger('oxide-relayer:l1-operation-relayer'),
       });

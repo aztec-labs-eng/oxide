@@ -23,6 +23,11 @@ Relayers execute operations through the `OperationExecutor`, a small permissionl
 - A broadcast is unauthenticated data, so relayers need to make sure they'll break even by relaying the l1 operation.
 - Spam is bounded: a garbage operation costs a relayer one `eth_call` per retry, capped by its retry budget, while costing real fee juice to senders.
 - The payout token is broadcaster-chosen; correctly valuing it is relayer-side policy.
+- A broadcast can name any L1 address; the relayer screens the addresses it can see and refuses listed ones.
+
+## Sanctions screening
+
+The relayer screens `target`, `payoutToken`, every log emitter, and both parties of an ERC-20 `Transfer` log in the `eth_simulateV1` quote (with `traceTransfers`, so ETH moves show up too) against the OFAC SDN list, then Predicate when configured. A match writes the terminal status `blocked`; a screening error defers with `screening_error`; every retry screens again. The relayer downloads the list at startup and probes the read RPC for `eth_simulateV1`; if either fails, the process exits with an error instead of starting. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
 ## Profit policy and `allowUnprofitable`
 
