@@ -25,7 +25,7 @@ export class L1OperationScreener {
     private readonly predicate?: Pick<PredicateScreener, 'isCompliant'>,
   ) {}
 
-  /** The listed subset of every address `operation` and its simulated `logs` expose, in order of first sight. */
+  /** Returns sanction addresses or the addresses flagged by Predicate (if predicate is provided). */
   async screen(operation: PendingL1Operation, logs: readonly Log[]): Promise<EthAddress[]> {
     const listed: EthAddress[] = [];
     for (const address of this.#collectScreenedAddresses(operation, logs)) {

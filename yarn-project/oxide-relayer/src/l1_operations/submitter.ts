@@ -29,7 +29,6 @@ export interface L1OperationSubmitterDeps {
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
-  /** Sanctions screen every operation passes after it is simulated and before it is submitted. */
   screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
   telemetry?: RelayerTelemetry;
@@ -137,7 +136,21 @@ export class L1OperationSubmitter {
     }
     const { payout, logs } = quote;
 
-    if (await this.blockOrDefer(operation, logs, summary)) {
+    let listed: EthAddress[];
+    try {
+      listed = await this.deps.screener.screen(operation, logs);
+    } catch (err) {
+      this.log.warn('L1 operation screening failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'screening_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, 'screening_error', summary, { cause: 'screening_error' });
+      return;
+    }
+    if (listed.length > 0) {
+      await this.block(operation, listed, summary);
       return;
     }
 
@@ -193,31 +206,12 @@ export class L1OperationSubmitter {
     );
   }
 
-  /**
-   * Screens the operation and its simulated logs; a listed address blocks the operation, a screener error defers
-   * it. Returns whether the operation was settled here and must not proceed to submission.
-   */
-  private async blockOrDefer(
+  /** Settles the operation with the terminal status `blocked`; `listed` is why. */
+  private async block(
     operation: PendingL1Operation,
-    logs: readonly Log[],
+    listed: EthAddress[],
     summary: L1OperationRunSummary,
-  ): Promise<boolean> {
-    let listed: EthAddress[];
-    try {
-      listed = await this.deps.screener.screen(operation, logs);
-    } catch (err) {
-      this.log.warn('L1 operation screening failed; deferring', {
-        event: 'l1_operation_deferred',
-        cause: 'screening_error',
-        error: errMessage(err),
-        ...operationLogFields(operation),
-      });
-      await this.defer(operation, 'screening_error', summary, { cause: 'screening_error' });
-      return true;
-    }
-    if (listed.length === 0) {
-      return false;
-    }
+  ): Promise<void> {
     await this.deps.store.setL1OperationStatus(operation.operationId, 'blocked');
     this.deferrals.forget(operation.operationId);
     summary.blocked++;
@@ -227,7 +221,6 @@ export class L1OperationSubmitter {
       listed: listed.map(address => address.toString().toLowerCase()),
       ...operationLogFields(operation),
     });
-    return true;
   }
 
   private async broadcast(
