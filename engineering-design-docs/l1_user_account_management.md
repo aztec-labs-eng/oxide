@@ -56,13 +56,11 @@ Write methods for resolver operators:
 
 ### Key validation
 
-The registry validates every key write. It rejects a bad key at write time instead of failing later in a resolution.
+The registry validates every key write.
 
-- A BN254 key must not be the point at infinity. The registry checks this explicitly. The pairing precompile rejects the other bad forms: a non-canonical coordinate, a point off the twist, and a point outside the prime-order subgroup.
-- The operator pair must carry one scalar. The registry checks that `e(A1, g2) = e(g1, A2)`. Without this check a record can verify resolutions under one scalar and be unrecoverable under another.
-- The `l2Address` must be canonical, that is below the BN254 scalar-field modulus `r`. The SIPA v2 derivation hashes `l2Address` as a field element. The registry rejects a larger value instead of reducing it later.
-
-Each call to the pairing precompile forwards a bounded amount of gas. A failed precompile call consumes all the gas that the caller forwards, so an unbounded call turns a bad key into an out-of-gas revert of the whole transaction.
+- A BN254 keys must not be the point at infinity, non-canonical coordinate, a point off the twist, and a point outside the prime-order subgroup.
+- The registry checks that the for the resolver keypair `e(A1, g2) == e(g1, A2)` (checks that A1 and A2 are produced by the same scalar).
+- The `l2Address` must be in BN254 scalar field.
 
 
 ## Resolver
