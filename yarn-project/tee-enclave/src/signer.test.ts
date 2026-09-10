@@ -267,10 +267,10 @@ describe('LocalTeeSigner token operations', () => {
     ).rejects.toThrow(/executor is the zero address/);
   });
 
-  it('refuses to sign a withdrawal whose tips exceed the amount', async () => {
+  it('refuses to sign a withdrawal whose prover tip exceeds the amount', async () => {
     await expect(
       signer.signTokenOperation(operation({ withdrawals: [{ ...withdrawal(0n), proverTip: 1n }] })),
-    ).rejects.toThrow(/tips exceed amount/);
+    ).rejects.toThrow(/prover tip exceeds amount/);
   });
 });
 

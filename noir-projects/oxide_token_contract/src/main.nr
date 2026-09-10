@@ -206,10 +206,7 @@ pub contract OxideToken {
             prover_tip,
             randomness,
         );
-        self.emit(Withdraw { from, executor, amount, meta }).deliver_to(
-            from,
-            MessageDelivery::onchain_unconstrained(),
-        );
+        self.emit(Withdraw { from, executor, amount, meta }).deliver_to(from, MessageDelivery::onchain_unconstrained());
     }
 
     /// Emits nullification effects for one page of `owner`'s notes from `offset`.

@@ -210,6 +210,7 @@ describe('e2e_registration_relayer_submission', () => {
         enclaveUrl: '',
         depositSubsidyManager: depositSubsidyManager.toString(),
         withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
+        plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
         operationExecutor: '0x0000000000000000000000000000000000000001',
         fpcFunder: portal.fpcFunderAddress.toString(),
       },

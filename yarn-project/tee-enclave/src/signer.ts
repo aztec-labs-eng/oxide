@@ -351,8 +351,8 @@ export class LocalTeeSigner implements TeeSigner {
       if (withdrawal.executor.isZero()) {
         throw new Error('Withdrawal executor is the zero address');
       }
-      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
-        throw new Error('Withdrawal tips exceed amount');
+      if (withdrawal.proverTip > withdrawal.amount) {
+        throw new Error('Withdrawal prover tip exceeds amount');
       }
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);

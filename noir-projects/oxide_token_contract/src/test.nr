@@ -116,15 +116,7 @@ unconstrained fn withdraw_and_execute_zero_executor_is_rejected() {
     let (env, token, alice, _bob) = setup();
     let _ = env.call_private(
         alice,
-        OxideToken::at(token).withdraw_and_execute(
-            alice,
-            EthAddress::zero(),
-            0,
-            1,
-            0,
-            [0; WITHDRAW_META_LEN],
-            0,
-        ),
+        OxideToken::at(token).withdraw_and_execute(alice, EthAddress::zero(), 0, 1, 0, [0; WITHDRAW_META_LEN], 0),
     );
 }
 
@@ -133,15 +125,7 @@ unconstrained fn withdraw_and_execute_excess_prover_tip_is_rejected() {
     let (env, token, alice, _bob) = setup();
     let _ = env.call_private(
         alice,
-        OxideToken::at(token).withdraw_and_execute(
-            alice,
-            EthAddress::from_field(1),
-            0,
-            1,
-            2,
-            [0; WITHDRAW_META_LEN],
-            0,
-        ),
+        OxideToken::at(token).withdraw_and_execute(alice, EthAddress::from_field(1), 0, 1, 2, [0; WITHDRAW_META_LEN], 0),
     );
 }
 

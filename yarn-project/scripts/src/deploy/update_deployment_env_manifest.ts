@@ -88,6 +88,7 @@ const REQUIRED_TUPLE_FIELDS: readonly [keyof VersionDeployment, string][] = [
   ['fpcBeneficiarySalt', 'fpc-beneficiary-salt'],
   ['depositSubsidyManager', 'deposit-subsidy-manager'],
   ['withdrawalSubsidyManager', 'withdrawal-subsidy-manager'],
+  ['plainWithdrawalExecutor', 'plain-withdrawal-executor'],
 ];
 
 export function composeDeployment(input: {
@@ -130,6 +131,7 @@ export function composeDeployment(input: {
     unprocessedDepositRefundVkSha256: input.unprocessedDepositRefundVkSha256,
     depositSubsidyManager: tuple.depositSubsidyManager,
     withdrawalSubsidyManager: tuple.withdrawalSubsidyManager,
+    plainWithdrawalExecutor: tuple.plainWithdrawalExecutor!,
     operationExecutor: tuple.operationExecutor!,
     fpcFunder: tuple.fpcFunder!,
     fpcBeneficiary: tuple.fpcBeneficiary!,

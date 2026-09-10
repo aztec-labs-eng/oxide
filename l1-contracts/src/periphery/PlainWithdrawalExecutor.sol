@@ -10,17 +10,13 @@ import {Errors} from "@periphery/Errors.sol";
 contract PlainWithdrawalExecutor is IWithdrawalExecutor {
   using SafeERC20 for IERC20;
 
-  /// @dev Canonical user payload: two ABI words, (recipient, relayerTip).
   uint256 internal constant USER_PAYLOAD_BYTES = 2 * 32;
-  /// @dev Canonical relayer payload: two ABI words, (tipRecipient, subsidyManager).
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 2 * 32;
 
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
 
   constructor(address _portal, IERC20 _asset) {
-    // `code.length` on the zero address is a legal EXTCODESIZE call that returns 0, so each check alone also rejects
-    // a zero target.
     require(_portal.code.length > 0, Errors.PlainWithdrawalExecutor__InvalidPortal());
     require(address(_asset).code.length > 0, Errors.PlainWithdrawalExecutor__InvalidAsset());
     PORTAL = _portal;
