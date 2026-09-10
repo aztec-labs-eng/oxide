@@ -159,7 +159,8 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   // Base inputs already seeded: leave them untouched, but still allow adding the relayer key, the
   // ClaimFPC inputs and the SwapEscrowFactory.
-  if (existing.aztecNodeUrl && !a.force) {
+  const updatesBase = a.aztecNodeUrl !== undefined || a.rollupVersion !== undefined || a.feeJuiceAmount !== undefined;
+  if (existing.aztecNodeUrl && (!a.force || !updatesBase)) {
     console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
     console.log(`  ${nodeParam} = ${existing.aztecNodeUrl}`);
     if (!relayer && !claimFpc && !swapEscrowFactory) {
