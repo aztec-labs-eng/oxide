@@ -23,14 +23,7 @@ cd "$(dirname "$0")"
 source ../aztec-toolchain.sh
 
 require_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "$1 not found on PATH; $2" >&2; exit 1; }; }
-
-# Every command here runs toolchain binaries that are node programs (aztec, aztec-bb, aztec-txe) and extracts
-# bytecode with jq.
-require_tools() {
-  require_cmd node "install Node.js 24"
-  require_cmd jq "install jq (apt install jq / brew install jq)"
-  require_aztec_toolchain aztec-nargo aztec-bb aztec-txe
-}
+require_jq() { require_cmd jq "install jq (apt install jq / brew install jq)"; }
 
 # Reads the `type = "..."` field from a package's Nargo.toml (empty if absent).
 pkg_type() { sed -n 's/^[[:space:]]*type[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1/Nargo.toml" | head -1; }
@@ -38,6 +31,7 @@ pkg_type() { sed -n 's/^[[:space:]]*type[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\
 # Compiles an Aztec contract.
 build_contract() {
   local name="$1"
+  require_aztec_toolchain
   echo "==> aztec compile $name (contract)"
   (cd "$name" && aztec compile --silence-warnings --inliner-aggressiveness 0 --package "$name")
 }
@@ -46,6 +40,8 @@ build_contract() {
 # matching the Solidity verifier l1-contracts/bootstrap.sh generates from it).
 build_circuit() {
   local name="$1"
+  require_jq
+  require_aztec_toolchain aztec-nargo aztec-bb
   echo "==> aztec-nargo compile $name (circuit)"
   (
     cd "$name"
@@ -64,7 +60,6 @@ build_circuit() {
 build_one() {
   local name="$1"
   [ -f "$name/Nargo.toml" ] || { echo "Unknown package: $name" >&2; exit 1; }
-  require_tools
   case "$(pkg_type "$name")" in
     contract) build_contract "$name" ;;
     lib)      echo "==> skip $name (lib)" ;;
@@ -100,8 +95,10 @@ get_num_cpus() {
 build() {
   local num_cpus jobs
   require_parallel
-  # Check once here; the children below inherit AZTEC_TOOLCHAIN_CHECKED and skip the version call.
-  require_tools
+  # Preflight the whole build once: contracts need `aztec`, circuits need `aztec-nargo`, `aztec-bb` and jq. The
+  # children below inherit AZTEC_TOOLCHAIN_CHECKED and skip the version call.
+  require_jq
+  require_aztec_toolchain aztec-nargo aztec-bb
   num_cpus="$(get_num_cpus)"
   if [[ ! "$num_cpus" =~ ^[1-9][0-9]*$ ]]; then
     num_cpus=1
@@ -127,7 +124,7 @@ build() {
 }
 
 format() {
-  require_tools
+  require_aztec_toolchain aztec-nargo
   local arg=""; [ "${1:-}" = "--check" ] && arg="--check"
   for proj in */; do
     [ -f "$proj/Nargo.toml" ] || continue
@@ -136,8 +133,8 @@ format() {
 }
 
 test_cmd() {
-  require_tools
   require_cmd nc "install netcat (used to wait for the TXE port)"
+  require_aztec_toolchain aztec-nargo aztec-txe
 
   # TXE `deploy` loads each contract's compiled artifact from its target/, produced by `aztec compile` (not by
   # `aztec-nargo test`). Build the contracts up front so a fresh clone (e.g. CI) has the artifacts before any test

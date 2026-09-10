@@ -13,14 +13,16 @@ unset NARGO BB BB_BINARY_PATH
 # The `aztec` npm shim re-execs through `aztec-up env` when it finds a .aztecrc. Stay on the checked release.
 export AZTEC_VERSIONED=1
 
-# require_aztec_toolchain <tool>... — `aztec` and every named tool must be on PATH, and `aztec --version` must
-# report the pinned release. The prefixed names exist only in an aztec-up install and ship together, so one
-# version check covers all of them. The compiled bytecode, and so every on-chain contract class id, follows the
-# release, so a drifted toolchain must fail here and never produce artifacts. A parent that passed exports
-# AZTEC_TOOLCHAIN_CHECKED so children (for example a `parallel` fan-out) skip the ~1 s `aztec --version` call.
+# require_aztec_toolchain <tool>... — node, `aztec`, and every named tool must be on PATH, and `aztec --version`
+# must report the pinned release. Callers name only the tools they run (for example `aztec-nargo` for fmt). The
+# prefixed names exist only in an aztec-up install and ship together, so one version check covers all of them.
+# The compiled bytecode, and so every on-chain contract class id, follows the release, so a drifted toolchain
+# must fail here and never produce artifacts. The version call costs ~1 s (node startup); a process that passed
+# exports AZTEC_TOOLCHAIN_CHECKED so later calls, including children such as a `parallel` fan-out, only check
+# that the tools exist.
 require_aztec_toolchain() {
-  [ "${AZTEC_TOOLCHAIN_CHECKED:-}" = "$AZTEC_TOOLCHAIN_VERSION" ] && return 0
   local tool
+  command -v node >/dev/null 2>&1 || { echo "node not found on PATH. The Aztec toolchain needs Node.js 24." >&2; return 1; }
   for tool in aztec "$@"; do
     command -v "$tool" >/dev/null 2>&1 || {
       echo "$tool not found on PATH. Install the Aztec toolchain:" >&2
@@ -28,6 +30,7 @@ require_aztec_toolchain() {
       return 1
     }
   done
+  [ "${AZTEC_TOOLCHAIN_CHECKED:-}" = "$AZTEC_TOOLCHAIN_VERSION" ] && return 0
   local got
   got="$(aztec --version 2>/dev/null | tail -1 || true)"
   if [ "$got" != "$AZTEC_TOOLCHAIN_VERSION" ]; then
