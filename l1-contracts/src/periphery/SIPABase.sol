@@ -28,6 +28,7 @@ abstract contract SIPABase {
   }
 
   struct Routing {
+    address token;
     address feeRecipient;
     uint256 fee;
     bytes32 remainderRecipient;
@@ -87,25 +88,26 @@ abstract contract SIPABase {
     require(keccak256(intentData) == args.intentHash, Errors.SIPA__IntentDataMismatch());
 
     Routing memory routing = _execute(token, intentData, proofs);
-    _route(token, relayer, routing);
+    _route(relayer, routing);
   }
 
-  function _route(address token, address relayer, Routing memory routing) private {
-    uint256 balance = IERC20(token).balanceOf(address(this));
+  function _route(address relayer, Routing memory routing) private {
+    IERC20 token = IERC20(routing.token);
+    uint256 balance = token.balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
     if (routing.fee > 0) {
       require(routing.fee >= DEPOSIT_FEE, Errors.SIPA__FeeBelowDepositFee(routing.fee, DEPOSIT_FEE));
       uint256 feeRecipientCut = routing.fee - DEPOSIT_FEE;
       if (feeRecipientCut > 0) {
-        IERC20(token).safeTransfer(routing.feeRecipient, feeRecipientCut);
+        token.safeTransfer(routing.feeRecipient, feeRecipientCut);
         balance -= feeRecipientCut;
       }
     }
 
-    IERC20(token).forceApprove(address(DEPOSIT_POOL), balance);
+    token.forceApprove(address(DEPOSIT_POOL), balance);
     (, uint256 index, uint256 creditedAmount) =
-      DEPOSIT_POOL.relayedDeposit(token, relayer, balance, routing.remainderRecipient, DEPOSIT_FEE);
+      DEPOSIT_POOL.relayedDeposit(address(token), relayer, balance, routing.remainderRecipient, DEPOSIT_FEE);
 
     emit Sweep(index, creditedAmount);
   }

@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {USDC} from "@periphery/ThreePoolLib.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
@@ -141,6 +142,14 @@ contract DepositGatewayDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__NoPortalForToken.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
+  }
+
+  function test_relayedDepositRevertsForUsdcOnMainnet() external {
+    vm.chainId(1);
+    address caller = makeAddr("caller");
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__NoPortalForToken.selector, address(USDC)));
+    vm.prank(caller);
+    gateway.relayedDeposit(address(USDC), caller, DEPOSIT_AMOUNT, keccak256("recipient"), DEPOSIT_FEE);
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {

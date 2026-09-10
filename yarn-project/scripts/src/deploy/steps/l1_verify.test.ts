@@ -114,6 +114,7 @@ describe('assertImplementationsBlessed', () => {
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
       [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
       [`REGISTRATION_FEE:${CONTROLLER}`]: 5_000_000_000_000_000_000n,
+      [`REGISTRATION_MIN:${CONTROLLER}`]: 9_500_000_000_000_000_000n,
       ...overrides,
     };
     return {
@@ -163,6 +164,26 @@ describe('assertImplementationsBlessed', () => {
   it('passes when the registration fee exactly covers the relayer cut, leaving the funder nothing', async () => {
     await expect(
       assertImplementationsBlessed(client({ [`REGISTRATION_FEE:${CONTROLLER}`]: REGISTRATION_SWEEP_FEE }), expected),
+    ).resolves.toBeUndefined();
+  });
+
+  // A stablecoin funding is swapped into DAI before the floor check and may lose up to the swap's max slippage. The
+  // quote has to clear the floor after that loss, or a payer who sends exactly the quoted figure in USDC is refused.
+  it('fails when the quote no longer clears the floor after the stablecoin swap', async () => {
+    await expect(
+      assertImplementationsBlessed(
+        client({ [`REGISTRATION_MIN:${CONTROLLER}`]: 10_000_000_000_000_000_000n }),
+        expected,
+      ),
+    ).rejects.toThrow(/would be refused/);
+  });
+
+  it('passes when the quote clears the floor by exactly the swap max slippage', async () => {
+    await expect(
+      assertImplementationsBlessed(
+        client({ [`REGISTRATION_MIN:${CONTROLLER}`]: 14_850_000_000_000_000_000n - 5_000_000_000_000_000_000n }),
+        expected,
+      ),
     ).resolves.toBeUndefined();
   });
 

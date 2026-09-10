@@ -1,28 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
+
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract DepositGateway is IDepositPool {
   using SafeERC20 for IERC20;
-
-  IERC20 public constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
-  IERC20 public constant USDC = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
-  IERC20 public constant USDT = IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
-  ICurve3Pool public constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
-  int128 internal constant POOL3_DAI_IDX = 0;
-  int128 internal constant POOL3_USDC_IDX = 1;
-  int128 internal constant POOL3_USDT_IDX = 2;
-  uint256 internal constant BPS_DENOMINATOR = 10_000;
-  uint256 internal constant DEPOSIT_SWAP_MAX_SLIPPAGE_BPS = 100;
-  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
-  uint256 internal constant MAINNET_CHAIN_ID = 1;
 
   address public immutable NAME_REGISTRY;
   IOxidePortalDeposit public immutable PORTAL;
@@ -36,10 +24,6 @@ contract DepositGateway is IDepositPool {
     ROLLUP_VERSION = _portal.ROLLUP_VERSION();
     NAME_REGISTRY = _nameRegistry;
     UNDERLYING.forceApprove(address(_portal), type(uint256).max);
-    if (block.chainid == MAINNET_CHAIN_ID && UNDERLYING == DAI) {
-      USDC.forceApprove(address(THREE_POOL), type(uint256).max);
-      USDT.forceApprove(address(THREE_POOL), type(uint256).max);
-    }
   }
 
   function rollupVersion() external view returns (uint256) {
@@ -47,38 +31,18 @@ contract DepositGateway is IDepositPool {
   }
 
   function relayedDeposit(
-    address _sentToken,
+    address _token,
     address _relayer,
     uint256 _amount,
     bytes32 _recipientCommitment,
     uint256 _fee
   ) external returns (bytes32 key, uint256 index, uint256 creditedAmount) {
-    IERC20 sentToken = IERC20(_sentToken);
-    uint256 depositAmount;
-    if (sentToken == UNDERLYING) {
-      sentToken.safeTransferFrom(msg.sender, address(this), _amount);
-      depositAmount = _amount;
-    } else {
-      require(
-        block.chainid == MAINNET_CHAIN_ID && UNDERLYING == DAI && (sentToken == USDC || sentToken == USDT),
-        Errors.DepositGateway__NoPortalForToken(_sentToken)
-      );
-      sentToken.safeTransferFrom(msg.sender, address(this), _amount);
-      depositAmount = _swapToDai(sentToken, _amount);
-    }
-    require(depositAmount > _fee, Errors.DepositGateway__DepositBelowFee(depositAmount, _fee));
-    (key, index, creditedAmount) = PORTAL.deposit(_recipientCommitment, depositAmount - _fee);
+    require(_token == address(UNDERLYING), Errors.DepositGateway__NoPortalForToken(_token));
+    UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
+    require(_amount > _fee, Errors.DepositGateway__DepositBelowFee(_amount, _fee));
+    (key, index, creditedAmount) = PORTAL.deposit(_recipientCommitment, _amount - _fee);
     if (_fee > 0) {
       UNDERLYING.safeTransfer(_relayer, _fee);
     }
-  }
-
-  function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) private returns (uint256) {
-    int128 idxIn = _tokenIn == USDC ? POOL3_USDC_IDX : POOL3_USDT_IDX;
-    uint256 minDy =
-      (_amountIn * STABLE_TO_DAI_DECIMAL_SCALE * (BPS_DENOMINATOR - DEPOSIT_SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR;
-    uint256 daiBefore = DAI.balanceOf(address(this));
-    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, _amountIn, minDy);
-    return DAI.balanceOf(address(this)) - daiBefore;
   }
 }

@@ -64,7 +64,7 @@ const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
 /// Clears `REGISTRATION_MIN + REGISTRATION_FEE`.
 const REGISTRATION_DEPOSIT = 100n * 10n ** 18n;
-const REGISTRATION_MIN = 10n * 10n ** 18n;
+const REGISTRATION_MIN = 95n * 10n ** 17n;
 /// The whole fee a registration is charged, the schedule every deployment env carries: the registration
 /// implementation's `REGISTRATION_SWEEP_FEE` (0.5) to the relayer, the remaining 4.5 to the funder.
 const REGISTRATION_FEE = 5n * 10n ** 18n;

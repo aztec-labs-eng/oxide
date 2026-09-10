@@ -118,6 +118,14 @@ export async function readRegistrationFee(publicClient: PublicClient, controller
   })) as bigint;
 }
 
+export async function readRegistrationMin(publicClient: PublicClient, controller: Address): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'REGISTRATION_MIN',
+  })) as bigint;
+}
+
 // Owner-gated pointer and role updates; `walletClient` must sign as the registry's `Ownable` owner.
 export function updateDomainOwner(
   walletClient: WalletClient,

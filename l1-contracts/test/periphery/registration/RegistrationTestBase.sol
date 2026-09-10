@@ -57,7 +57,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     defaultOwner = accountFactory.predictAccountAddress(bootstrap);
   }
 
-  function _deployAccountFactory() internal override returns (IOxideAccountFactory) {
+  function _deployAccountFactory() internal virtual override returns (IOxideAccountFactory) {
     return new OxideAccountFactory();
   }
 

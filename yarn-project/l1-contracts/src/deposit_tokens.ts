@@ -1,4 +1,4 @@
-// Mirror of `DepositGateway.sol`'s mainnet token constants. Keep in lockstep.
+// Mirror of `ThreePoolLib.sol`'s mainnet token constants. Keep in lockstep.
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 export const MAINNET_CHAIN_ID = 1n;
@@ -9,7 +9,7 @@ export const MAINNET_USDT = EthAddress.fromString('0xdAC17F958D2ee523a2206206994
 
 export const MAINNET_DEPOSIT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT];
 
-/** Tokens a SIPA may be funded with: mainnet accepts the Gateway's swap inputs, other chains only the Portal underlying. */
+/** Tokens a SIPA may be funded with: mainnet accepts the SIPA's swap inputs, other chains only the Portal underlying. */
 export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthAddress[] {
   return chainId === MAINNET_CHAIN_ID ? MAINNET_DEPOSIT_TOKENS : [portalToken];
 }

@@ -6,6 +6,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 
+import {DAI} from "@periphery/ThreePoolLib.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
@@ -14,7 +15,6 @@ import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 
 contract FPCFunderDAIForkTest is MainnetForkFixture {
-  IERC20 internal constant DAI = IERC20(0x6B175474E89094C44Da98b954EedeAC495271d0F);
   IRegistry internal constant AZTEC_REGISTRY = IRegistry(0x35b22e09Ee0390539439E24f06Da43D83f90e298);
   uint256 internal constant AZTEC_ROLLUP_VERSION = 4_248_422_647;
   address internal constant AZTEC_FEE_ASSET = 0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2;
