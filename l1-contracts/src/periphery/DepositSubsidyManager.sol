@@ -43,6 +43,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 224_000;
   uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 740_000;
+  uint256 public constant SWEEP_GAS_METADATA_UPDATE_CEILING = 550_000;
 
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
@@ -110,6 +111,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   function _sweepGasCeilingFor(SIPABase.Intent _intent, address _token) internal view returns (uint256) {
     uint256 ceiling =
       _intent == SIPABase.Intent.Registration ? SWEEP_GAS_REGISTRATION_CEILING : SWEEP_GAS_DEPOSIT_CEILING;
+    if (_intent == SIPABase.Intent.UpdateMetadata) ceiling = SWEEP_GAS_METADATA_UPDATE_CEILING;
     if (_token == address(TOKEN)) {
       return ceiling;
     }
