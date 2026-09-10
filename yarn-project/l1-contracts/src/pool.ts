@@ -4,6 +4,7 @@ import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
+  type Address,
   type GetContractReturnType,
   type Hex,
   encodeAbiParameters,
@@ -26,6 +27,34 @@ export interface RewardContext {
 export interface ProcessWithdrawalRequest {
   processData: Hex;
   subsidyContext: RewardContext;
+}
+
+export interface L1Operation {
+  target: Address;
+  payoutToken: Address;
+  calldata: Hex;
+}
+
+/** Prepare a relayer operation from requests built against the source deployment. Performs no L1 writes. */
+export function encodeProcessWithdrawalsOperation(args: {
+  pool: Address;
+  portal: Address;
+  payoutToken: Address;
+  subsidyManager: Address;
+  withdrawals: ProcessWithdrawalRequest[];
+}): L1Operation {
+  if (args.withdrawals.length === 0) {
+    throw new Error('At least one withdrawal request is required.');
+  }
+  return {
+    target: args.pool,
+    payoutToken: args.payoutToken,
+    calldata: encodeFunctionData({
+      abi: PoolAbi,
+      functionName: 'processWithdrawals',
+      args: [args.portal, args.subsidyManager, args.withdrawals.map(toProcessWithdrawalRequestArgs)],
+    }),
+  };
 }
 export interface ProverClaim {
   claimData: Hex;
