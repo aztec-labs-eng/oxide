@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {RegistrationTestBase} from "./RegistrationTestBase.sol";
+import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {MetadataUpdateIntent} from "@periphery/interfaces/IAccountMetadataController.sol";
+import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
+import {Errors} from "@periphery/Errors.sol";
+import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
+import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
+
+contract MetadataUpdateCaller is SIPABase {
+  constructor(IDepositPool pool) SIPABase(pool, 1) {}
+
+  function INTENT() external pure override returns (Intent) {
+    return Intent.UpdateMetadata;
+  }
+
+  function applyUpdate(RegistrationController controller, bytes calldata data, bytes calldata signature) external {
+    controller.updateUser(data, signature);
+  }
+
+  function _execute(address token, bytes calldata, bytes calldata) internal pure override returns (Routing memory) {
+    return Routing(token, address(0), 0, bytes32(0));
+  }
+}
+
+contract IncompatibleLegacyMetadata {
+  mapping(address => bytes) public compressedKeys;
+
+  function set(address user, bytes calldata key) external {
+    compressedKeys[user] = key;
+  }
+}
+
+contract MetadataUpdateTest is RegistrationTestBase {
+  MetadataUpdateCaller internal updateImplementation;
+  AccountMetadataRegistry internal destination;
+  OxideAccount internal account;
+
+  function setUp() public override {
+    super.setUp();
+    account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
+    destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
+    updateImplementation = new MetadataUpdateCaller(IDepositPool(address(pool)));
+    vm.prank(OWNER);
+    sipaFactory.bless(address(updateImplementation));
+    vm.prank(address(registrationController));
+    nameRegistry.claimName(
+      NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
+    );
+  }
+
+  function _intent() internal view returns (MetadataUpdateIntent memory) {
+    return MetadataUpdateIntent({
+      owner: defaultOwner,
+      metadataRegistry: address(destination),
+      metadata: abi.encode(
+        _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION)
+      ),
+      expectedStateHash: registrationController.metadataStateHash(defaultOwner),
+      rollupVersion: ROLLUP_VERSION,
+      namePortal: address(namePortal),
+      namePortalRecipient: NAME_PORTAL_RECIPIENT,
+      recipientCommitment: RECIPIENT_COMMITMENT
+    });
+  }
+
+  function _caller(bytes memory data, bool resweepable) internal returns (MetadataUpdateCaller) {
+    return MetadataUpdateCaller(
+      sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable)
+    );
+  }
+
+  function _challenge(bytes memory data, address caller) internal view returns (bytes32) {
+    bytes32 domain = keccak256(
+      abi.encode(EIP712_DOMAIN_TYPEHASH, keccak256("OxideAccount"), keccak256("1"), block.chainid, defaultOwner)
+    );
+    return keccak256(
+      abi.encodePacked(
+        "\x19\x01",
+        domain,
+        keccak256(
+          abi.encode(
+            keccak256("PersonalSign(bytes prefixed)"), registrationController.metadataUpdateDigest(data, caller)
+          )
+        )
+      )
+    );
+  }
+
+  function _signature(bytes memory data, address caller) internal view returns (bytes memory) {
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, _challenge(data, caller));
+    return abi.encodePacked(r, s, v);
+  }
+
+  function _apply(MetadataUpdateIntent memory intent) internal {
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = _caller(data, false);
+    caller.applyUpdate(registrationController, data, _signature(data, address(caller)));
+  }
+
+  function test_insertMissingRecord() public {
+    assertFalse(destination.hasUserRecord(defaultOwner));
+    _apply(_intent());
+    assertEq(destination.getUserRecord(defaultOwner).l2Address, L2_ADDRESS);
+    assertEq(registrationController.metadataStateHash(defaultOwner), keccak256(_intent().metadata));
+  }
+
+  function test_updateExistingRecord() public {
+    _apply(_intent());
+    MetadataUpdateIntent memory intent = _intent();
+    intent.metadata = abi.encode(
+      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), bytes32(uint256(123)), resolverOperatorAddr, ROLLUP_VERSION)
+    );
+    _apply(intent);
+    assertEq(destination.getUserRecord(defaultOwner).l2Address, bytes32(uint256(123)));
+  }
+
+  function test_incompatibleLegacyRegistryIsNotRead() public {
+    IncompatibleLegacyMetadata legacy = new IncompatibleLegacyMetadata();
+    legacy.set(defaultOwner, hex"02abcdef");
+    vm.startPrank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(legacy));
+    nameRegistry.updateAccountMetadataRegistry(address(destination));
+    vm.stopPrank();
+    _apply(_intent());
+    assertEq(legacy.compressedKeys(defaultOwner), hex"02abcdef");
+    assertTrue(destination.hasUserRecord(defaultOwner));
+  }
+
+  function test_rejectStaleState() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.expectedStateHash = bytes32(uint256(1));
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.MetadataUpdate__StaleRecord.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectDifferentRegistry() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.metadataRegistry = address(0x123);
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.MetadataUpdate__WrongRegistry.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectDifferentPortal() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.namePortal = address(0x123);
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.MetadataUpdate__WrongNamePortal.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectResweepable() public {
+    bytes memory data = abi.encode(_intent());
+    MetadataUpdateCaller caller = _caller(data, true);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.MetadataUpdate__Resweepable.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectConsentForOtherClone() public {
+    bytes memory data = abi.encode(_intent());
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(0x123));
+    vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectUncommittedData() public {
+    MetadataUpdateIntent memory intent = _intent();
+    MetadataUpdateCaller caller = _caller(abi.encode(intent), false);
+    intent.recipientCommitment = bytes32(uint256(1));
+    bytes memory data = abi.encode(intent);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectUnauthorizedCaller() public {
+    bytes memory data = abi.encode(_intent());
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, address(this)));
+    registrationController.updateUser(data, "");
+  }
+
+  function test_rejectConsentOnOtherChain() public {
+    bytes memory data = abi.encode(_intent());
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(caller));
+    vm.chainId(block.chainid + 1);
+    vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectRecordVersionMismatch() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.metadata = abi.encode(
+      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION + 1)
+    );
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function test_rejectUnnamedOwner() public {
+    MetadataUpdateIntent memory intent = _intent();
+    intent.owner = address(0x123);
+    bytes memory data = abi.encode(intent);
+    MetadataUpdateCaller caller = _caller(data, false);
+    vm.expectRevert(abi.encodeWithSelector(Errors.NamePortal__NameNotFound.selector, intent.owner));
+    caller.applyUpdate(registrationController, data, "");
+  }
+
+  function _installPasskey(uint256 key) internal {
+    (uint256 x, uint256 y) = vm.publicKeyP256(key);
+    vm.prank(address(account));
+    account.addAuthKey(OxideAccount.R1Key(bytes32(x), bytes32(y)), "");
+  }
+
+  function test_rejectRetiredBootstrap() public {
+    _installPasskey(12_345);
+    bytes memory data = abi.encode(_intent());
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory sig = _signature(data, address(caller));
+    vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
+    caller.applyUpdate(registrationController, data, sig);
+  }
+
+  function _passkeySignature(bytes32 challenge) internal pure returns (bytes memory) {
+    WebAuthn.WebAuthnAuth memory auth;
+    auth.clientDataJSON =
+      string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
+    auth.typeIndex = 1;
+    auth.challengeIndex = 23;
+    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x05), bytes4(0));
+    (auth.r, auth.s) =
+      vm.signP256(12_345, sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON)))));
+    if (uint256(auth.s) > P256_N / 2) auth.s = bytes32(P256_N - uint256(auth.s));
+    return abi.encodePacked(
+      bytes32(0),
+      abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON)
+    );
+  }
+
+  function test_acceptInstalledPasskey() public {
+    _installPasskey(12_345);
+    bytes memory data = abi.encode(_intent());
+    MetadataUpdateCaller caller = _caller(data, false);
+    caller.applyUpdate(registrationController, data, _passkeySignature(_challenge(data, address(caller))));
+    assertTrue(destination.hasUserRecord(defaultOwner));
+  }
+}
