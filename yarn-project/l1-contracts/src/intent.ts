@@ -74,7 +74,7 @@ export interface RegistrationIntent {
   owner: Address;
   nameHash: Hex;
   record: UserRecordArg;
-  /** The fee the sweep pays, in the fee token. Must equal the controller's schedule (or the signed terms' fee). */
+  /** The fee the sweep pays, in the pool's deposit token. Must equal the controller's schedule (or the signed terms' fee). */
   fee: bigint;
   /** The allowlisted funder the fee goes to. Irrelevant when `fee` is zero. */
   beneficiary: Address;

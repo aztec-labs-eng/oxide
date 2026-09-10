@@ -59,12 +59,23 @@ export interface DeploymentEnvProfile {
 }
 
 /**
- * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 3.00 of it is the
+ * The registration fee schedule, identical on every deployment env. 5.00 is charged in total: 0.50 of it is the
  * registration SIPA implementation's relayer cut, paid through the Pool, and the FPC funder takes the remaining
- * 2.00. 10.00 has to bridge on top, so a registration at the floor deposits 15.00 — of which the portal's own FPC
- * funding cut then takes 0.10, crediting 9.90 on L2.
+ * 4.50. 9.50 has to bridge on top, so a registration at the floor deposits 14.50 — of which the portal's own FPC
+ * funding cut then takes 0.10.
+ *
+ * The UI quotes `REGISTRATION_QUOTE`, which sits 0.50 above the floor. A registration funded in USDC or USDT is
+ * swapped into DAI by the SIPA before the controller checks the floor, and the swap's min-out allows a loss of up to
+ * 1 percent. The gap absorbs that loss, so one quoted figure registers in DAI, USDC and USDT alike. The deploy
+ * verification refuses a schedule or a quote that closes the gap.
  */
-const REGISTRATION_SCHEDULE = { min: '10000000000000000000', fee: '5000000000000000000' } as const;
+const REGISTRATION_SCHEDULE = { min: '9500000000000000000', fee: '5000000000000000000' } as const;
+
+/** The figure the UI quotes for a registration, in fee-token base units. See `REGISTRATION_SCHEDULE`. */
+export const REGISTRATION_QUOTE = 15_000_000_000_000_000_000n;
+
+/** The largest conversion loss the SIPA's stablecoin swap accepts, in basis points. Mirrors `ThreePoolLib.sol`. */
+export const REGISTRATION_SWAP_MAX_SLIPPAGE_BPS = 100n;
 
 const PROFILES: Record<DeploymentEnv, DeploymentEnvProfile> = {
   dev: {

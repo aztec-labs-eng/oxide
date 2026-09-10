@@ -179,8 +179,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       sm.quoteSubsidy(fee, sm.SWEEP_GAS_DEPOSIT_CEILING()),
       "a registration must be quoted above a deposit at the ceiling"
     );
-    assertGt(sm.SWEEP_GAS_DEPOSIT_USDC_CEILING(), sm.SWEEP_GAS_DEPOSIT_CEILING(), "the USDC route carries swap gas");
-    assertGt(sm.SWEEP_GAS_DEPOSIT_USDT_CEILING(), sm.SWEEP_GAS_DEPOSIT_CEILING(), "the USDT route carries swap gas");
+    assertGt(sm.SWEEP_GAS_SWAP_USDC_HOP(), 0, "the USDC route carries swap gas");
+    assertGt(sm.SWEEP_GAS_SWAP_USDT_HOP(), 0, "the USDT route carries swap gas");
   }
 
   function test_GivenAGrowingBlessedSet_ThenTheGateCostDoesNotGrow() external {
