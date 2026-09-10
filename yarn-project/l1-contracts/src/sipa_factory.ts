@@ -1,10 +1,19 @@
-import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
+import {
+  type Address,
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  type Hex,
+  type PublicClient,
+  encodeFunctionData,
+  zeroAddress,
+} from 'viem';
 
 import { SIPAFactoryAbi } from './artifacts.js';
 
 /** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
  *  plus the recovery commitment, the rollup version, and the single-sweep flag; `implementation` is the intent type
- *  (deposit, registration, ...). The deposit pool is deliberately absent: it is an immutable of the implementation,
+ *  (deposit, registration, ...). The portal is deliberately absent: it is an immutable of the implementation,
  *  so it follows from the implementation the address already commits to. */
 export interface SipaDeployArgs {
   implementation: Address;
@@ -49,7 +58,7 @@ export async function readSIPAImplementation(
 }
 
 /** The family `implementation` is blessed as, or {@link SipaIntent.None} when it is not blessed at all. Blessing is
- *  add-only, so this stays true for every pool's implementations once recorded. */
+ *  add-only, so this stays true for every portal's implementations once recorded. */
 export async function readBlessedIntent(
   publicClient: PublicClient,
   sipaFactory: Address,
@@ -79,4 +88,31 @@ export async function predictSIPA(
     functionName: 'predictSIPA',
     args: [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable],
   } as any)) as Address;
+}
+
+/** Discover all intent implementations. Legacy factories expose only deposit and registration. */
+export async function readSIPAImplementations(
+  publicClient: PublicClient,
+  factory: Address,
+  portal: Address,
+): Promise<Address[]> {
+  let implementations: readonly Address[];
+  try {
+    implementations = await publicClient.readContract({
+      address: factory,
+      abi: SIPAFactoryAbi,
+      functionName: 'getImplementations',
+      args: [portal],
+    });
+  } catch (error) {
+    const cause = error instanceof BaseError ? error.walk() : error;
+    if (!(cause instanceof ContractFunctionRevertedError) && !(cause instanceof ContractFunctionZeroDataError)) {
+      throw error;
+    }
+    implementations = await Promise.all([
+      readSIPAImplementation(publicClient, factory, portal, SipaIntent.Deposit),
+      readSIPAImplementation(publicClient, factory, portal, SipaIntent.Registration),
+    ]);
+  }
+  return implementations.filter(address => address.toLowerCase() !== zeroAddress);
 }

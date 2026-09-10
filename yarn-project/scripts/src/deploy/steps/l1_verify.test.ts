@@ -90,6 +90,7 @@ describe('assertImplementationsBlessed', () => {
   const PORTAL = `0x${'22'.repeat(20)}` as const;
   const DEPOSIT = `0x${'44'.repeat(20)}` as const;
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
+  const UPDATE = `0x${'88'.repeat(20)}` as const;
   const NAME_REGISTRY = `0x${'66'.repeat(20)}` as const;
   const CONTROLLER = `0x${'77'.repeat(20)}` as const;
   const expected = {
@@ -106,10 +107,16 @@ describe('assertImplementationsBlessed', () => {
     const answers: Record<string, unknown> = {
       [`intentOf:${DEPOSIT}`]: 1,
       [`intentOf:${REGISTRATION}`]: 2,
+      [`intentOf:${UPDATE}`]: 3,
       [`implementationFor:${PORTAL}:${SipaIntent.Deposit}`]: DEPOSIT,
       [`implementationFor:${PORTAL}:${SipaIntent.Registration}`]: REGISTRATION,
+      [`implementationFor:${PORTAL}:${SipaIntent.UpdateMetadata}`]: UPDATE,
       [`PORTAL:${DEPOSIT}`]: PORTAL,
       [`PORTAL:${REGISTRATION}`]: PORTAL,
+      [`PORTAL:${UPDATE}`]: PORTAL,
+      [`NAME_REGISTRY:${UPDATE}`]: NAME_REGISTRY,
+      [`DEPOSIT_FEE:${UPDATE}`]: REGISTRATION_SWEEP_FEE,
+      [`SIPA_FACTORY:${CONTROLLER}`]: FACTORY,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
       [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
@@ -122,6 +129,18 @@ describe('assertImplementationsBlessed', () => {
         Promise.resolve(answers[`${functionName}:${args?.length ? args.join(':') : address}`]),
     };
   }
+
+  it('verifies the update implementation and its controller factory', async () => {
+    await expect(
+      assertImplementationsBlessed(client(), { ...expected, updateMetadataSIPAImplementation: UPDATE }),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertImplementationsBlessed(client({ [`SIPA_FACTORY:${CONTROLLER}`]: NAME_REGISTRY }), {
+        ...expected,
+        updateMetadataSIPAImplementation: UPDATE,
+      }),
+    ).rejects.toThrow('metadata controller factory');
+  });
 
   it('passes when both implementations are blessed against this portal', async () => {
     await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();

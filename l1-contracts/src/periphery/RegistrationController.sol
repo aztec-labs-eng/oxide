@@ -10,6 +10,7 @@ import {INamePortal} from "./interfaces/INamePortal.sol";
 import {IRegistrationController, SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
 import {IAccountMetadataController, MetadataUpdateIntent} from "./interfaces/IAccountMetadataController.sol";
 import {OxideAccount} from "./OxideAccount.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
@@ -44,6 +45,28 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   mapping(address => bool) public isBeneficiary;
 
   mapping(uint256 => bool) public usedTermsNonces;
+  RegistrationController[] public legacyRegistrationControllers;
+  mapping(address => bool) public trustedLegacyFactory;
+  mapping(address => mapping(uint256 => bool)) public usedLegacyTermsNonces;
+
+  event LegacyRegistrationControllerAdded(address indexed controller, address indexed factory);
+
+  function addLegacyRegistrationController(RegistrationController legacy) external {
+    require(msg.sender == Ownable(address(NAME_REGISTRY)).owner(), Errors.MetadataUpdate__NotRegistryOwner());
+    require(
+      address(legacy) != address(this) && address(legacy.NAME_REGISTRY()) == address(NAME_REGISTRY)
+        && address(legacy.ACCOUNT_FACTORY()) == address(ACCOUNT_FACTORY)
+        && address(legacy.NAME_PORTAL()) == address(NAME_PORTAL) && address(legacy.FEE_TOKEN()) == address(FEE_TOKEN),
+      Errors.MetadataUpdate__IncompatibleLegacyController()
+    );
+    address factory = legacy.SIPA_FACTORY();
+    require(
+      factory != SIPA_FACTORY && !trustedLegacyFactory[factory], Errors.MetadataUpdate__IncompatibleLegacyController()
+    );
+    trustedLegacyFactory[factory] = true;
+    legacyRegistrationControllers.push(legacy);
+    emit LegacyRegistrationControllerAdded(address(legacy), factory);
+  }
 
   event BeneficiaryAdded(uint256 indexed beneficiaryId, address indexed beneficiary);
   event TermsApplied(
@@ -139,7 +162,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     external
     override
   {
-    _requireRegistrationSIPA(msg.sender, registrationData);
+    address policyController = _requireRegistrationSIPA(msg.sender, registrationData);
 
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
@@ -148,6 +171,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
     _register(
       RegisterArgs({
+        policyController: policyController,
         recordData: recordData,
         fee: fee,
         beneficiary: beneficiary,
@@ -160,6 +184,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   }
 
   struct RegisterArgs {
+    address policyController;
     bytes recordData;
     uint256 fee;
     address beneficiary;
@@ -236,19 +261,26 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   function _checkPayment(bytes32 nameHash, address owner, RegisterArgs memory a, SignedTerms memory terms) internal {
     uint256 expectedFee;
     uint256 minDeposit;
-    if (_consumeSignedTermsIfPresent(nameHash, owner, terms)) {
+    if (_consumeSignedTermsIfPresent(nameHash, owner, terms, a.policyController)) {
       expectedFee = terms.fee;
       minDeposit = terms.minDeposit;
     } else {
-      expectedFee = REGISTRATION_FEE;
-      minDeposit = REGISTRATION_MIN;
+      expectedFee = a.policyController == address(this)
+        ? REGISTRATION_FEE
+        : RegistrationController(a.policyController).REGISTRATION_FEE();
+      minDeposit = a.policyController == address(this)
+        ? REGISTRATION_MIN
+        : RegistrationController(a.policyController).REGISTRATION_MIN();
     }
     require(expectedFee >= a.relayerFee, Errors.RegistrationController__FeeBelowRelayerFee(expectedFee, a.relayerFee));
     require(a.fee == expectedFee, Errors.RegistrationController__FeeMismatch(a.fee, expectedFee));
     uint256 floor = minDeposit + a.fee;
     require(a.balance >= floor, Errors.RegistrationController__BalanceBelowFloor(a.balance, floor));
     if (a.fee > 0) {
-      require(isBeneficiary[a.beneficiary], Errors.RegistrationController__BeneficiaryNotAllowlisted(a.beneficiary));
+      bool allowed = a.policyController == address(this)
+        ? isBeneficiary[a.beneficiary]
+        : RegistrationController(a.policyController).isBeneficiary(a.beneficiary);
+      require(allowed, Errors.RegistrationController__BeneficiaryNotAllowlisted(a.beneficiary));
     }
   }
 
@@ -256,32 +288,63 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     return keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry(), sipa));
   }
 
-  function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
-    require(
-      SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == SIPABase.Intent.Registration,
-      Errors.RegistrationController__CallerNotSIPA(caller)
-    );
-
+  function _requireRegistrationSIPA(address caller, bytes calldata registrationData)
+    internal
+    view
+    returns (address policy)
+  {
+    if (SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == SIPABase.Intent.Registration) {
+      policy = address(this);
+    } else {
+      for (uint256 i = 0; i < legacyRegistrationControllers.length; i++) {
+        RegistrationController legacy = legacyRegistrationControllers[i];
+        if (SIPAFactory(legacy.SIPA_FACTORY()).sipaIntentOf(caller) == SIPABase.Intent.Registration) {
+          policy = address(legacy);
+          break;
+        }
+      }
+    }
+    require(policy != address(0), Errors.RegistrationController__CallerNotSIPA(caller));
     SIPABase.Args memory args = abi.decode(Clones.fetchCloneArgs(caller), (SIPABase.Args));
     require(args.intentHash == keccak256(registrationData), Errors.RegistrationController__RegistrationDataMismatch());
   }
 
-  function _consumeSignedTermsIfPresent(bytes32 nameHash, address owner, SignedTerms memory terms)
+  function _consumeSignedTermsIfPresent(bytes32 nameHash, address owner, SignedTerms memory terms, address policy)
     internal
     returns (bool)
   {
     if (terms.signature.length == 0) return false;
     if (block.timestamp > terms.deadline) revert Errors.RegistrationController__TermsExpired();
-    if (usedTermsNonces[terms.nonce]) revert Errors.RegistrationController__TermsNonceAlreadyUsed();
+    if (policy == address(this)) {
+      if (usedTermsNonces[terms.nonce]) revert Errors.RegistrationController__TermsNonceAlreadyUsed();
+    } else {
+      if (usedLegacyTermsNonces[policy][terms.nonce] || RegistrationController(policy).usedTermsNonces(terms.nonce)) {
+        revert Errors.RegistrationController__TermsNonceAlreadyUsed();
+      }
+    }
 
     bytes32 structHash = keccak256(
       abi.encode(SIGNED_TERMS_TYPEHASH, nameHash, owner, terms.fee, terms.minDeposit, terms.nonce, terms.deadline)
     );
-    if (ECDSA.recover(_hashTypedDataV4(structHash), terms.signature) != NAME_REGISTRY.domainOwner()) {
+    bytes32 digest = _hashTypedDataV4(structHash);
+    if (policy != address(this)) {
+      bytes32 domain = keccak256(
+        abi.encode(
+          keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+          keccak256("Oxide RegistrationController"),
+          keccak256("1"),
+          block.chainid,
+          policy
+        )
+      );
+      digest = keccak256(abi.encodePacked("\x19\x01", domain, structHash));
+    }
+    if (ECDSA.recover(digest, terms.signature) != NAME_REGISTRY.domainOwner()) {
       revert Errors.RegistrationController__InvalidTermsSignature();
     }
 
-    usedTermsNonces[terms.nonce] = true;
+    if (policy == address(this)) usedTermsNonces[terms.nonce] = true;
+    else usedLegacyTermsNonces[policy][terms.nonce] = true;
     emit TermsApplied(owner, nameHash, terms.fee, terms.minDeposit, terms.nonce, terms.deadline);
     return true;
   }

@@ -1,13 +1,16 @@
 import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
 import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
+  AccountMetadataControllerAbi,
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
+  METADATA_UPDATE_SWEEP_FEE,
   OxidePortalAbi,
   PlainWithdrawalExecutorAbi,
   ProverSubsidyAbi,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
+  UpdateMetadataSIPAAbi,
   WithdrawalSubsidyAbi,
   readBlessedIntent,
   readRegistrationController,
@@ -16,8 +19,9 @@ import {
   readSIPAImplementation,
   readSipaPlumbing,
 } from '@oxide/l1-contracts';
+import { RegistrationControllerAbi } from '@oxide/l1-contracts/artifacts.js';
 
-import type { Address, PublicClient } from 'viem';
+import { type Address, type PublicClient, zeroAddress } from 'viem';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 
@@ -32,6 +36,7 @@ export interface VerifyManifest {
   fpcFunder?: string;
   depositSIPAImplementation?: string;
   registrationSIPAImplementation?: string;
+  updateMetadataSIPAImplementation?: string;
   frozenNotes?: string;
   frozenDeposit?: string;
   unprocessedDeposit?: string;
@@ -83,6 +88,7 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
     ],
     ['depositSIPAImplementation', 'src/periphery/DepositSIPA.sol:DepositSIPA'],
     ['registrationSIPAImplementation', 'src/periphery/RegistrationSIPA.sol:RegistrationSIPA'],
+    ['updateMetadataSIPAImplementation', 'src/periphery/UpdateMetadataSIPA.sol:UpdateMetadataSIPA'],
   ];
   const targets: VerifyTarget[] = [];
   for (const [field, contract] of plain) {
@@ -122,6 +128,7 @@ export interface BlessedImplementations {
   portal: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
+  updateMetadataSIPAImplementation?: Address;
   /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
    *  implementation has to fit inside. */
   nameRegistry: Address;
@@ -148,9 +155,14 @@ export async function assertImplementationsBlessed(
     [SipaIntent.Registration, expected.registrationSIPAImplementation],
   ];
 
+  if (expected.updateMetadataSIPAImplementation) {
+    pairs.push([SipaIntent.UpdateMetadata, expected.updateMetadataSIPAImplementation]);
+  }
+
   const expectedFee = new Map([
     [SipaIntent.Deposit, DEPOSIT_SWEEP_FEE],
     [SipaIntent.Registration, REGISTRATION_SWEEP_FEE],
+    [SipaIntent.UpdateMetadata, METADATA_UPDATE_SWEEP_FEE],
   ]);
 
   let registrationRelayerFee = 0n;
@@ -195,6 +207,44 @@ export async function assertImplementationsBlessed(
     expected.registrationSIPAImplementation,
   );
 
+  if (expected.updateMetadataSIPAImplementation) {
+    const implementation = await readSIPAImplementation(
+      publicClient,
+      expected.sipaFactory,
+      expected.portal,
+      SipaIntent.UpdateMetadata,
+    );
+    assertSameAddress(
+      'metadata update implementation',
+      expected.sipaFactory,
+      implementation,
+      expected.updateMetadataSIPAImplementation,
+    );
+    const nameRegistry = await publicClient.readContract({
+      address: expected.updateMetadataSIPAImplementation,
+      abi: UpdateMetadataSIPAAbi,
+      functionName: 'NAME_REGISTRY',
+    });
+    assertSameAddress(
+      'metadata update name registry',
+      expected.updateMetadataSIPAImplementation,
+      nameRegistry,
+      expected.nameRegistry,
+    );
+    const controller = await readRegistrationController(publicClient, expected.nameRegistry);
+    const factory = await publicClient.readContract({
+      address: controller,
+      abi: RegistrationControllerAbi,
+      functionName: 'SIPA_FACTORY',
+    });
+    assertSameAddress('metadata controller factory', controller, factory, expected.sipaFactory);
+    await publicClient.readContract({
+      address: controller,
+      abi: AccountMetadataControllerAbi,
+      functionName: 'metadataUpdateDigest',
+      args: ['0x', zeroAddress],
+    });
+  }
   await assertRegistrationFeeCoversRelayer(publicClient, expected, registrationRelayerFee);
 }
 

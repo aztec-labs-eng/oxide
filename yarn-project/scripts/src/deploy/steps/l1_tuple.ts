@@ -1,4 +1,4 @@
-import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
+import { DEPOSIT_SWEEP_FEE, METADATA_UPDATE_SWEEP_FEE, REGISTRATION_SWEEP_FEE, SipaIntent } from '@oxide/l1-contracts';
 import {
   DepositSIPAAbi,
   DepositSIPABytecode,
@@ -31,6 +31,8 @@ import {
   RegistrationSIPAAbi,
   RegistrationSIPABytecode,
   SIPAFactoryAbi,
+  UpdateMetadataSIPAAbi,
+  UpdateMetadataSIPABytecode,
   UnprocessedDepositRefundVerifierAbi,
   UnprocessedDepositRefundVerifierBytecode,
   UnprocessedDepositRefundVerifierLinkReferences,
@@ -128,6 +130,7 @@ export const TUPLE_NODES = [
   'plainWithdrawalExecutor',
   'depositSIPAImplementation',
   'registrationSIPAImplementation',
+  'updateMetadataSIPAImplementation',
   'firstProverProofSubmitter',
   'depositSubsidy',
   'withdrawalSubsidy',
@@ -224,6 +227,12 @@ export function tupleInitcode(node: TupleNode, i: TupleInputs, a: Partial<TupleA
         need('portal'),
         i.nameRegistry,
         REGISTRATION_SWEEP_FEE,
+      ]);
+    case 'updateMetadataSIPAImplementation':
+      return deployData(UpdateMetadataSIPAAbi as Abi, UpdateMetadataSIPABytecode, [
+        need('portal'),
+        i.nameRegistry,
+        METADATA_UPDATE_SWEEP_FEE,
       ]);
     case 'firstProverProofSubmitter':
       return deployData(FirstProverProofSubmitterAbi as Abi, FirstProverProofSubmitterBytecode, [
@@ -347,6 +356,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
         [
           'depositSIPAImplementation',
           'registrationSIPAImplementation',
+          'updateMetadataSIPAImplementation',
           'portal',
           'depositSubsidy',
           'withdrawalSubsidy',
@@ -362,6 +372,7 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
   for (const [impl, intent] of [
     ['depositSIPAImplementation', SipaIntent.Deposit],
     ['registrationSIPAImplementation', SipaIntent.Registration],
+    ['updateMetadataSIPAImplementation', SipaIntent.UpdateMetadata],
   ] as const) {
     const blessed =
       codes.portal && factoryExists
@@ -491,7 +502,11 @@ export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindi
   ) => {
     calls.push({ name, address, abi, functionName, args, dependencies, after });
   };
-  for (const impl of ['depositSIPAImplementation', 'registrationSIPAImplementation'] as const) {
+  for (const impl of [
+    'depositSIPAImplementation',
+    'registrationSIPAImplementation',
+    'updateMetadataSIPAImplementation',
+  ] as const) {
     add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['portal', impl]);
   }
   add(

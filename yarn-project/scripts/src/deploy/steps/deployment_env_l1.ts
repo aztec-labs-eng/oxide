@@ -22,6 +22,7 @@ import {
   updateRegistrationController,
   updateResolver,
 } from '@oxide/l1-contracts';
+import { RegistrationControllerAbi } from '@oxide/l1-contracts/artifacts.js';
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -55,7 +56,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  *
  * The SIPAFactory is the permanent CREATE2 deployer every SIPA address commits to, and it is deployed exactly once
  * per environment. It builds no intent implementation, so it takes only its owner and can predate every rollup
- * version it will serve. The two intent implementations, the subsidy contracts, the refund verifiers and the
+ * version it will serve. The intent implementations, the subsidy contracts, the refund verifiers and the
  * OxidePortal they are cloned against are all version-scoped and deployed by the per-version `01-l1` step.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8
@@ -184,9 +185,26 @@ export async function run(opts?: StepOpts): Promise<void> {
   const pointers = planPointerUpdates(
     survivors !== undefined,
     await readPointers(publicClient, nameRegistry),
-    { retireController: parseStringFlag(argv, 'retire-legacy-registrations') },
+    {
+      retireController: parseStringFlag(argv, 'retire-legacy-registrations'),
+      preserveController: parseStringFlag(argv, 'preserve-legacy-registrations'),
+    },
     accountMetadataRegistry,
   );
+
+  const preserveController = parseStringFlag(argv, 'preserve-legacy-registrations');
+  if (preserveController) {
+    const hash = await wallet.writeContract({
+      address: registrationController,
+      abi: RegistrationControllerAbi,
+      functionName: 'addLegacyRegistrationController',
+      args: [preserveController as Address],
+    } as never);
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== 'success') {
+      throw new Error('Legacy registration policy could not be preserved.');
+    }
+  }
 
   if (pointers.updateAccountMetadataRegistry) {
     await updateAccountMetadataRegistry(wallet, publicClient, nameRegistry, accountMetadataRegistry);
@@ -305,9 +323,10 @@ export interface NameRegistryPointers {
   registrationController: string;
 }
 
-/** The controller the operator agrees to retire, or `undefined` when they name none. */
+/** The active controller whose registrations the operator preserves or retires. */
 export interface LegacyDecisions {
   retireController?: string;
+  preserveController?: string;
 }
 
 /** Which of the three pointers this run may move, and the controller value the decision read. */
@@ -365,6 +384,15 @@ export function planPointerUpdates(
   decided: LegacyDecisions,
   keptMetadata?: string,
 ): PointerPlan {
+  if (decided.retireController && decided.preserveController) {
+    throw new Error('Choose preserve or retire for legacy registrations, not both.');
+  }
+  if (
+    decided.preserveController &&
+    (!preserveLegacySettlement || !sameAddress(current.registrationController, decided.preserveController))
+  ) {
+    throw new Error('The preserved controller must match the active controller of a preserved deployment.');
+  }
   const plan = { registrationControllerWas: current.registrationController };
   if (!preserveLegacySettlement) {
     return { ...plan, updateResolver: true, updateAccountMetadataRegistry: true, updateRegistrationController: true };
@@ -380,15 +408,17 @@ export function planPointerUpdates(
   }
   if (
     !isUnset(current.registrationController) &&
-    !sameAddress(current.registrationController, decided.retireController)
+    !sameAddress(current.registrationController, decided.retireController) &&
+    !sameAddress(current.registrationController, decided.preserveController)
   ) {
     throw new Error(
       `NameRegistry.registrationController names ${current.registrationController}, which the previous ` +
         "generation still settles registrations through. This generation's controller admits only clones of the " +
-        'new SIPA factory, so moving the pointer retires every registration SIPA of that generation: one holding ' +
+        'new SIPA factory. Without a preserved legacy policy, moving the pointer retires every registration SIPA of that generation: one holding ' +
         'funds, or funded after this run, can no longer register or sweep and needs manual recovery. Stop issuing ' +
         'legacy registration addresses, settle the ones you can, then name the controller you retire with ' +
-        `--retire-legacy-registrations ${current.registrationController}.`,
+        `--retire-legacy-registrations ${current.registrationController}, or preserve settlement with ` +
+        `--preserve-legacy-registrations ${current.registrationController}.`,
     );
   }
   return {

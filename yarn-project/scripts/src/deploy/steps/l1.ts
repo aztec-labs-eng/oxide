@@ -263,6 +263,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   await state.setFirstProverProofSubmitter(a.firstProverProofSubmitter);
   await state.setDepositSIPAImplementation(a.depositSIPAImplementation);
   await state.setRegistrationSIPAImplementation(a.registrationSIPAImplementation);
+  await state.setUpdateMetadataSIPAImplementation(a.updateMetadataSIPAImplementation);
   await state.setFpcFunder(a.fpcFunder);
   await state.setVerifiers({
     frozenNotes: a.frozenNotes,
@@ -302,7 +303,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       `frozenDeposit=${a.frozenDeposit} unprocessedDeposit=${a.unprocessedDeposit} ` +
       `operationExecutor=${a.operationExecutor} fpcFunder=${a.fpcFunder} ` +
       `depositSIPAImplementation=${a.depositSIPAImplementation} ` +
-      `registrationSIPAImplementation=${a.registrationSIPAImplementation}`,
+      `registrationSIPAImplementation=${a.registrationSIPAImplementation} ` +
+      `updateMetadataSIPAImplementation=${a.updateMetadataSIPAImplementation}`,
   );
 
   // The blessing is the half of the deploy no address can show: an unblessed implementation still clones, and the
@@ -312,6 +314,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     portal: a.portal,
     depositSIPAImplementation: a.depositSIPAImplementation,
     registrationSIPAImplementation: a.registrationSIPAImplementation,
+    updateMetadataSIPAImplementation: a.updateMetadataSIPAImplementation,
     nameRegistry: nameRegistry as Address,
   });
   console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${a.portal}.`);
@@ -344,6 +347,9 @@ function recordedNodes(r: RecordedTuple): Partial<TupleAddresses> {
     fpcFunder: r.fpcFunder as Address,
     depositSIPAImplementation: r.depositSIPAImplementation as Address,
     registrationSIPAImplementation: r.registrationSIPAImplementation as Address,
+    ...(r.updateMetadataSIPAImplementation
+      ? { updateMetadataSIPAImplementation: r.updateMetadataSIPAImplementation as Address }
+      : {}),
     frozenNotes: r.verifiers.frozenNotes as Address,
     frozenDeposit: r.verifiers.frozenDeposit as Address,
     unprocessedDeposit: r.verifiers.unprocessedDeposit as Address,
@@ -413,6 +419,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     fpcFunder,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
     verifiers,
   ] = await Promise.all([
     state.chainId(),
@@ -428,6 +435,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.getFpcFunder(),
     state.getDepositSIPAImplementation(),
     state.getRegistrationSIPAImplementation(),
+    state.getUpdateMetadataSIPAImplementation(),
     state.getVerifiers(),
   ]);
   if (!portal) {
@@ -435,7 +443,12 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   }
 
   // Chain state, not the explorer: re-checkable on any chain, including the local dev one the explorer skips.
-  await verifyRecordedBlessing(state, l1RpcUrl, { portal, depositSIPAImplementation, registrationSIPAImplementation });
+  await verifyRecordedBlessing(state, l1RpcUrl, {
+    portal,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    updateMetadataSIPAImplementation,
+  });
 
   if (chainId === '31337') {
     console.error('Local dev chain — nothing to verify.');
@@ -465,6 +478,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
       fpcFunder,
       depositSIPAImplementation,
       registrationSIPAImplementation,
+      updateMetadataSIPAImplementation,
       frozenNotes: verifiers?.frozenNotes,
       frozenDeposit: verifiers?.frozenDeposit,
       unprocessedDeposit: verifiers?.unprocessedDeposit,
@@ -481,7 +495,12 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 async function verifyRecordedBlessing(
   state: VersionState,
   l1RpcUrl: string,
-  recorded: { portal?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
+  recorded: {
+    portal?: string;
+    depositSIPAImplementation?: string;
+    registrationSIPAImplementation?: string;
+    updateMetadataSIPAImplementation?: string;
+  },
 ): Promise<void> {
   if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.portal) {
     console.error(
@@ -496,6 +515,7 @@ async function verifyRecordedBlessing(
     portal: recorded.portal as `0x${string}`,
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
+    updateMetadataSIPAImplementation: recorded.updateMetadataSIPAImplementation as `0x${string}` | undefined,
     nameRegistry: nameRegistry as `0x${string}`,
   });
   console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${recorded.portal}.`);

@@ -22,6 +22,14 @@ contract SIPAFactory is Ownable {
 
   constructor(address owner) Ownable(owner) {}
 
+  function getImplementations(address pool) external view returns (address[] memory implementations) {
+    uint256 count = uint256(SIPABase.Intent.UpdateMetadata);
+    implementations = new address[](count);
+    for (uint256 i = 0; i < count; i++) {
+      implementations[i] = implementationFor[pool][SIPABase.Intent(i + 1)];
+    }
+  }
+
   function bless(address implementation) external onlyOwner {
     require(implementation != address(0), Errors.SIPAFactory__ZeroImplementation());
 

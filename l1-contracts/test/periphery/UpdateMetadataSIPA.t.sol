@@ -94,6 +94,9 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
 
 contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
   function test_updateNotifyDeposit() public {
+    address[] memory implementations = sipaFactory.getImplementations(address(pool));
+    assertEq(implementations.length, 3);
+    assertEq(implementations[2], address(updateImplementation));
     MetadataUpdateIntent memory intent = _intent();
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, 10 ether);
     uint256 escrowBefore = underlying.balanceOf(address(portal));

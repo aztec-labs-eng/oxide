@@ -74,6 +74,18 @@ The registration fee pays only a beneficiary the controller allowlists. The allo
 
 The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
 
+### Deployment and legacy settlement
+
+Deploy the destination factory and controller from the same contract generation. Earlier factories cannot decode the new intent identifier. New factories expose `getImplementations(pool)` so a relayer can discover all supported intent implementations without decoding their payloads. The client falls back to the two original intent pointers when this getter is absent. RPC failures do not select that fallback.
+
+The version deployment deploys and blesses `UpdateMetadataSIPA` alongside DepositSIPA and RegistrationSIPA. It records `updateMetadataSIPAImplementation` in deployment state and the manifest. The field is optional for historical manifests. Deployment verification checks the implementation's pool, fee, factory entry, and active metadata controller. The subsidy manager must use the same destination factory.
+
+A controller-only rotation can preserve registrations from the previous factory. The NameRegistry owner calls `addLegacyRegistrationController` on the new controller before changing the active pointer. The controllers must share the NameRegistry, account factory, NamePortal, and fee token. The new controller uses the legacy policy's fee, minimum deposit, beneficiary list, signed-terms domain, and consumed nonces for those registrations. It records newly consumed legacy terms separately. The deployment command accepts `--preserve-legacy-registrations <active-controller>` for this operation. The preserve and retire options are mutually exclusive. The legacy factory is admitted for registration only, not for metadata updates.
+
+Preserving a controller does not authorize moving records into a replacement registry. User consent remains bound to the original metadata registry. Before a schema replacement, account for outstanding registrations and retain the old deployment's discovery and recovery data. Do not reinterpret a funded old intent under a new schema. Earlier resolver and pool dependencies must also remain available for old funds.
+
+The relayer stores the operation and SIPA payloads independently, even when both come from one new-L2 transaction. Worker ordering does not establish a dependency: the source refund funds the already-known destination SIPA, and the deposit worker sweeps it when funded. Neither worker accepts a direct wallet submission for this flow.
+
 ## NamePortal
 
 The name portal sends an L1 -> L2 message that reports the name a user holds. `notify(user, l2Recipient, rollupVersion)` reads `nameOf(user)` from the `NameRegistry`, resolves the inbox of `rollupVersion` through the Aztec Registry, and sends `sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash))` to `l2Recipient` with the constant public secret. It reverts when the user holds no name. Anyone can call it, because it only reports registry state.

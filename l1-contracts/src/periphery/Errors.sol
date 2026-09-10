@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 library Errors {
+  error MetadataUpdate__NotRegistryOwner();
+  error MetadataUpdate__IncompatibleLegacyController();
   error MetadataUpdate__Resweepable();
   error MetadataUpdate__WrongRegistry();
   error MetadataUpdate__WrongNamePortal();
