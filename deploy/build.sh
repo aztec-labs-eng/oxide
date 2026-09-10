@@ -2,7 +2,7 @@
 #
 # Build every artifact a per-version deploy consumes, in dependency order. Run
 # identically from a laptop and from the GitHub Action — CI adds only a clean
-# toolchain (foundry + aztec + node/yarn + docker), never a different recipe, so
+# toolchain (aztec + node/yarn + docker), never a different recipe, so
 # a green build here is real evidence the Action's build will pass.
 #
 # Order is load-bearing:
@@ -14,7 +14,7 @@
 #   3. noir-projects — compile the oxide-token contract + both escape-door
 #      circuits, writing each circuit's vk.
 #   4. l1-contracts — `bb write_solidity_verifier` regenerates the two escape-door
-#      Solidity verifiers FROM those vks, then `forge build`. DeployOxide.s.sol
+#      Solidity verifiers FROM those vks, then `aztec-forge build`. DeployOxide.s.sol
 #      imports the generated verifiers, so codegen must precede the forge build.
 #   5. @oxide/l1-contracts ABI codegen (gen_abis) — reads foundry out/, so it runs
 #      after the forge build.
@@ -43,7 +43,7 @@ echo "== 2/6  yarn install (codegen + TS build deps) =="
 echo "== 3/6  noir-projects (oxide-token contract + escape-door circuits + vks) =="
 ./noir-projects/bootstrap.sh
 
-echo "== 4/6  l1-contracts (verifier codegen from vks, then forge build) =="
+echo "== 4/6  l1-contracts (verifier codegen from vks, then aztec-forge build) =="
 ./l1-contracts/bootstrap.sh all
 
 echo "== 5/6  @oxide/l1-contracts ABI codegen (from foundry out/) =="

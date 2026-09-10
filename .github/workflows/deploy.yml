@@ -56,7 +56,7 @@ jobs:
           ref: ${{ inputs.ref }}
           submodules: recursive
 
-      - name: Set up toolchain (node + foundry + aztec)
+      - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
       # OIDC -> the scoped, non-admin oxide-deploy role. Each GitHub Environment sets

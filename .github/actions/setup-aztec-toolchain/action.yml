@@ -1,10 +1,10 @@
 name: Set up the Aztec toolchain
 description: >
-  Installs the toolchains the oxide CI jobs share — Node (+ corepack), Foundry, and the Aztec toolchain
-  (aztec, aztec-nargo, aztec-bb, aztec-txe) with its ~/.aztec cache. The Foundry and Aztec version pins
-  live here so a bump lands in one place instead of being copied across every workflow. Each toolchain
-  is independently toggleable, so a job pulls in only what it needs (e.g. forge-fmt wants Foundry only;
-  prettier wants Node only). Requires the repo to be checked out first.
+  Installs the toolchains the oxide CI jobs share — Node (+ corepack) and the Aztec toolchain (aztec,
+  aztec-nargo, aztec-bb, aztec-txe, and Foundry as aztec-forge / aztec-cast / aztec-anvil) with its
+  ~/.aztec cache. The Aztec version pin lives here so a bump lands in one place instead of being copied
+  across every workflow. Each toolchain is independently toggleable, so a job pulls in only what it needs
+  (e.g. prettier wants Node only). Requires the repo to be checked out first.
 
 inputs:
   install-node:
@@ -15,17 +15,8 @@ inputs:
     # forced equal so a job can pin a different major if it ever needs to.
     description: Node major version to install when install-node is true.
     default: "24"
-  install-foundry:
-    description: Install Foundry (forge / cast / anvil) at the pinned version.
-    default: "true"
-  foundry-version:
-    # Pinned to aztec @AZTEC_VERSION's bundled foundry (`install.aztec.network/<v>/versions` ->
-    # `foundry`). Aztec's TS deploy code was written against this forge's CLI surface and `forge fmt`
-    # drifts across versions, so every job stays on one foundry. Bump together with aztec-version.
-    description: Foundry version to install when install-foundry is true.
-    default: v1.4.1
   install-aztec:
-    description: Install the Aztec toolchain (aztec, aztec-nargo, aztec-bb, aztec-txe) and add it to PATH. Requires Foundry.
+    description: Install the Aztec toolchain (aztec, aztec-nargo, aztec-bb, aztec-txe, aztec-forge, aztec-cast, aztec-anvil) and add it to PATH.
     default: "true"
   aztec-version:
     # Must equal AZTEC_TOOLCHAIN_VERSION in aztec-toolchain.sh (the bootstrap scripts enforce it with
@@ -46,14 +37,6 @@ runs:
       if: inputs.install-node == 'true'
       shell: bash
       run: corepack enable
-
-    - name: Install foundry ${{ inputs.foundry-version }}
-      # Foundry is also a hard prerequisite of the aztec installer (its install_foundry step needs
-      # forge on PATH already), so aztec-only jobs still install it here.
-      if: inputs.install-foundry == 'true'
-      uses: foundry-rs/foundry-toolchain@v1
-      with:
-        version: ${{ inputs.foundry-version }}
 
     - name: Restore aztec toolchain cache
       if: inputs.install-aztec == 'true'
@@ -94,3 +77,4 @@ runs:
       run: |
         aztec --version
         aztec-nargo --version
+        aztec-forge --version

@@ -100,7 +100,7 @@ jobs:
           cargo build --release --manifest-path "$src/Cargo.toml" -p acvm_cli
           install -m 755 "$src/target/release/acvm" "${OXIDE_TEST_ACVM_BINARY_PATH}"
 
-      - name: bootstrap (forge + noir + yarn install + codegen + tsc)
+      - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
         env:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
