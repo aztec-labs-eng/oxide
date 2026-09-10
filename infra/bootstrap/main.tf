@@ -48,11 +48,11 @@ locals {
   resolver_cache_name   = "resolver-cache-${var.deployment_env_name}"
   resolver_gateway_name = "resolver-gateway-${var.deployment_env_name}"
 
-  # Wall-clock a warm resolve, measured on dev at the gateway's memory setting: 4.0s p50, 4.2s p99, ~96% of it proving.
-  # The throttle and concurrency knobs are sized against the worst case, rounded up from p99 — sizing against the
-  # typical figure would admit more load than the fleet can hold exactly when resolves run long.
+  # Typical is the warm p50 at the gateway's 6 vCPU memory setting (~4s, pending dev measurement). Worst is a
+  # cold-scale p99 bound (~8s, pending dev measurement): a burst scales out cold environments, and the throttle
+  # check bounds all admitted traffic, so it must be sized against cold-scale latency, not warm p99.
   resolve_time_typical_s = 4
-  resolve_time_worst_s   = 5
+  resolve_time_worst_s   = 8
 
   # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
