@@ -164,7 +164,7 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
 // How to run
 //   ./noir-projects/bootstrap.sh oxide_token_contract              # build the artifact the TXE deploys
 //   (cd noir-projects/oxide_token_contract && \
-//      LOG_LEVEL=error ~/.aztec/versions/5.2.0/bin/aztec-nargo test \
+//      LOG_LEVEL=error aztec-nargo test \
 //        --oracle-resolver http://127.0.0.1:8081 built_in_note_route_bypass_is_rejected --show-output)
 //   # A TXE oracle resolver must be listening on 8081; ./noir-projects/bootstrap.sh test starts one.
 //

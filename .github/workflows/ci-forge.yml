@@ -48,10 +48,10 @@ jobs:
       - name: Restore Node modules
         uses: ./.github/actions/restore-node-modules
 
-      - name: yarn install (yarn-project, for bb)
+      - name: yarn install (yarn-project, for repin.sh --check)
         working-directory: yarn-project
-        # noir-projects/bootstrap.sh expects bb at yarn-project/node_modules/.bin/bb
-        # and the aztec CLI at yarn-project/node_modules/@aztec/aztec/dest/bin.
+        # `noir-projects/resolver_circuit/repin.sh --check` below resolves @aztec/bb.js through
+        # yarn-project/resolver-proof, the runtime prover's pinned version.
         run: yarn install --immutable
 
       - name: yarn install (l1-contracts, for @aztec/l1-artifacts)

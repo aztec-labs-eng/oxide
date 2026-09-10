@@ -26,6 +26,10 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 
 Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
 
+## Aztec toolchain
+
+Build scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`). Do not call a bare `nargo` or `bb`, do not add fallbacks to other installs, and do not read toolchain binaries from another workspace's `node_modules`. Install with `aztec-up install <version> && aztec-up use <version>`.
+
 ## Solidity comments
 
 Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
