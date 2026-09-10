@@ -128,9 +128,9 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  // Retired keys of versions deployed before the deposit gateway was purged; cleared so a stale
+  // address cannot resolve on a later deploy of the same version.
   'deposit-gateway',
-  // Legacy key of versions deployed before the DepositGateway rename; cleared so a stale Pool
-  // address cannot resolve as the gateway on a later deploy of the same version.
   'pool',
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
@@ -220,7 +220,6 @@ export interface CachedL2Account {
  *  certManager, nitroValidator, chain id) are read from the env's SSM scope and written into the same entry. */
 export interface VersionDeployment {
   portal: string;
-  depositGateway: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
   l2Token: string;
@@ -240,9 +239,9 @@ export interface VersionDeployment {
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
-  /** The version's deposit-intent SIPA implementation. New resolutions against this version's DepositGateway are
-   *  predicted against it, and it fixes which gateway those SIPAs settle through and the sweep fee they pay. Absent
-   *  on versions deployed before the implementations were recorded. */
+  /** The version's deposit-intent SIPA implementation. New resolutions against this version's Portal are predicted
+   *  against it, and it fixes which portal those SIPAs settle into and the sweep fee they pay. Absent on versions
+   *  deployed before the implementations were recorded. */
   depositSIPAImplementation?: string;
   /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
    *  versions deployed before the implementations were recorded. */
@@ -440,7 +439,8 @@ export class VersionState {
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level NameRegistry whose `resolver` authenticates the DepositGateway's SIPA callers. */
+  /** The deployment-env-level NameRegistry whose `resolver` authenticates the SIPA callers, and which each
+   *  registration-intent implementation pins. */
   nameRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('name-registry'));
   }
@@ -851,27 +851,6 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
-  /** The version's DepositGateway. Falls back to the legacy `pool` parameter for versions
-   *  deployed before the rename, so old deployments still publish and resolve. */
-  async getDepositGatewayOrLegacyPool(): Promise<string> {
-    const gateway = await this.getOptional(this.versionParam('deposit-gateway'));
-    if (gateway) {
-      return gateway;
-    }
-    const legacyPool = await this.getOptional(this.versionParam('pool'));
-    if (legacyPool) {
-      return legacyPool;
-    }
-    throw new Error(`missing required parameter ${this.versionParam('deposit-gateway')} (no legacy 'pool' either)`);
-  }
-
-  /** The version's DepositGateway — the resolver record is re-pointed at this once the version exists. */
-  getDepositGateway(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('deposit-gateway'));
-  }
-  setDepositGateway(address: string): Promise<void> {
-    return this.put(this.versionParam('deposit-gateway'), address);
-  }
   /** The DepositSubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getDepositSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-subsidy-manager'));
@@ -902,7 +881,7 @@ export class VersionState {
     return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
   /** This version's deposit-intent SIPA implementation: the one new resolutions of this rollup version predict
-   *  against, carrying this version's DepositGateway and its sweep fee as immutables. */
+   *  against, carrying this version's Portal and its sweep fee as immutables. */
   getDepositSIPAImplementation(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-sipa-implementation'));
   }
@@ -1020,7 +999,6 @@ export class VersionState {
     const requireRelayer = opts.requireRelayer ?? true;
     const [
       portal,
-      depositGateway,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,
@@ -1031,7 +1009,6 @@ export class VersionState {
       aztecDeployment,
     ] = await Promise.all([
       this.getRequired(this.versionParam('portal')),
-      this.getDepositGatewayOrLegacyPool(),
       this.getRequired(this.versionParam('deposit-subsidy-manager')),
       this.getRequired(this.versionParam('withdrawal-subsidy-manager')),
       this.getRequired(this.versionParam('l2-token')),
@@ -1060,7 +1037,6 @@ export class VersionState {
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
-      depositGateway,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       l2Token,

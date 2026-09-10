@@ -209,7 +209,7 @@ The per-flow diagrams later in this document show only how each flow rebuilds it
 
 Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
 
-A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, pool, L2 token, SIPA broadcaster, the blessed deposit and registration SIPA implementations, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, SIPA broadcaster, the blessed deposit and registration SIPA implementations, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
 
 The rules:
 
@@ -315,7 +315,7 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
-The relayer for the selected deployment also watches withdrawals for all manifest deployments that use the same rollup version. Each deployment uses its own portal, pool, operation executor, enclave URL, and persistent state.
+The relayer for the selected deployment also watches withdrawals for all manifest deployments that use the same rollup version. Each deployment uses its own portal, operation executor, enclave URL, and persistent state.
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 

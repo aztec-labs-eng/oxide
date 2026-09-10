@@ -17,9 +17,8 @@ import type { RollupSetup } from './rollup_setup.js';
 export interface RelayerHarnessDeployment {
   chainId: bigint;
   label: string;
+  /** The Portal the deployment settles into; the key its SIPA implementations are blessed under. */
   portal: string;
-  /** The deposit gateway the deployment settles through; the key its SIPA implementations are blessed under. */
-  depositGateway: string;
   l2Token: string;
   rollupVersion: bigint;
   nameRegistry: string;
@@ -156,7 +155,6 @@ type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
 /** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
 const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion'> = {
   label: 'local',
-  depositGateway: EthAddress.ZERO.toString(),
   l2Token: AztecAddress.ZERO.toString(),
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
@@ -184,7 +182,6 @@ export async function writeRelayerDeploymentEnvManifest(
           {
             label: deployment.label,
             portal: deployment.portal,
-            depositGateway: deployment.depositGateway,
             l2Token: deployment.l2Token,
             rollupVersion: String(deployment.rollupVersion),
             enclaveUrl: deployment.enclaveUrl,

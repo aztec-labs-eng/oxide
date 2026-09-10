@@ -9,14 +9,14 @@ use oxide_lib::constants::SIPA_INTENT_BROADCAST_METADATA_FIELDS;
 pub fn build_metadata(
     implementation: EthAddress,
     recovery_address: EthAddress,
-    deposit_pool: EthAddress,
+    portal: EthAddress,
     resweepable: bool,
     intent_payload_bytes_len: u32,
 ) -> [Field; SIPA_INTENT_BROADCAST_METADATA_FIELDS] {
     [
         implementation.to_field(),
         recovery_address.to_field(),
-        deposit_pool.to_field(),
+        portal.to_field(),
         resweepable as Field,
         intent_payload_bytes_len as Field,
     ]

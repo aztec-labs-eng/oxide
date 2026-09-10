@@ -3,16 +3,17 @@ pragma solidity >=0.8.27;
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {USDC} from "@periphery/ThreePoolLib.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
+import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract DepositGatewayDepositTest is OxidePortalBase {
+contract DepositSIPASweepTest is OxidePortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
@@ -28,19 +29,7 @@ contract DepositGatewayDepositTest is OxidePortalBase {
     assertEq(DEPOSIT_FEE, 25e16);
   }
 
-  function test_aZeroFeeForwardsTheFullBalanceAndPaysNoFee() external {
-    underlying.mint(address(this), DEPOSIT_AMOUNT);
-    underlying.approve(address(gateway), DEPOSIT_AMOUNT);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-
-    gateway.relayedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, 0);
-
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
-    assertEq(underlying.balanceOf(address(gateway)), 0);
-    assertEq(underlying.balanceOf(relayer), 0);
-  }
-
-  function test_feePaidEntirelyToRelayerGatewayKeepsNothing() external {
+  function test_sweepPaysTheRelayerTheFeeAndBridgesTheRest() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     uint256 portalBefore = underlying.balanceOf(address(portal));
@@ -49,24 +38,23 @@ contract DepositGatewayDepositTest is OxidePortalBase {
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee);
-    assertEq(underlying.balanceOf(address(gateway)), 0);
+    assertEq(underlying.balanceOf(address(sipa)), 0, "the SIPA must keep nothing");
     assertEq(underlying.balanceOf(FEE_BENEFICIARY), 0);
   }
 
-  function test_donationDoesNotIncreaseDepositCredit() external {
+  function test_theFeeChargedIsTheFeeTheManagerQuotes() external {
     DepositSIPA sipa = _sipa();
-    uint256 donation = 7 ether;
-    underlying.mint(address(gateway), donation);
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    uint256 quoted = ISIPA(address(sipa)).depositFee();
+    assertEq(quoted, depositSIPAImplementation.DEPOSIT_FEE(), "the clone reports its implementation's fee");
 
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
 
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(address(gateway)), donation);
+    assertEq(underlying.balanceOf(relayer), quoted);
   }
 
-  function test_depositPaysOnlyTheFeeWhateverManagerIsNamed() external {
+  function test_sweepPaysOnlyTheFeeWhateverManagerIsNamed() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     address named = makeAddr("wellFundedManager");
@@ -77,7 +65,6 @@ contract DepositGatewayDepositTest is OxidePortalBase {
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee);
-    assertEq(underlying.balanceOf(address(gateway)), 0);
     assertEq(underlying.balanceOf(named), 3 ether, "the named manager is untouched");
   }
 
@@ -86,7 +73,7 @@ contract DepositGatewayDepositTest is OxidePortalBase {
     underlying.mint(address(sipa), DEPOSIT_AMOUNT);
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(gateway), aggregator, sipaFactory);
+    DepositSubsidyManager sm = new DepositSubsidyManager(OWNER, address(portal), aggregator, sipaFactory);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max, uint128(fee));
     underlying.mint(address(sm), 100 ether);
@@ -97,7 +84,6 @@ contract DepositGatewayDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
     assertEq(underlying.balanceOf(relayer), fee, "a bare sweep pays the fee and nothing more");
     assertEq(underlying.balanceOf(address(sm)), 100 ether, "the budget is untouched");
-    assertEq(underlying.balanceOf(address(gateway)), 0);
   }
 
   function test_sweepWithoutASubsidyManagerStillBridges() external {
@@ -111,49 +97,64 @@ contract DepositGatewayDepositTest is OxidePortalBase {
     assertEq(underlying.balanceOf(relayer), fee);
   }
 
-  function test_revertsWhenAmountBelowFee() external {
+  function test_revertsWhenBalanceBelowFee() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__DepositBelowFee.selector, fee - 1, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowDepositFee.selector, fee - 1, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
   }
 
-  function test_revertsWhenAmountEqualsFee() external {
+  function test_revertsWhenBalanceEqualsFee() external {
     DepositSIPA sipa = _sipa();
     underlying.mint(address(sipa), fee);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__DepositBelowFee.selector, fee, fee));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__SweepBelowDepositFee.selector, fee, fee));
     sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+  }
+
+  function test_aBalanceOneWeiAboveTheFeeBridgesOneWei() external {
+    DepositSIPA sipa = _sipa();
+    underlying.mint(address(sipa), fee + 1);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+
+    sipa.sweep(address(underlying), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, 1);
+    assertEq(underlying.balanceOf(relayer), fee);
   }
 
   function test_anImplementationRefusesAZeroFee() external {
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new DepositSIPA(IDepositPool(address(gateway)), 0);
+    new DepositSIPA(IOxidePortal(address(portal)), 0);
 
     vm.expectRevert(Errors.SIPA__ZeroDepositFee.selector);
-    new RegistrationSIPA(IDepositPool(address(gateway)), 0);
+    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), 0);
   }
 
-  function test_relayedDepositRevertsForUnregisteredToken() external {
+  function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
+    vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
+    new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(0)), fee);
+  }
+
+  function test_aStrayTokenNeitherBridgesNorTouchesTheUnderlying() external {
     DepositSIPA sipa = _sipa();
     TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(address(sipa), DEPOSIT_AMOUNT);
+    underlying.mint(address(sipa), DEPOSIT_AMOUNT);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__NoPortalForToken.selector, address(other)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPA__TokenNotPortalUnderlying.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
+
+    assertEq(underlying.balanceOf(address(portal)), portalBefore, "nothing bridged");
+    assertEq(underlying.balanceOf(address(sipa)), DEPOSIT_AMOUNT, "the underlying is untouched");
   }
 
-  function test_relayedDepositRevertsForUsdcOnMainnet() external {
-    vm.chainId(1);
-    address caller = makeAddr("caller");
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositGateway__NoPortalForToken.selector, address(USDC)));
-    vm.prank(caller);
-    gateway.relayedDeposit(address(USDC), caller, DEPOSIT_AMOUNT, keccak256("recipient"), DEPOSIT_FEE);
-  }
-
-  function test_rollupVersionMatchesPinnedRollup() external view {
-    assertEq(gateway.rollupVersion(), ROLLUP_VERSION);
+  function test_theImplementationPinsThePortalsTokenAndVersion() external view {
+    assertEq(address(depositSIPAImplementation.PORTAL()), address(portal));
+    assertEq(address(depositSIPAImplementation.UNDERLYING()), address(underlying));
+    assertEq(portal.ROLLUP_VERSION(), ROLLUP_VERSION);
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
@@ -161,17 +162,9 @@ contract DepositGatewayDepositTest is OxidePortalBase {
   }
 
   function _sipa() internal returns (DepositSIPA) {
-    return _sipa("recovery");
-  }
-
-  function _sipa(string memory _recoveryLabel) internal returns (DepositSIPA) {
-    return _sipaOf(address(depositSIPAImplementation), _recoveryLabel);
-  }
-
-  function _sipaOf(address _implementation, string memory _recoveryLabel) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        _implementation, keccak256(_depositIntent()), makeAddr(_recoveryLabel), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_depositIntent()), makeAddr("recovery"), ROLLUP_VERSION, true
       )
     );
   }

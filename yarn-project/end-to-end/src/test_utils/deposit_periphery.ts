@@ -17,7 +17,7 @@ const SECP256K1_G = {
 export interface DepositPeriphery {
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
-  /** The intent implementations serving `depositPool`'s rollup version, deployed against it and blessed. */
+  /** The intent implementations serving `portal`'s rollup version, deployed against it and blessed. */
   depositSIPAImplementation: EthAddress;
   registrationSIPAImplementation: EthAddress;
 }
@@ -27,18 +27,19 @@ export async function deployDepositPeriphery(
   args: {
     nameRegistry: EthAddress;
     sipaFactory: EthAddress;
-    depositPool: EthAddress;
+    portal: EthAddress;
     resolverUrl: string;
   },
 ): Promise<DepositPeriphery> {
-  // The gateway reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
+  // The portal reaches a SIPA as an implementation immutable, so the implementations are what puts it in the
   // path — and they only sweep once blessed.
   const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
     l1Client,
     l1Client as unknown as PublicClient,
     {
       sipaFactory: args.sipaFactory.toString() as Address,
-      depositPool: args.depositPool.toString() as Address,
+      portal: args.portal.toString() as Address,
+      nameRegistry: args.nameRegistry.toString() as Address,
     },
   );
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
@@ -59,7 +60,7 @@ export async function deployDepositPeriphery(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: args.resolverUrl,
-          oxidePortal: args.depositPool.toString() as Address,
+          oxidePortal: args.portal.toString() as Address,
         },
       ],
     }),

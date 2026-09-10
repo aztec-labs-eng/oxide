@@ -57,7 +57,6 @@ const PORTAL = EthAddress.random();
 const TOKEN = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const REGISTRATION_IMPLEMENTATION = EthAddress.random();
-const POOL = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 const SENDER = EthAddress.random();
@@ -65,7 +64,7 @@ const SENDER = EthAddress.random();
 /** A SIPA that stays out of resolver scope, so its sweep defers on every due cycle and never settles. */
 const STRANDED_SIPA = EthAddress.random();
 const STRANDED_ADDRESS = STRANDED_SIPA.toString().toLowerCase();
-const STRANDED_POOL = EthAddress.random();
+const STRANDED_PORTAL = EthAddress.random();
 
 const HEAD = 10;
 const PROVEN = 4;
@@ -88,7 +87,7 @@ async function fakeTx(recovery: EthAddress): Promise<Tx> {
     selector.toField(),
     IMPLEMENTATION.toField(),
     recovery.toField(),
-    POOL.toField(),
+    PORTAL.toField(),
     new Fr(1n),
     new Fr(bytesLen),
     ...fields,
@@ -128,7 +127,7 @@ function fakePublicClient() {
           (args.args?.[1] === SipaIntent.Registration ? REGISTRATION_IMPLEMENTATION : IMPLEMENTATION).toString(),
         );
       case 'resolverOperators':
-        return Promise.resolve([[0n, 0n], `0x${'00'.repeat(32)}`, 'https://resolver.example', POOL.toString()]);
+        return Promise.resolve([[0n, 0n], `0x${'00'.repeat(32)}`, 'https://resolver.example', PORTAL.toString()]);
       case 'predictSIPA': {
         const recovery = `${args.args?.[2] as string | undefined}`.toLowerCase();
         return Promise.resolve((PREDICTED.get(recovery) ?? EthAddress.ZERO).toString());
@@ -226,7 +225,7 @@ function strandedSipa(): KnownSIPA {
     intentPayload: Buffer.from(encodeIntentPayload(INTENT_DATA, '0x').slice(2), 'hex'),
     recoveryAddress: EthAddress.random(),
     rollupVersion: ROLLUP_VERSION,
-    depositPool: STRANDED_POOL,
+    portal: STRANDED_PORTAL,
     resweepable: true,
     sipa: STRANDED_SIPA,
   };
@@ -252,7 +251,6 @@ async function buildRelayer(store: StateStore, recorder: LogRecorder): Promise<D
     registry: REGISTRY,
     accountMetadataRegistry: METADATA_REGISTRY,
     sipaFactory: SIPA_FACTORY,
-    depositGateway: POOL,
     sipaBroadcaster: BROADCASTER,
     portal: PORTAL,
     rollupVersion: ROLLUP_VERSION,

@@ -14,7 +14,6 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   SIPAAbi,
-  deployDepositGateway,
   deployDepositSubsidyManager,
   deployOxidePortal,
   deploySIPAImplementations,
@@ -109,9 +108,8 @@ interface DeployedDepositL1 {
   nameRegistry: Address;
   accountMetadataRegistry: Address;
   sipaFactory: Address;
-  depositPool: Address;
-  depositSIPAImplementation: Address;
   portal: Address;
+  depositSIPAImplementation: Address;
   resolverOperator: Address;
   depositSubsidyManager: Address;
 }
@@ -190,7 +188,6 @@ describe('e2e_deposit_relayer_submission', () => {
     process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = relayerPrivateKey;
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal: l1.portal,
-      depositGateway: l1.depositPool,
       rollupVersion,
       nameRegistry: l1.nameRegistry,
       accountMetadataRegistry: l1.accountMetadataRegistry,
@@ -291,7 +288,7 @@ describe('e2e_deposit_relayer_submission', () => {
       intentHashBig & ((1n << 128n) - 1n),
       implementation,
       recoveryAddress,
-      EthAddress.fromString(l1.depositPool),
+      EthAddress.fromString(l1.portal),
       prepared.resweepable,
       bytesLen,
       fields,
@@ -341,7 +338,7 @@ describe('e2e_deposit_relayer_submission', () => {
       expect(known.implementation.equals(implementation)).toBe(true);
       expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
       expect(known.discoveryL1Block).toBeGreaterThan(0n);
-      expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
+      expect(known.portal.equals(EthAddress.fromString(l1.portal))).toBe(true);
       expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
       await expectNoContractCode(l1Client, known.sipa.toString());
 
@@ -557,20 +554,18 @@ async function deployDepositL1(
 
   await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
-  const depositPoolAddress = (
-    await deployDepositGateway(l1Client, portal.address, EthAddress.fromString(nameRegistry))
-  ).toString() as Address;
-  // The gateway reaches a SIPA as an implementation immutable, so deploying the implementations against it and
+  // The portal reaches a SIPA as an implementation immutable, so deploying the implementations against it and
   // blessing them is what puts it in the sweep path.
   const { depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
     sipaFactory,
-    depositPool: depositPoolAddress,
+    portal: portalAddress,
+    nameRegistry: nameRegistry as Address,
   });
   const depositSubsidyManager = (
     await deployDepositSubsidyManager(
       l1Client,
       owner,
-      EthAddress.fromString(depositPoolAddress),
+      EthAddress.fromString(portalAddress),
       args.priceFeed,
       EthAddress.fromString(sipaFactory),
     )
@@ -596,9 +591,9 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The entry's `oxidePortal` names the deposit gateway SIPAs sweep into; the broadcast below and the
-          // relayer's scope check must agree on it.
-          oxidePortal: depositPoolAddress,
+          // The entry's `oxidePortal` names the Portal SIPAs sweep into; the broadcast below and the relayer's
+          // scope check must agree on it.
+          oxidePortal: portalAddress,
         },
       ],
     }),
@@ -610,9 +605,8 @@ async function deployDepositL1(
     nameRegistry,
     accountMetadataRegistry,
     sipaFactory,
-    depositPool: depositPoolAddress,
-    depositSIPAImplementation,
     portal: portalAddress,
+    depositSIPAImplementation,
     resolverOperator: l1Client.account.address,
     depositSubsidyManager,
   };

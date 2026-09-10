@@ -3,7 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import {
   DeploymentEnvState,
-  PLACEHOLDER_DEPOSIT_POOL,
+  PLACEHOLDER_OXIDE_PORTAL,
   PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS,
   ccipGatewayUrl,
 } from '@oxide/deploy-lib/deployment_env_state.js';
@@ -100,7 +100,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       publicKey: publicKey.toCoordinates(),
       l2Address: PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS as Hex,
       url,
-      oxidePortal: PLACEHOLDER_DEPOSIT_POOL as Address,
+      oxidePortal: PLACEHOLDER_OXIDE_PORTAL as Address,
     });
     console.error('Resolver signup confirmed.');
   }

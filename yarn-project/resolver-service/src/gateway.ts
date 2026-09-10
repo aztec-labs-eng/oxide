@@ -51,16 +51,16 @@ export type GatewayDeps = {
    * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
-  /** Deposit SIPA implementations by deposit pool, memoized. One per pool, and the factory writes a pool's pointer
+  /** Deposit SIPA implementations by portal, memoized. One per portal, and the factory writes a portal's pointer
    *  once, so a memoized entry can never drift from what the on-chain resolver reads live. */
   depositSIPAImplementations?: Map<string, Address>;
 };
 
-/** The deposit implementation serving `depositPool`, memoized. Zero means the pool has no implementation blessed
+/** The deposit implementation serving `portal`, memoized. Zero means the portal has no implementation blessed
  *  yet — predicting against it would hand the payer an address no sweep can reach. */
-async function depositImplementation(deps: GatewayDeps, depositPool: Address): Promise<Address> {
+async function depositImplementation(deps: GatewayDeps, portal: Address): Promise<Address> {
   const cache = (deps.depositSIPAImplementations ??= new Map());
-  const key = depositPool.toLowerCase();
+  const key = portal.toLowerCase();
   const cached = cache.get(key);
   if (cached) {
     return cached;
@@ -68,11 +68,11 @@ async function depositImplementation(deps: GatewayDeps, depositPool: Address): P
   const implementation = await readSIPAImplementation(
     deps.publicClient,
     deps.config.sipaFactoryAddress.toString(),
-    depositPool,
+    portal,
     SipaIntent.Deposit,
   );
   if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error(`SIPAFactory has no deposit implementation blessed for pool ${depositPool}`);
+    throw new Error(`SIPAFactory has no deposit implementation blessed for portal ${portal}`);
   }
   cache.set(key, implementation);
   return implementation;
@@ -225,7 +225,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recoveryAddress,
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
-      depositPool: EthAddress.fromString(resolverOperator.oxidePortal),
+      portal: EthAddress.fromString(resolverOperator.oxidePortal),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

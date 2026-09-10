@@ -17,7 +17,6 @@ import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 
 export interface VerifyManifest {
   portal?: string;
-  depositGateway?: string;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
   operationExecutor?: string;
@@ -62,7 +61,6 @@ export function linkedLibraries(broadcastRecord: unknown): string[] {
 export function verifyTargets(chainId: string, manifest: VerifyManifest, libraries: readonly string[]): VerifyTarget[] {
   const plain: Array<[VerifyField, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['depositGateway', 'src/periphery/DepositGateway.sol:DepositGateway'],
     ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
     ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
@@ -110,8 +108,8 @@ export function verifyTargets(chainId: string, manifest: VerifyManifest, librari
 /** What a version's deploy claims it blessed, checked back against the chain by {@link assertImplementationsBlessed}. */
 export interface BlessedImplementations {
   sipaFactory: Address;
-  /** The DepositGateway this deploy stood up; the key the factory files each implementation under, written once. */
-  depositGateway: Address;
+  /** The Portal this deploy stood up; the key the factory files each implementation under, written once. */
+  portal: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
   /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
@@ -121,12 +119,12 @@ export interface BlessedImplementations {
 
 /**
  * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
- * as this DepositGateway's pair, and each carrying that gateway and its own intent's sweep fee.
+ * as this Portal's pair, and each carrying that portal and its own intent's sweep fee.
  *
  * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
  * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
- * clone still bridges — the DepositGateway admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns no
- * subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
+ * clone still bridges — the Portal admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns
+ * no subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
  * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
  * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
  * before anyone resolves against it.
@@ -155,8 +153,8 @@ export async function assertImplementationsBlessed(
           `settle at all.`,
       );
     }
-    const { depositPool, depositFee } = await readSipaPlumbing(publicClient, implementation);
-    assertSameAddress('deposit gateway', implementation, depositPool, expected.depositGateway);
+    const { portal, depositFee } = await readSipaPlumbing(publicClient, implementation);
+    assertSameAddress('portal', implementation, portal, expected.portal);
     // The fee is a constructor argument rather than an ABI member, so a deployer supplying the wrong one is only
     // catchable here. It is also what the subsidy quotes against, so drift under-pays or over-pays every sweep.
     if (depositFee !== expectedFee.get(intent)) {
@@ -171,17 +169,17 @@ export async function assertImplementationsBlessed(
   }
 
   const [deposit, registration] = await Promise.all([
-    readSIPAImplementation(publicClient, expected.sipaFactory, expected.depositGateway, SipaIntent.Deposit),
-    readSIPAImplementation(publicClient, expected.sipaFactory, expected.depositGateway, SipaIntent.Registration),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Deposit),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.portal, SipaIntent.Registration),
   ]);
   assertSameAddress(
-    `deposit implementation for gateway ${expected.depositGateway}`,
+    `deposit implementation for portal ${expected.portal}`,
     expected.sipaFactory,
     deposit,
     expected.depositSIPAImplementation,
   );
   assertSameAddress(
-    `registration implementation for gateway ${expected.depositGateway}`,
+    `registration implementation for portal ${expected.portal}`,
     expected.sipaFactory,
     registration,
     expected.registrationSIPAImplementation,

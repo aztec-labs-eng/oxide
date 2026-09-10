@@ -53,7 +53,7 @@ const KNOWN_SIPA: KnownSIPA = {
   intentPayload: INTENT_PAYLOAD,
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
-  depositPool: POOL,
+  portal: POOL,
   resweepable: true,
   sipa: SIPA,
 };
@@ -108,7 +108,7 @@ function fakeClient(opts: FakeClientOpts = {}) {
         balanceReads++;
         return Promise.resolve(value);
       }
-      if (args.functionName === 'rollupVersion') {
+      if (args.functionName === 'ROLLUP_VERSION') {
         return Promise.resolve(opts.rollupVersion ?? 4);
       }
       if (args.functionName === 'depositFee') {
@@ -247,7 +247,7 @@ async function waitForAsync(condition: () => Promise<boolean>): Promise<void> {
 }
 
 function fakeResolver(inScope = true) {
-  return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
+  return { inScopePortals: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
 function fakePriceOracle(opts: { usdPerWei?: bigint } = {}): ChainlinkPriceOracle {
@@ -303,7 +303,7 @@ describe('DepositSweepSubmitter deferral logging', () => {
   /** A resolver that serves no pool, so every sweep defers with `pool_out_of_scope`. */
   const outOfScopeResolver = () =>
     ({
-      inScopePools: () => Promise.resolve({ match: () => ({ inScope: false }) }),
+      inScopePortals: () => Promise.resolve({ match: () => ({ inScope: false }) }),
     }) as unknown as ResolverRegistryReader;
 
   it('logs a held cause once, then at debug', async () => {
@@ -565,11 +565,11 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('drops a below-fee SIPA sweep after the Gateway reports its terminal custom error', async () => {
+  it('drops a below-fee SIPA sweep after the SIPA reports its terminal custom error', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const simulationError = new Error('execution reverted') as Error & { cause: unknown };
-      simulationError.cause = { data: { errorName: 'DepositGateway__DepositBelowFee' } };
+      simulationError.cause = { data: { errorName: 'SIPA__SweepBelowDepositFee' } };
       const client = fakeClient({ estimateGas: simulationError });
 
       const summary = await makeSubmitter(store, { client }).runOnce();
@@ -598,7 +598,7 @@ describe('DepositSweepSubmitter', () => {
   it('defers when an undecoded simulation message names a deposit-floor error', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const client = fakeClient({ estimateGas: new Error('execution reverted: DepositGateway__DepositBelowFee') });
+      const client = fakeClient({ estimateGas: new Error('execution reverted: SIPA__SweepBelowDepositFee') });
 
       const summary = await makeSubmitter(store, { client }).runOnce();
 
@@ -608,7 +608,7 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
-  it('defers a target whose pool no longer pins the expected rollup version', async () => {
+  it('defers a target whose portal no longer pins the expected rollup version', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ rollupVersion: 5 });
@@ -759,7 +759,7 @@ describe('DepositSweepSubmitter', () => {
         ...KNOWN_SIPA,
         l2LogId: '5:0xtx:0',
         sipa: invalid,
-        depositPool: invalidPool,
+        portal: invalidPool,
       });
       await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: validA });
       await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '7:0xtx:0', sipa: validB });
@@ -769,7 +769,7 @@ describe('DepositSweepSubmitter', () => {
       const l1 = fakeL1TxUtils();
       const config = { ...makeConfig(), batchSize: 2 } as DepositSubmissionConfig;
       const resolver = {
-        inScopePools: jest.fn(() =>
+        inScopePortals: jest.fn(() =>
           Promise.resolve({
             match: (pool: EthAddress) => ({ inScope: !pool.equals(invalidPool) }),
           }),

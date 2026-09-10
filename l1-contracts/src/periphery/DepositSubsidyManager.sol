@@ -11,7 +11,7 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {DepositGateway} from "./DepositGateway.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -26,7 +26,6 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   }
 
   address public immutable PORTAL;
-  address public immutable GATEWAY;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
 
@@ -40,8 +39,8 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   uint256 public constant REFUND_ALLOWANCE = 60_000;
 
-  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 224_000;
-  uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 529_000;
+  uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 202_000;
+  uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 527_000;
 
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
@@ -50,16 +49,14 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
   event DepositConfigSet(uint128 approximateMinProfit, uint128 max, uint128 minFee);
 
-  constructor(address _owner, address _gateway, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
+  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed, SIPAFactory _sipaFactory)
     Ownable(_owner)
   {
     require(address(_priceFeed).code.length > 0, Errors.DepositSubsidyManager__FeedWithoutCode());
 
-    DepositGateway gateway = DepositGateway(_gateway);
-    GATEWAY = _gateway;
-    PORTAL = address(gateway.PORTAL());
+    PORTAL = _portal;
     SIPA_FACTORY = _sipaFactory;
-    IERC20 token = gateway.UNDERLYING();
+    IERC20 token = IOxidePortal(_portal).UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     PRICE_FEED = _priceFeed;
@@ -86,9 +83,7 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
 
     SIPABase.Intent intent = SIPA_FACTORY.sipaIntentOf(address(_sipa));
     require(intent != SIPABase.Intent.None, Errors.DepositSubsidyManager__NotASIPA(address(_sipa)));
-    require(
-      address(_sipa.depositPool()) == GATEWAY, Errors.DepositSubsidyManager__SIPABoundToAnotherGateway(address(_sipa))
-    );
+    require(address(_sipa.portal()) == PORTAL, Errors.DepositSubsidyManager__SIPABoundToAnotherPortal(address(_sipa)));
 
     uint256 fee = _sipa.depositFee();
     _sipa.sweep(_token, _relayer, _intentData, _proofs);

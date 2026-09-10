@@ -212,7 +212,7 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, implementation, intent_hash, intent_payload,
-            recovery_address, rollup_version, deposit_pool, resweepable, created_at, updated_at,
+            recovery_address, rollup_version, portal, resweepable, created_at, updated_at,
             discovery_l1_block
           )
         VALUES
@@ -227,7 +227,7 @@ export class SqliteStateStore implements StateStore {
           intent_payload = excluded.intent_payload,
           recovery_address = excluded.recovery_address,
           rollup_version = excluded.rollup_version,
-          deposit_pool = excluded.deposit_pool,
+          portal = excluded.portal,
           resweepable = excluded.resweepable,
           updated_at = excluded.updated_at,
           discovery_l1_block = known_sipas.discovery_l1_block
@@ -242,7 +242,7 @@ export class SqliteStateStore implements StateStore {
       `0x${sipa.intentPayload.toString('hex')}`,
       normalizeAddress(sipa.recoveryAddress),
       sipa.rollupVersion.toString(),
-      normalizeAddress(sipa.depositPool),
+      normalizeAddress(sipa.portal),
       sipa.resweepable ? 1 : 0,
       createdAt,
       now,
@@ -698,7 +698,7 @@ export class SqliteStateStore implements StateStore {
         intent_payload TEXT NOT NULL,
         recovery_address TEXT NOT NULL,
         rollup_version TEXT NOT NULL,
-        deposit_pool TEXT NOT NULL,
+        portal TEXT NOT NULL,
         resweepable INTEGER NOT NULL,
         retired_at TEXT,
         created_at TEXT NOT NULL,
@@ -772,6 +772,7 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
     `);
+    await this.renameColumnIfPresent('known_sipas', 'deposit_pool', 'portal');
     await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
     await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
   }
@@ -781,6 +782,19 @@ export class SqliteStateStore implements StateStore {
     const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
     if (!columns.some(row => stringField(row, 'name') === column)) {
       await this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
+  /**
+   * Carry a database written before a column was renamed. The rows keep their values, so a SIPA discovered
+   * against a retired deposit gateway now reads back under `portal`; it fails the in-scope check on the next
+   * poll and is skipped, which is what a relayer that no longer serves that address should do.
+   */
+  private async renameColumnIfPresent(table: string, from: string, to: string): Promise<void> {
+    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
+    const names = columns.map(row => stringField(row, 'name'));
+    if (names.includes(from) && !names.includes(to)) {
+      await this.db.run(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
     }
   }
 }
@@ -825,7 +839,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     intentPayload: Buffer.from(stringField(row, 'intent_payload').slice(2), 'hex'),
     recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
-    depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
+    portal: EthAddress.fromString(stringField(row, 'portal')),
     resweepable: numberField(row, 'resweepable') !== 0,
     retiredAt: dateField(row, 'retired_at', { optional: true }),
     sipa: EthAddress.fromString(stringField(row, 'sipa')),

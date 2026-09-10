@@ -64,7 +64,6 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
-  depositGateway: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -185,7 +184,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_NAME_REGISTRY: nameRegistry,
     // The environment's permanent factory. The script deploys this version's intent implementations against the
-    // DepositGateway it just created, then blesses them on this factory — which is owner-gated, and the owner is this same
+    // Portal it just created, then blesses them on this factory — which is owner-gated, and the owner is this same
     // deployer key.
     OXIDE_SIPA_FACTORY: sipaFactory,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
@@ -288,7 +287,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
 
     await state.setPortal(manifest.portal);
-    await state.setDepositGateway(manifest.depositGateway);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
@@ -339,12 +337,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     // the clones simply never sweep. Read it back before the operator moves on.
     await assertImplementationsBlessed(client, {
       sipaFactory: sipaFactory as `0x${string}`,
-      depositGateway: manifest.depositGateway as `0x${string}`,
+      portal: manifest.portal as `0x${string}`,
       depositSIPAImplementation: manifest.depositSIPAImplementation as `0x${string}`,
       registrationSIPAImplementation: manifest.registrationSIPAImplementation as `0x${string}`,
       nameRegistry: nameRegistry as `0x${string}`,
     });
-    console.error(`Blessed on SIPAFactory ${sipaFactory} for DepositGateway ${manifest.depositGateway}.`);
+    console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${manifest.portal}.`);
 
     if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
@@ -376,7 +374,6 @@ function readManifest(): DeployManifest {
   }
   for (const field of [
     'portal',
-    'depositGateway',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
@@ -432,7 +429,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
-    depositGateway,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
@@ -446,7 +442,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
-    state.getDepositGateway(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
@@ -462,7 +457,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 
   // Chain state, not the explorer: re-checkable on any chain, including the local dev one the explorer skips.
   await verifyRecordedBlessing(state, l1RpcUrl, {
-    depositGateway,
+    portal,
     depositSIPAImplementation,
     registrationSIPAImplementation,
   });
@@ -490,7 +485,6 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     chainId,
     {
       portal,
-      depositGateway,
       depositSubsidyManager,
       withdrawalSubsidyManager,
       operationExecutor,
@@ -508,17 +502,17 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
 
 /**
  * Re-run the blessed-set check against the recorded addresses. Skipped, with a note, on a version deployed before
- * the implementations were recorded per gateway — there is nothing to check, and the operator should redeploy rather
+ * the implementations were recorded per portal — there is nothing to check, and the operator should redeploy rather
  * than see a spurious failure.
  */
 async function verifyRecordedBlessing(
   state: VersionState,
   l1RpcUrl: string,
-  recorded: { depositGateway?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
+  recorded: { portal?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
 ): Promise<void> {
-  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.depositGateway) {
+  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.portal) {
     console.error(
-      '  NOTE: no SIPA implementations recorded for this version — it predates the gateway-scoped implementations; ' +
+      '  NOTE: no SIPA implementations recorded for this version — it predates the portal-scoped implementations; ' +
         're-deploy to record and bless them.',
     );
     return;
@@ -526,12 +520,12 @@ async function verifyRecordedBlessing(
   const [sipaFactory, nameRegistry] = await Promise.all([state.sipaFactory(), state.nameRegistry()]);
   await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
     sipaFactory: sipaFactory as `0x${string}`,
-    depositGateway: recorded.depositGateway as `0x${string}`,
+    portal: recorded.portal as `0x${string}`,
     depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
     registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
     nameRegistry: nameRegistry as `0x${string}`,
   });
-  console.error(`Blessed on SIPAFactory ${sipaFactory} for DepositGateway ${recorded.depositGateway}.`);
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${recorded.portal}.`);
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */

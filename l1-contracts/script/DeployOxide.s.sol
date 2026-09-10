@@ -8,13 +8,12 @@ import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.so
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -90,7 +89,6 @@ contract DeployOxide is Script {
 
   struct Deployment {
     address portal;
-    address depositGateway;
     address depositSubsidyManager;
     address frozenNotes;
     address frozenDeposit;
@@ -134,15 +132,14 @@ contract DeployOxide is Script {
       )
     );
     {
-      d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.nameRegistry));
-      d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.depositGateway), DEPOSIT_FEE));
+      d.depositSIPAImplementation = address(new DepositSIPA(IOxidePortal(d.portal), DEPOSIT_FEE));
       d.registrationSIPAImplementation =
-        address(new RegistrationSIPA(IDepositPool(d.depositGateway), REGISTRATION_SWEEP_FEE));
+        address(new RegistrationSIPA(IOxidePortal(d.portal), INameRegistry(i.nameRegistry), REGISTRATION_SWEEP_FEE));
       SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
       SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
       DepositSubsidyManager depositSubsidyManagerContract =
-        new DepositSubsidyManager(i.owner, d.depositGateway, i.priceFeed, SIPAFactory(i.sipaFactory));
+        new DepositSubsidyManager(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
         uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
@@ -158,7 +155,6 @@ contract DeployOxide is Script {
 
     console.log("DepositSubsidyManager            ", d.depositSubsidyManager);
     console.log("  owner                          ", i.postDeployOwner);
-    console.log("DepositGateway                   ", d.depositGateway);
     console.log("FrozenNotesRefundVerifier        ", d.frozenNotes);
     console.log("FrozenDepositRefundVerifier      ", d.frozenDeposit);
     console.log("UnprocessedDepositRefundVerifier ", d.unprocessedDeposit);
@@ -183,7 +179,6 @@ contract DeployOxide is Script {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
-    vm.serializeAddress(obj, "depositGateway", d.depositGateway);
     vm.serializeAddress(obj, "depositSubsidyManager", d.depositSubsidyManager);
     vm.serializeAddress(obj, "frozenNotes", d.frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", d.frozenDeposit);

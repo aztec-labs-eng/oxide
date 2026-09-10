@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
-import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
-import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -73,35 +72,30 @@ contract DeployOxideTest is OxidePortalBase {
     assertEq(approximateMinProfit, 0.1e18);
   }
 
-  function test_runBlessesIntentImplementationsAgainstTheVersionsGateway() public {
+  function test_runBlessesIntentImplementationsAgainstTheVersionsPortal() public {
     _prepareRun();
 
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
     assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
     assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
-    assertEq(sipaFactory.implementationFor(d.depositGateway, SIPABase.Intent.Deposit), d.depositSIPAImplementation);
-    assertEq(
-      sipaFactory.implementationFor(d.depositGateway, SIPABase.Intent.Registration), d.registrationSIPAImplementation
-    );
+    assertEq(sipaFactory.implementationFor(d.portal, SIPABase.Intent.Deposit), d.depositSIPAImplementation);
+    assertEq(sipaFactory.implementationFor(d.portal, SIPABase.Intent.Registration), d.registrationSIPAImplementation);
 
-    assertEq(address(SIPABase(d.depositSIPAImplementation).DEPOSIT_POOL()), d.depositGateway);
-    assertEq(address(SIPABase(d.registrationSIPAImplementation).DEPOSIT_POOL()), d.depositGateway);
+    assertEq(address(SIPABase(d.depositSIPAImplementation).PORTAL()), d.portal);
+    assertEq(address(SIPABase(d.registrationSIPAImplementation).PORTAL()), d.portal);
     assertEq(SIPABase(d.depositSIPAImplementation).DEPOSIT_FEE(), DEPOSIT_FEE);
     assertEq(SIPABase(d.registrationSIPAImplementation).DEPOSIT_FEE(), REGISTRATION_SWEEP_FEE);
   }
 
-  function test_runWiresPortalGatewaySubsidyAndSubmitter() public {
+  function test_runWiresPortalSubsidyAndSubmitter() public {
     _prepareRun();
 
     DeployOxide.Deployment memory d = new DeployOxide().run();
 
-    DepositGateway deployedGateway = DepositGateway(d.depositGateway);
-    assertEq(address(deployedGateway.PORTAL()), d.portal);
-    assertEq(address(deployedGateway.UNDERLYING()), address(underlying));
-    assertEq(deployedGateway.NAME_REGISTRY(), address(nameRegistry));
-    assertEq(deployedGateway.ROLLUP_VERSION(), ROLLUP_VERSION);
-    assertEq(DepositSubsidyManager(d.depositSubsidyManager).GATEWAY(), d.depositGateway);
+    assertEq(address(SIPABase(d.depositSIPAImplementation).UNDERLYING()), address(underlying));
+    assertEq(address(RegistrationSIPA(d.registrationSIPAImplementation).NAME_REGISTRY()), address(nameRegistry));
+    assertEq(OxidePortal(d.portal).ROLLUP_VERSION(), ROLLUP_VERSION);
     assertEq(DepositSubsidyManager(d.depositSubsidyManager).PORTAL(), d.portal);
     assertEq(address(DepositSubsidyManager(d.depositSubsidyManager).SIPA_FACTORY()), address(sipaFactory));
     assertEq(address(FirstProverProofSubmitter(d.firstProverProofSubmitter).PORTAL()), d.portal);

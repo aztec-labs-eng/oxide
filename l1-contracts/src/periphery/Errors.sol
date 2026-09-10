@@ -12,19 +12,16 @@ library Errors {
 
   error OxideAccountFactory__InvalidBootstrapOwner();
 
-  error DepositGateway__NoPortalForToken(address token);
-  error DepositGateway__DepositBelowFee(uint256 amount, uint256 fee);
-  error DepositGateway__MissingNameRegistry();
-
   error RegistrationRouter__ZeroAmount();
   error RegistrationRouter__ZeroNameRegistry();
-  error RegistrationRouter__NoImplementationForPool(address pool);
+  error RegistrationSIPA__ZeroNameRegistry();
+  error RegistrationRouter__NoImplementationForPortal(address portal);
 
   error SIPAFactory__ZeroImplementation();
-  error SIPAFactory__PoolIntentAlreadyPointed(address pool, uint8 intent, address implementation);
+  error SIPAFactory__PortalIntentAlreadyPointed(address portal, uint8 intent, address implementation);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__NoImplementationForPool(address pool);
+  error Resolver__NoImplementationForPortal(address portal);
   error Resolver__MalformedResolveData();
   error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
   error Resolver__InvalidProof();
@@ -82,7 +79,7 @@ library Errors {
 
   error SIPA__EmptyBalance();
   error SIPA__RollupVersionMismatch();
-  error SIPA__ZeroDepositPool();
+  error SIPA__ZeroPortal();
   error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
@@ -91,9 +88,11 @@ library Errors {
   error SIPA__AlreadySwept();
   error SIPA__IntentDataMismatch();
   error SIPA__FeeBelowDepositFee(uint256 fee, uint256 depositFee);
+  error SIPA__SweepBelowDepositFee(uint256 balance, uint256 depositFee);
+  error SIPA__TokenNotPortalUnderlying(address token);
 
   error DepositSubsidyManager__NotASIPA(address sipa);
-  error DepositSubsidyManager__SIPABoundToAnotherGateway(address sipa);
+  error DepositSubsidyManager__SIPABoundToAnotherPortal(address sipa);
   error DepositSubsidyManager__FeedWithoutCode();
   error DepositSubsidyManager__ProfitAboveFeeFloor(uint128 approximateMinProfit, uint128 minFee);
 

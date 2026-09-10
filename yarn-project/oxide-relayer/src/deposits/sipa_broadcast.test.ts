@@ -74,7 +74,7 @@ describe('SIPA broadcast extraction', () => {
     const [broadcast] = extractSipaBroadcasts(tx, await sipaBroadcastEventSelector());
     expect(broadcast.intentData).toBe(intentData);
     expect(broadcast.recoveryAddress).toEqual(RECOVERY);
-    expect(broadcast.depositPool).toEqual(POOL);
+    expect(broadcast.portal).toEqual(POOL);
   });
 
   it('skips a call whose argument count matches no tier', async () => {

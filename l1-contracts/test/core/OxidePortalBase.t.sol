@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
@@ -12,7 +11,6 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
-import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
@@ -40,7 +38,6 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
-  DepositGateway internal gateway;
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
   RegistrationController internal registrationController;
@@ -192,15 +189,15 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    gateway = new DepositGateway(IOxidePortal(address(portal)), address(nameRegistry));
-    depositSIPAImplementation = new DepositSIPA(IDepositPool(address(gateway)), DEPOSIT_FEE);
-    registrationSIPAImplementation = new RegistrationSIPA(IDepositPool(address(gateway)), REGISTRATION_SWEEP_FEE);
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
+    registrationSIPAImplementation =
+      new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
     vm.startPrank(OWNER);
     sipaFactory.bless(address(depositSIPAImplementation));
     sipaFactory.bless(address(registrationSIPAImplementation));
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(gateway), ethUsdFeed, sipaFactory);
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed, sipaFactory);
     withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), ethUsdFeed);
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);

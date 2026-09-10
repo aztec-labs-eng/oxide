@@ -98,7 +98,6 @@ export type Deployment = SharedConfig & {
   updatedAt: string;
   gitSha: string;
   rollupVersion: string;
-  depositGateway: string;
   l2Token: string;
   l2SipaBroadcaster: string;
   enclaveUrl: string;
@@ -134,20 +133,6 @@ export function emptyManifest(): DeploymentEnvManifest {
   return { schemaVersion: '4', deployments: [] };
 }
 
-/** Back-fill `depositGateway` from the legacy `pool` key on entries published before the rename, so validation
- *  and the frozen-field check accept a document that still carries pre-rename entries. The old Pool address is the
- *  address deposits route through for those versions, so the alias is exact. `pool` stays on the entry as a retired
- *  field. */
-export function migrateLegacyPoolEntries(doc: DeploymentEnvManifest): DeploymentEnvManifest {
-  return {
-    ...doc,
-    deployments: doc.deployments.map(entry => {
-      const legacy = entry as Deployment & { pool?: string };
-      return !legacy.depositGateway && legacy.pool ? { ...entry, depositGateway: legacy.pool } : entry;
-    }),
-  };
-}
-
 /** The fields a republish of a known portal may change. The writer owns `deployedAt` and `updatedAt`; every other
  *  field of the stored entry is frozen. */
 const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
@@ -165,8 +150,9 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
 const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
 
 /** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
- *  frozen, not mutable — and a new entry never gains one. `pool` is the pre-rename name of `depositGateway`. */
-const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore', 'pool']);
+ *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
+ *  contract deposits routed through before a SIPA settled straight into the Portal. */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore', 'pool', 'depositGateway']);
 
 function normalize(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;
@@ -355,7 +341,7 @@ export async function publishDeploymentEnvManifest(opts: {
       `s3://${opts.bucket}/${opts.key} holds schemaVersion ${JSON.stringify(fetched?.schemaVersion)}, not "4"; refusing to overwrite it.`,
     );
   }
-  const before = migrateLegacyPoolEntries((fetched as DeploymentEnvManifest | undefined) ?? emptyManifest());
+  const before = (fetched as DeploymentEnvManifest | undefined) ?? emptyManifest();
   const after = opts.mutate(before);
   validateManifest(after);
   const changes = diffManifests(before, after);

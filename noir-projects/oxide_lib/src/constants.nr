@@ -80,7 +80,7 @@ pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 
 // SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
 // [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
-// payload byte length: [implementation, recovery_address, deposit_pool, resweepable, intent_payload_bytes_len].
+// payload byte length: [implementation, recovery_address, portal, resweepable, intent_payload_bytes_len].
 // The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with.
 pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 5;
 pub global SIPA_INTENT_PAYLOAD_FIELDS_SMALL: u32 = 8;

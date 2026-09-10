@@ -35,16 +35,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [nameRegistry, depositGateway, l2SipaBroadcaster] = await Promise.all([
+  const [nameRegistry, portal, l2SipaBroadcaster] = await Promise.all([
     deploymentEnvState.getNameRegistry(),
-    versionState.getDepositGateway(),
+    versionState.getPortal(),
     versionState.getL2SipaBroadcaster(),
   ]);
   if (!nameRegistry) {
     throw new Error('no deployment-env NameRegistry recorded — run the deployment-env deploy first.');
   }
-  if (!depositGateway) {
-    throw new Error(`no DepositGateway for '${version}' — run the 01-l1 step first.`);
+  if (!portal) {
+    throw new Error(`no Portal for '${version}' — run the 01-l1 step first.`);
   }
   if (!l2SipaBroadcaster) {
     throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
@@ -52,7 +52,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      `--plan: would provision the resolver L2 account, re-point the resolver record (DepositGateway ${depositGateway} + ` +
+      `--plan: would provision the resolver L2 account, re-point the resolver record (Portal ${portal} + ` +
         `resolver L2 publishing address + CCIP URL) and (re)start the resolver watcher + elastic gateway fleet ` +
         `against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}). No txs, no service changes.`,
     );
@@ -63,7 +63,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // account and resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ deploymentEnv, version, role: 'resolver' });
 
-  // 2. Re-point the resolver record's DepositGateway and L2 publishing account (both idempotent).
+  // 2. Re-point the resolver record's Portal and L2 publishing account (both idempotent).
   const [chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
     deploymentEnvState.chainId(),
     deploymentEnvState.l1RpcUrl(),
@@ -85,18 +85,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   // rewrite it. The L2 address is the account the resolver broadcasts SIPA notes from; recipients register it as a
   // note sender.
   if (
-    record.oxidePortal.toLowerCase() === depositGateway.toLowerCase() &&
+    record.oxidePortal.toLowerCase() === portal.toLowerCase() &&
     record.l2Address.toLowerCase() === l2Account.address.toLowerCase()
   ) {
-    console.error(
-      `Resolver record already points at DepositGateway ${depositGateway} and L2 address ${l2Account.address}.`,
-    );
+    console.error(`Resolver record already points at Portal ${portal} and L2 address ${l2Account.address}.`);
   } else {
     console.error(
-      `Re-pointing resolver ${owner.address}: DepositGateway ${record.oxidePortal} -> ${depositGateway}, ` +
+      `Re-pointing resolver ${owner.address}: Portal ${record.oxidePortal} -> ${portal}, ` +
         `L2 address ${record.l2Address} -> ${l2Account.address}`,
     );
-    record.oxidePortal = depositGateway as Address;
+    record.oxidePortal = portal as Address;
     record.l2Address = l2Account.address as Hex;
     await setResolverOperator(wallet, publicClient, registry, record);
     console.error('Re-point confirmed.');

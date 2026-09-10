@@ -87,14 +87,14 @@ describe('verifyTargets', () => {
 
 describe('assertImplementationsBlessed', () => {
   const FACTORY = `0x${'11'.repeat(20)}` as const;
-  const GATEWAY = `0x${'22'.repeat(20)}` as const;
+  const PORTAL = `0x${'22'.repeat(20)}` as const;
   const DEPOSIT = `0x${'44'.repeat(20)}` as const;
   const REGISTRATION = `0x${'55'.repeat(20)}` as const;
   const NAME_REGISTRY = `0x${'66'.repeat(20)}` as const;
   const CONTROLLER = `0x${'77'.repeat(20)}` as const;
   const expected = {
     sipaFactory: FACTORY,
-    depositGateway: GATEWAY,
+    portal: PORTAL,
     depositSIPAImplementation: DEPOSIT,
     registrationSIPAImplementation: REGISTRATION,
     nameRegistry: NAME_REGISTRY,
@@ -106,10 +106,10 @@ describe('assertImplementationsBlessed', () => {
     const answers: Record<string, unknown> = {
       [`intentOf:${DEPOSIT}`]: 1,
       [`intentOf:${REGISTRATION}`]: 2,
-      [`implementationFor:${GATEWAY}:${SipaIntent.Deposit}`]: DEPOSIT,
-      [`implementationFor:${GATEWAY}:${SipaIntent.Registration}`]: REGISTRATION,
-      [`DEPOSIT_POOL:${DEPOSIT}`]: GATEWAY,
-      [`DEPOSIT_POOL:${REGISTRATION}`]: GATEWAY,
+      [`implementationFor:${PORTAL}:${SipaIntent.Deposit}`]: DEPOSIT,
+      [`implementationFor:${PORTAL}:${SipaIntent.Registration}`]: REGISTRATION,
+      [`PORTAL:${DEPOSIT}`]: PORTAL,
+      [`PORTAL:${REGISTRATION}`]: PORTAL,
       [`DEPOSIT_FEE:${DEPOSIT}`]: DEPOSIT_SWEEP_FEE,
       [`DEPOSIT_FEE:${REGISTRATION}`]: REGISTRATION_SWEEP_FEE,
       [`registrationController:${NAME_REGISTRY}`]: CONTROLLER,
@@ -123,7 +123,7 @@ describe('assertImplementationsBlessed', () => {
     };
   }
 
-  it('passes when both implementations are blessed against this gateway', async () => {
+  it('passes when both implementations are blessed against this portal', async () => {
     await expect(assertImplementationsBlessed(client(), expected)).resolves.toBeUndefined();
   });
 
@@ -133,21 +133,21 @@ describe('assertImplementationsBlessed', () => {
     );
   });
 
-  it('fails when an implementation carries another gateway', async () => {
+  it('fails when an implementation carries another portal', async () => {
     const other = `0x${'99'.repeat(20)}`;
-    await expect(
-      assertImplementationsBlessed(client({ [`DEPOSIT_POOL:${DEPOSIT}`]: other }), expected),
-    ).rejects.toThrow(/deposit gateway/);
+    await expect(assertImplementationsBlessed(client({ [`PORTAL:${DEPOSIT}`]: other }), expected)).rejects.toThrow(
+      /portal/,
+    );
   });
 
-  it('fails when the gateway is not pointed at the pair the deploy produced', async () => {
+  it('fails when the portal is not pointed at the pair the deploy produced', async () => {
     const other = `0x${'99'.repeat(20)}`;
     await expect(
       assertImplementationsBlessed(
-        client({ [`implementationFor:${GATEWAY}:${SipaIntent.Registration}`]: other }),
+        client({ [`implementationFor:${PORTAL}:${SipaIntent.Registration}`]: other }),
         expected,
       ),
-    ).rejects.toThrow(new RegExp(`registration implementation for gateway ${GATEWAY}`));
+    ).rejects.toThrow(new RegExp(`registration implementation for portal ${PORTAL}`));
   });
 
   // The relayer's cut comes out of the registration fee, so a schedule under it reverts every registration. The

@@ -118,7 +118,6 @@ export function composeDeployment(input: {
     updatedAt: input.now,
     gitSha: input.gitSha,
     rollupVersion: tuple.rollupVersion,
-    depositGateway: tuple.depositGateway,
     l2Token: tuple.l2Token,
     l2SipaBroadcaster: tuple.l2SipaBroadcaster,
     enclaveUrl: tuple.enclaveUrl,

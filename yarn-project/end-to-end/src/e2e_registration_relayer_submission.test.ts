@@ -154,7 +154,7 @@ describe('e2e_registration_relayer_submission', () => {
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       sipaFactory: rollupSetup.sipaFactory,
-      depositPool: portal.depositGateway.address,
+      portal: portal.portal.address,
       resolverUrl: RESOLVER_URL,
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
@@ -188,7 +188,7 @@ describe('e2e_registration_relayer_submission', () => {
     depositSubsidyManager = await deployDepositSubsidyManager(
       l1Client,
       EthAddress.fromString(l1Client.account.address),
-      portal.depositGateway.address,
+      portal.portal.address,
       rollupSetup.priceFeed,
       rollupSetup.sipaFactory,
     );
@@ -201,7 +201,6 @@ describe('e2e_registration_relayer_submission', () => {
         chainId: BigInt(l1Client.chain.id),
         label: 'local',
         portal: portal.portal.address.toString(),
-        depositGateway: portal.depositGateway.address.toString(),
         l2Token: portal.contract.address.toString(),
         rollupVersion,
         nameRegistry,
@@ -341,7 +340,7 @@ describe('e2e_registration_relayer_submission', () => {
       intentHashBig & ((1n << 128n) - 1n),
       registrationImplementation,
       recoveryAddress,
-      portal.depositGateway.address,
+      portal.portal.address,
       false,
       bytesLen,
       fields,

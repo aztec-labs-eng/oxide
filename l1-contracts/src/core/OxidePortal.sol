@@ -17,7 +17,6 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
-import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidyManager} from "@core/interfaces/IProverSubsidyManager.sol";
@@ -202,7 +201,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
-    override(IOxidePortalDeposit)
+    override(IOxidePortal)
     returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
     require($initialized, Errors.OxidePortal__Uninitialized());

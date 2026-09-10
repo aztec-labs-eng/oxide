@@ -28,7 +28,7 @@ const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const RECOVERY = EthAddress.random();
-const POOL = EthAddress.random();
+const PORTAL = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 const TX_HASH = TxHash.random();
@@ -47,7 +47,7 @@ async function fakeTx(): Promise<Tx> {
     selector.toField(),
     IMPLEMENTATION.toField(),
     RECOVERY.toField(),
-    POOL.toField(),
+    PORTAL.toField(),
     new Fr(1n),
     new Fr(bytesLen),
     ...fields,
@@ -78,7 +78,7 @@ function fakePublicClient() {
 
 function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   return {
-    inScopePools: () =>
+    inScopePortals: () =>
       Promise.resolve({
         match: () => (inScope ? { inScope: true, resolver: RESOLVER.toString() } : { inScope: false }),
       }),
@@ -124,7 +124,7 @@ describe('SIPASyncer', () => {
       expect(known).toMatchObject({
         sipa: SIPA,
         implementation: IMPLEMENTATION,
-        depositPool: POOL,
+        portal: PORTAL,
         rollupVersion: 4n,
         resolver: RESOLVER,
         resweepable: true,
@@ -173,7 +173,7 @@ describe('SIPASyncer', () => {
         networkName: 'rollup-4',
       });
       await syncer.runOnce();
-      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositPool,
+      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, portal,
       // resweepable].
       const call = (publicClient.readContract as jest.Mock).mock.calls[0][0] as { args: unknown[] };
       expect((call.args[0] as string).toLowerCase()).toBe(IMPLEMENTATION.toString().toLowerCase());

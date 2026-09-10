@@ -85,7 +85,7 @@ describe('planPointerUpdates', () => {
     });
   });
 
-  // The DepositGateway deployed against a preserved registry reads this pointer on every sweep and this generation's module
+  // The contracts deployed against a preserved registry read this pointer on every sweep and this generation's module
   // does not answer that call, so a move strands every SIPA that holds funds. No decision unlocks it.
   it('never moves the resolver pointer of a preserved registry that already carries one', () => {
     expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).updateResolver).toBe(false);
