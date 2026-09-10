@@ -14,9 +14,10 @@ import {
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
+import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
-const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
+const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_DEPOSIT_BATCH_SIZE = 10;
@@ -25,13 +26,16 @@ const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
-  'OXIDE_VERSION',
+  'OXIDE_PORTAL',
   'READ_L1_RPC_URL',
   'L1_RPC_URL',
   'ETHEREUM_HOST',
   'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
+  'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
+  'AZTEC_NODE_API_KEY',
+  'OXIDE_AZTEC_NODE_API_KEY',
   'OXIDE_RELAYER_PROVER_NODE_URL',
   'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT',
   'OXIDE_RELAYER_EARLY_PROOF_MIN_PROFIT_MARGIN_BPS',
@@ -54,8 +58,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
-  'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
-  'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
   'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
@@ -95,7 +97,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'deployment env manifest URL',
     env: 'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   },
-  { flags: '--version <version>', description: 'env manifest version to run', env: 'OXIDE_VERSION' },
+  { flags: '--portal <address>', description: 'portal of the manifest deployment to run', env: 'OXIDE_PORTAL' },
   {
     flags: '--read-l1-rpc <url>',
     description: 'L1 RPC URL used for every read; must not be a Flashbots Protect endpoint',
@@ -104,10 +106,17 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--flashbots-block-range <blocks>',
-    description: 'Flashbots Protect drop window in blocks of 12s; ignored on a chain with no Protect endpoint',
+    description: 'Protect drop window in blocks of 12s; the local tx expiry derives from it on mainnet and Sepolia',
     env: 'OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE',
     defaultValue: DEFAULT_FLASHBOTS_BLOCK_RANGE,
     parseVal: value => parsePositiveInteger(value, 'Flashbots block range'),
+  },
+  {
+    flags: '--l1-min-priority-fee-gwei <gwei>',
+    description: 'floor for the L1 priority fee; a market tip above it still wins',
+    env: 'OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI',
+    defaultValue: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,
+    parseVal: value => parsePositiveGwei(value, 'L1 priority fee'),
   },
   {
     flags: '--aztec-node <url>',
@@ -176,7 +185,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--state <path>',
-    description: 'state path',
+    description: 'state path; use {portal} when the manifest contains multiple matching deployments',
     env: 'OXIDE_RELAYER_STATE_PATH',
     defaultValue: DEFAULT_SQLITE_PATH,
   },
@@ -234,20 +243,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'DISABLE_SUBMISSION',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
-  },
-  {
-    flags: '--deposit-subsidy-manager <address>',
-    description:
-      'DepositSubsidyManager for deposit sweeps (defaults from the env manifest; required if unpublished and ' +
-      'deposits submit)',
-    env: 'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
-    parseVal: value => parseAddress(value, 'deposit subsidy manager'),
-  },
-  {
-    flags: '--withdrawal-subsidy-manager <address>',
-    description: 'WithdrawalSubsidyManager for prover claims (defaults from the env manifest)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
-    parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },
   {
     flags: '--withdrawal-start-checkpoint <n>',
@@ -422,6 +417,14 @@ function parsePositiveInteger(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive integer.`);
   }
   return result.data;
+}
+
+function parsePositiveGwei(value: string | boolean, label: string): number {
+  const gwei = typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value.trim()) : NaN;
+  if (!Number.isFinite(gwei) || Math.trunc(gwei * 1e9) < 1) {
+    throw new InvalidArgumentError(`${label} must be a positive decimal gwei amount of at least one wei.`);
+  }
+  return gwei;
 }
 
 function parseNonNegativeInteger(value: string | boolean, label: string): number {

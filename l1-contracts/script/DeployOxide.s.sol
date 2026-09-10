@@ -10,8 +10,11 @@ import {FPCFunderTestnet} from "@test/mocks/FPCFunderTestnet.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {DepositGateway} from "@periphery/DepositGateway.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
-import {DEPOSIT_FEE} from "@periphery/DepositFeeStore.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
@@ -26,23 +29,17 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
-// All three generated files declare a `HonkVerifier`; alias them apart.
 import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 contract DeployOxide is Script {
-  /**
-   * @notice Deploys the version-independent contracts every oxide version's portal references.
-   *         OXIDE_DEPLOY_TOKEN=false skips the TestERC20 (envs binding to a seeded mainnet ERC20).
-   */
   function deployVersionIndependentContracts()
     external
     returns (address token, address certManager, address nitroValidator)
   {
     vm.startBroadcast();
 
-    // Read inside the broadcast so msg.sender resolves to the --sender EOA, not forge's keyless default.
     address owner = vm.envOr("OXIDE_OWNER", msg.sender);
 
     if (vm.envOr("OXIDE_DEPLOY_TOKEN", true)) {
@@ -65,7 +62,8 @@ contract DeployOxide is Script {
     INitroValidator nitroValidator;
     IRegistry registry;
     uint256 rollupVersion;
-    address accountRegistry;
+    address nameRegistry;
+    address sipaFactory;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -74,33 +72,22 @@ contract DeployOxide is Script {
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
-    // Owner must be non-zero (OZ Ownable rejects the zero owner).
     i.owner = vm.envOr("OXIDE_OWNER", address(0xA11CE));
-    // Account the DepositSubsidyManager moves to once this script loads its config: the long-term owner, which can
-    // retune the deposit config and defund the manager. Defaults to `OXIDE_OWNER`, which keeps the manager where the
-    // deploy left it.
     i.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
     i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
     i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
-    // No placeholders: the registry must resolve this exact version at construction.
     i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
     i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
-    i.accountRegistry = vm.envAddress("OXIDE_ACCOUNT_REGISTRY");
-    // Production deposit caps: a $50k token bucket that refills over one day. Devnets lift the cap with the env vars.
+    i.nameRegistry = vm.envAddress("OXIDE_NAME_REGISTRY");
+    i.sipaFactory = vm.envAddress("OXIDE_SIPA_FACTORY");
     i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
-    // The network's Chainlink ETH/USD feed is required — DepositSubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
-    // No placeholder: the FPCFunder rejects a zero beneficiary.
     i.fpcBeneficiary = vm.envBytes32("OXIDE_FPC_BENEFICIARY");
-    // 0.25 USD in an 18-decimal stablecoin.
-    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(25e16));
+    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
   }
 
-  /**
-   * The addresses `run` deploys; also written as the JSON manifest the TS deploy step reads back.
-   */
   struct Deployment {
     address portal;
     address depositGateway;
@@ -111,6 +98,8 @@ contract DeployOxide is Script {
     address operationExecutor;
     address firstProverProofSubmitter;
     address fpcFunder;
+    address depositSIPAImplementation;
+    address registrationSIPAImplementation;
   }
 
   function run() external returns (Deployment memory d) {
@@ -145,19 +134,20 @@ contract DeployOxide is Script {
       )
     );
     {
-      d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.accountRegistry));
+      d.depositGateway = address(new DepositGateway(IOxidePortal(d.portal), i.nameRegistry));
+      d.depositSIPAImplementation = address(new DepositSIPA(IDepositPool(d.depositGateway), DEPOSIT_FEE));
+      d.registrationSIPAImplementation =
+        address(new RegistrationSIPA(IDepositPool(d.depositGateway), REGISTRATION_SWEEP_FEE));
+      SIPAFactory(i.sipaFactory).bless(d.depositSIPAImplementation);
+      SIPAFactory(i.sipaFactory).bless(d.registrationSIPAImplementation);
       d.firstProverProofSubmitter = address(new FirstProverProofSubmitter(rollup, IOxidePortal(d.portal)));
       DepositSubsidyManager depositSubsidyManagerContract =
-        new DepositSubsidyManager(i.owner, d.depositGateway, i.priceFeed);
-      // Set with the deploy so the relayer's profitability floor is live from block one (18-dec USD).
+        new DepositSubsidyManager(i.owner, d.depositGateway, i.priceFeed, SIPAFactory(i.sipaFactory));
       depositSubsidyManagerContract.setDepositConfig(
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.25e18))),
-        // Fee floor defaults to the sender-funded deposit fee, above the profit target so a below-fee deposit
-        // draws no subsidy.
+        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
         uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
-      // Config first: `setDepositConfig` is owner-only, so the manager can only move after it is configured.
       if (i.postDeployOwner != i.owner) {
         depositSubsidyManagerContract.transferOwnership(i.postDeployOwner);
       }
@@ -175,17 +165,16 @@ contract DeployOxide is Script {
     console.log("OperationExecutor                ", d.operationExecutor);
     console.log("FirstProverProofSubmitter        ", d.firstProverProofSubmitter);
     console.log("FPCFunder                        ", d.fpcFunder);
+    console.log("DepositSIPA implementation       ", d.depositSIPAImplementation);
+    console.log("RegistrationSIPA implementation  ", d.registrationSIPAImplementation);
     console.log("OxidePortal                        ", d.portal);
 
     _writeManifest(d);
   }
 
-  /// @dev Mainnet gets the fully code-fixed DAI route (`FPCFunderDAI`); every other chain gets the single-pool
-  ///      `FPCFunderTestnet` from the portal underlying to the fee asset, with the router and pool key hardcoded
-  ///      in the contract.
   function _deployFpcFunder(PortalInputs memory i) internal returns (address) {
     if (block.chainid == 1) {
-      return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary));
+      return address(new FPCFunderDAI(i.registry, i.rollupVersion, i.fpcBeneficiary, i.priceFeed));
     }
     return address(new FPCFunderTestnet(i.registry, i.rollupVersion, i.fpcBeneficiary, i.token));
   }
@@ -201,6 +190,8 @@ contract DeployOxide is Script {
     vm.serializeAddress(obj, "unprocessedDeposit", d.unprocessedDeposit);
     vm.serializeAddress(obj, "operationExecutor", d.operationExecutor);
     vm.serializeAddress(obj, "fpcFunder", d.fpcFunder);
+    vm.serializeAddress(obj, "depositSIPAImplementation", d.depositSIPAImplementation);
+    vm.serializeAddress(obj, "registrationSIPAImplementation", d.registrationSIPAImplementation);
     string memory json = vm.serializeAddress(obj, "firstProverProofSubmitter", d.firstProverProofSubmitter);
     vm.writeJson(json, manifestPath);
   }

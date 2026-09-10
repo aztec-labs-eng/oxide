@@ -74,7 +74,7 @@ export class BatchPublisher {
       this.retryNextBatch = true;
       throw error;
     });
-    // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+    // A revert-protected relay drops a reverting tx; a public mempool (Sepolia, dev) mines it and charges the gas.
     if (receipt.status === 'reverted') {
       throw new Error(`Prover claim tx ${receipt.transactionHash} reverted`);
     }

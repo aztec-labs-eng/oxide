@@ -19,7 +19,7 @@ import { runAsScript } from '../lib/entrypoint.js';
  * chain (`AWS_PROFILE`), identically to `deploy/deploy`.
  *
  * `RESOLVER_L2_ADDRESS` is deliberately not written: the ops scripts that want it fall back to the
- * AccountRegistry record (`sync_deposits.ts`, the swept-deposit refunds), which is correct for the
+ * AccountMetadataRegistry record (`sync_deposits.ts`, the swept-deposit refunds), which is correct for the
  * version the resolver has most recently cut over to.
  *
  *   deploy:dump-deployment-env --deployment-env dev --version v5
@@ -39,6 +39,7 @@ export async function run(): Promise<void> {
     l1RpcUrl,
     chainId,
     nodeUrl,
+    nodeApiKey,
     rollupVersion,
     deployerKey,
     token,
@@ -53,6 +54,7 @@ export async function run(): Promise<void> {
     st.l1RpcUrl(),
     st.chainId(),
     st.aztecNodeUrl(),
+    st.aztecNodeApiKey(),
     st.rollupVersionPin(),
     st.deployerKey(),
     st.token(),
@@ -69,6 +71,7 @@ export async function run(): Promise<void> {
     ['ETHEREUM_HOST', l1RpcUrl],
     ['L1_CHAIN_ID', chainId],
     ['AZTEC_NODE_URL', nodeUrl],
+    ['AZTEC_NODE_API_KEY', nodeApiKey],
     ['ROLLUP_VERSION', rollupVersion],
     ['L1_PRIVATE_KEY', deployerKey],
     ['TOKEN_ADDRESS', token],
@@ -76,7 +79,7 @@ export async function run(): Promise<void> {
     ['PORTAL_ADDRESS', portal],
     ['L2_TOKEN_ADDRESS', l2Token],
     ['L2_SIPA_BROADCASTER_ADDRESS', l2SipaBroadcaster],
-    ['ACCOUNT_REGISTRY_ADDRESS', deploymentEnvContracts?.accountRegistry],
+    ['NAME_REGISTRY_ADDRESS', deploymentEnvContracts?.nameRegistry],
     ['SIPA_FACTORY_ADDRESS', deploymentEnvContracts?.sipaFactory],
     ['ACCOUNT_FACTORY_ADDRESS', deploymentEnvContracts?.accountFactory],
     ['FROZEN_NOTES_REFUND_VERIFIER_ADDRESS', verifiers?.frozenNotes],

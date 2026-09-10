@@ -20,6 +20,10 @@ import { withVersionState } from './guards.js';
  *                                                           deployment-env ClaimFPC inputs 01-l1 derives the
  *                                                           FPC beneficiary from; shared, so seed them once
  *                                                           (password-hash is a SecureString and is never printed)
+ *   /oxide/<deployment-env>/versions/<version>/swap-escrow-factory
+ *                                                           the standalone L1 SwapEscrowFactory
+ *                                                           (script/DeploySwapOnWithdraw.s.sol); 05-manifest
+ *                                                           publishes it so wallets offer swap-on-withdraw
  *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
@@ -74,6 +78,21 @@ export function validateClaimFpcInputs(a: SeedArgs): ClaimFpcInputs | undefined 
   return { classId: a.claimFpcClassId!, passwordHash: a.claimFpcPasswordHash!, salt: a.claimFpcSalt! };
 }
 
+/** The SwapEscrowFactory address, or undefined without the flag. The wallet reads a zero address as "no swaps",
+ *  so refuse it here rather than publish a manifest entry that says nothing. */
+export function validateSwapEscrowFactory(a: SeedArgs): string | undefined {
+  if (!a.swapEscrowFactory) {
+    return undefined;
+  }
+  if (!/^0x[0-9a-fA-F]{40}$/.test(a.swapEscrowFactory)) {
+    throw new Error('--swap-escrow-factory must be a 20-byte 0x-prefixed hex L1 address.');
+  }
+  if (/^0x0{40}$/.test(a.swapEscrowFactory)) {
+    throw new Error('--swap-escrow-factory must not be the zero address.');
+  }
+  return a.swapEscrowFactory;
+}
+
 function sameClaimFpc(a: ClaimFpcInputs, b: ClaimFpcInputs): boolean {
   return (['classId', 'passwordHash', 'salt'] as const).every(k => a[k].toLowerCase() === b[k].toLowerCase());
 }
@@ -92,6 +111,7 @@ export async function seed(args: readonly string[]): Promise<void> {
   const relayerKeyParam = state.versionParam(SEED_INPUT_KEYS.relayerKey);
   const relayerAddressParam = state.versionParam(SEED_INPUT_KEYS.relayerAddress);
   const claimFpcParams = Object.values(CLAIM_FPC_KEYS).map(k => state.sharedParam(k));
+  const swapEscrowFactoryParam = state.versionParam(SEED_INPUT_KEYS.swapEscrowFactory);
 
   let relayer = validateRelayerKey(a);
   if (relayer && !profile.requiresRelayer) {
@@ -100,10 +120,12 @@ export async function seed(args: readonly string[]): Promise<void> {
     );
   }
   let claimFpc = validateClaimFpcInputs(a);
-  const [existing, existingRelayerAddress, existingClaimFpc] = await Promise.all([
+  let swapEscrowFactory = validateSwapEscrowFactory(a);
+  const [existing, existingRelayerAddress, existingClaimFpc, existingSwapEscrowFactory] = await Promise.all([
     state.seedInputs(),
     state.getRelayerAddress(),
     state.getClaimFpcInputs(),
+    state.getSwapEscrowFactory(),
   ]);
 
   // Re-seeding the key already in place is a no-op; swapping in a different one is a rotation of a
@@ -123,15 +145,27 @@ export async function seed(args: readonly string[]): Promise<void> {
       throw new Error(`ClaimFPC inputs already seeded for '${state.deploymentEnv}' — replace with --force.`);
     }
   }
+  // And for the SwapEscrowFactory: the published address is what wallets route swaps through, so a change
+  // must be explicit.
+  if (swapEscrowFactory && existingSwapEscrowFactory) {
+    if (swapEscrowFactory.toLowerCase() === existingSwapEscrowFactory.toLowerCase()) {
+      swapEscrowFactory = undefined;
+    } else if (!a.force) {
+      throw new Error(
+        `SwapEscrowFactory already seeded for '${a.version}' (${existingSwapEscrowFactory}) — replace with --force.`,
+      );
+    }
+  }
 
-  // Base inputs already seeded: leave them untouched, but still allow adding the relayer key and the
-  // ClaimFPC inputs.
+  // Base inputs already seeded: leave them untouched, but still allow adding the relayer key, the
+  // ClaimFPC inputs and the SwapEscrowFactory.
   if (existing.aztecNodeUrl && !a.force) {
     console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
     console.log(`  ${nodeParam} = ${existing.aztecNodeUrl}`);
-    if (!relayer && !claimFpc) {
+    if (!relayer && !claimFpc && !swapEscrowFactory) {
       reportRelayerStatus(relayerAddressParam, existingRelayerAddress, profile);
       reportClaimFpcStatus(claimFpcParams, existingClaimFpc);
+      reportSwapEscrowFactoryStatus(swapEscrowFactoryParam, existingSwapEscrowFactory);
       return;
     }
     if (a.plan) {
@@ -143,6 +177,9 @@ export async function seed(args: readonly string[]): Promise<void> {
       if (claimFpc) {
         printClaimFpc(claimFpcParams, claimFpc);
       }
+      if (swapEscrowFactory) {
+        console.log(`  ${swapEscrowFactoryParam} = ${swapEscrowFactory}`);
+      }
       return;
     }
     if (relayer) {
@@ -152,6 +189,10 @@ export async function seed(args: readonly string[]): Promise<void> {
     if (claimFpc) {
       await state.writeClaimFpcInputs(claimFpc);
       printClaimFpc(claimFpcParams, claimFpc);
+    }
+    if (swapEscrowFactory) {
+      await state.setSwapEscrowFactory(swapEscrowFactory);
+      console.log(`  ${swapEscrowFactoryParam} = ${swapEscrowFactory}  <- republish 05-manifest to advertise it`);
     }
     return;
   }
@@ -174,6 +215,9 @@ export async function seed(args: readonly string[]): Promise<void> {
     if (claimFpc) {
       printClaimFpc(claimFpcParams, claimFpc);
     }
+    if (swapEscrowFactory) {
+      console.log(`  ${swapEscrowFactoryParam} = ${swapEscrowFactory}`);
+    }
     console.log('No SSM writes.');
     return;
   }
@@ -188,6 +232,9 @@ export async function seed(args: readonly string[]): Promise<void> {
   }
   if (claimFpc) {
     await state.writeClaimFpcInputs(claimFpc);
+  }
+  if (swapEscrowFactory) {
+    await state.setSwapEscrowFactory(swapEscrowFactory);
   }
 
   console.log(`\nSeeded version '${a.version}' for '${state.deploymentEnv}'.`);
@@ -207,6 +254,11 @@ export async function seed(args: readonly string[]): Promise<void> {
     printClaimFpc(claimFpcParams, claimFpc);
   } else {
     reportClaimFpcStatus(claimFpcParams, existingClaimFpc);
+  }
+  if (swapEscrowFactory) {
+    console.log(`  ${swapEscrowFactoryParam} = ${swapEscrowFactory}`);
+  } else {
+    reportSwapEscrowFactoryStatus(swapEscrowFactoryParam, existingSwapEscrowFactory);
   }
   console.log(`\nNext: deploy/deploy --deployment-env ${state.deploymentEnv} --version ${a.version}`);
 }
@@ -238,5 +290,16 @@ function reportClaimFpcStatus(params: readonly string[], existing: ClaimFpcInput
     printClaimFpc(params, existing);
   } else {
     console.log('No ClaimFPC inputs seeded — 01-l1 requires them (re-run with the three --claim-fpc-* flags).');
+  }
+}
+
+function reportSwapEscrowFactoryStatus(param: string, existing: string | undefined): void {
+  if (existing) {
+    console.log(`  ${param} = ${existing}`);
+  } else {
+    console.log(
+      'No SwapEscrowFactory seeded — the manifest advertises no swap-on-withdraw (deploy it with ' +
+        'script/DeploySwapOnWithdraw.s.sol, then re-run with --swap-escrow-factory).',
+    );
   }
 }

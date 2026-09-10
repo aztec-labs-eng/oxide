@@ -33,7 +33,8 @@ interface QueuedSubmission {
  * Coordinates every relayer L1 submission through an application-wide batch.
  *
  * Each batch is a fixed snapshot of queued work. All callbacks in that snapshot can broadcast before the batcher
- * waits for Protect to finish or drop the resulting nonce chain.
+ * waits for the resulting nonce chain to land or die: through Protect, until the relay reports it terminal or drops
+ * it; through a public mempool, until the chain consumes every nonce it sent.
  */
 export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
   private readonly l1TxUtils: RelayerL1TxUtils;
@@ -133,9 +134,8 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
         }
       }
 
-      if (sent.length > 0 && this.l1TxUtils.hasProtectTxStatusEndpoint() && !this.stopped) {
-        await this.waitForProtectWindow(sent);
-        this.resetBeforeNextBatch = true;
+      if (sent.length > 0 && !this.stopped) {
+        await this.waitForBatchWindow(sent);
       }
     }
   }
@@ -151,16 +151,26 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
     };
   }
 
-  private async waitForProtectWindow(sent: SentL1Tx[]): Promise<void> {
-    // Protect accepts through `submissionBlock + 1 + blockRange`; only a later block proves every tx was dropped.
+  /**
+   * Holds the next snapshot while a tx in `sent` can still land. Through Protect a tx is dead once the relay reports
+   * it terminal or the drop window has passed, and its nonce is free again, so the cached nonce is reset before the
+   * next batch. Through a public mempool nothing drops a tx and a local expiry does not kill it, so the hold lasts
+   * until the chain consumes every nonce the batch sent; the cached nonce then already points past them.
+   */
+  private async waitForBatchWindow(sent: SentL1Tx[]): Promise<void> {
+    if (!this.l1TxUtils.hasProtectTxStatusEndpoint()) {
+      await this.waitForNoncesConsumed(sent);
+      return;
+    }
+    this.resetBeforeNextBatch = true;
     const expiresAfterBlock = (await this.l1TxUtils.client.getBlockNumber()) + 1n + this.blockWindow;
     let reportedStatusError = false;
     let reportedBlockError = false;
-
     while (!this.stopped) {
-      let statuses: Array<ProtectTxStatus | undefined> | undefined;
       try {
-        statuses = await Promise.all(sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)));
+        const statuses = await Promise.all(
+          sent.map(transaction => this.l1TxUtils.getProtectTxStatus(transaction.txHash)),
+        );
         if (
           statuses.every((status): status is ProtectTxStatus => status !== undefined && isTerminalProtectStatus(status))
         ) {
@@ -175,7 +185,6 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
           });
         }
       }
-
       try {
         if ((await this.l1TxUtils.client.getBlockNumber()) > expiresAfterBlock) {
           return;
@@ -189,10 +198,30 @@ export class RelayerL1SubmissionBatcher implements L1SubmissionBatcher {
           });
         }
       }
-
       await Promise.race([sleep(this.statusPollIntervalMs), this.stoppedSignal]);
     }
-    return;
+  }
+
+  private async waitForNoncesConsumed(sent: SentL1Tx[]): Promise<void> {
+    const address = this.l1TxUtils.getSenderAddress().toString();
+    const lastNonce = Math.max(...sent.map(transaction => transaction.state.nonce));
+    let reportedNonceError = false;
+    while (!this.stopped) {
+      try {
+        if ((await this.l1TxUtils.client.getTransactionCount({ address, blockTag: 'latest' })) > lastNonce) {
+          return;
+        }
+      } catch (error) {
+        if (!reportedNonceError) {
+          reportedNonceError = true;
+          this.log.warn('Failed to read the L1 nonce while waiting for the batch to land', {
+            event: 'l1_submission_batch_nonce_read_failed',
+            error: errMessage(error),
+          });
+        }
+      }
+      await Promise.race([sleep(this.statusPollIntervalMs), this.stoppedSignal]);
+    }
   }
 
   private rejectQueued(error: Error): void {

@@ -1,0 +1,257 @@
+import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
+import {
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  SipaIntent,
+  readBlessedIntent,
+  readRegistrationController,
+  readRegistrationFee,
+  readRegistrationMin,
+  readSIPAImplementation,
+  readSipaPlumbing,
+} from '@oxide/l1-contracts';
+
+import type { Address, PublicClient } from 'viem';
+
+import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
+
+export interface VerifyManifest {
+  portal?: string;
+  depositGateway?: string;
+  depositSubsidyManager?: string;
+  withdrawalSubsidyManager?: string;
+  operationExecutor?: string;
+  firstProverProofSubmitter?: string;
+  fpcFunder?: string;
+  depositSIPAImplementation?: string;
+  registrationSIPAImplementation?: string;
+  frozenNotes?: string;
+  frozenDeposit?: string;
+  unprocessedDeposit?: string;
+}
+
+export type VerifyField = keyof VerifyManifest;
+
+export interface VerifyTarget {
+  field: VerifyField;
+  address: string;
+  contract: string;
+  flags: string[];
+  skip?: string;
+}
+
+const LIBRARY_ENTRY = /^([^:]+):([^:]+):(0x[0-9a-fA-F]{40})$/;
+
+const REFUND_VERIFIER_SOURCES: Record<'frozenNotes' | 'frozenDeposit' | 'unprocessedDeposit', string> = {
+  frozenNotes: 'src/generated/FrozenNotesRefundVerifier.sol',
+  frozenDeposit: 'src/generated/FrozenDepositRefundVerifier.sol',
+  unprocessedDeposit: 'src/generated/UnprocessedDepositRefundVerifier.sol',
+};
+
+export function linkedLibraries(broadcastRecord: unknown): string[] {
+  if (typeof broadcastRecord !== 'object' || broadcastRecord === null) {
+    return [];
+  }
+  const libraries = (broadcastRecord as { libraries?: unknown }).libraries;
+  if (!Array.isArray(libraries)) {
+    return [];
+  }
+  return libraries.filter((entry): entry is string => typeof entry === 'string' && LIBRARY_ENTRY.test(entry));
+}
+
+export function verifyTargets(chainId: string, manifest: VerifyManifest, libraries: readonly string[]): VerifyTarget[] {
+  const plain: Array<[VerifyField, string]> = [
+    ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
+    ['depositGateway', 'src/periphery/DepositGateway.sol:DepositGateway'],
+    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
+    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
+    ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
+    ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
+    [
+      'fpcFunder',
+      chainId === '1'
+        ? 'src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI'
+        : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
+    ],
+    ['depositSIPAImplementation', 'src/periphery/DepositSIPA.sol:DepositSIPA'],
+    ['registrationSIPAImplementation', 'src/periphery/RegistrationSIPA.sol:RegistrationSIPA'],
+  ];
+  const targets: VerifyTarget[] = [];
+  for (const [field, contract] of plain) {
+    const address = manifest[field];
+    if (address) {
+      targets.push({ field, address, contract, flags: ['--guess-constructor-args'] });
+    }
+  }
+  for (const [field, source] of Object.entries(REFUND_VERIFIER_SOURCES) as Array<
+    [keyof typeof REFUND_VERIFIER_SOURCES, string]
+  >) {
+    const address = manifest[field];
+    if (!address) {
+      continue;
+    }
+    const linked = libraries.filter(entry => entry.startsWith(`${source}:`));
+    const target: VerifyTarget = {
+      field,
+      address,
+      contract: `${source}:HonkVerifier`,
+      flags: linked.flatMap(entry => ['--libraries', entry]),
+    };
+    if (linked.length === 0) {
+      target.skip =
+        `no linked library recorded for ${source}; re-run --verify on the machine that broadcast, or pass ` +
+        `--libraries ${source}:RelationsLib:<address> by hand.`;
+    }
+    targets.push(target);
+  }
+  return targets;
+}
+
+/** What a version's deploy claims it blessed, checked back against the chain by {@link assertImplementationsBlessed}. */
+export interface BlessedImplementations {
+  sipaFactory: Address;
+  /** The DepositGateway this deploy stood up; the key the factory files each implementation under, written once. */
+  depositGateway: Address;
+  depositSIPAImplementation: Address;
+  registrationSIPAImplementation: Address;
+  /** The environment's NameRegistry, read for the controller whose fee schedule this version's registration
+   *  implementation has to fit inside. */
+  nameRegistry: Address;
+}
+
+/**
+ * Read back what the broadcast actually left on chain: both implementations blessed under the right intent, filed
+ * as this DepositGateway's pair, and each carrying that gateway and its own intent's sweep fee.
+ *
+ * Worth a separate check because a silent failure here is invisible until a payer's money is already at a SIPA:
+ * an unblessed implementation still deploys clones, and what those clones lose depends on the intent. A deposit
+ * clone still bridges — the DepositGateway admits it — but `DepositSubsidyManager.sweepForSubsidy` refuses it, so it earns no
+ * subsidy and a relayer has to sweep it unpaid. A registration clone settles nothing at all: the controller refuses
+ * a caller the factory does not bless, which reverts the sweep and leaves the deposit sitting on L1. Throws on the
+ * first mismatch rather than warning — this runs after the addresses are recorded, so the operator needs to know
+ * before anyone resolves against it.
+ */
+export async function assertImplementationsBlessed(
+  publicClient: PublicClient,
+  expected: BlessedImplementations,
+): Promise<void> {
+  const pairs: Array<[SipaIntent, Address]> = [
+    [SipaIntent.Deposit, expected.depositSIPAImplementation],
+    [SipaIntent.Registration, expected.registrationSIPAImplementation],
+  ];
+
+  const expectedFee = new Map([
+    [SipaIntent.Deposit, DEPOSIT_SWEEP_FEE],
+    [SipaIntent.Registration, REGISTRATION_SWEEP_FEE],
+  ]);
+
+  let registrationRelayerFee = 0n;
+  for (const [intent, implementation] of pairs) {
+    const blessed = await readBlessedIntent(publicClient, expected.sipaFactory, implementation);
+    if (blessed !== intent) {
+      throw new Error(
+        `SIPAFactory ${expected.sipaFactory} records ${implementation} as intent ${SipaIntent[blessed] ?? blessed}, ` +
+          `expected ${SipaIntent[intent]}. Clones of it earn no deposit subsidy, and a registration clone cannot ` +
+          `settle at all.`,
+      );
+    }
+    const { depositPool, depositFee } = await readSipaPlumbing(publicClient, implementation);
+    assertSameAddress('deposit gateway', implementation, depositPool, expected.depositGateway);
+    // The fee is a constructor argument rather than an ABI member, so a deployer supplying the wrong one is only
+    // catchable here. It is also what the subsidy quotes against, so drift under-pays or over-pays every sweep.
+    if (depositFee !== expectedFee.get(intent)) {
+      throw new Error(
+        `${SipaIntent[intent]} implementation ${implementation} pins a sweep fee of ${depositFee}, ` +
+          `expected ${expectedFee.get(intent)}.`,
+      );
+    }
+    if (intent === SipaIntent.Registration) {
+      registrationRelayerFee = depositFee;
+    }
+  }
+
+  const [deposit, registration] = await Promise.all([
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.depositGateway, SipaIntent.Deposit),
+    readSIPAImplementation(publicClient, expected.sipaFactory, expected.depositGateway, SipaIntent.Registration),
+  ]);
+  assertSameAddress(
+    `deposit implementation for gateway ${expected.depositGateway}`,
+    expected.sipaFactory,
+    deposit,
+    expected.depositSIPAImplementation,
+  );
+  assertSameAddress(
+    `registration implementation for gateway ${expected.depositGateway}`,
+    expected.sipaFactory,
+    registration,
+    expected.registrationSIPAImplementation,
+  );
+
+  await assertRegistrationFeeCoversRelayer(publicClient, expected, registrationRelayerFee);
+}
+
+/**
+ * The registration fee schedule and the registration implementation's relayer cut are set in different places — the
+ * fee in the environment-level controller, the cut in this version's implementation — and one has to clear the
+ * other or every registration under that schedule reverts inside `RegistrationController._checkPayment`. Nothing
+ * on chain ties them, so the version deploy is where the pair first exists to be compared.
+ *
+ * `relayerFee` is the figure the loop above already read off the registration implementation, so this compares the
+ * controller against what is actually on chain rather than against the constant it was expected to carry.
+ *
+ * A controller can still be rolled out from under this later; that is what the runtime check in the controller is
+ * for. This one catches the common case, where the deploy leaves the two disagreeing from the start.
+ */
+async function assertRegistrationFeeCoversRelayer(
+  publicClient: PublicClient,
+  expected: BlessedImplementations,
+  relayerFee: bigint,
+): Promise<void> {
+  const controller = await readRegistrationController(publicClient, expected.nameRegistry);
+  if (controller.toLowerCase() === ZERO_ADDRESS) {
+    console.error(
+      `  NOTE: NameRegistry ${expected.nameRegistry} blesses no registration controller — skipping the ` +
+        'registration fee check.',
+    );
+    return;
+  }
+  const registrationFee = await readRegistrationFee(publicClient, controller);
+  if (registrationFee < relayerFee) {
+    throw new Error(
+      `RegistrationController ${controller} charges ${registrationFee} but the registration implementation ` +
+        `${expected.registrationSIPAImplementation} pays its relayer ${relayerFee}. The relayer's cut comes out ` +
+        'of the registration fee, so every registration on this schedule would revert. Redeploy the controller ' +
+        'with --registration-fee at or above the relayer cut.',
+    );
+  }
+  await assertQuoteClearsFloorAfterSwap(publicClient, controller, registrationFee);
+}
+
+/**
+ * A registration funded in USDC or USDT is swapped into DAI before the controller checks the floor, and the swap
+ * accepts a loss of up to `REGISTRATION_SWAP_MAX_SLIPPAGE_BPS`. The quote the UI shows has to clear the floor even
+ * after that loss, or a payer who sends exactly the quoted figure in a stablecoin is refused.
+ */
+async function assertQuoteClearsFloorAfterSwap(
+  publicClient: PublicClient,
+  controller: Address,
+  registrationFee: bigint,
+): Promise<void> {
+  const registrationMin = await readRegistrationMin(publicClient, controller);
+  const floor = registrationMin + registrationFee;
+  const worstCaseSettled = (REGISTRATION_QUOTE * (10_000n - REGISTRATION_SWAP_MAX_SLIPPAGE_BPS)) / 10_000n;
+  if (worstCaseSettled < floor) {
+    throw new Error(
+      `RegistrationController ${controller} has a floor of ${floor} (min ${registrationMin} plus fee ` +
+        `${registrationFee}), but the quote ${REGISTRATION_QUOTE} settles to as little as ${worstCaseSettled} ` +
+        'after the stablecoin swap. A payer who sends the quoted figure in USDC or USDT would be refused. Lower ' +
+        'the schedule or raise REGISTRATION_QUOTE.',
+    );
+  }
+}
+
+function assertSameAddress(what: string, on: Address, actual: Address, expected: Address): void {
+  if (actual.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(`${on} reports ${what} ${actual}, expected ${expected}.`);
+  }
+}

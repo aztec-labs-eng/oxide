@@ -72,11 +72,11 @@ describe('resolver service e2e', () => {
 
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
-  let registryAddress: Address;
+  let nameRegistryAddress: Address;
+  let accountMetadataRegistryAddress: Address;
   let sipaFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let depositPoolAddress: Address;
-  let depositFeeStoreAddress: Address;
   let depositToken: Address;
   let service: ResolverService;
   let rollupSetup: RollupSetup;
@@ -130,13 +130,18 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
-      await deployResolverStack({
-        deployerWallet,
-        publicClient,
-        deployer,
-        domainOwner,
-      }));
+    ({
+      depositPoolAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress,
+    } = await deployResolverStack({
+      deployerWallet,
+      publicClient,
+      deployer,
+      domainOwner,
+    }));
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
     depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
@@ -158,8 +163,9 @@ describe('resolver service e2e', () => {
     // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
-    process.env.OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS = registryAddress;
+    process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
     process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
+    process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
@@ -181,9 +187,9 @@ describe('resolver service e2e', () => {
       deployer,
       domainOwner,
       user,
-      registryAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
       depositPoolAddress,
-      depositFeeStoreAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
 
@@ -250,8 +256,6 @@ describe('resolver service e2e', () => {
           keccak256(broadcast.intentData),
           broadcast.recoveryAddress.toString(),
           ROLLUP_VERSION,
-          broadcast.depositPool.toString(),
-          broadcast.depositFeeStore.toString(),
           broadcast.resweepable,
         );
         sipas.push(sipa.toLowerCase());
@@ -312,8 +316,6 @@ describe('resolver service e2e', () => {
         keccak256(broadcast.intentData),
         broadcast.recoveryAddress.toString(),
         ROLLUP_VERSION,
-        broadcast.depositPool.toString(),
-        broadcast.depositFeeStore.toString(),
         broadcast.resweepable,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());

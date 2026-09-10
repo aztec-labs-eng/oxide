@@ -105,7 +105,7 @@ export async function buildCreationTx(args: {
       const owner = await makeSyntheticOwner();
       const randomness = Fr.random();
       const siloedNoteHash = await computeSiloedNoteHash({
-        amount: new Fr(amount),
+        amount,
         owner: owner.completeAddress.address,
         randomness,
         l2Portal,

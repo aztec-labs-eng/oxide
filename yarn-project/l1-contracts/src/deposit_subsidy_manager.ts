@@ -4,12 +4,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import { IDepositSubsidyManagerAbi } from './artifacts.js';
+import { DepositSubsidyManagerAbi } from './artifacts.js';
 
 /// TS Wrapper around DepositSubsidyManager.sol
 export class DepositSubsidyManagerContract {
   public readonly address: EthAddress;
-  private readonly manager: GetContractReturnType<typeof IDepositSubsidyManagerAbi, ViemClient>;
+  private readonly manager: GetContractReturnType<typeof DepositSubsidyManagerAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
@@ -19,14 +19,24 @@ export class DepositSubsidyManagerContract {
       address = address.toString();
     }
     this.address = EthAddress.fromString(address);
-    this.manager = getContract({ address, abi: IDepositSubsidyManagerAbi, client });
+    this.manager = getContract({ address, abi: DepositSubsidyManagerAbi, client });
   }
 
-  getContract(): GetContractReturnType<typeof IDepositSubsidyManagerAbi, ViemClient> {
+  getContract(): GetContractReturnType<typeof DepositSubsidyManagerAbi, ViemClient> {
     return this.manager;
   }
 
-  async depositSubsidy(portal: EthAddress, token: EthAddress, fee: bigint): Promise<bigint> {
-    return await this.manager.read.depositSubsidy([portal.toString(), token.toString(), fee]);
+  /**
+   * The subsidy this manager would grant a sweep priced at `sweepGas`.
+   *
+   * What a sweep is actually paid comes from its own meter, so only running it settles the figure: simulate
+   * `sweepForSubsidy` and read its return value to quote a specific sweep. This reaches the same pricing with a gas
+   * figure of the caller's choosing — hand it an intent's ceiling for the most that intent can ever draw, which is
+   * what a budget or an alert threshold is sized on.
+   *
+   * No portal argument: this manager serves the one portal it was constructed against.
+   */
+  async quoteSubsidy(fee: bigint, sweepGas: bigint): Promise<bigint> {
+    return await this.manager.read.quoteSubsidy([fee, sweepGas]);
   }
 }

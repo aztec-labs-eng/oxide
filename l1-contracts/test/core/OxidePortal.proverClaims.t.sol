@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
@@ -109,10 +108,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     claims[0] = IOxidePortal.ProverTipClaim({args: _args, proof: _proverClaim});
   }
 
-  /// @dev Like `_claim`, but leaves first-prover capture entirely to the caller: no
-  ///      `prepareFirstProver` / `recordFirstProver` call is made for `CHECKPOINT`. Used by the
-  ///      eligible-range boundary tests below, which need to place a capture somewhere other than
-  ///      the message's own checkpoint.
   function _buildClaim(uint256 _tip, uint256 _proofLength)
     internal
     view
@@ -147,15 +142,12 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     });
   }
 
-  /// @dev Captures PROVER at `CHECKPOINT + 2` (in-epoch position `PROOF_LENGTH + 2`), leaving no
-  ///      capture registered at the message's own checkpoint (`CHECKPOINT`, position
-  ///      `PROOF_LENGTH`). Shared by the two "capture beyond claimant reach" boundary tests below.
   function _captureProverBeyondMessageCheckpoint()
     internal
     returns (uint256 captureCheckpoint, uint256 capturedProofLength)
   {
     captureCheckpoint = CHECKPOINT + 2;
-    capturedProofLength = PROOF_LENGTH + 2; // position of captureCheckpoint in the epoch
+    capturedProofLength = PROOF_LENGTH + 2;
 
     rollup.setCheckpoint(CHECKPOINT - PROOF_LENGTH + 1, bytes32(0), CLAIM_EPOCH);
     rollup.setCheckpoint(CHECKPOINT - PROOF_LENGTH, bytes32(0), CLAIM_EPOCH - 1);
@@ -169,9 +161,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     portal.recordFirstProver(captureCheckpoint, capturedProofLength, PROVER);
   }
 
-  /// @dev Captures OTHER_PROVER at `CHECKPOINT + 1`, the first checkpoint of `CLAIM_EPOCH + 1`,
-  ///      leaving no capture registered anywhere in `CLAIM_EPOCH`. Shared by the two
-  ///      "next-epoch capture must not be reached" boundary tests below.
   function _captureOtherProverInNextEpoch() internal returns (uint256 nextEpochCheckpoint) {
     nextEpochCheckpoint = CHECKPOINT + 1;
 
@@ -421,12 +410,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   }
 
   function testClaimRejectsCaptureBeyondClaimantProofLength() external {
-    // The message lives at `CHECKPOINT` (in-epoch position `PROOF_LENGTH`). PROVER captures a
-    // *later* in-epoch checkpoint than the message — `CHECKPOINT + 2`, i.e. position
-    // `PROOF_LENGTH + 2` — with `proofLength = PROOF_LENGTH + 2`. OTHER_PROVER, who submitted at
-    // the message's own position, tries to claim with `proofLength = PROOF_LENGTH`. The scan over
-    // [messageCheckpoint, proofCheckpoint] = [CHECKPOINT, CHECKPOINT] sees no capture, so the
-    // claim reverts even though a capture exists further along in the epoch.
     _initialize();
     _registerSigner();
     _captureProverBeyondMessageCheckpoint();
@@ -443,12 +426,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   }
 
   function testClaimRejectsCapturedProverClaimingWithShorterProofLength() external {
-    // PROVER captures at `CHECKPOINT + 2` (position `PROOF_LENGTH + 2`) but tries to claim the
-    // message at `CHECKPOINT` (position `PROOF_LENGTH`) with `proofLength = PROOF_LENGTH`. The
-    // scan over [position PROOF_LENGTH, position PROOF_LENGTH] finds no capture — PROVER's
-    // capture sits beyond it — so the claim reverts even though the claimant matches the
-    // registered prover. PROVER would have to claim with the longer proofLength to bring the
-    // capture into range.
     _initialize();
     _registerSigner();
     _captureProverBeyondMessageCheckpoint();
@@ -465,17 +442,10 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   }
 
   function testClaimRejectsFirstProverInNextEpoch() external {
-    // A capture exists at a checkpoint number the scan would numerically reach, but the captured
-    // checkpoint sits in a *different* epoch (`CLAIM_EPOCH + 1`) and the message's proof range
-    // stays within `CLAIM_EPOCH`. The next-epoch capture is not honoured, and with no capture in
-    // range the claim reverts.
     _initialize();
     _registerSigner();
     _captureOtherProverInNextEpoch();
 
-    // PROVER claims the message in CLAIM_EPOCH. The scan over [CHECKPOINT, CHECKPOINT] finds no
-    // capture (OTHER_PROVER's capture is at the next-epoch checkpoint, out of range), so the
-    // claim reverts.
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) =
       _buildClaim(2 ether, PROOF_LENGTH);
     underlying.mint(address(portal), 2 ether);
@@ -488,10 +458,6 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   }
 
   function testClaimRejectsProofLengthReachingNextEpochCapture() external {
-    // OTHER_PROVER claims with a `proofLength` that numerically reaches the next-epoch capture's
-    // checkpoint. The epoch-membership check on the proof checkpoint must fire before the scan
-    // gets a chance to honour that capture, so the claim reverts with
-    // `ProverClaim__ProofCheckpointNotInEpoch`, not by paying out to the next-epoch capture.
     _initialize();
     _registerSigner();
     uint256 nextEpochCheckpoint = _captureOtherProverInNextEpoch();

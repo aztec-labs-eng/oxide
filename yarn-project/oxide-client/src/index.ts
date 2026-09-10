@@ -15,4 +15,5 @@ export * from './spend_metadata.js';
 export * from './produce_tx_effects_hints.js';
 export * from './published_withdrawal.js';
 export * from './broadcaster.js';
+export * from './swap_on_withdraw.js';
 export * from './token_operations_collector.js';

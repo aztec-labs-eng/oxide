@@ -15,8 +15,8 @@ terraform {
 # when `log_bucket_name` is set.
 #
 # This module deliberately has no opt-out for the public-access block. The
-# one bucket that needs to serve public content (the deployment env registry) sits
-# behind CloudFront with an Origin Access Control identity, so the S3
+# one bucket that needs to serve public content (the deployment-env manifest)
+# sits behind CloudFront with an Origin Access Control identity, so the S3
 # bucket itself stays private.
 
 resource "aws_s3_bucket" "this" {
@@ -25,7 +25,7 @@ resource "aws_s3_bucket" "this" {
 
   lifecycle {
     # Every secure bucket holds durable state a stray `terraform destroy` should
-    # not take out — Terraform state, the deployment env registry, built UI assets — and S3
+    # not take out — Terraform state, the deployment env manifest — and S3
     # bucket names are non-recyclable for 24h after deletion. Decommissioning one
     # is deliberate: remove this guard, then destroy. prevent_destroy can't be
     # variable-driven, so it's uniform across every consumer.

@@ -1,16 +1,16 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
-import { type SweepEvent, TestERC20Abi, getSipaSweeps, readLatestResolver, resolveName } from '@oxide/l1-contracts';
+import { type SweepEvent, TestERC20Abi, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
 /**
  * Deposit to a registered name end-to-end (the stealth/SIPA path):
- *   1. CCIP-read-resolve the name on the AccountRegistry → a stealth deposit address (SIPA).
+ *   1. CCIP-read-resolve the name on the current SIPAResolver → a stealth deposit address (SIPA).
  *   2. Mint ERC20 and transfer it to the SIPA.
  *   3. Wait for a relayer to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
  *
@@ -46,17 +46,17 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const node = withResilientReads(createAztecNodeClient(env.nodeUrl()));
+  const node = withResilientReads(createNodeClient({ url: env.nodeUrl(), apiKey: env.nodeApiKey() }));
   const info = await node.getNodeInfo();
   const chain = createEthereumChain([env.ethereumHost()], info.l1ChainId).chainInfo;
   const l1 = createExtendedL1Client([env.ethereumHost()], env.l1PrivateKey(), chain);
   const l1Public = createPublicClient({ chain, transport: http(env.ethereumHost()) }); // ccipRead on (default)
-  const registry = env.accountRegistryAddress();
   const token = env.tokenAddress();
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
-  console.log(`Resolving ${name} via CCIP-Read on AccountRegistry ${registry}...`);
-  const sipa = await resolveName(l1Public, await readLatestResolver(l1Public, registry), name);
+  const sipaResolver = env.sipaResolverAddress();
+  console.log(`Resolving ${name} via CCIP-Read on SIPAResolver ${sipaResolver}...`);
+  const sipa = await resolveName(l1Public, sipaResolver, name);
   console.log(`  → deposit address (SIPA): ${sipa}`);
 
   // Snapshot the L1 tip so we only match the Sweep this deposit causes.

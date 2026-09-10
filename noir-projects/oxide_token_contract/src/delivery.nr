@@ -127,7 +127,7 @@ pub unconstrained fn note_handler(
     msg_metadata: u64,
     msg_content: BoundedVec<Field, MAX_MESSAGE_CONTENT_LEN>,
     resolved_tx: ResolvedTx,
-    _scope: AztecAddress,
+    _recipient: AztecAddress,
 ) {
     // Ignore unknown custom message kinds: a forged log must be skipped, not abort recipient sync.
     if msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID {
@@ -173,17 +173,26 @@ pub unconstrained fn note_handler(
 /// `sync_state` body: discovery parks candidates; batched tx-effect and anchor-ancestry checks validate them.
 pub unconstrained fn sync_state_batched(
     contract_address: AztecAddress,
-    compute_note_hash: ComputeNoteHash,
-    compute_note_nullifier: ComputeNoteNullifier,
+    _compute_note_hash: ComputeNoteHash,
+    _compute_note_nullifier: ComputeNoteNullifier,
     process_custom_message: Option<CustomMessageHandler>,
     offchain_inbox_sync: Option<OffchainInboxSync>,
     scope: AztecAddress,
 ) {
     let pending: EphemeralArray<NoteValidationRequest> = EphemeralArray::empty_at(PENDING_NOTE_VALIDATIONS_SLOT);
+
+    // We must make sure that all `AssertedNote`s we find have been validated by `note_handler`, which is the only route
+    // that runs `validate_note`. Any note of this type found in any other message type (e.g. a regular
+    // `PRIVATE_NOTE_MSG_TYPE_ID`) would result in _only_ checking note hash existence in the tree, which is
+    // insufficient. We therefore pass `compute_note_hash` and `compute_note_nullifier` functions that reject all notes.
+    //
+    // `note_handler` uses its own hardcoded hash functions, so this doesn't affect it.
     do_sync_state(
         contract_address,
-        compute_note_hash,
-        compute_note_nullifier,
+        |_packed_note, _owner, _storage_slot, _note_type_id, _contract_address, _randomness| Option::none(),
+        |_unique_note_hash, _packed_note, _owner, _storage_slot, _note_type_id, _contract_address, _randomness| {
+            Option::none()
+        },
         process_custom_message,
         offchain_inbox_sync,
         scope,

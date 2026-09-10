@@ -8,4 +8,7 @@ region              = "us-east-1"
 ec2_key_name        = "oxide-tee-dev"
 l1_chain_id         = "11155111" # Sepolia
 
+slack_workspace_id = "T8P21L9SL"
+slack_channel_id   = "C0BUU4DFEH2"
+
 svc_host_instance_type = "t3.2xlarge"

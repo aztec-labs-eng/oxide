@@ -38,6 +38,7 @@ export async function startWithdrawalProcessor(
   // it exists, so this only applies on a brand-new state database.
   const fromBlock = await resolveStartBlock(node, config.withdrawalStartCheckpoint);
 
+  let persistentStore: WithdrawalJobStore | undefined;
   const processor = await OxideTippedWithdrawalProcessor.create({
     node,
     portalAddress: publicConfig.portal,
@@ -58,11 +59,8 @@ export async function startWithdrawalProcessor(
     deferralBackoffMs: config.withdrawalDeferralBackoffMs,
     createStore: async portal => {
       const store = await state.createWithdrawalJobStore([portal]);
-      if (!telemetry) {
-        return store;
-      }
-      telemetry.observeWithdrawalJobs(store);
-      return meterTombstones(store, telemetry);
+      persistentStore = store;
+      return telemetry ? meterTombstones(store, telemetry) : store;
     },
     onJobReconciled: telemetry && (outcome => telemetry.withdrawalJobReconciled(outcome)),
     onError: error => {
@@ -71,6 +69,9 @@ export async function startWithdrawalProcessor(
   });
 
   await processor.start();
+  if (telemetry && persistentStore) {
+    telemetry.observeWithdrawalJobs(persistentStore);
+  }
   return processor;
 }
 

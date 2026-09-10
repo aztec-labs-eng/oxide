@@ -154,7 +154,7 @@ export function collectAccountingEffects(
       case INSERTION_EFFECT_TYPE: {
         const insertion = parseInsertionEffect(effect.data);
         createdNotes.push({
-          amount: insertion.amount,
+          amount: insertion.amount.toBigInt(),
           owner: insertion.owner,
           randomness: insertion.randomness,
         });
@@ -251,7 +251,7 @@ export async function buildTokenOperation(
 
       return {
         note: {
-          amount: nullified.amount,
+          amount: nullified.amount.toBigInt(),
           owner: nullified.owner,
           randomness: nullified.randomness,
         },
@@ -356,7 +356,7 @@ function squashTransientPairs(
 ): Pick<CollectedAccountingEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
-    const key = noteKey(note);
+    const key = noteKey(note.owner, note.randomness, note.amount);
     const list = insertionsByKey.get(key) ?? [];
     list.push(i);
     insertionsByKey.set(key, list);
@@ -379,7 +379,7 @@ function squashTransientPairs(
           `only PENDING_SAME_PHASE (${NoteStage.PENDING_SAME_PHASE}) is supported`,
       );
     }
-    const key = noteKey(nullified);
+    const key = noteKey(nullified.owner, nullified.randomness, nullified.amount.toBigInt());
     const candidates = insertionsByKey.get(key) ?? [];
     const matchIndex = candidates.find(i => !squashedInsertionIndices.has(i));
     if (matchIndex === undefined) {
@@ -403,6 +403,6 @@ function squashTransientPairs(
   };
 }
 
-function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {
+function noteKey(owner: AztecAddress, randomness: Fr, amount: bigint): string {
   return `${owner.toString()}:${randomness.toString()}${amount}`;
 }

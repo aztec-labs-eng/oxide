@@ -283,17 +283,14 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const depositGatewayAddress = await deployDepositGateway(
-      l1Client,
-      portal.address,
-      this.rollupSetup.accountRegistry,
-    );
+    const depositGatewayAddress = await deployDepositGateway(l1Client, portal.address, this.rollupSetup.nameRegistry);
     const depositGateway = new DepositGatewayContract(l1Client, depositGatewayAddress);
     const depositSubsidyManagerAddress = await deployDepositSubsidyManager(
       l1Client,
       owner,
       depositGatewayAddress,
       this.rollupSetup.priceFeed,
+      this.rollupSetup.sipaFactory,
     );
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,

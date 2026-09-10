@@ -13,14 +13,16 @@ name: ci-e2e
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
   push:
     branches: [main, next]
 
 permissions: read-all
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}ci-e2e-${{ github.ref }}
+  group: ci-e2e-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,10 +30,8 @@ jobs:
     name: e2e build (bootstrap)
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -139,6 +139,7 @@ jobs:
           - e2e_deposit_relayer_submission
           - e2e_deposit_to_withdrawal_relayer
           - e2e_l1_operation_relayer_submission
+          - e2e_registration_relayer_submission
           - e2e_fpc_funding
           - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
@@ -156,6 +157,7 @@ jobs:
           - e2e_tipped_withdrawal/frozen_notes_refund
           - e2e_tipped_withdrawal/frozen_deposit_refund
           - e2e_tipped_withdrawal/unprocessed_deposit_refund
+          - e2e_swap_on_withdraw
           - e2e_atlatl_oxide_processor
           - e2e_prover_early_submit
           - e2e_proof_validation/frozen_notes_refund

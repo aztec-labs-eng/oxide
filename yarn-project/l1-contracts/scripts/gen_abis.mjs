@@ -27,14 +27,9 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
-  DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
-  IDepositSubsidyManager: {
-    root: FOUNDRY_OUT,
-    rel: 'IDepositSubsidyManager.sol/IDepositSubsidyManager.json',
-  },
   DepositSubsidyManager: { root: FOUNDRY_OUT, rel: 'DepositSubsidyManager.sol/DepositSubsidyManager.json' },
   WithdrawalSubsidyManager: {
     root: FOUNDRY_OUT,
@@ -78,13 +73,20 @@ const TARGETS = {
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
-  AccountRegistry: { root: FOUNDRY_OUT, rel: 'AccountRegistry.sol/AccountRegistry.json' },
+  NameRegistry: { root: FOUNDRY_OUT, rel: 'NameRegistry.sol/NameRegistry.json' },
+  AccountMetadataRegistry: { root: FOUNDRY_OUT, rel: 'AccountMetadataRegistry.sol/AccountMetadataRegistry.json' },
   // The registration payment policy (fee token, floor, fee, beneficiary allowlist, waiver). Plain deploy — not
   // library-linked — so the deploy helper needs only its ABI + bytecode.
   RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
+  // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
+  NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },
   // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
   // clone. Deposit/registration are separate `SIPABase` implementations selected by address at deploy time.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
+  // The two intent implementations. One pair per rollup version, deployed against that version's DepositGateway and then
+  // blessed on the permanent factory, so the deploy needs bytecode, not just ABI.
+  DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
+  RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },
@@ -93,6 +95,12 @@ const TARGETS = {
   FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },
   // Test-only UniversalRouter stand-in — e2e etches it at the funder's pinned router address.
   MockSwapRouter: { root: FOUNDRY_OUT, rel: 'MockSwapRouter.sol/MockSwapRouter.json' },
+  // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`). MockUniversalRouter is the
+  // feature's route-honoring test router; MockCurve3Pool stands in for the 3pool the DAI hops go through.
+  SwapEscrow: { root: FOUNDRY_OUT, rel: 'SwapEscrow.sol/SwapEscrow.json' },
+  SwapEscrowFactory: { root: FOUNDRY_OUT, rel: 'SwapEscrowFactory.sol/SwapEscrowFactory.json' },
+  MockUniversalRouter: { root: FOUNDRY_OUT, rel: 'MockUniversalRouter.sol/MockUniversalRouter.json' },
+  MockCurve3Pool: { root: FOUNDRY_OUT, rel: 'MockCurve3Pool.sol/MockCurve3Pool.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
   OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },

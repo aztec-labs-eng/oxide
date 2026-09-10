@@ -32,10 +32,13 @@ import { run as updateDeploymentEnvManifest } from './update_deployment_env_mani
  *
  *   deploy/deploy --deployment-env <name> --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan]
  *     [--force] [--yes]
+ *   deploy/deploy --deployment-env <name> --version <label> --only 05-manifest [--plan]
+ *     [--patch-endpoints] | [--remove <portal>]   (manifest maintenance modes)
  *   deploy/deploy seed --deployment-env <name> --version v4 --aztec-node-url <url> [--rollup-version N]
  *     [--fee-juice-amount <base-units>] [--relayer-key 0x…]
- *     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…]
- *     (no relayer key on deployment envs that run none; 01-l1 derives the FPC beneficiary from the ClaimFPC inputs)
+ *     [--claim-fpc-class-id 0x… --claim-fpc-password-hash 0x… --claim-fpc-salt 0x…] [--swap-escrow-factory 0x…]
+ *     (no relayer key on deployment envs that run none; 01-l1 derives the FPC beneficiary from the ClaimFPC inputs;
+ *     the SwapEscrowFactory comes from script/DeploySwapOnWithdraw.s.sol and 05-manifest publishes it)
  *   deploy/deploy import --deployment-env <name> --version v4 --from-deployment-env <name> [--from-profile <p>]
  *     [--plan] [--force]
  *   deploy/deploy teardown --deployment-env <name> --version v4 [--complete] [--yes]
@@ -140,7 +143,7 @@ async function deploy(args: readonly string[]): Promise<void> {
   requireTools(toolsFor(steps));
   // The account guard needs AWS; a build-only run doesn't.
   if (steps.some(s => s !== 'build')) {
-    const account = await accountGuard(state);
+    const account = await accountGuard(deploymentEnv);
     log(`account guard ok (${account}).`);
   }
 

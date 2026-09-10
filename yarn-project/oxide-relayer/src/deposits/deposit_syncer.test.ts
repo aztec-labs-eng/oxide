@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Hex } from 'viem';
 
+import { LogRecorder } from '../log_recorder.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
@@ -32,7 +33,6 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
-  depositFeeStore: EthAddress.random(),
   resweepable: true,
   sipa,
 });
@@ -144,6 +144,27 @@ describe('DepositSyncer', () => {
         { source: 'balance', balance: 42n },
       ]);
       await expect(store.getKnownSIPA(SIPA)).resolves.toMatchObject({ lastBalanceCheckedAt: expect.any(Date) });
+    });
+  });
+
+  it('logs a revalidated sweep at debug and counts it out when the target is already scheduled', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      const recorder = new LogRecorder();
+      const build = () =>
+        buildSyncer({
+          publicClient: fakeClient({ head: 10n, balances: { [balanceKey(TOKEN, SIPA)]: 42n } }) as any,
+          store,
+          fullRevalidationIntervalMs: 0,
+          logger: recorder.logger('deposit-syncer'),
+        });
+
+      await expect(build().runOnce()).resolves.toBe(1);
+      await expect(build().runOnce()).resolves.toBe(0);
+
+      const lines = recorder.lines.filter(line => line.event === 'deposit_sweep_queued');
+      expect(lines.map(line => line.level)).toEqual(['info', 'debug']);
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(1);
     });
   });
 

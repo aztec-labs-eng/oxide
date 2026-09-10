@@ -16,8 +16,9 @@ import {
 } from '@atlatl/atlatl-js';
 import { type Hex, type TransactionReceipt, encodeFunctionData } from 'viem';
 
+import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { RelayerTelemetry } from '../relayer_telemetry.js';
+import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 
 export interface L1OperationSubmitterDeps {
@@ -40,6 +41,8 @@ export interface L1OperationRunSummary {
   submitted: number;
   dropped: number;
   deferred: number;
+  /** Deferrals whose cause differs from the one the operation was last deferred with. The cycle summary reads this. */
+  deferredChanged: number;
 }
 
 /**
@@ -61,7 +64,15 @@ export interface L1OperationRunSummary {
 export class L1OperationSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
-  private readonly backgroundSummary: L1OperationRunSummary = { confirmed: 0, submitted: 0, dropped: 0, deferred: 0 };
+  private readonly backgroundSummary: L1OperationRunSummary = {
+    confirmed: 0,
+    submitted: 0,
+    dropped: 0,
+    deferred: 0,
+    deferredChanged: 0,
+  };
+  /** The cause each operation was last deferred with, so a held cause logs once. */
+  private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
@@ -86,7 +97,7 @@ export class L1OperationSubmitter {
       return summary;
     }
 
-    this.log.info('Processing due L1 operations', { event: 'l1_operation_poll', dueCount: due.length });
+    this.log.debug('Processing due L1 operations', { event: 'l1_operation_poll', dueCount: due.length });
     for (const operation of due) {
       await this.processOperation(sender, operation, summary);
     }
@@ -130,19 +141,20 @@ export class L1OperationSubmitter {
         error: errMessage(err),
         ...operationLogFields(operation),
       });
-      await this.defer(operation, undefined, summary);
+      await this.defer(operation, undefined, summary, { cause: 'evaluation_error' });
       return;
     }
 
     if (payout < minPayout) {
-      this.log.info('L1 operation deferred by minimum payout', {
+      const changed = await this.defer(operation, 'unprofitable', summary, { cause: 'unprofitable' });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'L1 operation deferred by minimum payout', {
         event: 'l1_operation_deferred',
         cause: 'unprofitable',
         payout: payout.toString(),
         minPayout: minPayout.toString(),
         ...operationLogFields(operation),
       });
-      await this.defer(operation, 'unprofitable', summary);
       return;
     }
 
@@ -180,7 +192,10 @@ export class L1OperationSubmitter {
         error: errMessage(err),
         ...operationLogFields(operation),
       });
-      await this.defer(operation, undefined, summary);
+      await this.defer(operation, undefined, summary, {
+        cause: 'broadcast_failed',
+        deferReason: 'broadcast_failed',
+      });
       return;
     }
     const { txHash, state, settled } = sent;
@@ -227,14 +242,14 @@ export class L1OperationSubmitter {
         error: errMessage(err),
         ...operationLogFields(operation),
       });
-      // An expired tx died for free in the private relay, so no gas is spent to record here.
+      // No receipt, so there is no gas to record here.
       this.deps.telemetry?.l1OperationOutcome('failed');
       this.retryNextBatch = true;
-      await this.defer(operation, undefined, summary, { countDeferred: false });
+      await this.defer(operation, undefined, summary, { cause: 'tx_unsuccessful', countDeferred: false });
       return;
     }
     if (receipt.status !== 'success') {
-      // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+      // A revert-protected relay drops a reverting tx; a public mempool (Sepolia, dev) mines it and charges the gas.
       this.log.warn('L1 operation tx reverted; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
@@ -244,11 +259,12 @@ export class L1OperationSubmitter {
       });
       this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
       this.deps.telemetry?.l1OperationOutcome('failed');
-      await this.defer(operation, undefined, summary, { countDeferred: false });
+      await this.defer(operation, undefined, summary, { cause: 'tx_reverted', countDeferred: false });
       return;
     }
 
     await this.deps.store.setL1OperationStatus(operation.operationId, 'executed');
+    this.deferrals.forget(operation.operationId);
     summary.confirmed++;
     this.deps.telemetry?.l1OperationOutcome('confirmed');
     this.deps.telemetry?.gasSpentWei('l1_operation', receipt.gasUsed * receipt.effectiveGasPrice);
@@ -266,6 +282,7 @@ export class L1OperationSubmitter {
     this.backgroundSummary.submitted = 0;
     this.backgroundSummary.dropped = 0;
     this.backgroundSummary.deferred = 0;
+    this.backgroundSummary.deferredChanged = 0;
     return summary;
   }
 
@@ -281,6 +298,7 @@ export class L1OperationSubmitter {
     const attempts = operation.attempts + 1;
     if (attempts >= this.deps.config.maxRetries) {
       await this.deps.store.setL1OperationStatus(operation.operationId, 'dropped');
+      this.deferrals.forget(operation.operationId);
       summary.dropped++;
       this.deps.telemetry?.l1OperationOutcome('dropped');
       this.log.warn('L1 operation dropped after exhausting simulation retries', {
@@ -298,7 +316,10 @@ export class L1OperationSubmitter {
       error: errMessage(err),
       ...operationLogFields(operation),
     });
-    await this.defer(operation, 'simulation_reverted', summary, { incrementAttempts: true });
+    await this.defer(operation, 'simulation_reverted', summary, {
+      cause: 'simulation_reverted',
+      incrementAttempts: true,
+    });
   }
 
   /** `eth_call` the exact execution with `minPayout = 0`: the return value is the payout the operation yields now. */
@@ -331,24 +352,35 @@ export class L1OperationSubmitter {
     });
   }
 
+  /** Records the deferral and returns whether its cause is new for this operation. */
   private async defer(
     operation: PendingL1Operation,
     reason: PendingL1OperationReason | undefined,
     summary: L1OperationRunSummary,
-    opts: { countDeferred?: boolean; incrementAttempts?: boolean } = {},
-  ): Promise<void> {
+    opts: { cause: string; countDeferred?: boolean; incrementAttempts?: boolean; deferReason?: RelayerDeferReason },
+  ): Promise<boolean> {
     const now = this.now();
-    await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
+    const updated = await this.deps.store.updatePendingL1OperationRetry(operation.operationId, {
       lastCheckedAt: now,
       nextCheckAt: new Date(now.getTime() + this.deps.config.retryBackoffMs),
       lastReason: reason,
       incrementAttempts: opts.incrementAttempts,
     });
+    // The operation reached a terminal status while this one ran. Nothing was deferred, so nothing is counted.
+    if (!updated) {
+      this.deferrals.forget(operation.operationId);
+      return false;
+    }
     summary.deferred++;
     // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
     if (opts.countDeferred !== false) {
-      this.deps.telemetry?.l1OperationOutcome('deferred', reason ?? 'other');
+      this.deps.telemetry?.l1OperationOutcome('deferred', opts.deferReason ?? reason ?? 'other');
     }
+    const changed = this.deferrals.changed(operation.operationId, opts.cause);
+    if (changed) {
+      summary.deferredChanged++;
+    }
+    return changed;
   }
 
   private now(): Date {

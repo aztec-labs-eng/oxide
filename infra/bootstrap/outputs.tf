@@ -61,7 +61,7 @@ output "ecr_repository_urls" {
   value = module.ecr.repository_urls
 }
 
-# ---------- Deployment-env manifest + static sites ----------
+# ---------- Deployment-env manifest ----------
 
 output "deployment_env_manifest_bucket_id" {
   value = module.deployment_env_manifest_bucket.bucket_id
@@ -71,15 +71,15 @@ output "deployment_env_manifest_cloudfront_distribution_id" {
   value = module.deployment_env_manifest_bucket.cloudfront_distribution_id
 }
 
-output "deployment_env_manifest_json_url" {
-  description = "Convenience URL for fetching <deployment-env>.json."
-  # static-site exposes the CloudFront domain (no aliases are set on this
-  # distribution), so reconstruct the manifest's well-known path here.
-  value = "https://${module.deployment_env_manifest_bucket.cloudfront_domain_name}/${var.deployment_env_name}.json"
-}
-
-output "registration_ui_url" {
-  value = module.registration_ui.site_url
+output "operational_alerting" {
+  description = "Operational alert delivery and external health-check resources."
+  value = {
+    slack_enabled                    = local.slack_alerting_enabled
+    slack_configuration_arn          = local.slack_alerting_enabled ? aws_chatbot_slack_channel_configuration.alerts[0].chat_configuration_arn : null
+    critical_alert_topic_arn         = local.slack_alerting_enabled ? aws_sns_topic.critical_alerts[0].arn : null
+    resolver_health_check_id         = aws_route53_health_check.resolver_gateway.id
+    deployment_manifest_health_check = aws_route53_health_check.deployment_env_manifest.id
+  }
 }
 
 # ---------- TEE host substrate ----------

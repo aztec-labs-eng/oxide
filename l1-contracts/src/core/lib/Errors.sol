@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-/**
- * @title Errors
- * @notice Custom errors for the core contracts, prefixed by the contract that raises them.
- */
 library Errors {
-  // ── Caps ──
   error Caps__TxLimitSurpassed();
   error Caps__GlobalLimitSurpassed();
 
-  // ── OxidePortal ──
   error OxidePortal__AlreadyInitialized();
   error OxidePortal__Uninitialized();
   error OxidePortal__ZeroL2Portal();
@@ -56,7 +50,6 @@ library Errors {
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
   error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
-  // ── TEERegistrationLib ──
   error TEERegistration__ZeroTEE();
   error TEERegistration__OffCurveTEEPubKey();
   error TEERegistration__AlreadyRegistered();
@@ -67,7 +60,6 @@ library Errors {
   error TEERegistration__StaleTEEAttestation();
   error TEERegistration__InvalidTEERegistrationUserData();
 
-  // ── TeeRegistry ──
   error TeeRegistry__ZeroL2Mirror();
   error TeeRegistry__ZeroCertManager();
   error TeeRegistry__ZeroNitroValidator();

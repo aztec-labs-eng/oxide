@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Test} from "forge-std/Test.sol";
 
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -80,7 +79,6 @@ contract OperationExecutorTest is Test {
     vm.prank(RELAYER);
     _executeCall(REWARD);
 
-    // Second execution loses the race: the target's revert bubbles up.
     vm.expectRevert("already executed");
     vm.prank(RELAYER);
     _executeCall(0);

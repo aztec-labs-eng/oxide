@@ -1,0 +1,25 @@
+# L1 observer
+
+The L1 observer runs every five minutes in AWS Lambda. It reads the deployment environment manifest and publishes protocol statistics from one L1 block.
+
+The manifest is the v4 deployment-env document. Its `deployments` list holds one self-contained entry per portal, and each entry carries the chain handles the portal was deployed with. Every listed deployment is supported. The observer rejects a document with another `schemaVersion`, a missing or empty `deployments` list, an entry with a missing or malformed field, or two entries that share a portal or a label. The observer publishes one token symbol and one decimal scale, so the entries must agree on `chainId` and `token`. A document whose entries disagree on one of these two fields fails the invocation, and the observer publishes no metric. The entries may differ on `nameRegistry`, `sipaFactory` and `accountFactory`. An environment-layer redeploy gives the new registry generation new addresses, and it does not rewrite an older entry, so one manifest can hold more than one generation.
+
+`oxide.l1_observer.portal_escrow_balance` is the sum of the underlying ERC-20 balance in each unique portal address in the manifest.
+
+The portal balance metric excludes unswept SIPA balances, subsidy-manager reserves, and FPC-funder balances. It includes unreleased processor and prover tips and direct transfers of the underlying token to a portal. The observer reads the token symbol and decimals from the ERC-20 contract. It uses the token address if the contract does not return a valid symbol. It reports balances smaller than 0.000001 token as zero.
+
+`oxide.l1_observer.sipa.deployed` is the total number of clone deployments through the distinct SIPA factories in the manifest. It includes deposit SIPAs, registration SIPAs, and clones of other implementations because factory deployment is permissionless. It excludes counterfactual SIPAs that were resolved or funded but not deployed.
+
+`oxide.l1_observer.account.deployed` is the total number of account clones deployed through the distinct account factories in the manifest.
+
+The observer derives each of these two counts from the account nonce of each factory. It subtracts the initial nonce of the factory, which is one plus the number of contracts that the factory constructor created. It reads that number from the chain. It counts the `CREATE` addresses of the factory, from nonce 1 up to the first address that holds no code. Both factories deploy each clone with `CREATE2`, whose address does not come from the factory nonce, so only a constructor creation occupies a `CREATE` address. The invocation fails if a factory address holds no contract.
+
+The observer also publishes current protocol funding and status:
+
+- `oxide.l1_observer.portal.frozen` is the number of portals in the manifest with `$frozen()` set.
+- `oxide.l1_observer.deposit_subsidy.balance` and `oxide.l1_observer.withdrawal_subsidy.balance` are the total portal-token balances held by the distinct subsidy managers in the manifest.
+- `oxide.l1_observer.fpc_funder.balance` and `oxide.l1_observer.fpc_funder.bounty` are the total input-token balance and currently quoted caller bounty from the distinct FPC funders in the manifest.
+
+The observer scans finalized L1 logs and publishes cumulative deposit, withdrawal, tip-release, and registration counts and token amounts. It reads portal events from every portal in the manifest. It reads registration-controller updates from every distinct name registry in the manifest, and registration events from every known controller. The first invocation starts at the latest finalized block and does not backfill earlier events. One SSM parameter stores the last processed finalized block, cumulative totals, and known registration controllers. Each invocation scans at most 2,000 blocks, so it catches up over multiple runs after a long outage.
+
+The Lambda reads `OXIDE_L1_OBSERVER_L1_RPC_SECRET_ID` from AWS Secrets Manager. It reads `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` on each invocation. `OXIDE_L1_OBSERVER_STATE_PARAMETER` identifies its runtime SSM state. `OXIDE_L1_OBSERVER_VERSION` identifies the deployed image in telemetry.

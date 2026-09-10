@@ -64,7 +64,7 @@ The Portal knows nothing about relayer tips.
 The user payload commits a tip amount; the executor pays it to a recipient the relayer names in `_relayerPayload`.
 How the tip interacts with recovery is executor design.
 
-Relayers will use Flashbots Protect to protect themselves against paying for reverting transactions since they have no guarantee of being first to relay.
+On mainnet, relayers use Flashbots Protect to protect themselves against paying for reverting transactions since they have no guarantee of being first to relay.
 The relayer will call the Portal through a thin wrapper contract and then `require` the tip recipient's asset-balance delta ≥ the expected tip, else revert (see [Thin relayer wrapper](#thin-relayer-wrapper)).
 With this pattern the relayer can treat the executor and payload as a black box.
 
@@ -72,7 +72,7 @@ Revert protection is also what bounds the relayer's execution cost: the relayer 
 
 Limits of this infrastructure, accepted for the MVP:
 
-- Ethereum mainnet (and Sepolia) only; revert protection is builder policy, not consensus — a reverting transaction can still land in rare cases (e.g. reorgs).
+- Ethereum mainnet only (Sepolia validators build blocks locally, so the relayer submits to its public mempool there, with no revert protection); revert protection is builder policy, not consensus — a reverting transaction can still land in rare cases (e.g. reorgs).
 - The private flow trusts builders not to leak or front-run it.
 
 ---

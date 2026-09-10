@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Caps} from "@core/Caps.sol";
@@ -10,22 +9,18 @@ import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortalDepositTest is OxidePortalBase {
   function test_GivenPortalIsUninitialized_WhenDepositIsCalled() external {
-    // it should revert
     vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 
   function test_GivenAmountExceedsTxLimit_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), OxideConstants.TX_AMOUNT_CAP + 1);
   }
 
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should escrow tokens
-    // it should enqueue a deposit message
     bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
     uint256 amount = 100 ether;
     bytes32 expectedContentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", amount));
@@ -43,7 +38,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
 
     assertEq(key, primedKey);
     assertEq(index, primedIndex);
-    assertEq(creditedAmount, amount); // no cut configured in this suite
+    assertEq(creditedAmount, amount);
     assertEq(underlying.balanceOf(USER), userBalanceBefore - amount);
     assertEq(underlying.balanceOf(address(portal)), amount);
 
@@ -57,21 +52,18 @@ contract OxidePortalDepositTest is OxidePortalBase {
   }
 
   function test_GivenPortalIsFrozen_WhenDepositIsCalled() external givenPortalIsInitialized givenPortalIsFrozen {
-    // it should revert
     vm.expectRevert(Errors.OxidePortal__FrozenPortal.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 
   function test_GivenZeroRecipientCommitment_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert - a zero recipientCommitment escrows funds against an unspendable deposit hash
     vm.expectRevert(Errors.OxidePortal__ZeroRecipientCommitment.selector);
     vm.prank(USER);
     portal.deposit(bytes32(0), 10 ether);
   }
 
   function test_GivenZeroAmount_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert
     vm.expectRevert(Errors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 0);
@@ -79,7 +71,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
 }
 
 contract OxidePortalDepositFpcCutTest is OxidePortalBase {
-  uint256 internal constant CUT = 25e16;
+  uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
     fpcFundingCut = CUT;
@@ -87,7 +79,6 @@ contract OxidePortalDepositFpcCutTest is OxidePortalBase {
   }
 
   function test_GivenAmountAboveCut_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should skim the cut to the funder and credit the net amount on L2
     bytes32 recipientCommitment = bytes32(uint256(0xDEADBEEF));
     uint256 amount = 100 ether;
     uint256 netAmount = amount - CUT;
@@ -109,7 +100,6 @@ contract OxidePortalDepositFpcCutTest is OxidePortalBase {
   }
 
   function test_GivenAmountAtCut_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert - nothing would be left to credit on L2
     vm.expectRevert(Errors.OxidePortal__AmountNotAboveFpcFundingCut.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), CUT);

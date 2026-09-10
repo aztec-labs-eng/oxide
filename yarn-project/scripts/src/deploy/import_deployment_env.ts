@@ -28,14 +28,15 @@ import { withVersionState } from './guards.js';
  * skipped; differing target values refuse to be clobbered without `--force`.
  */
 
-/** l1Param keys copied verbatim (chain-id is asserted, not copied). The token keys and `price-feed`
- * are individually optional, but the source must have at least one token key. */
+/** l1Param keys copied verbatim (chain-id is asserted, not copied). The token keys, `price-feed` and
+ * `aztec-registry` are individually optional, but the source must have at least one token key. */
 export const L1_IMPORT_KEYS = [
   'cert-manager',
   'nitro-validator',
   'test-token-address',
   'token-address',
   'price-feed',
+  'aztec-registry',
 ] as const;
 
 /** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
@@ -58,6 +59,7 @@ const OPTIONAL_KEYS: ReadonlySet<string> = new Set([
   'test-token-address',
   'token-address',
   'price-feed',
+  'aztec-registry',
 ]);
 
 export interface ImportItem {

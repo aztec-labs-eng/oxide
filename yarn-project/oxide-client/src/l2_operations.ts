@@ -68,6 +68,8 @@ export type Operation =
       amount: bigint;
       processorTip: bigint;
       proverTip: bigint;
+      /** `withdraw`'s passthrough blob, delivered back to `from` as the `Withdraw` event. Zero-filled when absent. */
+      meta?: Fr[];
       authwitNonce?: Fr;
     };
 
@@ -88,9 +90,17 @@ export interface SubmitResult {
 }
 
 export function getTransferMetaLen(artifact: ContractArtifact): number {
-  const meta = artifact.functions.find(f => f.name === 'transfer')?.parameters.find(p => p.name === 'meta');
+  return getMetaLen(artifact, 'transfer');
+}
+
+export function getWithdrawMetaLen(artifact: ContractArtifact): number {
+  return getMetaLen(artifact, 'withdraw');
+}
+
+function getMetaLen(artifact: ContractArtifact, fn: string): number {
+  const meta = artifact.functions.find(f => f.name === fn)?.parameters.find(p => p.name === 'meta');
   if (meta?.type.kind !== 'array') {
-    throw new Error('transfer(meta) array parameter not found in contract artifact');
+    throw new Error(`${fn}(meta) array parameter not found in contract artifact`);
   }
   return meta.type.length;
 }
@@ -115,7 +125,15 @@ function buildOperationCall(
         .with({ capsules, authWitnesses });
     case 'withdraw':
       return contract.methods
-        .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip, authwitNonce)
+        .withdraw(
+          op.from,
+          op.l1Recipient,
+          op.amount,
+          op.processorTip,
+          op.proverTip,
+          op.meta ?? Array(getWithdrawMetaLen(contract.artifact)).fill(Fr.ZERO),
+          authwitNonce,
+        )
         .with({ capsules, authWitnesses });
   }
 }
@@ -132,6 +150,12 @@ export async function submit(
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
     resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
+    /**
+     * Extra calls appended after the `Operation` calls in both the simulation and the real batch. Not covered by
+     * the TEE signature (effects collection filters by the token contract address). Main use case: broadcasting
+     * an L1 operation to relayers alongside a withdrawal (see `buildSwapOnWithdraw`).
+     */
+    teeUnsignedInteractions?: ContractFunctionInteraction[];
     /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
     onPhase?: (phase: SubmitPhase) => void;
     /** Ask the wallet for simulation metadata; exposed as {@link SubmitResult.simulationStats}. */
@@ -146,6 +170,7 @@ export async function submit(
     operations,
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
+    teeUnsignedInteractions = [],
     onPhase,
     collectStats,
     wait,
@@ -182,6 +207,7 @@ export async function submit(
   operations.forEach((op, i) => {
     simBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], [seedCapsule], authWitnesses[i]));
   });
+  simBatchCalls.push(...teeUnsignedInteractions);
 
   const simPayload = await new BatchCall(wallet, simBatchCalls).request();
   const simResult = await wallet.simulateTx(
@@ -288,6 +314,7 @@ export async function submit(
   operations.forEach((op, i) => {
     realBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], realCallCapsules, authWitnesses[i]));
   });
+  realBatchCalls.push(...teeUnsignedInteractions);
   realBatchCalls.push(
     contract.methods.publish_da().with({
       capsules: [

@@ -87,12 +87,13 @@ export interface DevConfig {
 export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version: string): Promise<DevConfig> {
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [l2NodeUrl, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
+  const [l2NodeUrl, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey, aztecNodeApiKey] = await Promise.all([
     st.aztecNodeUrl(),
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
     process.env.L1_PRIVATE_KEY ? Promise.resolve(undefined) : st.deployerKey(),
+    st.aztecNodeApiKey(),
   ]);
   const config: DevConfig = { l1ChainId, l1RpcUrl, l2NodeUrl, l2RollupVersion };
 
@@ -100,6 +101,9 @@ export async function hydrateProcessEnvFor(deploymentEnv: DeploymentEnv, version
   // against staged AWS state without putting a real key on disk.
   setIfUnset('ETHEREUM_HOST', config.l1RpcUrl);
   setIfUnset('AZTEC_NODE_URL', config.l2NodeUrl);
+  if (aztecNodeApiKey) {
+    setIfUnset('AZTEC_NODE_API_KEY', aztecNodeApiKey);
+  }
   if (deployerKey) {
     setIfUnset('L1_PRIVATE_KEY', deployerKey);
   }

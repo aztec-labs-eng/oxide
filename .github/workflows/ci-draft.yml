@@ -1,0 +1,67 @@
+name: ci-draft
+
+# Opt a draft PR into validation. The CI workflows do not listen to label events themselves: a job
+# skipped on an unrelated label toggle records a `skipped` check run over the real result on the same
+# SHA. Adding `ci-draft` dispatches them on the PR branch; removing it cancels their active runs.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  toggle:
+    name: ci-draft toggle
+    if: github.event.label.name == 'ci-draft' && github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+
+            const ALWAYS = ['ci-forge.yml', 'ci-format.yml', 'ci-lint.yml', 'ci-jest.yml', 'ci-e2e.yml', 'gitleaks.yml'];
+            // A dispatch bypasses a workflow's `paths:` filter, so mirror it here.
+            const PATH_FILTERED = [
+              { file: 'ci-noir.yml', prefixes: ['noir-projects/', '.github/workflows/ci-noir.yml'] },
+              { file: 'lint-workflows.yml', prefixes: ['.github/workflows/', '.github/actionlint.yaml'] },
+              {
+                file: 'infra-bootstrap.yml',
+                prefixes: ['infra/bootstrap/', 'infra/modules/', '.github/workflows/infra-bootstrap.yml'],
+              },
+            ];
+            const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
+
+            if (context.payload.action === 'unlabeled') {
+              for (const status of ['queued', 'in_progress']) {
+                const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+                  owner, repo, head_sha: pr.head.sha, status, per_page: 100,
+                });
+                for (const run of runs.filter((r) => ALL.includes(r.path.replace('.github/workflows/', '')))) {
+                  core.info(`Cancelling ${run.name} #${run.run_number}`);
+                  await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
+                }
+              }
+              return;
+            }
+
+            if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+              core.setFailed('ci-draft cannot dispatch onto a fork branch; mark the PR ready for review instead.');
+              return;
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pr.number, per_page: 100,
+            });
+            const touched = (prefixes) =>
+              files.some((f) => prefixes.some((p) => f.filename === p || f.filename.startsWith(p)));
+            const selected = [...ALWAYS, ...PATH_FILTERED.filter((w) => touched(w.prefixes)).map((w) => w.file)];
+            for (const workflow_id of selected) {
+              core.info(`Dispatching ${workflow_id} on ${pr.head.ref}`);
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: pr.head.ref });
+            }

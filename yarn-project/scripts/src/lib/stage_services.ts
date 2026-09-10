@@ -17,6 +17,7 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  */
 export interface ResolverSipaBroadcasterBlock {
   aztecNodeUrl: string;
+  aztecNodeApiKey?: string;
   sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
@@ -78,8 +79,9 @@ export async function stageServices(
     // resolver watcher env (version-independent half). Its resolution state lives in the shared SQL store, which
     // the CCIP gateway fleet reads too — hence the store URL on both halves.
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
-    OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS: contracts.accountRegistry,
+    OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: contracts.nameRegistry,
     OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: contracts.sipaFactory,
+    OXIDE_RESOLVER_ADDRESS: contracts.sipaResolver,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositTokens.join(','),
     OXIDE_RESOLVER_REDIS_URL: redisUrl,
@@ -95,7 +97,7 @@ export async function stageServices(
     env.ACCOUNT_SERVICE_URI = accountUri;
     env.OXIDE_ACCOUNT_CHAIN_ID = chainId;
     env.OXIDE_ACCOUNT_L1_RPC_URL = l1RpcUrl;
-    env.OXIDE_ACCOUNT_REGISTRY = contracts.accountRegistry;
+    env.OXIDE_ACCOUNT_NAME_REGISTRY = contracts.nameRegistry;
     env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = domainOwnerKey;
     env.OXIDE_ACCOUNT_FACTORY = contracts.accountFactory;
     if (pimlicoApiKey) {
@@ -113,6 +115,9 @@ export async function stageServices(
   if (opts.resolver) {
     env.RESOLVER_START = 'true';
     env.OXIDE_RESOLVER_AZTEC_NODE_URL = opts.resolver.aztecNodeUrl;
+    if (opts.resolver.aztecNodeApiKey) {
+      env.OXIDE_RESOLVER_AZTEC_NODE_API_KEY = opts.resolver.aztecNodeApiKey;
+    }
     env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;

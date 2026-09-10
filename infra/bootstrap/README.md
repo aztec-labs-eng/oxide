@@ -17,21 +17,21 @@ re-applied, always by hand by an SSO Admin.
   the S3 account public-access block, the GitHub OIDC provider) are owned
   outside oxide-infra by whoever owns the account — see Prerequisites.
 - **IAM** — `oxide-deploy` (the scoped deploy role + a permissions boundary that
-  denies all IAM-write); `oxide-ci-readonly` (read-only, for plan-only CI); the
+  denies every IAM-write but `iam:CreateServiceLinkedRole` for ecs/elb/autoscaling);
+  `oxide-ci-readonly` (read-only, for plan-only CI); the
   `oxide-tee-<deployment-env>-host`, `oxide-svc-<deployment-env>-host`, and `oxide-relayer-<deployment-env>-host` roles +
   instance profiles. Both OIDC roles trust the account's pre-existing GitHub OIDC provider
   (read via a data source, never created here). There is
   **no Admin OIDC role** — this root is applied by hand (see below).
 - **App KMS key** `alias/oxide-<deployment-env>` — encrypts the S3 buckets, ECR repos,
   Secrets Manager secrets, and the host root volumes. Its key policy grants
-  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the two S3-backed distributions.
+  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the S3-backed distribution.
 - **ECR** — `oxide-tee`, `oxide-tee-proxy`, `oxide-account-service`,
   `oxide-resolver-service`, `oxide-relayer` (immutable tags, CMK-encrypted).
-- **Deployment-env manifest + static site** — `oxide-deployment-env-manifest-<deployment-env>` and
-  `oxide-registration-ui-<deployment-env>`, each private behind CloudFront with OAC;
-  `oxide-deploy` is the writer.
+- **Deployment-env manifest static site** — `oxide-deployment-env-manifest-<deployment-env>`,
+  private behind CloudFront with OAC; `oxide-deploy` is the writer.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
-  `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the deployment-env-level
+  `oxide/<deployment-env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key,aztec-node-api-key}` plus the deployment-env-level
   account-service / resolver-service / relayer secrets
   `oxide/<deployment-env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
   `oxide/<deployment-env>/{resolver-record-owner-key,resolver-circuit-key,prover-node-url}`.
@@ -48,6 +48,11 @@ re-applied, always by hand by an SSO Admin.
   - host role/instance profile for the per-version relayer hosts. **No running instance** —
     the per-version relayer step launches one small host per version
     (`oxide-relayer-<deployment-env>-<version>-host`); the version teardown terminates it.
+- **Operational alerting** — public Route 53 checks for the resolver and deployment environment manifest,
+  CloudWatch alarms for resolver availability, failures, latency, watcher liveness, broadcasts, and funding,
+  plus an optional notification-only Amazon Q Developer configuration that sends selected critical alarms to
+  the environment Slack channel.
+  The `alert_thresholds` variable defines the alarm policy in one place. An environment tfvars file can override only the values that must differ for that environment. The same values control Terraform-managed alarms and the condition text in Slack messages. Terraform publishes TEE thresholds to shared SSM parameters; existing per-version TEE alarms use new values when their deploy step next reconciles them.
 - **Shared SSM** — `/oxide/<deployment-env>/l1/chain-id` plus the `/oxide/<deployment-env>/shared/*` handles
   the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
   the resolver/account service URLs, bucket names, the svc/relayer host launch-template
@@ -59,10 +64,10 @@ re-applied, always by hand by an SSO Admin.
 Runtime-owned SSM stays out of Terraform so the deploy role's `put-parameter`
 writes don't fight state:
 
-- The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator}`.
+- The **shared L1 deploy** writes `/oxide/<deployment-env>/l1/{test-token-address,cert-manager,nitro-validator,price-feed,aztec-registry}`.
 - The **deployment-env-level deploy** (`deploy/deploy-deployment-env`) writes the shared contract handles
-  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
-  launches the service host, associates its EIP, and publishes the `shared` block of `<deployment-env>.json`.
+  `/oxide/<deployment-env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,entry-point,ens-domain,ens-registry,ens-node}`,
+  launches the service host, and associates its EIP.
 - The **per-version deploy** seeds `/oxide/<deployment-env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<deployment-env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
 
@@ -209,6 +214,10 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
 
+# Optional Aztec node API key — leave empty to call the anonymous endpoint.
+aws secretsmanager put-secret-value --profile $AWS_PROFILE \
+  --secret-id oxide/dev/aztec-node-api-key --secret-string '<aztec-node-api-key>'
+
 # Optional ProverNode RPC URL — enables relayer-triggered early withdrawal proofs.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/prover-node-url --secret-string 'https://<prover-node-rpc>'
@@ -230,11 +239,13 @@ own — do one or the other, not both.
 Seed the deployment-env manifest object the per-version deploy appends to:
 
 ```bash
-echo '{"schemaVersion":"3","versions":{}}' \
-  | aws s3 cp - s3://oxide-deployment-env-manifest-dev/dev.json \
-    --content-type application/json --sse aws:kms \
-    --sse-kms-key-id alias/oxide-dev --profile $AWS_PROFILE
+echo '{"schemaVersion":"4","deployments":[]}' \
+  | aws s3api put-object --bucket oxide-deployment-env-manifest-dev --key dev.v4.json \
+    --body /dev/stdin --if-none-match '*' --content-type application/json \
+    --server-side-encryption aws:kms --ssekms-key-id alias/oxide-dev --profile $AWS_PROFILE
 ```
+
+`--if-none-match '*'` makes the write fail when the object already exists, so a re-run never clobbers a published document.
 
 ## Next: shared L1 deploy
 
@@ -256,7 +267,7 @@ from SSM.
 With the shared L1 handles in place and the deployment env signing keys seeded + funded
 (deployer, resolver-record-owner, and bundler on the deployment env's L1; the Paymaster
 staked in the EntryPoint), stand up the version-independent layer — the deployment env
-contracts (AccountRegistry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
+contracts (NameRegistry, AccountMetadataRegistry, Paymaster, AccountFactory + resolver-proof
 verifier), the ENS resolver wiring, the resolver record, and the off-chain
 services:
 
@@ -264,8 +275,7 @@ services:
 deploy/deploy-deployment-env --deployment-env <name> --ens-domain <name> --ens-registry <ens-v2-registry>
 ```
 
-It launches the service host, associates its EIP, and publishes the `shared`
-block of `<deployment-env>.json`. The deployer key
+It launches the service host and associates its EIP. The deployer key
 must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
 chain. The resolver-service starts only at the first per-version deploy (it needs
 that version's L2 SIPABroadcaster config). See the header of

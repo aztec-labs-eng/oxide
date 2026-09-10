@@ -19,7 +19,6 @@ import type { ResolverStore } from './resolver_store.js';
 const SIPA_RESOLVER = '0x00000000000000000000000000000000000000aa';
 const OLD_SIPA_RESOLVER = '0x00000000000000000000000000000000000000ab';
 const REGISTRY_ADDRESS = '0x00000000000000000000000000000000000000cc';
-const USER_ADDRESS = '0x00000000000000000000000000000000000000dd';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
@@ -115,10 +114,8 @@ async function startStubbedGateway(opts: {
   heartbeatReads?: { count: number };
   now?: () => Date;
   resolve?: GatewayDeps['resolve'];
-  /** What the stubbed registry's `latestResolver` returns; defaults to SIPA_RESOLVER. */
-  latestResolver?: string;
-  /** The resolver module stamped on the resolved user's record; defaults to SIPA_RESOLVER. */
-  userResolver?: string;
+  /** What the stubbed NameRegistry's `resolver` returns; defaults to SIPA_RESOLVER. */
+  resolver?: string;
 }): Promise<RoundTrip> {
   const limiterCalls: RoundTrip['limiterCalls'] = [];
   const rateLimiter: RateLimiter = {
@@ -138,22 +135,19 @@ async function startStubbedGateway(opts: {
   const config = {
     mode: opts.mode ?? 'gateway',
     proxyKind: opts.proxyKind ?? ((opts.mode ?? 'gateway') === 'gateway' ? 'apigw' : 'none'),
-    accountRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+    nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+    resolverAddress: EthAddress.fromString(SIPA_RESOLVER),
     httpHost: '127.0.0.1',
     httpPort: 0,
     pollIntervalMs: 1000,
   } as ResolverConfig;
 
-  // The sender check reads `latestResolver`, then falls back to the resolved user's stamped `resolver`.
+  // The sender check reads only `resolver`.
   const publicClient = {
     readContract: ({ functionName }: { functionName: string }) => {
       switch (functionName) {
-        case 'latestResolver':
-          return Promise.resolve(opts.latestResolver ?? SIPA_RESOLVER);
-        case 'userByNameHash':
-          return Promise.resolve(USER_ADDRESS);
-        case 'getUser':
-          return Promise.resolve({ resolver: opts.userResolver ?? SIPA_RESOLVER });
+        case 'resolver':
+          return Promise.resolve(opts.resolver ?? SIPA_RESOLVER);
         default:
           return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
       }
@@ -201,12 +195,13 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('accepts the module stamped on the resolved record, so records pinned to an old module keep resolving', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT, userResolver: OLD_SIPA_RESOLVER });
+  // The gateway answers for the module it is configured with, not for whichever module the NameRegistry names: a
+  // deployment env that preserves its registry keeps that pointer on an earlier generation's module.
+  it('rejects a module that is not the one this gateway answers for', async () => {
+    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
     try {
       const res = await fetch(`${t.url}/${OLD_SIPA_RESOLVER}/${resolveCallData()}.json`);
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: RESOLVE_RESPONSE });
+      expect(res.status).toBe(400);
     } finally {
       await t.gateway.close();
     }

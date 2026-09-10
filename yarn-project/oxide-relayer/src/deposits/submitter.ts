@@ -17,8 +17,9 @@ import {
   type SentL1Tx,
   enqueueL1Submission,
 } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, parseEventLogs } from 'viem';
+import { type Hex, type TransactionReceipt, erc20Abi, getAbiItem, maxUint256, parseEventLogs } from 'viem';
 
+import { CauseTransitions } from '../cause_transitions.js';
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
@@ -57,7 +58,6 @@ export interface DepositSweepSubmitterDeps {
   resolverReader: ResolverRegistryReader;
   /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
   sipaFactory: EthAddress;
-  portal: EthAddress;
   /** The Portal underlying. Sweep rewards are always paid in this token, whatever token was sent to the SIPA. */
   portalToken: EthAddress;
   /** DepositSubsidyManager passed to `SIPA.sweep` and queried for the sweep subsidy. */
@@ -81,6 +81,8 @@ export interface SweepRunSummary {
   submitted: number;
   deleted: number;
   deferred: number;
+  /** Deferrals whose cause differs from the one the target was last deferred with. The cycle summary reads this. */
+  deferredChanged: number;
 }
 
 interface PreparedSweep {
@@ -105,7 +107,15 @@ interface BroadcastSweep {
 export class DepositSweepSubmitter {
   private readonly log: Logger;
   private readonly dateProvider: DateProvider;
-  private readonly backgroundSummary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
+  private readonly backgroundSummary: SweepRunSummary = {
+    confirmed: 0,
+    submitted: 0,
+    deleted: 0,
+    deferred: 0,
+    deferredChanged: 0,
+  };
+  /** The cause each target was last deferred with, so a held cause logs once. */
+  private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
 
   constructor(private readonly deps: DepositSweepSubmitterDeps) {
@@ -133,7 +143,7 @@ export class DepositSweepSubmitter {
       return summary;
     }
 
-    this.log.info('Processing due deposit sweeps', {
+    this.log.debug('Processing due deposit sweeps', {
       event: 'deposit_sweep_poll',
       dueCount: due.length,
     });
@@ -166,6 +176,7 @@ export class DepositSweepSubmitter {
     this.backgroundSummary.submitted = 0;
     this.backgroundSummary.deleted = 0;
     this.backgroundSummary.deferred = 0;
+    this.backgroundSummary.deferredChanged = 0;
     return summary;
   }
 
@@ -204,6 +215,7 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.deps.store.retireKnownSIPA(target.sipa);
+      this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
       return;
     }
@@ -221,15 +233,18 @@ export class DepositSweepSubmitter {
     }
 
     // The cached scope check costs nothing; the screen behind it can scan the chain. Cheap gate first.
-    if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
-      this.log.info('Deposit pool out of resolver scope; deferring sweep', {
+    if (!pools.match(known.depositPool).inScope) {
+      const changed = await this.defer(target, undefined, summary, {
+        cause: 'pool_out_of_scope',
+        deferReason: 'pool_out_of_scope',
+      });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'Deposit pool out of resolver scope; deferring sweep', {
         event: 'deposit_sweep_deferred',
         cause: 'pool_out_of_scope',
         depositPool: known.depositPool.toString().toLowerCase(),
-        depositFeeStore: known.depositFeeStore.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
       return;
     }
 
@@ -244,7 +259,10 @@ export class DepositSweepSubmitter {
         expectedRollupVersion: known.rollupVersion.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, {
+        cause: 'rollup_version_mismatch',
+        deferReason: 'rollup_version_mismatch',
+      });
       return;
     }
 
@@ -252,8 +270,10 @@ export class DepositSweepSubmitter {
     const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
-      gasLimit = await this.estimateGas(call, sender);
+      gasPrice = await this.gasPrice();
+      gasLimit = await this.estimateGas(call, sender, gasPrice.maxFeePerGas);
     } catch (err) {
       // A fee-floor or FPC-cut revert is permanent until a later transfer tops the SIPA up. Drop this work item
       // rather than retrying it forever; Transfer discovery (or periodic balance reconciliation) will requeue it then.
@@ -285,27 +305,29 @@ export class DepositSweepSubmitter {
           sweepPath: deployed ? 'direct' : 'multicall',
           ...sweepLogFields(target),
         });
-        await this.defer(target, undefined, summary);
+        await this.defer(target, undefined, summary, {
+          cause: 'gas_estimate_failed',
+          deferReason: 'gas_estimate_failed',
+        });
       }
       return;
     }
 
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let profit: ProfitEvaluation;
     try {
-      gasPrice = await this.gasPrice();
       if (this.deps.allowUnprofitable) {
         // Submitting regardless of profit skips the reward quote entirely, so there is nothing to evaluate.
         profit = { ok: true };
       } else {
         const reward = await estimateDepositReward(
+          { publicClient: this.deps.publicClient },
           {
-            publicClient: this.deps.publicClient,
-            portal: this.deps.portal,
-            depositSubsidyManager: this.deps.depositSubsidyManager,
+            sipa: target.sipa,
+            implementation: known.implementation,
+            sweep: call,
+            sender,
+            gasPriceWei: gasPrice.maxFeePerGas,
           },
-          { sentToken: target.token, portalToken: this.deps.portalToken },
-          known.depositFeeStore,
         );
         // The reward is paid in the 18-decimal USD-pegged Portal underlying, so it is already an oracle quote.
         const rewardValue = reward;
@@ -330,17 +352,21 @@ export class DepositSweepSubmitter {
         error: errMessage(err),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, {
+        cause: 'profitability_error',
+        deferReason: 'profitability_error',
+      });
       return;
     }
     if (!profit.ok) {
-      this.log.info('Sweep deferred by profitability gate', {
+      const changed = await this.defer(target, profit.reason, summary, { cause: profit.reason ?? 'unprofitable' });
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'Sweep deferred by profitability gate', {
         event: 'deposit_sweep_deferred',
         cause: profit.reason,
         balance: balance.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, profit.reason, summary);
       return;
     }
 
@@ -365,7 +391,10 @@ export class DepositSweepSubmitter {
         sweepPath: deployed ? 'direct' : 'multicall',
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, {
+        cause: 'broadcast_failed',
+        deferReason: 'broadcast_failed',
+      });
       return;
     }
     const { txHash, state, settled } = sent;
@@ -399,8 +428,8 @@ export class DepositSweepSubmitter {
     try {
       receipt = await settled;
     } catch (err) {
-      // A TimeoutError is the relay's normal drop outcome; other monitor errors are ambiguous. Either way the
-      // chain is the source of truth: back off and re-evaluate from the balance and swept flag next poll.
+      // A TimeoutError is the relay's normal drop outcome on mainnet; on a public mempool the tx may still land.
+      // Either way the chain is the source of truth: re-evaluate from the balance and swept flag next poll.
       this.log.warn('Deposit sweep tx finished without success; will retry', {
         event: 'deposit_sweep_failed',
         txHash,
@@ -408,17 +437,18 @@ export class DepositSweepSubmitter {
         error: errMessage(err),
         ...sweepLogFields(target),
       });
-      // An expired tx died for free in the private relay, so no gas is spent to record here.
+      // No receipt, so there is no gas to record here.
       this.deps.telemetry?.sweepOutcome('failed');
       this.retryNextBatch = true;
       await this.defer(target, undefined, summary, {
+        cause: 'send_failed',
         countDeferred: false,
         backoffMs: err instanceof TimeoutError ? 0 : undefined,
       });
       return;
     }
     if (receipt.status !== 'success') {
-      // A mined revert cannot happen through a revert-protected relay; this is the dev/test path.
+      // A revert-protected relay drops a reverting tx; a public mempool (Sepolia, dev) mines it and charges the gas.
       this.log.warn('Deposit sweep tx reverted; will retry', {
         event: 'deposit_sweep_failed',
         txHash,
@@ -429,6 +459,7 @@ export class DepositSweepSubmitter {
       this.deps.telemetry?.gasSpentWei('deposit_sweep', receipt.gasUsed * receipt.effectiveGasPrice);
       this.deps.telemetry?.sweepOutcome('failed');
       await this.defer(target, undefined, summary, {
+        cause: 'tx_reverted',
         countDeferred: false,
         backoffMs: 0,
       });
@@ -461,6 +492,7 @@ export class DepositSweepSubmitter {
         });
       }
       await this.deps.store.retireKnownSIPA(target.sipa);
+      this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
     } else if (remainingBalance === 0n) {
       await this.deleteTarget(target);
@@ -471,7 +503,7 @@ export class DepositSweepSubmitter {
         remainingBalance: remainingBalance.toString(),
         ...sweepLogFields(target),
       });
-      await this.defer(target, undefined, summary);
+      await this.defer(target, undefined, summary, { cause: 'requeued' });
     }
   }
 
@@ -495,6 +527,7 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.defer(target, 'screening_error', summary, {
+        cause: unscreenable ? 'unscreenable' : 'screening_error',
         deferReason: unscreenable ? 'unscreenable' : 'screening_error',
       });
       return false;
@@ -507,6 +540,7 @@ export class DepositSweepSubmitter {
         ...sweepLogFields(target),
       });
       await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
+      this.deferrals.forgetPrefix(sipaKeyPrefix(target.sipa));
       summary.deleted++;
       this.deps.telemetry?.sweepOutcome('blocked');
       return false;
@@ -522,30 +556,42 @@ export class DepositSweepSubmitter {
       deployed,
       sipaFactory: this.deps.sipaFactory,
       sipa: target.sipa,
+      depositSubsidyManager: this.deps.depositSubsidyManager,
       multicall3: MULTICALL3_ADDRESS,
       deployArgs: {
         implementation: known.implementation.toString(),
         intentHash: known.intentHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool.toString(),
-        depositFeeStore: known.depositFeeStore.toString(),
         resweepable: known.resweepable,
       },
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
-        subsidyManager: this.deps.depositSubsidyManager.toString(),
         intentData,
         proofs,
       },
     });
   }
 
-  private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
-    // The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent
-    // with and the gas the profit check prices.
-    return await this.deps.l1TxUtils.estimateGas(sender.toString(), { to: call.to, data: call.data });
+  /**
+   * Gas the sweep burns when sent at `gasPriceWei`.
+   *
+   * Priced, because the subsidy the sweep pays itself is priced on the transaction's own gas price: an unpriced
+   * estimate runs at a gas price of zero, takes the no-payout branch, and misses the transfer the real sweep makes.
+   * The relayer runs L1TxUtils with no gas limit buffer, so this estimate is both the limit the sweep is sent with
+   * and the gas the profit check prices — an estimate short of the payout is a sweep that runs out of gas. The
+   * balance override keeps the priced estimate from being capped by what the sender happens to hold, the same way
+   * the reward quote's simulation is.
+   */
+  private async estimateGas(call: SweepCall, sender: EthAddress, gasPriceWei: bigint): Promise<bigint> {
+    return await this.deps.publicClient.estimateGas({
+      account: sender.toString(),
+      to: call.to,
+      data: call.data,
+      gasPrice: gasPriceWei,
+      stateOverride: [{ address: sender.toString(), balance: maxUint256 }],
+    });
   }
 
   private async gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
@@ -576,16 +622,18 @@ export class DepositSweepSubmitter {
       sipa: target.sipa,
       token: target.token,
     });
+    this.deferrals.forget(sweepKey(target));
   }
 
+  /** Records the deferral and returns whether its cause is new for this target. */
   private async defer(
     target: PendingSIPASweep,
     reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
-    opts: { countDeferred?: boolean; backoffMs?: number; deferReason?: RelayerDeferReason } = {},
-  ): Promise<void> {
+    opts: { cause: string; countDeferred?: boolean; backoffMs?: number; deferReason?: RelayerDeferReason },
+  ): Promise<boolean> {
     const now = this.now();
-    await this.deps.store.updatePendingSIPASweepRetry(
+    const updated = await this.deps.store.updatePendingSIPASweepRetry(
       { sipa: target.sipa, token: target.token },
       {
         lastCheckedAt: now,
@@ -593,11 +641,21 @@ export class DepositSweepSubmitter {
         lastReason: reason,
       },
     );
+    // Another path deleted or blocked the target while this one ran. Nothing was deferred, so nothing is counted.
+    if (!updated) {
+      this.deferrals.forget(sweepKey(target));
+      return false;
+    }
     summary.deferred++;
     // A terminal-failure retry (countDeferred: false) is already counted as 'failed'; only count genuine defers.
     if (opts.countDeferred !== false) {
       this.deps.telemetry?.sweepOutcome('deferred', opts.deferReason ?? reason ?? 'other');
     }
+    const changed = this.deferrals.changed(sweepKey(target), opts.cause);
+    if (changed) {
+      summary.deferredChanged++;
+    }
+    return changed;
   }
 
   private txSenderAddress(): EthAddress {
@@ -641,6 +699,20 @@ function depositFloorRevertCause(error: unknown): 'below_fee' | 'below_fpc_cut' 
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * One deferral-memory key for each sweep target. `createdAt` is part of it: a deleted target that a later transfer
+ * recreates is a new work item, and it must report its cause again even when the cause is the same one.
+ */
+function sweepKey(target: PendingSIPASweep): string {
+  const token = target.token.toString().toLowerCase();
+  return `${sipaKeyPrefix(target.sipa)}${token}:${target.createdAt?.toISOString() ?? ''}`;
+}
+
+/** Every sweep key of one SIPA starts with this, so retiring or blocking the SIPA evicts all of its tokens. */
+function sipaKeyPrefix(sipa: EthAddress): string {
+  return `${sipa.toString().toLowerCase()}:`;
 }
 
 function sweepLogFields(target: { sipa: EthAddress; token: EthAddress }): { sipa: string; token: string } {

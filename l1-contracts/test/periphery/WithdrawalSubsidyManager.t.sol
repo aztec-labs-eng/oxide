@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
@@ -16,25 +15,17 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   WithdrawalSubsidyManager internal fm;
   MockV3Aggregator internal priceFeed;
 
-  /// @dev Gas price at which withdrawal processing starts drawing subsidy.
   uint256 internal constant START_WEI = 2 gwei;
-  /// @dev The gas price most tests submit at, and the excess over the kick-in price that it leaves.
   uint256 internal constant GAS_PRICE_WEI = 10 gwei;
   uint256 internal constant EXCESS_WEI = GAS_PRICE_WEI - START_WEI;
 
-  /// @dev The Chainlink stub prices ETH at $3000 (8-decimal feed); with an 18-decimal token that is
-  ///      1 ETH == 3000e18 token-wei — the rate the gas-cost math expects.
   uint256 internal constant TOKEN_WEI_PER_ETH = 3000e18;
 
-  /// @dev A cap far above what any test batch reaches, so the excess-over-kick-in term is what binds.
   uint256 internal constant UNBOUND_CAP = 1000 ether;
-  /// @dev A kick-in price no gas price can reach, which switches an operation type's subsidy off.
   uint256 internal constant SUBSIDY_OFF_WEI = type(uint256).max;
 
-  /// @dev Execution gas the Portal would hand the manager. Arbitrary: the manager only adds to it.
   uint256 internal constant MEASURED_GAS = 300_000;
 
-  /// @dev The flat token amount most prover-claim tests configure. Arbitrary: the quote only multiplies it.
   uint256 internal constant SUBSIDY_PER_PROVER_CLAIM = 0.05 ether;
 
   function setUp() public virtual override {
@@ -43,8 +34,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     fm = new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(priceFeed)));
     underlying.mint(address(fm), 1_000_000 ether);
   }
-
-  // ─── constructor ───
 
   function test_GivenConstructed_ThenImmutablesDerivedFromPortal() external view {
     assertEq(fm.PORTAL(), address(portal));
@@ -63,8 +52,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     vm.expectRevert(Errors.WithdrawalSubsidyManager__FeedWithoutCode.selector);
     new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0xFEED)));
   }
-
-  // ─── setPricing ───
 
   function test_GivenNonOwner_WhenSetPricing_ThenReverts() external {
     WithdrawalSubsidyManager.Pricing memory p;
@@ -90,8 +77,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.$subsidyPerProverClaim(), 75 ether);
   }
 
-  // ─── defund ───
-
   function test_GivenNonOwner_WhenDefund_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
     fm.defund();
@@ -111,10 +96,9 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenEmptyReserve_WhenDefund_ThenNoop() external {
     vm.prank(OWNER);
-    fm.defund(); // drains the setUp funding
+    fm.defund();
     uint256 ownerBefore = underlying.balanceOf(OWNER);
 
-    // A second defund on an empty reserve is a harmless no-op, not a revert.
     vm.prank(OWNER);
     fm.defund();
 
@@ -122,10 +106,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(underlying.balanceOf(OWNER), ownerBefore);
   }
 
-  // ─── gas composition ───
-
   function test_GivenZeroPricing_ThenQuoteIsZero() external {
-    // Nothing configured: the per-operation cap is zero, so the clamp takes every quote to zero.
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 0, MEASURED_GAS), 0);
   }
@@ -139,7 +120,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenTxOverheadGas_ThenChargedOncePerBatch() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    // The overhead is per transaction: two extra ops (no paths) grow the quote by their base gas alone.
     uint256 one = fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS);
     uint256 three = fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS);
     assertEq(three - one, _priced(2 * fm.WITHDRAWAL_OP_BASE_GAS()));
@@ -148,7 +128,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenPerPathStepGas_ThenScalesWithTotalPathLength() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    // Two ops at depth 17 and one at depth 3: the path term follows the sum, not the batch size.
     uint256 shallow = fm.batchWithdrawalSubsidy(address(portal), 3, 3, MEASURED_GAS);
     uint256 deep = fm.batchWithdrawalSubsidy(address(portal), 3, 17 + 17 + 3, MEASURED_GAS);
     assertEq(deep - shallow, _priced((17 + 17) * fm.PER_PATH_STEP_GAS()));
@@ -157,11 +136,8 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenEmptyBatch_ThenZero() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    // No operation finalised: the batch draws nothing, not even the per-transaction overhead.
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 0, 0, MEASURED_GAS), 0);
   }
-
-  // ─── kick-in gas price, per operation type ───
 
   function test_GivenGasPriceBelowKickIn_ThenZero() external {
     _setPricing(START_WEI);
@@ -170,7 +146,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenGasPriceAtKickIn_ThenZero() external {
-    // The fixed tip is meant to carry the batch right up to the kick-in price, so the subsidy opens above it.
     _setPricing(START_WEI);
     _setGasPrice(START_WEI);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 0, MEASURED_GAS), 0);
@@ -185,19 +160,15 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
       fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), modeledGas * 1 gwei * TOKEN_WEI_PER_ETH / 1e18
     );
 
-    // Twice the excess, twice the quote: the kick-in price is subtracted, not the whole gas price reimbursed.
     _setGasPrice(START_WEI + 2 gwei);
     assertEq(
       fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), modeledGas * 2 gwei * TOKEN_WEI_PER_ETH / 1e18
     );
   }
 
-  // ─── the flat per-operation cap ───
-
   function test_GivenGasCostAboveTheCap_ThenClampedAtTheCap() external {
     uint256 cap = 1 ether;
     _setPricingFull(START_WEI, cap);
-    // At 50 gwei the batch's gas is worth tens of tokens, far past the cap.
     _setGasPrice(50 gwei);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), cap);
   }
@@ -206,7 +177,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     uint256 cap = 1 ether;
     _setPricingFull(START_WEI, cap);
     _setGasPrice(50 gwei);
-    // The cap is per operation, not per batch, so three operations draw three of them.
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS), 3 * cap);
   }
 
@@ -220,8 +190,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenEthPriceDoubles_ThenAnUncappedQuoteDoubles() external {
-    // Gas is bought in ETH and paid out in a USD-pegged token, so the same batch is worth twice as much when
-    // ETH is worth twice as much.
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
     uint256 atThreeThousand = fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS);
@@ -231,7 +199,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenEthPriceDoubles_ThenACappedQuoteDoesNotMove() external {
-    // The cap is a flat token amount, so once it binds the payout stops tracking the ETH price at all.
     uint256 cap = 1 ether;
     _setPricingFull(START_WEI, cap);
     _setGasPrice(50 gwei);
@@ -250,16 +217,12 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenInsufficientBudget_ThenZero() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    // Drain the manager's escrow so it can't cover the quote it would otherwise emit.
     deal(address(underlying), address(fm), 0);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
   }
 
-  // ─── gas pricing: basefee + priority / feed ───
-
   function test_GivenTipUnderThePriorityCap_ThenPricedAtTxGasPrice() external {
     _setPricing(START_WEI);
-    // A tip at half the cap: the clamp does not bind and the quote prices at tx.gasprice.
     uint256 tip = fm.MAX_PRIORITY_FEE_WEI() / 2;
     vm.fee(START_WEI + 1 gwei);
     vm.txGasPrice(START_WEI + 1 gwei + tip);
@@ -271,8 +234,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenTipAboveMaxPriorityFee_ThenPricedAtBasefeePlusMaxPriorityFee() external {
     _setPricing(START_WEI);
-    // A 5 gwei tip is far over the cap, so the quote prices at basefee + cap rather than at tx.gasprice,
-    // leaving 1 gwei + cap above the 2 gwei kick-in price.
     vm.fee(START_WEI + 1 gwei);
     vm.txGasPrice(START_WEI + 1 gwei + 5 gwei);
     assertEq(
@@ -300,10 +261,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(zfm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
   }
 
-  // ─── price-feed validation (GK-840) ───
-
   function test_GivenNegativeFeedPrice_WhenBatchQuoted_ThenZero() external {
-    // Without a rate the token cap cannot be turned into a per-gas ceiling, so the subsidy closes.
     _setPricing(START_WEI);
     priceFeed.setAnswer(-1);
     _setGasPrice(GAS_PRICE_WEI);
@@ -313,7 +271,15 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenStaleFeed_WhenBatchQuoted_ThenZero() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
-    priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1)); // one second past the max age
+    priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1));
+    _setGasPrice(GAS_PRICE_WEI);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+  }
+
+  function test_GivenAFeedDatedAhead_WhenBatchQuoted_ThenZero() external {
+    _setPricing(START_WEI);
+    vm.warp(10 hours);
+    priceFeed.setUpdatedAt(block.timestamp + 1);
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
   }
@@ -321,16 +287,32 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenFeedExactlyAtMaxAge_WhenBatchQuoted_ThenPricedAtFeedRate() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
-    priceFeed.setUpdatedAt(block.timestamp - 1 hours); // exactly the max age is still fresh
+    priceFeed.setUpdatedAt(block.timestamp - 1 hours);
     _setGasPrice(GAS_PRICE_WEI);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), _priced(_modeledGas(1, 0)));
   }
 
-  // ─── refund pricing ───
+  function test_GivenFeedDecimalsPastThePowerOfTen_WhenBatchQuoted_ThenZero() external {
+    MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
+    WithdrawalSubsidyManager wfm =
+      new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)));
+    underlying.mint(address(wfm), 1_000_000 ether);
+    vm.prank(OWNER);
+    wfm.setPricing(
+      WithdrawalSubsidyManager.Pricing({
+        withdrawalSubsidyStartPriceWei: START_WEI,
+        refundSubsidyStartPriceWei: SUBSIDY_OFF_WEI,
+        maxSubsidyPerWithdrawal: UNBOUND_CAP,
+        maxSubsidyPerRefund: 0,
+        subsidyPerProverClaim: 0
+      })
+    );
+    _setGasPrice(GAS_PRICE_WEI);
+
+    assertEq(wfm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+  }
 
   function test_GivenFrozenPortal_ThenRefundKickInSelected() external {
-    // Plain withdrawals are wide open; refunds are switched off. Once the portal freezes the
-    // batch must be priced by the refund pair, so the quote drops to zero.
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
     assertGt(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
@@ -340,7 +322,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenFrozenPortal_ThenModelsRefundOpBaseGas() external {
-    // Only refunds are open, so a non-zero quote proves the switch; its value proves the per-op term.
     _setRefundPricing(START_WEI, UNBOUND_CAP);
     _setGasPrice(GAS_PRICE_WEI);
     _freezePortal();
@@ -350,14 +331,12 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   function test_GivenFrozenPortal_ThenClampsAtRefundCapPerOperation() external {
     uint256 cap = 1 ether;
     _setRefundPricing(START_WEI, cap);
-    // At 50 gwei the batch's gas is worth far more than three caps, so the refund clamp is what binds.
     _setGasPrice(50 gwei);
     _freezePortal();
     assertEq(fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS), 3 * cap);
   }
 
   function test_GivenFrozenPortal_ThenProverClaimPricingDoesNotSwitch() external {
-    // The freeze switches withdrawals to refund pricing; the flat prover quote never switches.
     _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
     uint256 beforeFreeze = fm.batchProverSubsidy(2);
 
@@ -365,8 +344,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchProverSubsidy(2), beforeFreeze);
     assertEq(beforeFreeze, 2 * SUBSIDY_PER_PROVER_CLAIM);
   }
-
-  // ─── prover claims: flat per-claim subsidy ───
 
   function test_GivenProverBatch_ThenQuoteIsCountTimesFlatSubsidy() external {
     _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
@@ -384,7 +361,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenInsufficientBudget_WhenProverBatchQuoted_ThenCappedToReserve() external {
-    // The reserve covers two claims but not three: the quote is capped to what the reserve holds.
     _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
     deal(address(underlying), address(fm), 2 * SUBSIDY_PER_PROVER_CLAIM);
     assertEq(fm.batchProverSubsidy(2), 2 * SUBSIDY_PER_PROVER_CLAIM);
@@ -405,8 +381,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     priceFeed.setAnswer(-1);
     assertEq(fm.batchProverSubsidy(2), 2 * SUBSIDY_PER_PROVER_CLAIM);
   }
-
-  // ─── portal guards ───
 
   function test_GivenWrongPortal_ThenReverts() external {
     vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongPortal.selector);
@@ -431,42 +405,32 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(this)), 1 ether);
   }
 
-  // ─── helpers ───
-
-  /// @dev Token value of `_gas` units of subsidy at the standard excess over the kick-in price.
   function _priced(uint256 _gas) internal pure returns (uint256) {
     return _gas * EXCESS_WEI * TOKEN_WEI_PER_ETH / 1e18;
   }
 
-  /// @dev The total gas the manager models for a withdrawal batch: the measured gas plus the constants it adds
-  ///      on top.
   function _modeledGas(uint256 _n, uint256 _totalPathLength) internal view returns (uint256) {
     return
       MEASURED_GAS + fm.TX_OVERHEAD_GAS() + _n * fm.WITHDRAWAL_OP_BASE_GAS() + fm.PER_PATH_STEP_GAS() * _totalPathLength;
   }
 
-  /// @dev Post-freeze counterpart of `_modeledGas`: the per-op term is the refund-sized one.
   function _modeledGasRefund(uint256 _n, uint256 _totalPathLength) internal view returns (uint256) {
     return
       MEASURED_GAS + fm.TX_OVERHEAD_GAS() + _n * fm.REFUND_OP_BASE_GAS() + fm.PER_PATH_STEP_GAS() * _totalPathLength;
   }
 
-  /// @dev Open withdrawals at `_startPriceWei` and leave prover claims and refunds switched off.
   function _setPricing(uint256 _startPriceWei) internal {
     _setPricingFull(_startPriceWei, UNBOUND_CAP);
   }
 
-  /// @dev Open withdrawals at `_processorStart` with the cap `_cap`; prover claims and refunds stay off.
   function _setPricingFull(uint256 _processorStart, uint256 _cap) internal {
     _setPricingWithRefund(_processorStart, SUBSIDY_OFF_WEI, _cap, 0, 0);
   }
 
-  /// @dev Open refunds at `_refundStart` and leave withdrawals and prover claims switched off.
   function _setRefundPricing(uint256 _refundStart, uint256 _refundCap) internal {
     _setPricingWithRefund(SUBSIDY_OFF_WEI, _refundStart, 0, _refundCap, 0);
   }
 
-  /// @dev Set the flat prover subsidy and leave withdrawals and refunds switched off.
   function _setProverPricing(uint256 _subsidyPerProverClaim) internal {
     _setPricingWithRefund(SUBSIDY_OFF_WEI, SUBSIDY_OFF_WEI, 0, 0, _subsidyPerProverClaim);
   }
@@ -490,21 +454,16 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     );
   }
 
-  /// @dev Report the portal as frozen to the manager without driving the real freeze flow, which is not what
-  ///      these unit tests are about.
   function _freezePortal() internal {
     vm.mockCall(address(portal), abi.encodeWithSelector(IOxidePortal.$frozen.selector), abi.encode(true));
   }
 
-  /// @dev Pin the effective gas price as basefee with no tip: the quote's priority-fee clamp never moves a
-  ///      price set this way, so tests state their gas price in one number.
   function _setGasPrice(uint256 _gasPriceWei) internal {
     vm.fee(_gasPriceWei);
     vm.txGasPrice(_gasPriceWei);
   }
 }
 
-/// @dev Trivial contract used as a "wrong token" address in the release test.
 contract OxideMock {
   function transfer(address, uint256) external pure returns (bool) {
     return true;

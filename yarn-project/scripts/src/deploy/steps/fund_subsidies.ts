@@ -3,6 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { IFPCFunderAbi, TestERC20Abi } from '@oxide/l1-contracts';
@@ -66,7 +67,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`no subsidy managers / FPC funder for '${version}' — run the 01-l1 step first.`);
   }
 
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
   // Funded logs from here on prove the swap + deposit this run pays for (or one still in flight).
   const startBlock = await publicClient.getBlockNumber();

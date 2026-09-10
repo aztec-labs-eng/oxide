@@ -129,6 +129,15 @@ describe('VersionState outputs round-trip', () => {
     expect(await st.getVerifiers()).toEqual({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03' });
   });
 
+  it('round-trips the linked verifier libraries', async () => {
+    const { st } = newState();
+    const libraries = [
+      'src/generated/FrozenNotesRefundVerifier.sol:RelationsLib:0x0000000000000000000000000000000000000001',
+    ];
+    await st.setVerifiers({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03', libraries });
+    expect((await st.getVerifiers())?.libraries).toEqual(libraries);
+  });
+
   it('round-trips the aztec deployment JSON', async () => {
     const { st } = newState();
     const aztecDeployment = { registry: '0xd', rollupVersion: '7' };
@@ -333,6 +342,17 @@ describe('VersionState secrets', () => {
     await expect(st.deployerKey()).rejects.toThrow(/private key/);
   });
 
+  it('returns undefined for an absent Aztec node API key', async () => {
+    const { st } = newState();
+    expect(await st.aztecNodeApiKey()).toBeUndefined();
+  });
+
+  it('reads the Aztec node API key from the deployment-env secret scope', async () => {
+    const { st, secrets } = newState();
+    secrets.seed('oxide/dev/aztec-node-api-key', ' a-key-value ');
+    expect(await st.aztecNodeApiKey()).toBe('a-key-value');
+  });
+
   it('returns undefined for an absent optional etherscan key', async () => {
     const { st } = newState();
     expect(await st.etherscanApiKey()).toBeUndefined();
@@ -345,6 +365,23 @@ describe('VersionState secrets', () => {
 });
 
 describe('DeploymentEnvState relayer secrets', () => {
+  it('returns undefined for an absent Aztec node API key', async () => {
+    const { st } = newDeploymentEnvState();
+    expect(await st.aztecNodeApiKey()).toBeUndefined();
+  });
+
+  it('trims a seeded Aztec node API key', async () => {
+    const { st, secrets } = newDeploymentEnvState();
+    secrets.seed('oxide/dev/aztec-node-api-key', '  a-key-value\n');
+    expect(await st.aztecNodeApiKey()).toBe('a-key-value');
+  });
+
+  it('treats a blank Aztec node API key as absent', async () => {
+    const { st, secrets } = newDeploymentEnvState();
+    secrets.seed('oxide/dev/aztec-node-api-key', '   ');
+    expect(await st.aztecNodeApiKey()).toBeUndefined();
+  });
+
   it('reads and validates the optional prover node URL', async () => {
     const { st, secrets } = newDeploymentEnvState();
     secrets.seed('oxide/dev/prover-node-url', '  https://prover.example/rpc  ');
@@ -391,6 +428,9 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('first-prover-proof-submitter'), '0xsubmitter');
     ssm.seed(st.versionParam('fpc-funder'), '0xfunder');
     ssm.seed(st.versionParam('fpc-beneficiary'), `0x${'11'.repeat(32)}`);
+    ssm.seed(st.versionParam('swap-escrow-factory'), '0xfactory');
+    ssm.seed(st.versionParam('deposit-sipa-implementation'), '0xdepositimpl');
+    ssm.seed(st.versionParam('registration-sipa-implementation'), '0xregistrationimpl');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -408,8 +448,11 @@ describe('VersionState.readDeployment', () => {
       relayerAddress: '0xrelayer',
       operationExecutor: '0xexecutor',
       firstProverProofSubmitter: '0xsubmitter',
+      depositSIPAImplementation: '0xdepositimpl',
+      registrationSIPAImplementation: '0xregistrationimpl',
       fpcFunder: '0xfunder',
       fpcBeneficiary: `0x${'11'.repeat(32)}`,
+      swapEscrowFactory: '0xfactory',
     });
   });
 
@@ -436,6 +479,18 @@ describe('VersionState.readDeployment', () => {
     expect('relayerAddress' in tuple).toBe(false);
     expect('operationExecutor' in tuple).toBe(false);
     expect('firstProverProofSubmitter' in tuple).toBe(false);
+    expect('depositSIPAImplementation' in tuple).toBe(false);
+    expect('registrationSIPAImplementation' in tuple).toBe(false);
+    expect('swapEscrowFactory' in tuple).toBe(false);
+  });
+});
+
+describe('VersionState swap escrow factory', () => {
+  it('round-trips the seeded factory address', async () => {
+    const { st } = newState('v9');
+    expect(await st.getSwapEscrowFactory()).toBeUndefined();
+    await st.setSwapEscrowFactory(`0x${'ab'.repeat(20)}`);
+    expect(await st.getSwapEscrowFactory()).toBe(`0x${'ab'.repeat(20)}`);
   });
 });
 
@@ -506,8 +561,8 @@ describe('VersionState FPC beneficiary burn log', () => {
 
   it('round-trips a burn including the eligibility constants', async () => {
     const { st } = newState('v9');
-    await st.recordFpcBeneficiaryBurn({ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' });
-    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, accountRegistry: '0xreg', domainOwner: '0xowner' }]);
+    await st.recordFpcBeneficiaryBurn({ ...rec, nameRegistry: '0xreg', domainOwner: '0xowner' });
+    expect(await st.getFpcBeneficiaryBurns()).toEqual([{ ...rec, nameRegistry: '0xreg', domainOwner: '0xowner' }]);
   });
 
   it('is env-scoped, so a teardown of the version params cannot clear it', async () => {

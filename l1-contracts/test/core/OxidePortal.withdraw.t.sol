@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -10,7 +9,6 @@ import {Errors} from "@core/lib/Errors.sol";
 
 contract OxidePortalWithdrawTest is OxidePortalBase {
   function test_GivenPortalIsUninitialized_WhenWithdrawIsCalled() external {
-    // it should revert
     bytes32[] memory path = new bytes32[](0);
 
     vm.expectRevert(Errors.OxidePortal__Uninitialized.selector);
@@ -35,8 +33,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-happy")
   {
-    // it should consume the outbox message
-    // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -80,7 +76,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-replay")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount * 2);
@@ -93,7 +88,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
   }
 
   function test_GivenSignerIsUnregistered_WhenWithdrawIsCalled() external givenPortalIsInitialized {
-    // it should revert
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unreg");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -109,7 +103,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-recipient")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -141,7 +134,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-amount")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -173,7 +165,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-over-cap")
   {
-    // it should revert before consuming the outbox so no L1 release exceeds the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes32[] memory path = _dummyPath();
@@ -188,7 +179,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-digest")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -220,7 +210,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-tamper-anchor")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     uint256 tamperedCheckpointNumber = p.checkpointNumber + 1;
     rollup.setArchive(tamperedCheckpointNumber, bytes32(uint256(0xDECAFBAD)));
@@ -239,7 +228,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unknown-checkpoint")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -254,7 +242,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unproven-checkpoint")
   {
-    // it should revert: the anchor is on the pending chain but above the proven tip, so it could still be pruned
     WithdrawParams memory p = _defaultWithdrawParams();
     uint256 unprovenCheckpointNumber = rollup.getProvenCheckpointNumber() + 1;
     rollup.setArchive(unprovenCheckpointNumber, p.archiveRoot);
@@ -272,7 +259,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-outbox-revert")
   {
-    // it should bubble the outbox revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -289,7 +275,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenPortalIsFrozen
   {
-    // it should revert: epochs past the freeze epoch are not trusted after freeze
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
 
@@ -302,7 +287,6 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-earlier-epoch")
   {
-    // it should release escrowed tokens: pre-freeze epochs stay claimable through the normal outbox
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
@@ -324,7 +308,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 }
 
 contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
-  uint256 internal constant CUT = 25e16;
+  uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
     fpcFundingCut = CUT;
@@ -336,7 +320,6 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-cut-happy")
   {
-    // it should skim the cut to the funder and pay the recipient the remainder
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
@@ -358,7 +341,6 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-cut-tip")
   {
-    // it should take the cut on top of the tips and keep the tip in escrow
     WithdrawParams memory p = _defaultWithdrawParams();
     p.proverTip = 2 ether;
     bytes32[] memory path = _dummyPath();
@@ -378,7 +360,6 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-cut-dust")
   {
-    // it should cap the cut at the net amount so the withdrawal clears instead of reverting
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = CUT / 2;
     bytes32[] memory path = _dummyPath();
@@ -401,7 +382,6 @@ contract OxidePortalWithdrawFpcCutTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-cut-frozen")
   {
-    // it should waive the cut on post-freeze finalization of a pre-freeze withdrawal
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 1;
     _setCheckpoint(2);
