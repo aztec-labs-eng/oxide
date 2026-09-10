@@ -75,12 +75,6 @@ variable "manifest_bucket_arn" {
   type        = string
 }
 
-variable "static_site_bucket_arns" {
-  description = "ARNs of the static-site S3 buckets the role syncs (registration UI)."
-  type        = list(string)
-  default     = []
-}
-
 variable "cloudfront_distribution_arns" {
   description = "CloudFront distribution ARNs the role can invalidate."
   type        = list(string)
@@ -164,6 +158,12 @@ variable "registrar_role_arn" {
 
 variable "resolver_gateway_execution_role_arn" {
   description = "ARN of the resolver gateway's Lambda execution role the deploy role may PassRole to lambda.amazonaws.com, gating the grants that let the deploy create/update the gateway function. Empty = no gateway in this env."
+  type        = string
+  default     = ""
+}
+
+variable "l1_observer_execution_role_arn" {
+  description = "ARN of the L1 observer Lambda execution role. The deploy role may pass it only to Lambda."
   type        = string
   default     = ""
 }

@@ -4,6 +4,7 @@
 // so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
@@ -149,6 +150,14 @@ export class Portal {
     return this;
   }
 
+  /**
+   * Queue prebuilt operations (e.g. `buildSwapOnWithdraw`'s) onto the pending-ops buffer. Send with {@link submit}.
+   */
+  prebuiltOps(...operations: l2Ops.Operation[]): this {
+    this.pendingOperations.push(...operations);
+    return this;
+  }
+
   /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
   withdrawOps(
     from: AztecAddress,
@@ -162,12 +171,16 @@ export class Portal {
   }
 
   /**
-   * Send everything staged via {@link transferOps}/{@link withdrawOps} as a single tx from
-   * `from`, then clear the buffer. Throws if the buffer is empty. The buffer is cleared *before*
-   * awaiting the send so a failure doesn't leave stale state that a retry would accidentally
-   * double-submit; re-stage explicitly if you want to retry.
+   * Send everything staged via {@link transferOps}/{@link withdrawOps}/{@link prebuiltOps} as a single tx from
+   * `from`, then clear the buffer. `teeUnsignedInteractions` are appended after the operation calls and are not
+   * covered by the TEE signature. Throws if the buffer is empty. The buffer is cleared *before* awaiting the send
+   * so a failure doesn't leave stale state that a retry would accidentally double-submit; re-stage explicitly if
+   * you want to retry.
    */
-  async submit(from: AztecAddress): Promise<l2Ops.SubmitResult> {
+  async submit(
+    from: AztecAddress,
+    teeUnsignedInteractions?: ContractFunctionInteraction[],
+  ): Promise<l2Ops.SubmitResult> {
     if (this.pendingOperations.length === 0) {
       throw new Error('Portal.submit: no operations staged - call transferOps/withdrawOps first');
     }
@@ -177,6 +190,7 @@ export class Portal {
       contract: this.contract,
       signer: this.signer,
       operations,
+      teeUnsignedInteractions,
       resolveSpendMetadata: this.resolveSpendMetadata,
       resolveDepositSpendMetadata: async recipient => {
         const { addressPreimage, masterNullifierHidingKey } =

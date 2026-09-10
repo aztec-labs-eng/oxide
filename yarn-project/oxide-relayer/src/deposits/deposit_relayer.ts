@@ -5,12 +5,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import {
-  OxidePortalContract,
-  depositTokensFor,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
-} from '@oxide/l1-contracts';
+import { OxidePortalContract, SipaIntent, depositTokensFor, readSIPAImplementation } from '@oxide/l1-contracts';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -40,9 +35,14 @@ export interface DepositRelayerConfig {
   l1TxUtils?: RelayerL1TxUtils;
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
+  /** NameRegistry the deployment was built against. */
   registry: EthAddress;
-  /** SIPAFactory — SIPA address derivation and sweep deploys target it; record reads stay on the registry. */
+  /** AccountMetadataRegistry the deployment was built against; resolver-operator records are read from it. */
+  accountMetadataRegistry: EthAddress;
+  /** SIPAFactory — SIPA address derivation and sweep deploys target it. */
   sipaFactory: EthAddress;
+  /** The DepositGateway this deployment serves; the key its intent implementations are filed under. */
+  depositGateway: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
@@ -50,11 +50,12 @@ export interface DepositRelayerConfig {
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   /**
-   * Deposit-sweep submission policy; `l1TxUtils` and its `depositSubsidyManager` are required alongside it.
+   * Deposit-sweep submission policy; `l1TxUtils` is required alongside it.
    * Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas estimation,
    * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
    */
   depositSubmission?: DepositSubmissionConfig;
+  depositSubsidyManager: EthAddress;
   priceOracle: ChainlinkPriceOracle;
   /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
   allowUnprofitable: boolean;
@@ -100,11 +101,13 @@ export class DepositRelayer {
     const tokens = depositTokensFor(config.chainId, portalToken);
     log.info(`Watching deposit tokens ${tokens.join(', ')} (portal underlying ${portalToken})`);
 
+    const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
     let resolverReader: ResolverRegistryReader;
     if (config.resolverScope === 'allowlist') {
       resolverReader = new ResolverRegistryReader({
         publicClient: config.publicClient,
         registry: config.registry,
+        accountMetadataRegistry: config.accountMetadataRegistry,
         scope: 'allowlist',
         allowlist: config.resolverAllowlist,
       });
@@ -112,16 +115,20 @@ export class DepositRelayer {
       resolverReader = new ResolverRegistryReader({
         publicClient: config.publicClient,
         registry: config.registry,
+        accountMetadataRegistry: config.accountMetadataRegistry,
         scope: 'all',
+        logScanWindow,
       });
     }
 
-    // The factory's intent implementations are deployment constants, so one read at startup pins the blessed set.
+    // The intent implementations are per gateway, this relayer serves exactly one, and a gateway's pointer is
+    // written once — so one read at startup pins the pair it sweeps for, for as long as the gateway lives.
     const factory = config.sipaFactory.toString();
+    const gateway = config.depositGateway.toString();
     const blessedSIPAImplementations = (
       await Promise.all([
-        readDepositSIPAImplementation(config.publicClient, factory),
-        readRegistrationSIPAImplementation(config.publicClient, factory),
+        readSIPAImplementation(config.publicClient, factory, gateway, SipaIntent.Deposit),
+        readSIPAImplementation(config.publicClient, factory, gateway, SipaIntent.Registration),
       ])
     ).map(EthAddress.fromString);
 
@@ -139,8 +146,6 @@ export class DepositRelayer {
       logger: log.createChild('sipa-syncer'),
     });
 
-    const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
-
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
@@ -155,9 +160,8 @@ export class DepositRelayer {
 
     let submitter: DepositSweepSubmitter | undefined;
     if (config.depositSubmission) {
-      const { depositSubsidyManager } = config.depositSubmission;
-      if (!config.l1TxUtils || !depositSubsidyManager) {
-        throw new Error('deposit submission requires l1TxUtils and a depositSubsidyManager');
+      if (!config.l1TxUtils) {
+        throw new Error('deposit submission requires l1TxUtils');
       }
       submitter = new DepositSweepSubmitter({
         publicClient: config.publicClient,
@@ -166,9 +170,8 @@ export class DepositRelayer {
         store: config.store,
         resolverReader,
         sipaFactory: config.sipaFactory,
-        portal: config.portal,
         portalToken,
-        depositSubsidyManager,
+        depositSubsidyManager: config.depositSubsidyManager,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
         allowUnprofitable: config.allowUnprofitable,
@@ -223,7 +226,7 @@ export class DepositRelayer {
       (sweepSummary !== undefined &&
         (sweepSummary.submitted > 0 ||
           sweepSummary.confirmed > 0 ||
-          sweepSummary.deferred > 0 ||
+          sweepSummary.deferredChanged > 0 ||
           sweepSummary.deleted > 0));
     if (activity) {
       this.log.info('Deposit poll cycle finished', {

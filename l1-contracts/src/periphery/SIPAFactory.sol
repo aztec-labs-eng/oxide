@@ -2,35 +2,69 @@
 pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {DepositSIPA} from "./DepositSIPA.sol";
-import {RegistrationSIPA} from "./RegistrationSIPA.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
-/// @notice Permanent, permissionless CREATE2 deployer of SIPA contracts. Every SIPA address commits to this contract
-/// as its deployer and to the intent `implementation` it clones, so funds sent to a resolved-but-not-yet-deployed
-/// SIPA are only reachable through this exact contract. Deployed once per environment, never again — a new intent is
-/// a new implementation cloned through this same factory, never a factory migration. Deployment is ungated: the
-/// address commits to the implementation, so a clone of a non-blessed implementation simply never passes the
-/// resolution module's `isSIPA` gate.
-/// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the per-SIPA values embedded in the proxy
-/// bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
-/// `(implementation, args)` exactly as constructor args would, while deployment pays only for the small proxy.
-///
-/// The immutable-args blob is `abi.encode(SIPABase.Args)` — six 32-byte words in this order:
-/// `intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable`. A client mirrors the
-/// address as `predictDeterministicAddressWithImmutableArgs(implementation, blob, bytes32(0), sipaFactory)`.
-contract SIPAFactory {
-  /// @notice The deposit-intent logic contract; a CCIP-resolved plain deposit clones this.
-  address public immutable depositSIPAImplementation;
-  /// @notice The registration-intent logic contract; a registration SIPA clones this and settles against
-  ///         `RegistrationController`, which re-derives the clone address against this implementation to
-  ///         authenticate it.
-  address public immutable registrationSIPAImplementation;
+contract SIPAFactory is Ownable {
+  uint256 private constant CLONE_IMPLEMENTATION_OFFSET = 10;
+  uint256 private constant CLONE_RUNTIME_PREFIX = 45;
 
-  constructor() {
-    depositSIPAImplementation = address(new DepositSIPA());
-    registrationSIPAImplementation = address(new RegistrationSIPA());
+  mapping(address implementation => SIPABase.Intent intent) public intentOf;
+
+  mapping(address pool => mapping(SIPABase.Intent intent => address implementation)) public implementationFor;
+
+  event ImplementationBlessed(
+    address indexed pool, address indexed implementation, uint256 rollupVersion, SIPABase.Intent intent
+  );
+
+  constructor(address owner) Ownable(owner) {}
+
+  function bless(address implementation) external onlyOwner {
+    require(implementation != address(0), Errors.SIPAFactory__ZeroImplementation());
+
+    SIPABase.Intent intent = SIPABase(implementation).INTENT();
+    require(intent != SIPABase.Intent.None, Errors.SIPAFactory__ZeroImplementation());
+
+    IDepositPool depositPool = SIPABase(implementation).DEPOSIT_POOL();
+    address pool = address(depositPool);
+    require(
+      implementationFor[pool][intent] == address(0),
+      Errors.SIPAFactory__PoolIntentAlreadyPointed(pool, uint8(intent), implementationFor[pool][intent])
+    );
+
+    intentOf[implementation] = intent;
+    implementationFor[pool][intent] = implementation;
+    emit ImplementationBlessed(pool, implementation, depositPool.rollupVersion(), intent);
+  }
+
+  function sipaIntentOf(address caller) public view returns (SIPABase.Intent) {
+    uint256 codeLength = caller.code.length;
+    if (codeLength < CLONE_RUNTIME_PREFIX || codeLength > 24_576) return SIPABase.Intent.None;
+
+    address implementation = cloneImplementation(caller);
+    SIPABase.Intent intent = intentOf[implementation];
+    if (intent == SIPABase.Intent.None) return SIPABase.Intent.None;
+
+    bool derives =
+      caller
+      == Clones.predictDeterministicAddressWithImmutableArgs(
+        implementation, Clones.fetchCloneArgs(caller), bytes32(0), address(this)
+      );
+    return derives ? intent : SIPABase.Intent.None;
+  }
+
+  function isBlessed(address caller) external view returns (bool) {
+    return sipaIntentOf(caller) != SIPABase.Intent.None;
+  }
+
+  function cloneImplementation(address clone) public view returns (address implementation) {
+    bytes memory word = new bytes(20);
+    assembly ("memory-safe") {
+      extcodecopy(clone, add(word, 0x20), CLONE_IMPLEMENTATION_OFFSET, 20)
+    }
+    return address(bytes20(word));
   }
 
   function predictSIPA(
@@ -38,14 +72,10 @@ contract SIPAFactory {
     bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address depositPool,
-    address depositFeeStore,
     bool resweepable
   ) external view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
-      implementation,
-      _args(intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
-      bytes32(0)
+      implementation, _args(intentHash, recoveryAddress, rollupVersion, resweepable), bytes32(0)
     );
   }
 
@@ -54,34 +84,21 @@ contract SIPAFactory {
     bytes32 intentHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address depositPool,
-    address depositFeeStore,
     bool resweepable
   ) external returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
-      implementation,
-      _args(intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable),
-      bytes32(0)
+      implementation, _args(intentHash, recoveryAddress, rollupVersion, resweepable), bytes32(0)
     );
   }
 
-  /// @dev Immutable-args blob appended to each clone's bytecode; `SIPABase.Args` is the layout both sides share.
-  function _args(
-    bytes32 intentHash,
-    address recoveryAddress,
-    uint256 rollupVersion,
-    address depositPool,
-    address depositFeeStore,
-    bool resweepable
-  ) private pure returns (bytes memory) {
+  function _args(bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable)
+    private
+    pure
+    returns (bytes memory)
+  {
     return abi.encode(
       SIPABase.Args({
-        intentHash: intentHash,
-        recoveryAddress: recoveryAddress,
-        rollupVersion: rollupVersion,
-        depositPool: IDepositPool(depositPool),
-        depositFeeStore: depositFeeStore,
-        resweepable: resweepable
+        intentHash: intentHash, recoveryAddress: recoveryAddress, rollupVersion: rollupVersion, resweepable: resweepable
       })
     );
   }

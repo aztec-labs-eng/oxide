@@ -311,6 +311,7 @@ describe('WithdrawalPublisher', () => {
 
     await publish(job);
 
+    // An expired tx is a price event, not a submission failure: through the relay it is dropped rather than landed at a loss.
     expect(onError).not.toHaveBeenCalled();
     const [deferred] = await store.getJobs();
     expect(deferred.status).toBe('proven');

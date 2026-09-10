@@ -21,6 +21,14 @@ export type DeploymentEnv = 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
 
+function positiveInteger(value: string, name: string): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive whole number, got '${value}'.`);
+  }
+  return parsed;
+}
+
 /** Per-version deploy outputs that downstream steps consume. Each is optional until its step runs. */
 export interface VersionOutputs {
   portal?: string;
@@ -36,6 +44,8 @@ export interface RefundVerifiers {
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
+  /** Libraries forge linked into the verifiers at the broadcast, as `path:Name:0xaddress`, for explorer verification. */
+  libraries?: string[];
 }
 
 /** The Aztec deployment the portal was bound to, cached so later steps don't re-resolve and drift. */
@@ -62,6 +72,12 @@ export interface FleetShared {
   teeHostAmiId: string;
   /** SNS topic the per-version fleet alarms publish to. */
   alarmsTopicArn: string;
+  /** Minutes without a healthy, non-draining TEE that make the availability alarm active. */
+  teeUnavailableMinutes: number;
+  /** TEE target 5xx responses in one evaluation window that make the failure alarm active. */
+  teeFailureCount: number;
+  /** Evaluation window in minutes for TEE target 5xx responses. */
+  teeFailureWindowMinutes: number;
   /** Regional WAF Web ACL associated with each version's ALB (managed geo-block). */
   webAclArn: string;
   /** Public subnets: the ALB and the router tasks. */
@@ -120,6 +136,8 @@ export const L1_L2_OUTPUT_KEYS = [
   'withdrawal-subsidy-manager',
   'operation-executor',
   'first-prover-proof-submitter',
+  'deposit-sipa-implementation',
+  'registration-sipa-implementation',
   'fpc-funder',
   'fpc-beneficiary',
   'fpc-beneficiary-salt',
@@ -136,8 +154,9 @@ export const L1_L2_OUTPUT_KEYS = [
  * signer (funded by hand; its derived `relayerAddress` is published in the deployment env manifest).
  * `fpcBeneficiary` is the bytes32 L2 address the version's FPCFunder deposits fee juice to — derived by 01-l1
  * from the deployment env's ClaimFPC inputs (see {@link CLAIM_FPC_KEYS}), not seeded by hand; `fpcBeneficiarySalt`
- * is the salt that derivation landed on. Keyed by role so callers name an input rather than re-typing its SSM
- * suffix.
+ * is the salt that derivation landed on. `swapEscrowFactory` is the standalone L1 SwapEscrowFactory
+ * (`script/DeploySwapOnWithdraw.s.sol`), seeded after its forge deploy so the manifest can carry it. Keyed by
+ * role so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
@@ -147,6 +166,7 @@ export const SEED_INPUT_KEYS = {
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
   fpcBeneficiary: 'fpc-beneficiary',
   fpcBeneficiarySalt: 'fpc-beneficiary-salt',
+  swapEscrowFactory: 'swap-escrow-factory',
 } as const;
 
 /** Deployment-env-shared inputs the ClaimFPC counterfactual (the FPC beneficiary) is derived from: the contract
@@ -173,9 +193,9 @@ export interface FpcBeneficiaryBurn {
   portal: string;
   fpcFunder: string;
   version: string;
-  /** AccountRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
-  accountRegistry?: string;
-  /** `AccountRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
+  /** NameRegistry live at the bake. ClaimFPC's configure binds its EIP-712 domain separator. */
+  nameRegistry?: string;
+  /** `NameRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
   domainOwner?: string;
 }
 
@@ -196,8 +216,8 @@ export interface CachedL2Account {
   salt: string;
 }
 
-/** The per-version deployment tuple the deployment-env-manifest step publishes. Env-wide handles (token,
- *  certManager, nitroValidator, chain id) are published once in the manifest's `shared` block. */
+/** The per-version deployment tuple the deployment-env-manifest step publishes. The env-wide handles (token,
+ *  certManager, nitroValidator, chain id) are read from the env's SSM scope and written into the same entry. */
 export interface VersionDeployment {
   portal: string;
   depositGateway: string;
@@ -220,12 +240,22 @@ export interface VersionDeployment {
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
+  /** The version's deposit-intent SIPA implementation. New resolutions against this version's DepositGateway are
+   *  predicted against it, and it fixes which gateway those SIPAs settle through and the sweep fee they pay. Absent
+   *  on versions deployed before the implementations were recorded. */
+  depositSIPAImplementation?: string;
+  /** The version's registration-intent SIPA implementation; a registration SIPA is a clone of this one. Absent on
+   *  versions deployed before the implementations were recorded. */
+  registrationSIPAImplementation?: string;
   /** The version's FPCFunder; receives the portal's FPC funding cut. Absent on versions that predate it. */
   fpcFunder?: string;
   /** bytes32 L2 address the version's FPCFunder deposits fee juice to. Absent on versions that predate it. */
   fpcBeneficiary?: string;
   /** ClaimFPC salt `fpcBeneficiary` was derived with; zkmoney deploys ClaimFPC at it. Absent before derivation. */
   fpcBeneficiarySalt?: string;
+  /** The L1 `SwapEscrowFactory` wallets route swap-on-withdraw through. Seeded after the standalone forge
+   *  deploy (`seed --swap-escrow-factory`); absent until then, which the wallet reads as swaps off. */
+  swapEscrowFactory?: string;
 }
 
 /**
@@ -405,13 +435,14 @@ export class VersionState {
     }
     return value;
   }
-  /** The deployment-env-level SIPAFactory that acts as the sole issuer of depositing SIPAs. */
+  /** The deployment-env-level SIPAFactory that acts as the sole issuer of depositing SIPAs, and the owner
+   *  of the blessed set this version's implementations are added to. */
   sipaFactory(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('sipa-factory'));
   }
-  /** The deployment-env-level AccountRegistry whose default resolution module authenticates the Gateway's SIPA callers. */
-  accountRegistry(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('account-registry'));
+  /** The deployment-env-level NameRegistry whose `resolver` authenticates the DepositGateway's SIPA callers. */
+  nameRegistry(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('name-registry'));
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
@@ -426,9 +457,6 @@ export class VersionState {
 
   // ── Shared infra handles (read-only here) ───────────────────────────────────
 
-  deployRoleArn(): Promise<string> {
-    return this.getRequiredShared(this.sharedParam('deploy-role-arn'));
-  }
   ecrTeeUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-uri'));
   }
@@ -471,6 +499,9 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      teeUnavailableMinutes,
+      teeFailureCount,
+      teeFailureWindowMinutes,
       webAclArn,
       subnetIds,
       privateSubnetIds,
@@ -492,6 +523,9 @@ export class VersionState {
       this.getRequiredShared(this.sharedParam('fleet/host-security-group-id')),
       this.getRequiredShared(this.sharedParam('tee-host/ami')),
       this.getRequiredShared(this.sharedParam('fleet/alarms-topic-arn')),
+      this.getRequiredShared(this.sharedParam('fleet/alert-tee-unavailable-minutes')),
+      this.getRequiredShared(this.sharedParam('fleet/alert-tee-failure-count')),
+      this.getRequiredShared(this.sharedParam('fleet/alert-tee-failure-window-minutes')),
       this.getRequiredShared(this.sharedParam('fleet/web-acl-arn')),
       this.getRequiredShared(this.sharedParam('fleet/subnet-ids')),
       this.getRequiredShared(this.sharedParam('fleet/private-subnet-ids')),
@@ -514,6 +548,9 @@ export class VersionState {
       hostSecurityGroupId,
       teeHostAmiId,
       alarmsTopicArn,
+      teeUnavailableMinutes: positiveInteger(teeUnavailableMinutes, 'fleet alert TEE unavailable minutes'),
+      teeFailureCount: positiveInteger(teeFailureCount, 'fleet alert TEE failure count'),
+      teeFailureWindowMinutes: positiveInteger(teeFailureWindowMinutes, 'fleet alert TEE failure window minutes'),
       webAclArn,
       subnetIds: subnetIds.split(','),
       privateSubnetIds: privateSubnetIds.split(','),
@@ -746,6 +783,10 @@ export class VersionState {
     return value;
   }
 
+  async aztecNodeApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('aztec-node-api-key')))?.trim() || undefined;
+  }
+
   async etherscanApiKey(): Promise<string | undefined> {
     return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }
@@ -824,6 +865,7 @@ export class VersionState {
     throw new Error(`missing required parameter ${this.versionParam('deposit-gateway')} (no legacy 'pool' either)`);
   }
 
+  /** The version's DepositGateway — the resolver record is re-pointed at this once the version exists. */
   getDepositGateway(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('deposit-gateway'));
   }
@@ -859,12 +901,34 @@ export class VersionState {
   setFirstProverProofSubmitter(address: string): Promise<void> {
     return this.put(this.versionParam('first-prover-proof-submitter'), address);
   }
+  /** This version's deposit-intent SIPA implementation: the one new resolutions of this rollup version predict
+   *  against, carrying this version's DepositGateway and its sweep fee as immutables. */
+  getDepositSIPAImplementation(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('deposit-sipa-implementation'));
+  }
+  setDepositSIPAImplementation(address: string): Promise<void> {
+    return this.put(this.versionParam('deposit-sipa-implementation'), address);
+  }
+  /** This version's registration-intent SIPA implementation; the sibling of the deposit one. */
+  getRegistrationSIPAImplementation(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('registration-sipa-implementation'));
+  }
+  setRegistrationSIPAImplementation(address: string): Promise<void> {
+    return this.put(this.versionParam('registration-sipa-implementation'), address);
+  }
   /** The FPCFunder — receives the portal's FPC funding cut and converts it into fee juice. */
   getFpcFunder(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('fpc-funder'));
   }
   setFpcFunder(address: string): Promise<void> {
     return this.put(this.versionParam('fpc-funder'), address);
+  }
+  /** The L1 SwapEscrowFactory wallets route swap-on-withdraw through; undefined until seeded. */
+  getSwapEscrowFactory(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory));
+  }
+  setSwapEscrowFactory(address: string): Promise<void> {
+    return this.put(this.versionParam(SEED_INPUT_KEYS.swapEscrowFactory), address);
   }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
@@ -986,9 +1050,12 @@ export class VersionState {
     }
     const operationExecutor = await this.getOperationExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
+    const depositSIPAImplementation = await this.getDepositSIPAImplementation();
+    const registrationSIPAImplementation = await this.getRegistrationSIPAImplementation();
     const fpcFunder = await this.getFpcFunder();
     const fpcBeneficiary = await this.getFpcBeneficiary();
     const fpcBeneficiarySalt = await this.getFpcBeneficiarySalt();
+    const swapEscrowFactory = await this.getSwapEscrowFactory();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -1007,9 +1074,12 @@ export class VersionState {
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
+      ...(depositSIPAImplementation ? { depositSIPAImplementation } : {}),
+      ...(registrationSIPAImplementation ? { registrationSIPAImplementation } : {}),
       ...(fpcFunder ? { fpcFunder } : {}),
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
       ...(fpcBeneficiarySalt ? { fpcBeneficiarySalt } : {}),
+      ...(swapEscrowFactory ? { swapEscrowFactory } : {}),
     };
   }
 }

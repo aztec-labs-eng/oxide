@@ -19,11 +19,12 @@ ec2_key_name        = "oxide-tee-prod" # bootstrap.sh creates the key pair if mi
 l1_chain_id         = "1"              # Ethereum mainnet
 fleet_dns_enabled   = true
 
+slack_workspace_id = "T8P21L9SL"
+slack_channel_id   = "C0BV1RX5W2D"
+
 svc_host_instance_type = "t3.2xlarge"
 
 # Always-on per-task router metrics; dev/staging toggle this by hand around load tests.
 tee_fleet_container_insights = true
 
 geo_blocked_countries = []
-
-registration_ui_bucket_name = "oxide-registration-ui-prod-432342420910"

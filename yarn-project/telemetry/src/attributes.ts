@@ -91,6 +91,11 @@ export const RELAYER_DEFER_REASON = defineAttribute({
     'screening_error',
     'unscreenable',
     'simulation_reverted',
+    'pool_out_of_scope',
+    'rollup_version_mismatch',
+    'gas_estimate_failed',
+    'profitability_error',
+    'broadcast_failed',
     'other',
   ] as const,
   privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',
@@ -148,6 +153,17 @@ export const RESOLVER_SIPA_STATE = defineAttribute({
   privacy: 'A fixed state enum; resolution identifiers are excluded.',
 });
 
+export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
+  name: 'oxide.l1_observer.token_symbol',
+  description:
+    'ERC-20 symbol of the token escrowed by the observed portals, or its address when metadata is unavailable.',
+  valueType: 'string',
+  validate: value =>
+    typeof value === 'string' && (/^[A-Za-z0-9._-]{1,16}$/.test(value) || /^0x[0-9a-fA-F]{40}$/.test(value)),
+  cardinalityLimit: 1,
+  privacy: 'The value is public ERC-20 contract metadata or a public contract address; it contains no user data.',
+});
+
 export const ATTRIBUTE_DEFINITIONS = [
   HTTP_REQUEST_METHOD,
   HTTP_ROUTE,
@@ -163,4 +179,5 @@ export const ATTRIBUTE_DEFINITIONS = [
   RESOLVER_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,
+  L1_OBSERVER_TOKEN_SYMBOL,
 ] as const;

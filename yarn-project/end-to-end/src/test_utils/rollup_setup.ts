@@ -32,7 +32,6 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   OxidePortalContract,
-  deployAccountRegistryStack,
   deployContract,
   deployFirstProverProofSubmitter,
 } from '@oxide/l1-contracts';
@@ -41,6 +40,7 @@ import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { deployNameRegistryStack } from './name_registry_stack.js';
 import { installPriceFeedStub } from './price_feed_stub.js';
 
 /** How the suite mines L2 blocks and settles epochs. */
@@ -83,9 +83,9 @@ export class RollupSetup {
     public readonly context: EndToEndContext,
     /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
     public readonly fundedAccounts: InitialAccountData[],
-    /** The AccountRegistry backing the suite's SIPA records. */
-    public readonly accountRegistry: EthAddress,
-    /** The SIPAFactory used as the sole issuer of depositing SIPAs. */
+    /** The NameRegistry the suite's deposit gateways and record reads pin. */
+    public readonly nameRegistry: EthAddress,
+    /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
@@ -171,34 +171,27 @@ export class RollupSetup {
       180,
       5,
     );
-    const { accountRegistry, sipaFactory } = await RollupSetup.deployAccountRegistryStackFor(ctx);
+    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(
-      ctx,
-      fundedAccounts,
-      accountRegistry,
-      sipaFactory,
-      priceFeed,
-      mode === 'prover',
-    );
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, nameRegistry, sipaFactory, priceFeed, mode === 'prover');
     return rollupSetup;
   }
 
-  private static async deployAccountRegistryStackFor(
+  private static async deployNameRegistryStackFor(
     ctx: EndToEndContext,
-  ): Promise<{ accountRegistry: EthAddress; sipaFactory: EthAddress }> {
+  ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
-    const { accountRegistry, sipaFactory } = await deployAccountRegistryStack(
+    const { nameRegistry, sipaFactory } = await deployNameRegistryStack(
       l1Client,
       publicClient,
       verifier,
       l1Client.account.address,
     );
-    return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
+    return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
   }
 
   /**

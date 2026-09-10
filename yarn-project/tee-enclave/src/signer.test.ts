@@ -1,14 +1,15 @@
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Tuple } from '@aztec/foundation/serialize';
+import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeAddress, deriveKeys } from '@aztec/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, StateReference } from '@aztec/stdlib/tx';
+import { BlockHeader, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
 import {
   computeDepositMessageHash,
@@ -44,7 +45,7 @@ const portalContext: PortalContext = {
 };
 
 const createdNote = (amount: bigint, owner = AztecAddress.ZERO, randomness = Fr.ZERO): NoteData => ({
-  amount: new Fr(amount),
+  amount,
   owner,
   randomness,
 });
@@ -265,6 +266,70 @@ describe('LocalTeeSigner token operations', () => {
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(1n, EthAddress.ZERO)] })),
     ).rejects.toThrow(/l1Recipient is the zero address/);
   });
+
+  it('refuses to sign a withdrawal whose tips exceed the amount', async () => {
+    await expect(
+      signer.signTokenOperation(operation({ withdrawals: [{ ...withdrawal(0n), proverTip: 1n }] })),
+    ).rejects.toThrow(/tips exceed amount/);
+  });
+});
+
+// These tests are mirrored in noir-projects/oxide_token_contract/src/validation.nr: every case here has a same-named
+// test there with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation
+// checks.
+describe('LocalTeeSigner creation-effect checks', () => {
+  const signer = LocalTeeSigner.random(portalContext) as unknown as {
+    validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void;
+    validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void;
+    validateSiloedNoteHashInTeeNotes(siloedNoteHash: Fr, teeNotes: Fr[]): void;
+  };
+  const h1 = new Fr(0x1111);
+  const h2 = new Fr(0x2222);
+  const h3 = new Fr(0x3333);
+
+  const effectWithL2ToL1Msgs = (l2ToL1Msgs: Fr[]): TxEffect => {
+    const effect = TxEffect.empty();
+    effect.l2ToL1Msgs = l2ToL1Msgs;
+    return effect;
+  };
+
+  it('accepts attested withdrawal messages present in the tx', () => {
+    expect(() =>
+      signer.validateWithdrawalMessageHashesInL2ToL1Msgs([h1, h2], effectWithL2ToL1Msgs([h2, h1])),
+    ).not.toThrow();
+  });
+
+  it('rejects an attested withdrawal message absent from the tx', () => {
+    expect(() => signer.validateWithdrawalMessageHashesInL2ToL1Msgs([h1, h2], effectWithL2ToL1Msgs([h1]))).toThrow(
+      /not found in creation tx l2ToL1Msgs/,
+    );
+  });
+
+  it('accepts a repeated withdrawal message', () => {
+    expect(() =>
+      signer.validateWithdrawalMessageHashesInL2ToL1Msgs([h1], effectWithL2ToL1Msgs([h1, h1])),
+    ).not.toThrow();
+  });
+
+  it('accepts an empty attested withdrawal list', () => {
+    expect(() => signer.validateWithdrawalMessageHashesInL2ToL1Msgs([], effectWithL2ToL1Msgs([h1, h1]))).not.toThrow();
+  });
+
+  it('rejects a required nullifier absent from the tx', () => {
+    const effect = TxEffect.empty();
+    effect.nullifiers = [h1];
+    expect(() => signer.validateRequiredNullifiers([h1, h2], effect)).toThrow(/not found in creation effects/);
+    effect.nullifiers = [h1, h2];
+    expect(() => signer.validateRequiredNullifiers([h1, h2], effect)).not.toThrow();
+  });
+
+  it('counts a note only within the emitted tee notes', () => {
+    // Only h1 and h3 were emitted, so neither h2 nor a zero counts as present.
+    const teeNotes = [h1, h3];
+    expect(() => signer.validateSiloedNoteHashInTeeNotes(h1, teeNotes)).not.toThrow();
+    expect(() => signer.validateSiloedNoteHashInTeeNotes(h2, teeNotes)).toThrow(/not found once in tee notes/);
+    expect(() => signer.validateSiloedNoteHashInTeeNotes(Fr.ZERO, teeNotes)).toThrow(/not found once in tee notes/);
+  });
 });
 
 describe('LocalTeeSigner refund recipients', () => {
@@ -294,6 +359,43 @@ describe('LocalTeeSigner refund recipients', () => {
         l1Recipient: EthAddress.ZERO,
       } as unknown as UnprocessedDepositRefundFinalizationInput),
     ).rejects.toThrow(/Refund l1Recipient is the zero address/);
+  });
+});
+
+describe('LocalTeeSigner refund tips', () => {
+  const signer = LocalTeeSigner.random(portalContext);
+  const l1Recipient = EthAddress.fromField(new Fr(1));
+
+  it('refuses to finalize a frozen-notes refund whose tip exceeds the amount', async () => {
+    const frozen = await frozenTipFixture();
+    await expect(
+      signer.signFrozenNotesRefundFinalization({
+        ...frozen,
+        l1Recipient,
+        notes: [],
+        processorTip: 1n,
+      } as unknown as FrozenNotesRefundFinalizationInput),
+    ).rejects.toThrow(/processorTip exceeds amount/);
+  });
+
+  it('refuses to finalize a frozen-deposit refund whose tip exceeds the amount', async () => {
+    await expect(
+      signer.signFrozenDepositRefundFinalization({
+        l1Recipient,
+        amount: 0n,
+        processorTip: 1n,
+      } as unknown as FrozenDepositRefundFinalizationInput),
+    ).rejects.toThrow(/processorTip exceeds amount/);
+  });
+
+  it('refuses to finalize an unprocessed-deposit refund whose tip exceeds the amount', async () => {
+    await expect(
+      signer.signUnprocessedDepositRefundFinalization({
+        l1Recipient,
+        amount: 0n,
+        processorTip: 1n,
+      } as unknown as UnprocessedDepositRefundFinalizationInput),
+    ).rejects.toThrow(/processorTip exceeds amount/);
   });
 });
 
@@ -420,6 +522,23 @@ async function depositFixture(amounts: bigint[]): Promise<DepositFixture> {
   );
 
   return { anchorBlockHeader, deposits, nullifiers };
+}
+
+// A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
+async function frozenTipFixture() {
+  const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
+  const frozenTip = BlockHeader.empty({ lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0) });
+  const blockHash = new Fr((await frozenTip.hash()).toBuffer());
+  const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
+  return {
+    frozenArchiveRoot: archive.root,
+    frozenTip,
+    frozenTipMembershipWitness: new MembershipWitness(
+      ARCHIVE_HEIGHT,
+      0n,
+      archive.siblingPath<typeof ARCHIVE_HEIGHT>(0),
+    ),
+  };
 }
 
 async function makeSyntheticOwner(): Promise<SyntheticOwner> {

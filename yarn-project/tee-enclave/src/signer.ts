@@ -351,6 +351,9 @@ export class LocalTeeSigner implements TeeSigner {
       if (withdrawal.l1Recipient.isZero()) {
         throw new Error('Withdrawal l1Recipient is the zero address');
       }
+      if (withdrawal.processorTip + withdrawal.proverTip > withdrawal.amount) {
+        throw new Error('Withdrawal tips exceed amount');
+      }
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
@@ -435,7 +438,7 @@ export class LocalTeeSigner implements TeeSigner {
 
       requiredNullifiers.push(nullifier);
       uniqueNoteHashes.push(uniqueNoteHash);
-      amountSpent += spend.note.amount.toBigInt();
+      amountSpent += spend.note.amount;
     }
 
     return { requiredNullifiers, uniqueNoteHashes, amountSpent };
@@ -492,7 +495,7 @@ export class LocalTeeSigner implements TeeSigner {
     const requiredNullifiers = [...spendNullifiers, ...depositMessageNullifiers];
 
     const amountCreated = operation.createdNotes.reduce((acc, createdNote) => {
-      const amount = createdNote.amount.toBigInt();
+      const amount = createdNote.amount;
       // Assert that each note amount doesn't cross per tx limits.
       if (amount > TX_AMOUNT_CAP) {
         throw new Error(`Created note amount ${amount} exceeds cap ${TX_AMOUNT_CAP}`);
@@ -669,6 +672,9 @@ export class LocalTeeSigner implements TeeSigner {
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(input.notes, frozenTip);
+    if (input.processorTip > amountSpent) {
+      throw new Error('Refund processorTip exceeds amount');
+    }
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes refund operation must spend at least one note');
     }
@@ -729,6 +735,9 @@ export class LocalTeeSigner implements TeeSigner {
   ): Promise<FrozenDepositRefundFinalizationOutput> {
     if (input.l1Recipient.isZero()) {
       throw new Error('Refund l1Recipient is the zero address');
+    }
+    if (input.processorTip > input.amount) {
+      throw new Error('Refund processorTip exceeds amount');
     }
     const portal = this.portalContext;
     const preimage = {
@@ -796,6 +805,9 @@ export class LocalTeeSigner implements TeeSigner {
   ): Promise<UnprocessedDepositRefundFinalizationOutput> {
     if (input.l1Recipient.isZero()) {
       throw new Error('Refund l1Recipient is the zero address');
+    }
+    if (input.processorTip > input.amount) {
+      throw new Error('Refund processorTip exceeds amount');
     }
     const portal = this.portalContext;
 

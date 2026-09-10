@@ -22,7 +22,7 @@ export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000
 export const PLACEHOLDER_RESOLVER_OPERATOR_L2_ADDRESS =
   '0x0000000000000000000000000000000000000000000000000000000000000001';
 
-/** The EIP-3668 CCIP gateway URL template the AccountRegistry hands back verbatim, derived from the resolver
+/** The EIP-3668 CCIP gateway URL template the resolver module hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
 export function ccipGatewayUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/{sender}/{data}.json`;
@@ -33,19 +33,23 @@ const DEFAULT_REGION = 'us-east-1';
 /** The deployment-env-level contract addresses the deployment env deploy writes, read back by the publish
  * + resolver steps. */
 export interface DeploymentEnvContracts {
-  accountRegistry: string;
-  /** The registration payment-policy contract (fee token, floor, fee, beneficiary allowlist, signed terms) blessed by the
-   *  registry via `updateRegistrationController`. Optional: deployment envs deployed before the payment-policy split won't
-   *  have it until re-deployed. */
+  /** Permanent name store and pointer root every other contract and client pins. */
+  nameRegistry: string;
+  /** Replaceable per-user metadata store the NameRegistry currently points at. */
+  accountMetadataRegistry: string;
+  /** The registration policy contract blessed by the NameRegistry via `updateRegistrationController`. Optional:
+   *  deployment envs deployed before the payment-policy split won't have it until re-deployed. */
   registrationController?: string;
+  /** The name portal the RegistrationController notifies through. Optional: deployment envs deployed before it
+   *  existed won't have it until re-deployed. */
+  namePortal?: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
-  depositFeeStore: string;
   entryPoint: string;
   /** Permanent CREATE2 deployer every SIPA address commits to. */
   sipaFactory: string;
-  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
+  /** Latest CCIP resolution module (`NameRegistry.resolver`). */
   sipaResolver: string;
   /** Linked library (resolver verifier → ZKTranscriptLib), recorded so source verification can pass
    *  `--libraries`. Optional: deployment envs deployed before this was captured won't have it until re-deployed
@@ -154,6 +158,17 @@ export class DeploymentEnvState {
   nitroValidator(): Promise<string> {
     return this.getRequiredShared(this.l1Param('nitro-validator'));
   }
+  /** The Aztec Registry the NamePortal resolves rollup versions through. */
+  async aztecRegistry(): Promise<string> {
+    const value = await this.getOptional(this.l1Param('aztec-registry'));
+    if (!value) {
+      throw new Error(
+        `missing shared handle ${this.l1Param('aztec-registry')} — run the shared L1 deploy (infra/scripts/shared-l1.sh) ` +
+          'first (or write the SSM parameter directly for an already-deployed deployment env).',
+      );
+    }
+    return value;
+  }
   ecrAccountServiceUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-account-service-uri'));
   }
@@ -162,6 +177,9 @@ export class DeploymentEnvState {
   }
   ecrRelayerUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-relayer-uri'));
+  }
+  ecrL1ObserverUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-l1-observer-uri'));
   }
   svcHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
@@ -188,6 +206,20 @@ export class DeploymentEnvState {
   /** Optional read of the env's OTel collector OTLP metrics URL — empty until the bootstrap deploys the collector. */
   getOtelCollectorEndpoint(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('otel/collector-endpoint'));
+  }
+  async l1ObserverConfig(): Promise<{
+    functionName: string;
+    executionRoleArn: string;
+    securityGroupId: string;
+    subnetIds: string;
+  }> {
+    const [functionName, executionRoleArn, securityGroupId, subnetIds] = await Promise.all([
+      this.getRequiredShared(this.sharedParam('l1-observer/function-name')),
+      this.getRequiredShared(this.sharedParam('l1-observer/execution-role-arn')),
+      this.getRequiredShared(this.sharedParam('l1-observer/security-group-id')),
+      this.getRequiredShared(this.sharedParam('l1-observer/subnet-ids')),
+    ]);
+    return { functionName, executionRoleArn, securityGroupId, subnetIds };
   }
   /** Public base URL of the elastic resolver gateway — the URL the on-chain resolver record points at. */
   resolverServiceUrl(): Promise<string> {
@@ -270,9 +302,10 @@ export class DeploymentEnvState {
     }
     return value;
   }
-  /** Optional multisig `AccountRegistry.domainOwner` is handed to after the resolver signup. Seeded
-   *  manually on deployment envs whose domain ownership must not stay on the hot signing EOA. */
-  getDomainOwnerMultisig(): Promise<string | undefined> {
+  /** Optional external EOA `NameRegistry.domainOwner` is set to by the resolver signup step (on prod, the
+   *  wallet account-service KMS signer). Seeded by hand under the persisted name `domain-owner-multisig` on
+   *  deployment envs whose terms signer is not the hot key. */
+  getConfiguredExternalDomainOwner(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('domain-owner-multisig'));
   }
 
@@ -308,45 +341,47 @@ export class DeploymentEnvState {
 
   // ── deployment env contract addresses (read/write) ───────────────────────────────────────
 
-  getAccountRegistry(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('account-registry'));
+  getRegistrationController(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('registration-terms'));
   }
-  getDepositFeeStore(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('deposit-fee-store'));
+  getNameRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('name-registry'));
   }
 
   async getContracts(): Promise<DeploymentEnvContracts | undefined> {
     const [
-      accountRegistry,
+      nameRegistry,
+      accountMetadataRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
-      depositFeeStore,
       entryPoint,
       sipaFactory,
       sipaResolver,
       zkTranscriptLib,
       registrationController,
+      namePortal,
     ] = await Promise.all([
-      this.getOptional(this.sharedParam('account-registry')),
+      this.getOptional(this.sharedParam('name-registry')),
+      this.getOptional(this.sharedParam('account-metadata-registry')),
       this.getOptional(this.sharedParam('paymaster')),
       this.getOptional(this.sharedParam('account-factory')),
       this.getOptional(this.sharedParam('resolver-proof-verifier')),
-      this.getOptional(this.sharedParam('deposit-fee-store')),
       this.getOptional(this.sharedParam('entry-point')),
       this.getOptional(this.sharedParam('sipa-factory')),
       this.getOptional(this.sharedParam('sipa-resolver')),
       this.getOptional(this.sharedParam('zk-transcript-lib')),
       this.getOptional(this.sharedParam('registration-terms')),
+      this.getOptional(this.sharedParam('name-portal')),
     ]);
     // sipa-factory / sipa-resolver gate too: an env recorded before the resolution split predates the current
     // contract topology and must re-run this step.
     if (
-      !accountRegistry ||
+      !nameRegistry ||
+      !accountMetadataRegistry ||
       !paymaster ||
       !accountFactory ||
       !resolverProofVerifier ||
-      !depositFeeStore ||
       !entryPoint ||
       !sipaFactory ||
       !sipaResolver
@@ -354,25 +389,26 @@ export class DeploymentEnvState {
       return undefined;
     }
     return {
-      accountRegistry,
+      nameRegistry,
+      accountMetadataRegistry,
       paymaster,
       accountFactory,
       resolverProofVerifier,
-      depositFeeStore,
       entryPoint,
       sipaFactory,
       sipaResolver,
       zkTranscriptLib,
       registrationController,
+      namePortal,
     };
   }
 
   async writeContracts(c: DeploymentEnvContracts): Promise<void> {
-    await this.put(this.sharedParam('account-registry'), c.accountRegistry);
+    await this.put(this.sharedParam('name-registry'), c.nameRegistry);
+    await this.put(this.sharedParam('account-metadata-registry'), c.accountMetadataRegistry);
     await this.put(this.sharedParam('paymaster'), c.paymaster);
     await this.put(this.sharedParam('account-factory'), c.accountFactory);
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
-    await this.put(this.sharedParam('deposit-fee-store'), c.depositFeeStore);
     await this.put(this.sharedParam('entry-point'), c.entryPoint);
     await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
     await this.put(this.sharedParam('sipa-resolver'), c.sipaResolver);
@@ -381,6 +417,9 @@ export class DeploymentEnvState {
     }
     if (c.registrationController) {
       await this.put(this.sharedParam('registration-terms'), c.registrationController);
+    }
+    if (c.namePortal) {
+      await this.put(this.sharedParam('name-portal'), c.namePortal);
     }
   }
 
@@ -427,6 +466,10 @@ export class DeploymentEnvState {
   /** Optional Pimlico sponsorship policy id, passed through only when the API key enables Pimlico mode. */
   async pimlicoSponsorshipPolicyId(): Promise<string | undefined> {
     return (await this.getSecret(this.secretId('pimlico-sponsorship-policy-id')))?.trim() || undefined;
+  }
+
+  async aztecNodeApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('aztec-node-api-key')))?.trim() || undefined;
   }
 
   /** The L1 RPC URL (embeds a provider API key); shared with the per-version deploy. */

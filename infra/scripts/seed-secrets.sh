@@ -65,7 +65,7 @@ RESOLVER_RECORD_OWNER_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-record-owner
 RESOLVER_CIRCUIT_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/resolver-circuit-key"
 TEE_REGISTRAR_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/tee-registrar-key"
 MANIFEST_BUCKET="oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}"
-MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.json"
+MANIFEST_KEY="${DEPLOYMENT_ENV_NAME}.v4.json"
 KMS_ALIAS="alias/oxide-${DEPLOYMENT_ENV_NAME}"
 
 # Secret values go through a 0600 temp file, never argv. Cleaned up on exit.
@@ -179,13 +179,15 @@ prompt_hex32_secret "$TEE_REGISTRAR_SECRET" "TEE fleet registrar EOA private key
 
 # ---------- 8. Deployment-env manifest seed object (create only; never clobber) ----------
 
-if aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" >/dev/null 2>&1; then
+if seed_err="$(printf '%s' '{"schemaVersion":"4","deployments":[]}' \
+  | aws s3api put-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" --body /dev/stdin --if-none-match '*' \
+      --content-type application/json --server-side-encryption aws:kms --ssekms-key-id "$KMS_ALIAS" 2>&1 >/dev/null)"; then
+  echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: seeded empty manifest"
+elif aws s3api head-object --bucket "$MANIFEST_BUCKET" --key "$MANIFEST_KEY" >/dev/null 2>&1; then
   echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: already exists, left untouched"
 else
-  printf '%s' '{"schemaVersion":"3","versions":{}}' \
-    | aws s3 cp - "s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}" \
-        --content-type application/json --sse aws:kms --sse-kms-key-id "$KMS_ALIAS" --no-progress >/dev/null
-  echo "  - s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: seeded empty manifest"
+  echo "seed-secrets: could not seed s3://${MANIFEST_BUCKET}/${MANIFEST_KEY}: ${seed_err}" >&2
+  exit 1
 fi
 
 echo

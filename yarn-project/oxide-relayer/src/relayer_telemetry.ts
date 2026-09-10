@@ -36,6 +36,8 @@ export class RelayerTelemetry {
   private readonly watcherPolls = new Map<RelayerStream, number>();
   /** Portal-token decimals; tip amounts divide by 10^decimals. Set once at startup. */
   private tipTokenDecimals = 18;
+  private readonly withdrawalStores: WithdrawalJobCounts[] = [];
+  private observesWithdrawalJobs = false;
 
   constructor(
     client: TelemetryClient,
@@ -128,6 +130,12 @@ export class RelayerTelemetry {
     });
   }
 
+  observeKnownSipas(countKnown: () => Promise<number>): void {
+    this.meter.createObservableGauge(Metrics.RELAYER_KNOWN_SIPAS, async result => {
+      result.observe(await countKnown());
+    });
+  }
+
   observeSdnListAge(lastRefreshedAt: () => Date): void {
     this.meter.createObservableGauge(Metrics.RELAYER_SDN_LIST_AGE, result => {
       result.observe((this.clock() - lastRefreshedAt().getTime()) / 1000);
@@ -141,8 +149,20 @@ export class RelayerTelemetry {
   }
 
   observeWithdrawalJobs(store: WithdrawalJobCounts): void {
+    this.withdrawalStores.push(store);
+    if (this.observesWithdrawalJobs) {
+      return;
+    }
+    this.observesWithdrawalJobs = true;
     this.meter.createObservableGauge(Metrics.RELAYER_WITHDRAWAL_JOBS, async result => {
-      const counts = await Promise.all(WITHDRAWAL_JOB_STATUSES.map(status => store.countJobs({ statuses: [status] })));
+      const counts = await Promise.all(
+        WITHDRAWAL_JOB_STATUSES.map(async status => {
+          const storeCounts = await Promise.all(
+            this.withdrawalStores.map(withdrawalStore => withdrawalStore.countJobs({ statuses: [status] })),
+          );
+          return storeCounts.reduce((sum, count) => sum + count, 0);
+        }),
+      );
       WITHDRAWAL_JOB_STATUSES.forEach((status, i) =>
         result.observe(counts[i], { [Attributes.RELAYER_JOB_STATUS.name]: status }),
       );

@@ -86,7 +86,6 @@ export interface KnownSIPA {
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
-  depositFeeStore: EthAddress;
   resweepable: boolean;
   retiredAt?: Date;
   sipa: EthAddress;
@@ -222,6 +221,8 @@ export interface StateStore {
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
+  /** SIPAs the relayer still acts on; retired and blocked ones are excluded. */
+  countKnownSIPAs(): Promise<number>;
   /** Filters `recipients` down to known SIPAs that are neither blocked nor retired. */
   findKnownUnblockedSIPAs(recipients: EthAddress[]): Promise<EthAddress[]>;
   listSIPAsDueForBalanceCheck(before: Date, limit: number): Promise<EthAddress[]>;

@@ -9,7 +9,7 @@ export enum SIPAState {
   UNFUNDED = 'unfunded',
   /** A deposit token balance was observed at the SIPA. */
   FUNDED = 'funded',
-  /** `broadcast_sipa` landed on L2. */
+  /** `broadcast_sipa_*` landed on L2. */
   BROADCASTED = 'broadcasted',
   BLOCKED = 'blocked',
   // Finalized is not a "real" state as when a SIPA's broadcast L2 tx is finalized we just drop the record.
@@ -24,12 +24,11 @@ export type ResolutionRecord = {
   recipientL2Address: Hex;
   rollupVersion: bigint;
   depositPool: EthAddress;
-  depositFeeStore: EthAddress;
   sipa: EthAddress;
   day: number;
   nonce: number;
   sipaState: SIPAState;
-  /** Hex string representation of the `broadcast_sipa` L2 tx hash */
+  /** Hex string representation of the `broadcast_sipa_*` L2 tx hash */
   broadcastTxHash?: string;
 };
 

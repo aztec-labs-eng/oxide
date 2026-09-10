@@ -71,6 +71,7 @@ pub contract OxideToken {
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
     pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
+    pub global WITHDRAW_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
 
     #[event]
     pub struct Transfer {
@@ -80,6 +81,18 @@ pub contract OxideToken {
         /// Blob of data passed through unparsed; its format is an app concern. Sized to fill the
         /// event to the private-event capacity, so it costs no extra DA.
         pub meta: [Field; TRANSFER_META_LEN],
+    }
+
+    /// Delivered to the withdrawer so a wallet syncing a fresh PXE re-finds every withdrawal it made. The
+    /// content hash and the publishing log stay the only inputs the portal and finalisers read.
+    #[event]
+    pub struct Withdraw {
+        pub from: AztecAddress,
+        pub l1_recipient: EthAddress,
+        pub amount: u128,
+        /// Blob of data passed through unparsed; its format is an app concern. Sized to fill the
+        /// event to the private-event capacity, so it costs no extra DA.
+        pub meta: [Field; WITHDRAW_META_LEN],
     }
 
     #[storage]
@@ -139,8 +152,9 @@ pub contract OxideToken {
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
 
-        // Emit an onchain event to the recipient for discovery
-        self.emit(Transfer { from, to, amount, meta }).deliver_to(to, MessageDelivery::onchain_unconstrained());
+        let event_msg = self.emit(Transfer { from, to, amount, meta });
+        event_msg.deliver_to(to, MessageDelivery::onchain_unconstrained());
+        event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
     }
 
     // Withdraws `amount` from `from`'s private balance to L1.
@@ -155,6 +169,7 @@ pub contract OxideToken {
         amount: u128,
         processor_tip: u128,
         prover_tip: u128,
+        meta: [Field; WITHDRAW_META_LEN],
         authwit_nonce: Field,
     ) {
         assert(l1_recipient != EthAddress::zero(), "withdraw recipient zero");
@@ -177,8 +192,9 @@ pub contract OxideToken {
             );
         }
 
-        // Safety: Randomness is a prover-chosen value; uniqueness across withdrawals in this tx is
-        // structurally guaranteed by `next_randomness` advancing its index counter each call.
+        // Safety: Randomness only keeps this withdrawal's message distinct from the others in this tx. A malicious
+        // prover that repeats it produces duplicate messages, which result as a single withdrawal and causes no issues
+        // to a recipient.
         let randomness = unsafe { next_randomness(self.context.this_address()) };
 
         let content_hash = get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);
@@ -191,6 +207,10 @@ pub contract OxideToken {
             processor_tip,
             prover_tip,
             randomness,
+        );
+        self.emit(Withdraw { from, l1_recipient, amount, meta }).deliver_to(
+            from,
+            MessageDelivery::onchain_unconstrained(),
         );
     }
 

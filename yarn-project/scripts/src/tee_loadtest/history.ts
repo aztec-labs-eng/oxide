@@ -307,10 +307,10 @@ export async function buildSpendHistory(args: {
 
   const sharedHints: TxEffectsHints = {
     txBlockHeader: anchorBlockHeader,
-    previousBlockEndSpongeBlob: SpongeBlob.init(),
     previousBlockHeader,
     previousBlockArchiveMembershipWitness: archive.membershipWitness(1),
-    blockBlobFields,
+    checkpointBlobFields: blockBlobFields,
+    txBlockStartOffset: 0,
     txIndexInBlock: 0,
   };
 

@@ -4,14 +4,16 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { DepositGatewayAbi, DepositGatewayBytecode } from '../abis/DepositGateway.js';
 
+/** One rollup version's deposit gateway. It charges whatever fee its caller names out of the deposit that caller is
+ *  making, so it pins none of its own; a blessed SIPA passes the immutable its implementation carries. */
 export async function deployDepositGateway(
   client: ExtendedViemWalletClient,
   portal: EthAddress,
-  accountRegistry: EthAddress,
+  nameRegistry: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, DepositGatewayAbi, DepositGatewayBytecode, [
     portal.toString(),
-    accountRegistry.toString(),
+    nameRegistry.toString(),
   ]);
   return address;
 }

@@ -10,6 +10,7 @@ import { type Hex, hexToBytes, isHex } from 'viem';
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
   aztecNodeUrl: string;
+  aztecNodeApiKey?: string;
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
@@ -38,9 +39,12 @@ export type ResolverConfig = {
   /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
   resolverPrivateKey: Uint8Array;
   resolverPublicKey: Secp256k1Point;
-  /** AccountRegistry — user/resolver record reads, and the append-only SIPAResolver list the gateway accepts
-   *  EIP-3668 senders from. */
-  accountRegistryAddress: EthAddress;
+  /** NameRegistry — the root every record read goes through. */
+  nameRegistryAddress: EthAddress;
+  /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
+   *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
+   *  generations keeps that pointer on the module an earlier Pool needs. */
+  resolverAddress: EthAddress;
   /** SIPAFactory — SIPA create2 address prediction targets it. */
   sipaFactoryAddress: EthAddress;
   l1RpcUrl: string;
@@ -100,6 +104,7 @@ function requireHex32(name: string): Hex {
 function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
   return {
     aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
+    aztecNodeApiKey: optionalEnv('OXIDE_RESOLVER_AZTEC_NODE_API_KEY'),
     sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
@@ -166,7 +171,8 @@ export function loadConfig(): ResolverConfig {
     mode,
     resolverPrivateKey,
     resolverPublicKey,
-    accountRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ACCOUNT_REGISTRY_ADDRESS')),
+    nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
+    resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
     sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,

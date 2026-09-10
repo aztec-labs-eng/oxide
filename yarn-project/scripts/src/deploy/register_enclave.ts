@@ -134,6 +134,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     deploymentEnvName: deploymentEnv,
     version,
     topicArn: shared.alarmsTopicArn,
+    teeUnavailableMinutes: shared.teeUnavailableMinutes,
   });
 
   const routable = await routableInstanceCount(clients.cloudMap, shared.namespaceName, names.cloudMapService);

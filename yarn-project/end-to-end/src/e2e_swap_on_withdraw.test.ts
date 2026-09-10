@@ -1,0 +1,348 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { retryUntil } from '@aztec/foundation/retry';
+import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+
+import {
+  MockCurve3PoolAbi,
+  MockCurve3PoolBytecode,
+  MockUniversalRouterAbi,
+  MockUniversalRouterBytecode,
+  SwapRoute,
+  deployOperationExecutor,
+  deploySwapEscrowFactory,
+  encodeSwapEscrowDeploy,
+  predictSwapEscrowAddress,
+} from '@oxide/l1-contracts';
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { type Address, type Hex, createPublicClient, encodePacked, getContract, http, keccak256 } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+import {
+  type AztecNodeRpcServer,
+  startAztecNodeRpcServer,
+  stopAztecNodeRpcServer,
+} from './test_utils/aztec_node_rpc.js';
+import {
+  deploy,
+  expectContractCode,
+  expectNoContractCode,
+  getL1PrivateKey,
+  getL1RpcUrl,
+  waitForL1,
+} from './test_utils/l1.js';
+import { PortalFactory } from './test_utils/portal_factory.js';
+import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
+import { RollupSetup } from './test_utils/rollup_setup.js';
+
+const TIMEOUT = 600_000;
+
+const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
+// Both withdrawal tips are nonzero, like SWAP_TIP, so every deduction stage changes the amount — a tip that is
+// dropped or applied at the wrong stage shows in the balance assertions.
+const PROCESSOR_TIP = 30n * 10n ** 18n;
+const PROVER_TIP = 70n * 10n ** 18n;
+/** What the escrow receives once the withdrawal is processed on L1. */
+const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
+/**
+ * The relayer's DAI payout. Its profit check prices the deploy-and-execute tx at the stubbed 2000 USD/ETH feed
+ * answer and anvil gas prices — a break-even of a few DAI — so 100 DAI clears `minPayout` with a wide margin.
+ *
+ * TODO(benesjan): This tip only exists because the deploy-and-swap is not atomic with withdrawal processing that funds
+ * the escrow. To make it atomic (and drop this second tip), we need a withdraw-and-execute flow where processing
+ * the withdrawal also runs the swap in the same tx.
+ */
+const SWAP_TIP = 100n * 10n ** 18n;
+const USDT_RATE = 99n * 10n ** 16n;
+const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
+
+const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+/** Committed in the escrow address; never exercised here (the swap succeeds), so any nonzero address does. */
+const RECOVERY_ADDRESS = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
+
+describe('e2e_swap_on_withdraw', () => {
+  let rollupSetup: RollupSetup;
+  const logger = getLogger();
+
+  jest.setTimeout(TIMEOUT);
+
+  beforeAll(async () => {
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
+  }, TIMEOUT);
+
+  afterAll(() => rollupSetup.teardown());
+
+  it(
+    'defers the broadcast swap while the escrow is unfunded and completes it through the stock relayer once the withdrawal lands',
+    async () => {
+      const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
+      const { l1Client, rollupVersion } = deployL1ContractsValues;
+      const chainId = BigInt(l1Client.chain.id);
+      const readL1RpcUrl = getL1RpcUrl(rollupSetup);
+      const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
+      const relayerPrivateKey = getL1PrivateKey(9);
+      const publicClient = createPublicClient({
+        chain: l1Client.chain,
+        transport: http(readL1RpcUrl),
+        ccipRead: false,
+      });
+
+      // The portal's TestERC20 plays DAI: the withdrawn asset, the escrow's swap input, and the relayer payout.
+      const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+      const dai = EthAddress.fromString(portal.token.address);
+      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+      const executor = (await deployOperationExecutor(l1Client)).toString() as Address;
+
+      // The swap side: the USDT route is one hop through a pre-funded MockCurve3Pool. The router only serves the
+      // ETH route, and USDC and WETH only mark that route's hops, so a bare router and plain addresses do.
+      const usdt = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+        'Mock USDT',
+        'mUSDT',
+        l1Client.account.address,
+      ]);
+      const usdc = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+        'Mock USDC',
+        'mUSDC',
+        l1Client.account.address,
+      ]);
+      const weth = `0x${'ee'.repeat(20)}` as Address;
+      const router = await deploy(l1Client, MockUniversalRouterAbi, MockUniversalRouterBytecode);
+      const threePool = await deploy(l1Client, MockCurve3PoolAbi, MockCurve3PoolBytecode);
+      const usdtContract = getContract({ address: usdt, abi: TestERC20Abi, client: l1Client });
+      await waitForL1(l1Client, await usdtContract.write.mint([threePool, POOL_LIQUIDITY]));
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: threePool,
+          abi: MockCurve3PoolAbi,
+          functionName: 'setCoins',
+          args: [dai.toString(), usdc, usdt],
+        }),
+      );
+      await waitForL1(
+        l1Client,
+        await l1Client.writeContract({
+          address: threePool,
+          abi: MockCurve3PoolAbi,
+          functionName: 'setRate',
+          args: [usdt, USDT_RATE],
+        }),
+      );
+      // The ETH/USD feed stub RollupSetup installs prices the escrow's ETH-route minOut (unused on the USDT route).
+      const swapEscrowFactory = await deploySwapEscrowFactory(l1Client, publicClient, {
+        dai: dai.toString(),
+        usdc,
+        usdt,
+        weth,
+        router,
+        threePool,
+        ethUsdFeed: rollupSetup.priceFeed.toString(),
+      });
+
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-swap-withdrawal-e2e-'));
+      const statePath = path.join(dir, 'state.sqlite');
+      const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
+      const store = await openSqliteStateStore(statePath, {
+        chainId,
+        portal: portal.portal.address.toString() as Address,
+        l2Token: AztecAddress.ZERO.toString(),
+        rollupVersion: BigInt(rollupVersion),
+        sipaBroadcaster: broadcaster.address.toString(),
+      });
+      const shutdownRelayer = new AbortController();
+      const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
+      let nodeHttpServer: AztecNodeRpcServer | undefined;
+      let relayerError: unknown;
+      let relayerPromise: Promise<void> | undefined;
+      try {
+        nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
+        process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
+        await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
+          portal: portal.portal.address.toString(),
+          rollupVersion: BigInt(rollupVersion),
+          sipaBroadcaster: broadcaster.address.toString(),
+          operationExecutor: executor,
+        });
+
+        const relayerConfig: RunConfig = {
+          deploymentEnvManifestUrl: deploymentEnvManifestPath,
+          portal: EthAddress.fromString(portal.portal.address.toString()),
+          readL1RpcUrl,
+          flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+          aztecNodeUrl: nodeHttpServer.url,
+          modes: ['l1-operations'],
+          signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
+          state: { backend: 'sqlite', sqlitePath: statePath },
+          resolverScope: 'all',
+          resolverAllowlist: [],
+          workerId: 'e2e-swap-withdrawal-relayer',
+          leaseTtlMs: 30_000,
+          depositPollIntervalMs: 10_000,
+          disableSubmission: false,
+          // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow
+          // quotes payout 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup),
+          // so the relayer defers instead of submitting a no-op.
+          allowUnprofitable: false,
+          l1OperationsPollIntervalMs: 5_000,
+          l1OperationsSubmission: {
+            retryBackoffMs: 0,
+            maxRetries: 10,
+          },
+        };
+
+        relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+          relayerError = err;
+        });
+
+        logger.info('Alice deposits');
+        const [alice] = accounts;
+        const sharedSecretSalt = Fr.random();
+        const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
+        const { leafIndex: messageLeafIndex, messageKey } = event!;
+        await rollupSetup.makeInboxMessageConsumable(messageKey);
+        await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
+
+        logger.info('Alice submits the withdraw + broadcast as one L2 tx');
+        const swap = buildSwapOnWithdraw({
+          broadcaster,
+          swapEscrowFactory: EthAddress.fromString(swapEscrowFactory),
+          dai,
+          from: alice,
+          amount: DEPOSIT_AMOUNT,
+          processorTip: PROCESSOR_TIP,
+          proverTip: PROVER_TIP,
+          route: SwapRoute.USDT,
+          l1Recipient: BOB_L1_RECIPIENT,
+          recoveryAddress: RECOVERY_ADDRESS,
+          relayerTip: SWAP_TIP,
+        });
+        const { receipt } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
+
+        // The RPC-free prediction must match the factory's CREATE2 rule exactly.
+        const escrowArgs = {
+          route: SwapRoute.USDT,
+          recipient: BOB_L1_RECIPIENT.toString(),
+          recoveryAddress: RECOVERY_ADDRESS.toString(),
+          relayerTip: SWAP_TIP,
+          nonce: swap.nonce,
+        };
+        const escrow = swap.escrow.toString() as Address;
+        expect(escrow.toLowerCase()).toBe(
+          (await predictSwapEscrowAddress(publicClient, swapEscrowFactory, escrowArgs)).toLowerCase(),
+        );
+
+        const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
+        const operationId = keccak256(
+          encodePacked(
+            ['address', 'address', 'bytes'],
+            [swapEscrowFactory, dai.toString(), `0x${deployCalldata.toString('hex')}` as Hex],
+          ),
+        );
+        const discovered = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            return await store.getPendingL1Operation(operationId);
+          },
+          'L1 operation discovery from the broadcast tx',
+          120,
+          1,
+        );
+        expect(discovered.target.equals(EthAddress.fromString(swapEscrowFactory))).toBe(true);
+        expect(discovered.payoutToken.equals(dai)).toBe(true);
+        expect(discovered.calldata.equals(deployCalldata)).toBe(true);
+
+        // The waiting mechanism, end-to-end with the stock relayer: while the withdrawal is in flight the factory's
+        // balance gate makes the quote return payout 0, and the operation stays `pending`/`unprofitable` across
+        // re-quotes with `attempts` untouched (deferrals must not consume the retry budget).
+        const firstDefer = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const row = await store.getPendingL1Operation(operationId);
+            return row?.lastReason === 'unprofitable' ? row : undefined;
+          },
+          'first unprofitable defer of the unfunded swap operation',
+          120,
+          1,
+        );
+        expect(firstDefer.status).toBe('pending');
+        expect(firstDefer.attempts).toBe(0);
+        const requoted = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const row = await store.getPendingL1Operation(operationId);
+            return row?.lastCheckedAt && row.lastCheckedAt > firstDefer.lastCheckedAt! ? row : undefined;
+          },
+          'a re-quote of the still-unfunded swap operation',
+          120,
+          1,
+        );
+        expect(requoted.status).toBe('pending');
+        expect(requoted.lastReason).toBe('unprofitable');
+        expect(requoted.attempts).toBe(0);
+        // Quoting is simulation-only: nothing was deployed and nothing moved.
+        await expectNoContractCode(l1Client, escrow);
+        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
+
+        logger.info('Finalising the withdrawal on L1 through OxidePortal.withdraw');
+        await rollupSetup.waitForReceiptProven(receipt);
+        await portal.completeWithdrawPublished(receipt.txHash, 0);
+        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(ESCROW_FUNDING);
+
+        await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const row = await store.getPendingL1Operation(operationId);
+            return row?.status === 'executed' ? true : undefined;
+          },
+          'swap completion through the OperationExecutor',
+          180,
+          1,
+        );
+
+        // The funded escrow swapped for Bob and paid the relayer key its DAI tip through the executor's sweep.
+        const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
+        expect((await usdtContract.read.balanceOf([BOB_L1_RECIPIENT.toString()])) as bigint).toBe(
+          ((ESCROW_FUNDING - SWAP_TIP) * USDT_RATE) / 10n ** 18n,
+        );
+        expect(await portal.getPublicTokenBalance(EthAddress.fromString(relayerAddress))).toBe(SWAP_TIP);
+        expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
+        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
+        await expectContractCode(l1Client, escrow);
+        logger.info(`Swap executed; relayer ${relayerAddress} earned ${SWAP_TIP}`);
+      } finally {
+        shutdownRelayer.abort();
+        await relayerPromise;
+        if (previousRelayerPrivateKey === undefined) {
+          delete process.env[relayerPrivateKeyEnvVar];
+        } else {
+          process.env[relayerPrivateKeyEnvVar] = previousRelayerPrivateKey;
+        }
+        if (nodeHttpServer) {
+          await stopAztecNodeRpcServer(nodeHttpServer);
+        }
+        await store.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT,
+  );
+});
+
+function assertRelayerHealthy(error: unknown): void {
+  if (error instanceof Error) {
+    throw error;
+  }
+  if (error) {
+    throw new Error('Relayer failed with a non-Error rejection');
+  }
+}

@@ -47,10 +47,8 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         height = 2
         properties = {
           markdown = join(" ", [
-            "## Tee-router (${var.deployment_env_name})",
-            "All versions, via Metrics Insights over the `Oxide` namespace.",
-            "Latency is EMF avg/max (no percentiles).",
-            "Alarms: `tee-routable` (also missing telemetry), `discovery-stale`, `alb-5xx`, `below-floor` — see enclave/fleet/README.md.",
+            "## TEE request routing — ${var.deployment_env_name}",
+            "Shows request traffic, response times, available TEE hosts, and routing health for each deployed version.",
           ])
         }
       },
@@ -61,7 +59,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 12
         height = 6
         properties = {
-          title   = "Traffic by outcome (req/min)"
+          title   = "Requests by result (per minute)"
           region  = var.region
           stat    = "Sum"
           period  = 60
@@ -79,7 +77,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 6
         height = 6
         properties = {
-          title   = "Request duration per version (s, avg)"
+          title   = "Average request time by version (seconds)"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -93,7 +91,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 6
         height = 6
         properties = {
-          title   = "Request duration per version (s, worst)"
+          title   = "Slowest request time by version (seconds)"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -107,7 +105,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 12
         height = 6
         properties = {
-          title   = "Routable targets per version (MAX across tasks)"
+          title   = "Available TEE hosts by version"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -122,7 +120,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 12
         height = 6
         properties = {
-          title   = "Active requests per version (SUM across tasks)"
+          title   = "Requests in progress by version"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -137,7 +135,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 12
         height = 6
         properties = {
-          title   = "Discovery age per version (s, worst task)"
+          title   = "Time since host list refresh by version (seconds)"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -152,7 +150,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 6
         height = 6
         properties = {
-          title   = "Discovery failures by kind (per min)"
+          title   = "Host discovery errors by cause (per minute)"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -166,7 +164,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 6
         height = 6
         properties = {
-          title   = "Upstream failures by kind (per min)"
+          title   = "TEE connection errors by cause (per minute)"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -180,7 +178,7 @@ resource "aws_cloudwatch_dashboard" "tee_router" {
         width  = 12
         height = 6
         properties = {
-          title  = "Collector heartbeat (flatline = metrics pipeline down)"
+          title  = "Telemetry pipeline uptime"
           region = var.region
           stat   = "Maximum"
           period = 60

@@ -81,3 +81,14 @@ variable "region" {
   description = "AWS region, used by the dashboard widgets."
   type        = string
 }
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic the SDN and blocked-SIPA alarms notify. Empty disables notification (the alarms still evaluate)."
+  type        = string
+  default     = ""
+}
+
+variable "telemetry_missing_minutes" {
+  description = "Consecutive one-minute periods without relayer telemetry that make the missing-telemetry alarm active."
+  type        = number
+}

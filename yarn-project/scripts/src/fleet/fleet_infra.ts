@@ -15,6 +15,7 @@ import {
   CloudWatchClient,
   DeleteAlarmsCommand,
   DescribeAlarmsCommand,
+  PutCompositeAlarmCommand,
   PutMetricAlarmCommand,
 } from '@aws-sdk/client-cloudwatch';
 import {
@@ -974,6 +975,7 @@ export function fleetAlarmNames(env: string, version: string) {
     alb5xx: `${prefix}-alb-5xx`,
     feeJuiceLow: `${prefix}-fee-juice-low`,
     teeRoutable: `${prefix}-tee-routable`,
+    teeRoutableCritical: `${prefix}-tee-routable-critical`,
     discoveryStale: `${prefix}-discovery-stale`,
   };
 }
@@ -1021,6 +1023,8 @@ export async function ensureFleetAlarms(
     albArn: string;
     topicArn: string;
     feeJuiceLowThreshold: number;
+    teeFailureCount: number;
+    teeFailureWindowMinutes: number;
   },
 ): Promise<void> {
   await deleteRetiredRouterAlarms(c, opts.deploymentEnvName);
@@ -1054,10 +1058,10 @@ export async function ensureFleetAlarms(
       MetricName: 'HTTPCode_Target_5XX_Count',
       Dimensions: [{ Name: 'LoadBalancer', Value: opts.albArn.split(':loadbalancer/')[1] }],
       Statistic: 'Sum',
-      Period: 300,
+      Period: opts.teeFailureWindowMinutes * 60,
       EvaluationPeriods: 1,
-      Threshold: 20,
-      ComparisonOperator: 'GreaterThanThreshold',
+      Threshold: opts.teeFailureCount,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
       TreatMissingData: 'notBreaching',
     }),
   );
@@ -1109,12 +1113,12 @@ export async function ensureFleetAlarms(
  * or collector unreachable) — this alarm doubles as the per-version missing-telemetry alert.
  *
  * Known and accepted: on a redeploy of an existing version the alarm already exists, and the deploy
- * drains the fleet to zero before bringing it back, so the alarm fires during that window. The retired
- * `unroutable` alarm behaved the same way; treat it as expected during a redeploy.
+ * drains the fleet to zero before bringing it back. The alarm can fire if that window exceeds its configured
+ * duration. The retired `unroutable` alarm behaved the same way; treat it as expected during a long redeploy.
  */
 export async function ensureTeeRoutableAlarm(
   c: FleetClients,
-  opts: { deploymentEnvName: string; version: string; topicArn: string },
+  opts: { deploymentEnvName: string; version: string; topicArn: string; teeUnavailableMinutes: number },
 ): Promise<void> {
   await c.cw.send(
     new PutMetricAlarmCommand({
@@ -1131,10 +1135,21 @@ export async function ensureTeeRoutableAlarm(
       Dimensions: serviceMetricDims('oxide-tee-router', opts.deploymentEnvName, opts.version),
       Statistic: 'Maximum',
       Period: 60,
-      EvaluationPeriods: 3,
+      EvaluationPeriods: opts.teeUnavailableMinutes,
+      DatapointsToAlarm: opts.teeUnavailableMinutes,
       Threshold: 1,
       ComparisonOperator: 'LessThanThreshold',
       TreatMissingData: 'breaching',
+    }),
+  );
+  await c.cw.send(
+    new PutCompositeAlarmCommand({
+      ActionsEnabled: true,
+      AlarmName: fleetAlarmNames(opts.deploymentEnvName, opts.version).teeRoutableCritical,
+      AlarmDescription: `No healthy non-draining enclave has been available for ${opts.teeUnavailableMinutes} minutes while the telemetry collector remains healthy.`,
+      AlarmRule:
+        `ALARM("${fleetAlarmNames(opts.deploymentEnvName, opts.version).teeRoutable}") AND ` +
+        `OK("oxide-otel-collector-heartbeat-${opts.deploymentEnvName}")`,
     }),
   );
 }

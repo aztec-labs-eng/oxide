@@ -8,7 +8,7 @@ import type { SubService } from '../../sub_service.js';
 import type { DomainConfig } from './domain_config.js';
 import { domainRouter } from './router.js';
 
-/** A service that signs domain-owner NameClaim authorizations for the L1 registry contract. */
+/** A service that signs domain-owner NameClaim authorizations for the L1 NameRegistry. */
 export class DomainSignerService implements SubService {
   readonly name = 'domain';
 
@@ -23,7 +23,7 @@ export class DomainSignerService implements SubService {
   }
 
   getInfo(): Record<string, unknown> {
-    return { accountRegistry: this.config.accountRegistry, domainOwner: this.config.domainOwner.address };
+    return { nameRegistry: this.config.nameRegistry, domainOwner: this.config.domainOwner.address };
   }
 
   /**
@@ -34,7 +34,7 @@ export class DomainSignerService implements SubService {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds);
     const typedData = buildNameClaimTypedData({
       chainId: this.config.chainId,
-      accountRegistry: this.config.accountRegistry,
+      nameRegistry: this.config.nameRegistry,
       nameHash,
       userAddress,
       nonce,

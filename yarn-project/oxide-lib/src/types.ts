@@ -1,5 +1,5 @@
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
+import { SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
   L1_TO_L2_MSG_TREE_HEIGHT,
@@ -68,6 +68,13 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
     opts?.exact ? z.array(element).length(max) : z.array(element),
   );
 }
+
+const u128Schema = schemas.BigInt.pipe(
+  z
+    .bigint()
+    .min(0n)
+    .max(2n ** 128n - 1n),
+);
 
 const LEAF_INDEX_BYTES = 32;
 const VECTOR_COUNT_BYTES = 4;
@@ -139,27 +146,6 @@ export const nullifierMembershipWitnessSchema = z
 
 export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HEIGHT, 'archiveMembershipWitness');
 
-// SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
-// its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
-const poseidon2SpongeSchema = z
-  .object({
-    cache: boundedArray(schemas.Fr, 3, 'sponge.cache', { exact: true }),
-    state: boundedArray(schemas.Fr, 4, 'sponge.state', { exact: true }),
-    cacheSize: schemas.Integer,
-    squeezeMode: z.boolean(),
-  })
-  .transform(
-    ({ cache, state, cacheSize, squeezeMode }) =>
-      new Poseidon2Sponge(cache as Tuple<Fr, 3>, state as Tuple<Fr, 4>, cacheSize, squeezeMode),
-  );
-
-const spongeBlobSchema = z
-  .object({
-    sponge: poseidon2SpongeSchema,
-    numAbsorbedFields: schemas.Integer,
-  })
-  .transform(({ sponge, numAbsorbedFields }) => new SpongeBlob(sponge, numAbsorbedFields));
-
 // CompleteAddress.schema returns ZodType<never, ...> because its `fromString` is async and
 // the inferred output type collapses to `never`. Wrap async parse explicitly so the schema
 // produces an actual `CompleteAddress` instance under `parseAsync`. Validation against the
@@ -176,14 +162,14 @@ const completeAddressSchema = z
 export interface TxEffectsHints {
   /** Header of the block containing the target tx. */
   txBlockHeader: BlockHeader;
-  /**  Sponge state absorbed into by the target block. */
-  previousBlockEndSpongeBlob: SpongeBlob;
   /** Header of the block immediately preceding the tx block. */
   previousBlockHeader: BlockHeader;
   /** Merkle proof that previousBlockHeader's hash is a leaf under the verifier-supplied archive root. */
   previousBlockArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** The target block's full blob field stream. */
-  blockBlobFields: Fr[];
+  /** Blob fields from checkpoint start through the end of the target block. */
+  checkpointBlobFields: Fr[];
+  /** Index of the target block's first field in checkpointBlobFields. Zero for the first block. */
+  txBlockStartOffset: number;
   /** Index of the target tx within the block's body. */
   txIndexInBlock: number;
 }
@@ -191,10 +177,10 @@ export interface TxEffectsHints {
 export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   z.object({
     txBlockHeader: BlockHeader.schema,
-    previousBlockEndSpongeBlob: spongeBlobSchema,
     previousBlockHeader: BlockHeader.schema,
     previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
-    blockBlobFields: boundedArray(schemas.Fr, SpongeBlob.MAX_FIELDS, 'blockBlobFields'),
+    checkpointBlobFields: boundedArray(schemas.Fr, SpongeBlob.MAX_FIELDS, 'checkpointBlobFields'),
+    txBlockStartOffset: schemas.UInt32,
     txIndexInBlock: schemas.Integer,
   }),
 );
@@ -284,14 +270,14 @@ export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>
 );
 
 export interface NoteData {
-  amount: Fr;
+  amount: bigint;
   owner: AztecAddress;
   randomness: Fr;
 }
 
 export const NoteDataSchema = zodFor<NoteData>()(
   z.object({
-    amount: schemas.Fr,
+    amount: u128Schema,
     owner: aztecAddressSchema('note.owner'),
     randomness: schemas.Fr,
   }),
@@ -339,7 +325,7 @@ export const SpentDepositSchema = zodFor<SpentDeposit>()(
     recipient: aztecAddressSchema('spentDeposit.recipient'),
     recipientAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
-    amount: schemas.BigInt,
+    amount: u128Schema,
     sharedSecretSalt: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
     siblingPath: boundedArray(schemas.Fr, L1_TO_L2_MSG_TREE_HEIGHT, 'siblingPath', { exact: true }).transform(
@@ -363,9 +349,9 @@ export interface OutboxWithdrawal {
 export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   z.object({
     l1Recipient: EthAddress.schema,
-    amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
-    proverTip: schemas.BigInt,
+    amount: u128Schema,
+    processorTip: u128Schema,
+    proverTip: u128Schema,
     randomness: schemas.Fr,
   }),
 );
@@ -505,7 +491,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
     notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
     l1Recipient: EthAddress.schema,
-    processorTip: schemas.BigInt,
+    processorTip: u128Schema,
     lowNullifierMembershipWitnesses: boundedArray(
       nullifierMembershipWitnessSchema,
       MAX_FROZEN_NOTES_PER_REFUND,
@@ -558,8 +544,8 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     frozenArchiveRoot: schemas.Fr,
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
-    amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
+    amount: u128Schema,
+    processorTip: u128Schema,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
@@ -613,8 +599,8 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     frozenArchiveRoot: schemas.Fr,
     frozenTip: BlockHeader.schema,
     frozenTipMembershipWitness: archiveMembershipWitnessSchema,
-    amount: schemas.BigInt,
-    processorTip: schemas.BigInt,
+    amount: u128Schema,
+    processorTip: u128Schema,
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),

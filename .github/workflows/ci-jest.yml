@@ -13,14 +13,16 @@ name: ci-jest
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
   push:
     branches: [main, next]
 
 permissions: read-all
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}ci-jest-${{ github.ref }}
+  group: ci-jest-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,10 +30,8 @@ jobs:
     name: jest @oxide/* workspaces with a `test` script
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     # resolver-service's store + rate-limiter contract suites run against every backend they ship. The Postgres and
     # Redis legs skip themselves when these URLs are absent, so a local `yarn test` needs no containers.

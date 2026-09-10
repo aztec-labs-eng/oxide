@@ -24,16 +24,18 @@ export const LOCAL_DEV_PORTAL_ENV = {
  */
 export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);
-  const [chainId, rollupVersion, portal, l2Token, enclaveUrl] = await Promise.all([
+  const [chainId, aztecDeployment, portal, l2Token, enclaveUrl] = await Promise.all([
     st.chainId(),
-    st.rollupVersionPin(),
+    st.getAztecDeployment(),
     st.getPortal(),
     st.getL2Token(),
     st.getEnclaveUrl(),
   ]);
+  // Use the resolved version baked into the enclave, not the optional deployment drift pin.
+  const rollupVersion = aztecDeployment?.rollupVersion;
   if (!portal || !l2Token || !rollupVersion) {
     throw new Error(
-      `version ${deploymentEnv}/${version} is missing portal/l2-token/rollup-version in SSM — not fully deployed?`,
+      `version ${deploymentEnv}/${version} is missing portal/l2-token/aztec-deployment.rollupVersion in SSM — not fully deployed?`,
     );
   }
   const setIfUnset = (name: string, value: string) => {

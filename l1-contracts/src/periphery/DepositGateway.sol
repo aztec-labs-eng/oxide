@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
-
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IDepositSubsidyManager} from "./interfaces/IDepositSubsidyManager.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {AccountRegistry} from "./AccountRegistry.sol";
-import {IResolver} from "./interfaces/IResolver.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract DepositGateway is IDepositPool {
@@ -25,23 +20,21 @@ contract DepositGateway is IDepositPool {
   int128 internal constant POOL3_USDC_IDX = 1;
   int128 internal constant POOL3_USDT_IDX = 2;
   uint256 internal constant BPS_DENOMINATOR = 10_000;
-  /// @dev Floor from stablecoin parity (no oracle). Bounds a 3pool sandwich or depeg; a miss reverts the sweep.
   uint256 internal constant DEPOSIT_SWAP_MAX_SLIPPAGE_BPS = 100;
-  /// @dev USDC and USDT have 6 decimals; DAI has 18.
   uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
   uint256 internal constant MAINNET_CHAIN_ID = 1;
 
-  address public immutable ACCOUNT_REGISTRY;
+  address public immutable NAME_REGISTRY;
   IOxidePortalDeposit public immutable PORTAL;
   IERC20 public immutable UNDERLYING;
   uint256 public immutable ROLLUP_VERSION;
 
-  constructor(IOxidePortal _portal, address _accountRegistry) {
-    require(_accountRegistry != address(0), Errors.DepositGateway__MissingAccountRegistry());
+  constructor(IOxidePortal _portal, address _nameRegistry) {
+    require(_nameRegistry != address(0), Errors.DepositGateway__MissingNameRegistry());
     PORTAL = IOxidePortalDeposit(address(_portal));
     UNDERLYING = _portal.UNDERLYING();
     ROLLUP_VERSION = _portal.ROLLUP_VERSION();
-    ACCOUNT_REGISTRY = _accountRegistry;
+    NAME_REGISTRY = _nameRegistry;
     UNDERLYING.forceApprove(address(_portal), type(uint256).max);
     if (block.chainid == MAINNET_CHAIN_ID && UNDERLYING == DAI) {
       USDC.forceApprove(address(THREE_POOL), type(uint256).max);
@@ -58,12 +51,8 @@ contract DepositGateway is IDepositPool {
     address _relayer,
     uint256 _amount,
     bytes32 _recipientCommitment,
-    address _subsidyManager,
-    address _depositFeeStore
+    uint256 _fee
   ) external returns (bytes32 key, uint256 index, uint256 creditedAmount) {
-    _requireSIPACaller();
-    require(_subsidyManager != address(0), Errors.DepositGateway__MissingSubsidyManager());
-    require(_depositFeeStore != address(0), Errors.DepositGateway__MissingDepositFeeStore());
     IERC20 sentToken = IERC20(_sentToken);
     uint256 depositAmount;
     if (sentToken == UNDERLYING) {
@@ -77,21 +66,11 @@ contract DepositGateway is IDepositPool {
       sentToken.safeTransferFrom(msg.sender, address(this), _amount);
       depositAmount = _swapToDai(sentToken, _amount);
     }
-    uint256 fee = IDepositFeeStore(_depositFeeStore).depositFee(UNDERLYING);
-    require(depositAmount > fee, Errors.DepositGateway__DepositBelowFee(depositAmount, fee));
-    (key, index, creditedAmount) = PORTAL.deposit(_recipientCommitment, depositAmount - fee);
-    uint256 subsidy = IDepositSubsidyManager(_subsidyManager).depositSubsidy(address(PORTAL), sentToken, fee);
-    if (fee > 0) {
-      UNDERLYING.safeTransfer(_relayer, fee);
+    require(depositAmount > _fee, Errors.DepositGateway__DepositBelowFee(depositAmount, _fee));
+    (key, index, creditedAmount) = PORTAL.deposit(_recipientCommitment, depositAmount - _fee);
+    if (_fee > 0) {
+      UNDERLYING.safeTransfer(_relayer, _fee);
     }
-    if (subsidy > 0) {
-      IDepositSubsidyManager(_subsidyManager).release(UNDERLYING, subsidy, _relayer);
-    }
-  }
-
-  function _requireSIPACaller() private view {
-    IResolver resolver = IResolver(AccountRegistry(ACCOUNT_REGISTRY).latestResolver());
-    require(resolver.isSIPA(msg.sender), Errors.DepositGateway__CallerNotSIPA(msg.sender));
   }
 
   function _swapToDai(IERC20 _tokenIn, uint256 _amountIn) private returns (uint256) {

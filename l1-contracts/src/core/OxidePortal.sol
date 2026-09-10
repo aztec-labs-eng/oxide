@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -26,16 +25,11 @@ import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol"
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-/**
- * @notice Portal that escrows the token and handles deposits and withdrawals to and from L2. On top of standard Noir
- * proofs requires also TEE signatures. See engineering-design-docs/oxide.md for more details.
- */
 contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   using SafeERC20 for IERC20;
 
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
 
-  /// @notice The single token this portal escrows.
   IERC20 public immutable UNDERLYING;
 
   IInbox public immutable INBOX;
@@ -51,24 +45,18 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice Receives the FPC funding cut skimmed from deposits and non-frozen withdrawals.
   address public immutable FPC_FUNDER;
 
-  /// @notice Flat cut in underlying units taken from each deposit and non-frozen withdrawal.
   uint256 public immutable FPC_FUNDING_CUT;
 
   mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
-  /// @notice Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
-  // TODO: align naming with l2 token from circuits.
   bytes32 public $l2Portal;
 
   bool public $initialized;
 
-  /// @dev Independent of outbox leaf consumption; prevents replaying the same TEE-approved withdrawal through
-  ///      another outbox leaf/path.
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalProverClaimSpent;
@@ -83,8 +71,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
   uint256 public $freezeEpochNumber;
   bytes32 public $freezeArchive;
 
-  /// @notice Freeze-epoch checkpoints covered by proofs at freeze time; the outbox root slot that commits only to
-  ///         pre-freeze checkpoints, capping freeze-epoch withdrawal consume depth and prover-claim membership.
   uint256 public $freezeCheckpointCount;
 
   event Initialized(bytes32 l2Portal);
@@ -93,10 +79,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, uint256 freezeCheckpointCount
   );
 
-  /// @notice `amount` is the net amount sent to l2, the received amount minus the FPC funding cut (if any).
   event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index);
 
-  /// @notice `amount` is net — gross withdrawal minus the tips and the FPC funding cut.
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
   event TipReleased(address indexed to, uint256 amount);
@@ -108,7 +92,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     IVerifier unprocessedDeposit;
   }
 
-  /// @dev Grouped so the constructor ABI decoder stays within stack limits.
   struct FpcFunding {
     address funder;
     uint256 cut;
@@ -142,21 +125,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
   }
 
-  /// @notice Add a Nitro PCR0 measurement to the allow-list of images that may register TEEs
-  ///         permissionlessly. The allow-list is append-only: once approved, a PCR0 remains
-  ///         approved for the lifetime of the portal. To stop trusting a measurement after the
-  ///         fact, the owner must `freeze` the portal and let users recover funds through the refund.
   function approveTeePcr0(bytes32 _pcr0Hash) external override(IOxidePortal) onlyOwner {
     TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
   }
 
-  /**
-   * @notice Stage Nitro CA certificate verification in a separate transaction.
-   * @dev Call this for each intermediate CA in the attestation cabundle, in root-to-leaf order.
-   *      The underlying `CertManager` caches verified cert metadata, keeping `registerTee` below
-   *      the block gas limit. Pair with `verifyTeeClientCert` for the leaf so the eventual
-   *      `registerTee` carries only the COSE-signature verify cost.
-   */
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash)
     external
     override(IOxidePortal)
@@ -165,14 +137,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     return TEERegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
   }
 
-  /**
-   * @notice Stage the per-attestation leaf (enclave) certificate in a separate transaction.
-   * @dev Mirrors `verifyTeeCACert`, but caches the leaf cert verification so the in-`registerTee`
-   *      `NitroValidator.verifyCertBundle` walk hits the cached short-circuit and skips one P-384
-   *      ECDSA verify (~9M gas on Ethereum). Caller must have already staged every cabundle
-   *      intermediate; `_parentCertHash` is `keccak256` of the last cabundle entry (the cert that
-   *      issued the leaf).
-   */
   function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash)
     external
     override(IOxidePortal)
@@ -181,13 +145,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     return TEERegistrationLib.verifyClientCert(TEE_CERT_MANAGER, _cert, _parentCertHash);
   }
 
-  /**
-   * @notice Stage 1 of the attestation pre-verify: SHA-384(attestationTbs).
-   * @dev Under EIP-7883 (osaka), SHA-384 over a typical AWS Nitro TBS (~3-5KB) costs ~6-10M gas
-   *      on its own; combined with a single P-384 ECDSA verify (~11.5M Jacobian), they exceed the
-   *      ~16.78M per-tx limit. Splitting them into two staging txs keeps each one under the limit
-   *      and lets `registerTee` short-circuit past both.
-   */
   function verifyTeeAttestationHash(bytes calldata _attestationTbs)
     external
     override(IOxidePortal)
@@ -196,13 +153,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     return TEERegistrationLib.verifyAttestationHash(TEE_NITRO_VALIDATOR, _attestationTbs);
   }
 
-  /**
-   * @notice Stage 2 of the attestation pre-verify: ECDSA-P384 against the staged SHA-384.
-   * @dev Requires `verifyTeeAttestationHash` to have run for this TBS (so the SHA-384 is cached)
-   *      and `verifyTeeClientCert` to have staged the leaf cert. `_attestationTbsKeccak` is the
-   *      return value of `verifyTeeAttestationHash`; `_leafCertHash` is the return value of
-   *      `verifyTeeClientCert`.
-   */
   function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
     external
     override(IOxidePortal)
@@ -210,12 +160,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     TEERegistrationLib.verifyAttestationSig(TEE_NITRO_VALIDATOR, _attestationTbsKeccak, _signature, _leafCertHash);
   }
 
-  /**
-   * @notice Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0.
-   * @dev See `TEERegistrationLib.registerTee` for the full pipeline (PCR0 / user_data binding /
-   *      on-curve check / address derivation / L2 mirror message). The portal owns the storage +
-   *      immutables and delegates everything else to the lib.
-   */
   function registerTee(
     bytes calldata _attestationTbs,
     bytes calldata _signature,
@@ -233,8 +177,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     );
   }
 
-  /// @dev Builds the per-call `RegistrationContext` from the portal's storage + immutables. Split out
-  ///      so `registerTee`'s stack frame stays slim enough for solc.
   function _portalContext() internal view returns (TEERegistrationLib.RegistrationContext memory) {
     return TEERegistrationLib.RegistrationContext({
       validator: TEE_NITRO_VALIDATOR,
@@ -246,9 +188,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     });
   }
 
-  /**
-   * @notice Bind this portal to its L2 counterpart. One-shot, owner-only.
-   */
   function initialize(bytes32 _l2Portal) external override(IOxidePortal) onlyOwner {
     require(!$initialized, Errors.OxidePortal__AlreadyInitialized());
     require(_l2Portal != bytes32(0), Errors.OxidePortal__ZeroL2Portal());
@@ -261,10 +200,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     return $l2Portal;
   }
 
-  /**
-   * @notice Deposit `amount` to aztec for a recipient hidden in `_recipientCommitment`. The FPC funding cut is
-   *         skimmed to `FPC_FUNDER`, so the L2-credited amount is `_amount - FPC_FUNDING_CUT`.
-   */
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
     override(IOxidePortalDeposit)
@@ -292,12 +227,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     emit Deposit(_recipientCommitment, creditedAmount, key, index);
   }
 
-  /**
-   * @notice Consume an L2 -> L1 withdrawal message and release escrowed tokens.
-   * @dev The TEE finalization digest binds an archive root containing the L2 operation anchor. The root is derived
-   *      from `_checkpointNumber` via `archiveAt`, which must be a proven checkpoint whose archive contains the burn.
-   *      Membership and leaf consumption rest on `OUTBOX.consume`, which requires the burn epoch to be proven.
-   */
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     _enforceFreezeGate(_args.checkpointNumber, _args.epochNumber, _args.numCheckpointsInEpoch);
@@ -309,7 +238,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
-    // The signature anchors a proven archive; a proposed checkpoint could still be pruned.
+
     require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
 
     bytes32 messageHash = Hash.sha256ToField(message);
@@ -331,19 +260,13 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
   }
 
-  /// @dev Capped by the net amount — the L2->L1 message is fixed, so reverting would strand the withdrawal. Zero
-  ///      once frozen.
   function _fpcFundingCutOn(uint256 _netAfterTips) internal view returns (uint256) {
-    // This is the second time we SLOAD this value in `withdraw`. TODO: Consider restructuring the function.
     if ($frozen) {
       return 0;
     }
     return FPC_FUNDING_CUT < _netAfterTips ? FPC_FUNDING_CUT : _netAfterTips;
   }
 
-  /// @dev Freeze boundary for withdrawal finalization and prover claims.
-  ///      `_anchorCheckpoint` is the checkpoint whose archive root the TEE signature is verified against.
-  ///      `_numCheckpointsInEpoch` is the outbox proof depth for the given `epochNumber`.
   function _enforceFreezeGate(uint256 _anchorCheckpoint, uint256 _epochNumber, uint256 _numCheckpointsInEpoch)
     internal
     view
@@ -357,10 +280,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     }
   }
 
-  /**
-   * @notice Freeze normal portal operation and snapshot the old rollup's proven outbox boundary.
-   * @dev The owner may freeze explicitly. Otherwise the old rollup must already be non-canonical.
-   */
   function freeze() external override(IOxidePortal) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require(!$frozen, Errors.OxidePortal__AlreadyFrozen());
@@ -376,7 +295,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(checkpointNumber));
 
-    // Deepest non-zero outbox slot for the freeze epoch is the number of checkpoints proven at freeze.
     bytes32[MAX_CHECKPOINTS_PER_EPOCH] memory roots = OUTBOX.getRoots(Epoch.wrap(epochNumber));
     uint256 freezeCheckpointCount = 0;
     for (uint256 i = MAX_CHECKPOINTS_PER_EPOCH; i > 0; i--) {
@@ -395,9 +313,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     emit Frozen(checkpointNumber, epochNumber, archiveRoot, freezeCheckpointCount);
   }
 
-  /**
-   * @notice Refund notes that were not spend before rollup freeze.
-   */
   function refundFrozenNotes(IOxidePortal.RefundFrozenNotesArgs calldata _args) external override(IOxidePortal) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
@@ -444,14 +359,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
   }
 
-  /**
-   * @notice Refund an L1 deposit whose L1->L2 message was never spent on L2 before the portal froze.
-   * @dev Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l2_portal, archive, amount, recipient, siloed_nullifier]`.
-   *      One deposit per proof (the circuit is bound to a single message). `_siloedNullifier` is the
-   *      L2 nullifier `consume_l1_to_l2_message` would emit for this deposit; marking it spent in
-   *      `$isRefundNullifierSpent` prevents the same frozen deposit from being refunded twice.
-   */
   function refundFrozenDeposit(IOxidePortal.RefundFrozenDepositArgs calldata _args) external override(IOxidePortal) {
     require($initialized, Errors.OxidePortal__Uninitialized());
     require($frozen, Errors.OxidePortal__NotFrozen());
@@ -504,13 +411,8 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     );
     _enforceTxCap(_args.amount);
 
-    // Verify the message landed in the Inbox.
     _verifyInboxMembership(_args.messageHash, _args.messageLeafIndex, _args.inboxSiblingPath);
 
-    // In the circuit we verify:
-    // 1. the message was not processed before the rollup got frozen,
-    // 2. the owner of the funds initiated the withdrawal (by verifying a signature,
-    // 3. the in-circuit computed nullifier matches the input value.
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
@@ -529,7 +431,6 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     _validateUnprocessedDepositRefundTeeSignature(publicInputs, _args.teeSignature);
 
-    // All the checks passed so we add the message nullifier to the nullifier set and transfer the funds.
     $isRefundNullifierSpent[_args.siloedNullifier] = true;
 
     uint256 recipientAmount = _args.amount - _args.processorTip;
@@ -593,8 +494,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     ProverClaimLib.ProverClaim calldata _proof
   ) internal returns (bytes32 messageContent) {
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
-    // Claims don't consume, so the freeze depth cap is on the claimed proof length: the claim
-    // verifies outbox membership under the root at `_proof.proofLength`.
+
     _enforceFreezeGate(_args.checkpointNumber, _proof.epochNumber, _proof.proofLength);
 
     require(
@@ -605,7 +505,7 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), Errors.OxidePortal__UnknownCheckpoint());
-    // The signature anchors a proven archive; a proposed checkpoint could still be pruned.
+
     require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), Errors.OxidePortal__UnprovenCheckpoint());
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
@@ -662,16 +562,10 @@ contract OxidePortal is Caps, Ownable, ReentrancyGuardTransient, IOxidePortal {
     require(_amount <= OxideConstants.TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
   }
 
-  /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration
-  ///      requires an approved PCR0, and the allow-list is append-only, so a non-zero binding
-  ///      implies an approved measurement.
   function isTeeActive(address _tee) external view override(IOxidePortal) returns (bool) {
     return $teeBindings[_tee].pcr0Hash != bytes32(0);
   }
 
-  /// @dev Like `isTeeActive`, but reverts with `UnregisteredTEE` for an unknown signer. Use at
-  ///      TEE-signature gates so callers get an explicit "you signed with the wrong key" error
-  ///      instead of a generic revert.
   function _assertTeeActive(address _tee) internal view {
     require($teeBindings[_tee].pcr0Hash != bytes32(0), Errors.OxidePortal__UnregisteredTEE());
   }

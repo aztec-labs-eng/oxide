@@ -6,14 +6,16 @@ name: ci-format
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
   push:
     branches: [main, next]
 
 permissions: read-all
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}ci-format-${{ github.ref }}
+  group: ci-format-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,10 +23,8 @@ jobs:
     name: forge fmt --check
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -39,14 +39,36 @@ jobs:
         working-directory: l1-contracts
         run: forge fmt --check
 
+  solhint:
+    name: solhint (l1-contracts)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up toolchain (node)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-foundry: "false"
+          install-aztec: "false"
+
+      - name: yarn install
+        working-directory: l1-contracts
+        run: yarn install --immutable
+
+      - name: solhint
+        working-directory: l1-contracts
+        run: ./bootstrap.sh lint
+
   prettier:
     name: prettier --check (yarn-project)
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -79,10 +101,8 @@ jobs:
     name: nargo fmt --check (noir-projects)
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
