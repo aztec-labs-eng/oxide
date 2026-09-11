@@ -28,6 +28,7 @@
 ## Recovery
 
 - Frozen recovery trusts only proven archive state.
+- A freeze is terminal and does not make a stranded note recoverable.
 - Fallback keys authorize frozen-fund recovery.
 - Refund entry points work only after a freeze.
 - Portal freeze is a rare terminal event.
