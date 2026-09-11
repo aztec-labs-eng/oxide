@@ -10,8 +10,8 @@ import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import {
-  IMMEDIATE_READINESS,
-  type L1OperationReadiness,
+  IMMEDIATE_CONDITION,
+  type L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import {
@@ -128,7 +128,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       allowUnprofitable: true,
       l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
       // The dummy portal has no code to read an underlying off; this suite's only deposit token is the payout token.
-      l1OperationsReadinessTokens: [EthAddress.fromString(token)],
+      l1OperationsConditionTokens: [EthAddress.fromString(token)],
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
       l1OperationsSubmission: {
         retryBackoffMs: 0,
@@ -169,18 +169,18 @@ describe('e2e_l1_operation_relayer_submission', () => {
     return operation;
   }
 
-  /** Broadcasts `(target, token, calldata, readiness)` on L2 and returns the operation's content hash. */
+  /** Broadcasts `(target, token, calldata, condition)` on L2 and returns the operation's content hash. */
   async function broadcast(
     target: Address,
     calldata: Buffer,
-    readiness: L1OperationReadiness = IMMEDIATE_READINESS,
+    condition: L1OperationCondition = IMMEDIATE_CONDITION,
   ): Promise<Hex> {
     const { accounts } = rollupSetup.context;
     const operation = {
       target: EthAddress.fromString(target),
       payoutToken: EthAddress.fromString(token),
       calldata,
-      readiness,
+      condition,
     };
     const { receipt } = await broadcastL1Operation(broadcaster, operation).send({ from: accounts[0] });
     logger.info(`L1 operation broadcast mined in L2 block ${receipt.blockNumber} (${receipt.txHash})`);
@@ -248,7 +248,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 
   it(
-    'holds a balance-readiness operation until its account is funded, then executes it',
+    'holds a balance-condition operation until its account is funded, then executes it',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       // An operation target that is not funded yet: its `run` pays out only once the reward reaches it.
@@ -268,7 +268,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
           assertRelayerHealthy(relayerError);
           return await store.getPendingL1Operation(operationId);
         },
-        'balance-readiness L1 operation discovery',
+        'balance-condition L1 operation discovery',
         120,
         1,
       );
@@ -281,7 +281,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       expect(stillWaiting.attempts).toBe(0);
       expect(await readExecuted(operation)).toBe(false);
 
-      // The transfer the readiness names: the relayer ingests it and the operation joins the quote loop.
+      // The transfer the condition names: the relayer ingests it and the operation joins the quote loop.
       const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
       await waitForL1(l1Client, await tokenContract.write.mint([operation, REWARD]));
 

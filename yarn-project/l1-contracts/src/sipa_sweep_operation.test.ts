@@ -68,7 +68,7 @@ describe('buildSipaSweepOperation', () => {
 
   test.each([false, true])('waits on the swept token reaching the SIPA (deployed: %s)', deployed => {
     const operation = buildSipaSweepOperation({ ...BASE, deployed, depositSubsidyManager: SUBSIDY_MANAGER });
-    expect(operation.readiness).toEqual({
+    expect(operation.condition).toEqual({
       kind: 'balance',
       token: EthAddress.fromString(TOKEN),
       account: EthAddress.fromString(SIPA),

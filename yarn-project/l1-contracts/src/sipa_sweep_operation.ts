@@ -61,7 +61,7 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
         callData: encodeSweepForSubsidy(params.sipa, params.sweepArgs),
       }
     : { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
-  const readiness = {
+  const condition = {
     kind: 'balance',
     token: EthAddress.fromString(params.sweepArgs.token),
     account: EthAddress.fromString(params.sipa),
@@ -72,7 +72,7 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
       target: EthAddress.fromString(sweep.target),
       payoutToken,
       calldata: Buffer.from(sweep.callData.slice(2), 'hex'),
-      readiness,
+      condition,
     };
   }
   const deploy: Aggregate3Call = {
@@ -85,6 +85,6 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
     target: EthAddress.fromString(params.multicall3 ?? MULTICALL3_ADDRESS),
     payoutToken,
     calldata: Buffer.from(encodeAggregate3([deploy, sweep]).slice(2), 'hex'),
-    readiness,
+    condition,
   };
 }

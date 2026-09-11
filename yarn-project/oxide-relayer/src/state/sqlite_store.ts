@@ -5,10 +5,10 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import {
-  type L1OperationReadiness,
-  L1_OPERATION_READINESS_KINDS,
-  decodeL1OperationReadiness,
-  encodeL1OperationReadiness,
+  type L1OperationCondition,
+  L1_OPERATION_CONDITION_KINDS,
+  decodeL1OperationCondition,
+  encodeL1OperationCondition,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { mkdir } from 'node:fs/promises';
@@ -58,8 +58,8 @@ const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
 export const SCHEMA_VERSION = 1;
 
-/** The persisted `readiness_kind` of a Balance operation; the only kind with `(token, account)` to match on. */
-const BALANCE_READINESS_KIND = L1_OPERATION_READINESS_KINDS.balance;
+/** The persisted `condition_kind` of a Balance operation; the only kind with `(token, account)` to match on. */
+const BALANCE_CONDITION_KIND = L1_OPERATION_CONDITION_KINDS.balance;
 
 /** Shared by `migrate` and the status-CHECK rebuild, so the two cannot define different tables. */
 const L1_OPERATIONS_TABLE_COLUMNS = `
@@ -71,9 +71,9 @@ const L1_OPERATIONS_TABLE_COLUMNS = `
         target TEXT NOT NULL,
         payout_token TEXT NOT NULL,
         calldata BLOB NOT NULL,
-        readiness_kind INTEGER NOT NULL DEFAULT ${L1_OPERATION_READINESS_KINDS.immediate},
-        readiness_token TEXT,
-        readiness_account TEXT,
+        condition_kind INTEGER NOT NULL DEFAULT ${L1_OPERATION_CONDITION_KINDS.immediate},
+        condition_token TEXT,
+        condition_account TEXT,
         status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
         attempts INTEGER NOT NULL DEFAULT 0,
         last_checked_at TEXT,
@@ -600,13 +600,13 @@ export class SqliteStateStore implements StateStore {
 
   async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
     const now = iso(operation.updatedAt ?? new Date());
-    const readiness = encodeL1OperationReadiness(operation.readiness);
+    const condition = encodeL1OperationCondition(operation.condition);
     await this.db.run(
       `
         INSERT INTO pending_l1_operations
           (
             operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
-            calldata, readiness_kind, readiness_token, readiness_account, status, attempts, last_checked_at,
+            calldata, condition_kind, condition_token, condition_account, status, attempts, last_checked_at,
             next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -620,9 +620,9 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(operation.target),
       normalizeAddress(operation.payoutToken),
       operation.calldata,
-      readiness.kind,
-      normalizeAddress(readiness.token),
-      normalizeAddress(readiness.account),
+      condition.kind,
+      normalizeAddress(condition.token),
+      normalizeAddress(condition.account),
       operation.status,
       operation.attempts,
       iso(operation.lastCheckedAt),
@@ -671,7 +671,7 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async listWaitingL1Operations(kind: L1OperationReadiness['kind'], limit?: number): Promise<PendingL1Operation[]> {
+  async listWaitingL1Operations(kind: L1OperationCondition['kind'], limit?: number): Promise<PendingL1Operation[]> {
     if (limit !== undefined && limit <= 0) {
       return [];
     }
@@ -679,11 +679,11 @@ export class SqliteStateStore implements StateStore {
       `
         SELECT *
         FROM pending_l1_operations
-        WHERE status = 'waiting' AND readiness_kind = ?
+        WHERE status = 'waiting' AND condition_kind = ?
         ORDER BY created_at ASC, operation_id ASC
         ${limit === undefined ? '' : 'LIMIT ?'}
       `,
-      ...[L1_OPERATION_READINESS_KINDS[kind], ...(limit === undefined ? [] : [limit])],
+      ...[L1_OPERATION_CONDITION_KINDS[kind], ...(limit === undefined ? [] : [limit])],
     );
     return rows.map(pendingL1OperationFromRow);
   }
@@ -698,14 +698,14 @@ export class SqliteStateStore implements StateStore {
       const placeholders = chunk.map(() => '?').join(', ');
       const rows = await this.db.all<Row[]>(
         `
-          SELECT operation_id, readiness_token, readiness_account
+          SELECT operation_id, condition_token, condition_account
           FROM pending_l1_operations
           WHERE status = 'waiting'
-            AND readiness_kind = ?
-            AND readiness_token = ?
-            AND readiness_account IN (${placeholders})
+            AND condition_kind = ?
+            AND condition_token = ?
+            AND condition_account IN (${placeholders})
         `,
-        BALANCE_READINESS_KIND,
+        BALANCE_CONDITION_KIND,
         normalizeAddress(token),
         ...chunk.map(a => normalizeAddress(a)!),
       );
@@ -720,15 +720,15 @@ export class SqliteStateStore implements StateStore {
     }
     const rows = await this.db.all<Row[]>(
       `
-        SELECT operation_id, readiness_token, readiness_account
+        SELECT operation_id, condition_token, condition_account
         FROM pending_l1_operations
         WHERE status = 'waiting'
-          AND readiness_kind = ?
+          AND condition_kind = ?
           AND (last_balance_check_at IS NULL OR last_balance_check_at <= ?)
         ORDER BY COALESCE(last_balance_check_at, created_at) ASC, operation_id ASC
         LIMIT ?
       `,
-      BALANCE_READINESS_KIND,
+      BALANCE_CONDITION_KIND,
       before.toISOString(),
       limit,
     );
@@ -985,21 +985,21 @@ export class SqliteStateStore implements StateStore {
     `);
     await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
     await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
-    // A database written before readiness holds only immediate operations, which is what the default records.
+    // A database written before conditions existed holds only immediate operations, which the default records.
     await this.addColumnIfMissing('pending_l1_operations', 'l2_block_hash', 'TEXT');
     await this.addColumnIfMissing(
       'pending_l1_operations',
-      'readiness_kind',
-      `INTEGER NOT NULL DEFAULT ${L1_OPERATION_READINESS_KINDS.immediate}`,
+      'condition_kind',
+      `INTEGER NOT NULL DEFAULT ${L1_OPERATION_CONDITION_KINDS.immediate}`,
     );
-    await this.addColumnIfMissing('pending_l1_operations', 'readiness_token', 'TEXT');
-    await this.addColumnIfMissing('pending_l1_operations', 'readiness_account', 'TEXT');
+    await this.addColumnIfMissing('pending_l1_operations', 'condition_token', 'TEXT');
+    await this.addColumnIfMissing('pending_l1_operations', 'condition_account', 'TEXT');
     await this.addColumnIfMissing('pending_l1_operations', 'last_balance_check_at', 'TEXT');
     await this.widenL1OperationStatusCheck();
     // Indexed after the columns exist, so an old database gets the index too.
     await this.db.exec(`
-      CREATE INDEX IF NOT EXISTS pending_l1_operations_readiness_idx
-        ON pending_l1_operations(status, readiness_kind, readiness_token, readiness_account);
+      CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
+        ON pending_l1_operations(status, condition_kind, condition_token, condition_account);
     `);
   }
 
@@ -1150,7 +1150,7 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     target: EthAddress.fromString(stringField(row, 'target')),
     payoutToken: EthAddress.fromString(stringField(row, 'payout_token')),
     calldata,
-    readiness: readinessFromRow(row),
+    condition: conditionFromRow(row),
     status: stringField(row, 'status') as PendingL1Operation['status'],
     attempts: numberField(row, 'attempts'),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
@@ -1162,19 +1162,19 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
   };
 }
 
-function readinessFromRow(row: Row): L1OperationReadiness {
-  return decodeL1OperationReadiness({
-    kind: numberField(row, 'readiness_kind'),
-    token: optionalAddressField(row, 'readiness_token'),
-    account: optionalAddressField(row, 'readiness_account'),
+function conditionFromRow(row: Row): L1OperationCondition {
+  return decodeL1OperationCondition({
+    kind: numberField(row, 'condition_kind'),
+    token: optionalAddressField(row, 'condition_token'),
+    account: optionalAddressField(row, 'condition_account'),
   });
 }
 
 function waitingBalanceOperationFromRow(row: Row): WaitingBalanceOperation {
   return {
     operationId: stringField(row, 'operation_id') as Hex,
-    token: optionalAddressField(row, 'readiness_token'),
-    account: optionalAddressField(row, 'readiness_account'),
+    token: optionalAddressField(row, 'condition_token'),
+    account: optionalAddressField(row, 'condition_account'),
   };
 }
 
@@ -1191,7 +1191,7 @@ function l1OperationBalanceTriggerFromRow(row: Row): L1OperationBalanceTrigger {
   };
 }
 
-/** A readiness field the kind does not use is stored NULL; every kind reads back its unused fields as zero. */
+/** A condition field the kind does not use is stored NULL; every kind reads back its unused fields as zero. */
 function optionalAddressField(row: Row, column: string): EthAddress {
   const value = stringField(row, column, { optional: true });
   return value === undefined ? EthAddress.ZERO : EthAddress.fromString(value);

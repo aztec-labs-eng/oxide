@@ -94,7 +94,7 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     target: swapEscrowFactory,
     payoutToken: dai,
     calldata: Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'),
-    readiness: { kind: 'broadcastBlockProven' },
+    condition: { kind: 'broadcastBlockProven' },
   });
 
   return { escrow, nonce, operation, broadcast };

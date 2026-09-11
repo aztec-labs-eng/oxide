@@ -23,7 +23,7 @@ import {
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
-import { type L1OperationReadiness, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -61,7 +61,7 @@ const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
  */
 const SWAP_TIP = 100n * 10n ** 18n;
 /** The escrow only holds anything once the block carrying the withdrawal is proven. */
-const SWAP_READINESS: L1OperationReadiness = { kind: 'broadcastBlockProven' };
+const SWAP_CONDITION: L1OperationCondition = { kind: 'broadcastBlockProven' };
 const USDT_RATE = 99n * 10n ** 16n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
@@ -245,7 +245,7 @@ describe('e2e_swap_on_withdraw', () => {
           target: EthAddress.fromString(swapEscrowFactory),
           payoutToken: dai,
           calldata: deployCalldata,
-          readiness: SWAP_READINESS,
+          condition: SWAP_CONDITION,
         });
         const discovered = await retryUntil(
           async () => {
@@ -260,10 +260,10 @@ describe('e2e_swap_on_withdraw', () => {
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
 
-        // The readiness mechanism, end-to-end with the stock relayer. The escrow can only hold anything once the
+        // The condition mechanism, end-to-end with the stock relayer. The escrow can only hold anything once the
         // block carrying this tx is proven, so the operation is held `waiting` and is never simulated: no quote, no
         // retry budget spent, no RPC cost per poll.
-        expect(discovered.readiness).toEqual(SWAP_READINESS);
+        expect(discovered.condition).toEqual(SWAP_CONDITION);
         expect(discovered.status).toBe('waiting');
         await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
         await sleep(2 * relayerConfig.l1OperationsPollIntervalMs!);
@@ -279,7 +279,7 @@ describe('e2e_swap_on_withdraw', () => {
         logger.info('Finalising the withdrawal on L1 through Pool.processWithdrawals');
         await rollupSetup.waitForReceiptProven(receipt);
 
-        // The broadcast block is proven: the readiness fires and the operation joins the quote loop.
+        // The broadcast block is proven: the condition fires and the operation joins the quote loop.
         await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);

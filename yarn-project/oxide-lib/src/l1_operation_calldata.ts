@@ -14,10 +14,10 @@ import {
   L1_OPERATION_CALLDATA_FIELDS_32K,
   L1_OPERATION_CALLDATA_FIELDS_64K,
   L1_OPERATION_CALLDATA_FIELDS_128K,
+  L1_OPERATION_CONDITION_BALANCE,
+  L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN,
+  L1_OPERATION_CONDITION_IMMEDIATE,
   L1_OPERATION_METADATA_FIELDS,
-  L1_OPERATION_READINESS_BALANCE,
-  L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN,
-  L1_OPERATION_READINESS_IMMEDIATE,
 } from './oxide_constants.gen.js';
 
 /**
@@ -29,49 +29,52 @@ import {
  * - `broadcastBlockProven`: executable once the L2 block carrying the broadcast is proven on L1. An operation
  *   that acts on the output of its own L2 transaction, such as the escrow half of a swap on withdraw.
  *
- * The field is unauthenticated like the rest of the broadcast tuple. A wrong readiness only delays or loses the
+ * The field is unauthenticated like the rest of the broadcast tuple. A wrong condition only delays or loses the
  * broadcaster's own operation, or lands it in the relayer's normal revert budget.
  */
-export type L1OperationReadiness =
+export type L1OperationCondition =
   | { kind: 'immediate' }
   | { kind: 'balance'; token: EthAddress; account: EthAddress }
   | { kind: 'broadcastBlockProven' };
 
-/** Readiness kind, as the low field of the three readiness metadata fields. */
-export const L1_OPERATION_READINESS_KINDS = {
-  immediate: L1_OPERATION_READINESS_IMMEDIATE,
-  balance: L1_OPERATION_READINESS_BALANCE,
-  broadcastBlockProven: L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN,
-} as const satisfies Record<L1OperationReadiness['kind'], number>;
+/** Condition kind, as the low field of the three condition metadata fields. */
+export const L1_OPERATION_CONDITION_KINDS = {
+  immediate: L1_OPERATION_CONDITION_IMMEDIATE,
+  balance: L1_OPERATION_CONDITION_BALANCE,
+  broadcastBlockProven: L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN,
+} as const satisfies Record<L1OperationCondition['kind'], number>;
 
-/** Executable at discovery: the readiness of every operation with no condition to wait on. */
-export const IMMEDIATE_READINESS: L1OperationReadiness = { kind: 'immediate' };
+/** Executable at discovery: the condition of every operation with nothing to wait on. */
+export const IMMEDIATE_CONDITION: L1OperationCondition = { kind: 'immediate' };
 
-/** The three metadata fields a readiness rides in: `[kind, token, account]`, zero where the kind has no field. */
-export interface EncodedL1OperationReadiness {
+/**
+ * The `Condition` struct a broadcast carries, field for field: the three trailing metadata fields, zero where the
+ * kind has no field. See `Condition` in `noir-projects/oxide_lib/src/l1_operation.nr`.
+ */
+export interface EncodedL1OperationCondition {
   kind: number;
   token: EthAddress;
   account: EthAddress;
 }
 
-export function encodeL1OperationReadiness(readiness: L1OperationReadiness): EncodedL1OperationReadiness {
-  const kind = L1_OPERATION_READINESS_KINDS[readiness.kind];
-  return readiness.kind === 'balance'
-    ? { kind, token: readiness.token, account: readiness.account }
+export function encodeL1OperationCondition(condition: L1OperationCondition): EncodedL1OperationCondition {
+  const kind = L1_OPERATION_CONDITION_KINDS[condition.kind];
+  return condition.kind === 'balance'
+    ? { kind, token: condition.token, account: condition.account }
     : { kind, token: EthAddress.ZERO, account: EthAddress.ZERO };
 }
 
-/** Inverse of {@link encodeL1OperationReadiness}. Throws on a kind outside the table. */
-export function decodeL1OperationReadiness(encoded: EncodedL1OperationReadiness): L1OperationReadiness {
+/** Inverse of {@link encodeL1OperationCondition}. Throws on a kind outside the table. */
+export function decodeL1OperationCondition(encoded: EncodedL1OperationCondition): L1OperationCondition {
   switch (encoded.kind) {
-    case L1_OPERATION_READINESS_IMMEDIATE:
+    case L1_OPERATION_CONDITION_IMMEDIATE:
       return { kind: 'immediate' };
-    case L1_OPERATION_READINESS_BALANCE:
+    case L1_OPERATION_CONDITION_BALANCE:
       return { kind: 'balance', token: encoded.token, account: encoded.account };
-    case L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN:
+    case L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN:
       return { kind: 'broadcastBlockProven' };
     default:
-      throw new Error(`Unknown L1 operation readiness kind ${encoded.kind}.`);
+      throw new Error(`Unknown L1 operation condition kind ${encoded.kind}.`);
   }
 }
 
@@ -101,9 +104,7 @@ export interface L1OperationBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
-      readinessKind: number,
-      readinessToken: EthAddress,
-      readinessAccount: EthAddress,
+      condition: EncodedL1OperationCondition,
     ) => ContractFunctionInteraction;
   };
 }
@@ -127,9 +128,7 @@ export interface SipaBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
-      readinessKind: number,
-      readinessToken: EthAddress,
-      readinessAccount: EthAddress,
+      condition: EncodedL1OperationCondition,
     ) => ContractFunctionInteraction;
   };
 }
@@ -180,8 +179,8 @@ export interface BroadcastL1Operation {
   target: EthAddress;
   payoutToken: EthAddress;
   calldata: Buffer;
-  /** The condition the relayer holds the operation until; see {@link L1OperationReadiness}. */
-  readiness: L1OperationReadiness;
+  /** The condition the relayer holds the operation until; see {@link L1OperationCondition}. */
+  condition: L1OperationCondition;
 }
 
 export function l1OperationEventSelector(): Promise<FunctionSelector> {
@@ -201,9 +200,9 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
       target,
       payoutToken,
       bytesLen,
-      readinessKind,
-      readinessToken,
-      readinessAccount,
+      conditionKind,
+      conditionToken,
+      conditionAccount,
       ...l1Calldata
     ] = values;
     if (!calldataSelector.equals(selectorField)) {
@@ -214,10 +213,10 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
         target: EthAddress.fromField(target),
         payoutToken: EthAddress.fromField(payoutToken),
         calldata: decodeL1OperationCalldata(Number(bytesLen.toBigInt()), l1Calldata),
-        readiness: decodeL1OperationReadiness({
-          kind: Number(readinessKind.toBigInt()),
-          token: EthAddress.fromField(readinessToken),
-          account: EthAddress.fromField(readinessAccount),
+        condition: decodeL1OperationCondition({
+          kind: Number(conditionKind.toBigInt()),
+          token: EthAddress.fromField(conditionToken),
+          account: EthAddress.fromField(conditionAccount),
         }),
       });
     } catch {
@@ -228,18 +227,18 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
 }
 
 /**
- * Content hash keying the work item, `keccak256(target ++ payoutToken ++ readiness ++ calldata)` over the packed
- * bytes, so rebroadcasts of the same operation collapse into one row. The readiness is part of the content: two
+ * Content hash keying the work item, `keccak256(target ++ payoutToken ++ condition ++ calldata)` over the packed
+ * bytes, so rebroadcasts of the same operation collapse into one row. The condition is part of the content: two
  * broadcasts of the same call that wait on different conditions are different work items.
  */
 export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
-  const readiness = encodeL1OperationReadiness(operation.readiness);
+  const condition = encodeL1OperationCondition(operation.condition);
   const packed = Buffer.concat([
     operation.target.toBuffer(),
     operation.payoutToken.toBuffer(),
-    Buffer.of(readiness.kind),
-    readiness.token.toBuffer(),
-    readiness.account.toBuffer(),
+    Buffer.of(condition.kind),
+    condition.token.toBuffer(),
+    condition.account.toBuffer(),
     operation.calldata,
   ]);
   return `0x${keccak256(packed).toString('hex')}`;

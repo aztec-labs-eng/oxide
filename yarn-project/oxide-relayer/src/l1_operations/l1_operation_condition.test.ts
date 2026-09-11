@@ -3,7 +3,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockHash } from '@aztec/stdlib/block';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { type L1OperationReadiness, encodeL1OperationReadiness } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type L1OperationCondition, encodeL1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -14,7 +14,7 @@ import { type Hex, type PublicClient, pad, toEventSelector } from 'viem';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
-import { BalanceWatcher, ProvenWatcher } from './l1_operation_readiness.js';
+import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TOKEN = EthAddress.random();
@@ -27,10 +27,10 @@ const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 const CHAIN_TIP = 4_321n;
 const CHAIN_TIP_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
-const BALANCE_READINESS: L1OperationReadiness = { kind: 'balance', token: TOKEN, account: SIPA };
+const BALANCE_CONDITION: L1OperationCondition = { kind: 'balance', token: TOKEN, account: SIPA };
 
-function operation(readiness: L1OperationReadiness, overrides: Partial<PendingL1Operation> = {}): PendingL1Operation {
-  const encoded = encodeL1OperationReadiness(readiness);
+function operation(condition: L1OperationCondition, overrides: Partial<PendingL1Operation> = {}): PendingL1Operation {
+  const encoded = encodeL1OperationCondition(condition);
   return {
     operationId: `0x${encoded.kind.toString(16).padStart(2, '0')}${'ab'.repeat(31)}`,
     sipaBroadcaster: BROADCASTER,
@@ -39,7 +39,7 @@ function operation(readiness: L1OperationReadiness, overrides: Partial<PendingL1
     target: EthAddress.random(),
     payoutToken: TOKEN,
     calldata: Buffer.from('deadbeef', 'hex'),
-    readiness,
+    condition,
     status: 'waiting',
     attempts: 0,
     ...overrides,
@@ -106,7 +106,7 @@ describe('BalanceWatcher', () => {
 
   it('wakes a waiting operation on a transfer into its account', async () => {
     await withStore(async store => {
-      const waiting = operation(BALANCE_READINESS);
+      const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
       const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 1_000n, 10n)] });
@@ -120,7 +120,7 @@ describe('BalanceWatcher', () => {
 
   it('ignores a zero-value transfer, which funds nothing and anyone can forge', async () => {
     await withStore(async store => {
-      const waiting = operation(BALANCE_READINESS);
+      const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
       const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 0n, 10n)] });
@@ -131,7 +131,7 @@ describe('BalanceWatcher', () => {
 
   it('ignores a transfer into an account no waiting operation names', async () => {
     await withStore(async store => {
-      const waiting = operation(BALANCE_READINESS);
+      const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
       const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, EthAddress.random(), 5n, 10n)] });
@@ -142,7 +142,7 @@ describe('BalanceWatcher', () => {
 
   it('wakes a waiting operation whose revalidation finds a non-zero balance', async () => {
     await withStore(async store => {
-      const waiting = operation(BALANCE_READINESS);
+      const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
       // A zero revalidation interval makes every waiting operation due this poll.
@@ -157,7 +157,7 @@ describe('BalanceWatcher', () => {
 
   it('marks a still-empty account checked so the next poll does not re-read it', async () => {
     await withStore(async store => {
-      const waiting = operation(BALANCE_READINESS);
+      const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
       const client = fakePublicClient();
@@ -179,7 +179,7 @@ describe('BalanceWatcher', () => {
 
   it('returns an operation to waiting when a reorg takes away the transfer that woke it', async () => {
     await withStore(async store => {
-      const waiting = operation(BALANCE_READINESS);
+      const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
       await balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 1_000n, 4_320n)] }).runOnce();
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
@@ -202,7 +202,7 @@ function fakeNode(receipt: { blockNumber: number; blockHash?: BlockHash } | unde
 }
 
 describe('ProvenWatcher', () => {
-  const PROVEN: L1OperationReadiness = { kind: 'broadcastBlockProven' };
+  const PROVEN: L1OperationCondition = { kind: 'broadcastBlockProven' };
 
   it('leaves an operation waiting while its block is above the proven tip', async () => {
     await withStore(async store => {
@@ -264,7 +264,7 @@ describe('ProvenWatcher', () => {
 });
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-readiness-'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-condition-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {
     await fn(store);

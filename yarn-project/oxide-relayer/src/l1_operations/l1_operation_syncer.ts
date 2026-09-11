@@ -16,9 +16,9 @@ import {
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1OperationStatus, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import type { BalanceWatcher, ProvenWatcher } from './l1_operation_readiness.js';
+import type { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
 
-/** Per-poll counts: operations first seen on L2, and waiting operations whose readiness fired. */
+/** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
   discovered: number;
   woken: number;
@@ -151,7 +151,7 @@ export class L1OperationSyncer {
         target: operation.target,
         payoutToken: operation.payoutToken,
         calldata: operation.calldata,
-        readiness: operation.readiness,
+        condition: operation.condition,
         status,
         attempts: 0,
         lastBalanceCheckAt: balance === undefined ? undefined : new Date(),
@@ -168,7 +168,7 @@ export class L1OperationSyncer {
         event: 'l1_operation_discovered',
         operationId,
         status,
-        readiness: operation.readiness.kind,
+        condition: operation.condition.kind,
         target: operation.target.toString().toLowerCase(),
         payoutToken: operation.payoutToken.toString().toLowerCase(),
         calldataBytes: operation.calldata.length,
@@ -191,19 +191,19 @@ export class L1OperationSyncer {
     operationId: `0x${string}`,
     operation: BroadcastL1Operation,
   ): Promise<{ status: L1OperationStatus; balance?: bigint }> {
-    if (operation.readiness.kind === 'immediate') {
+    if (operation.condition.kind === 'immediate') {
       return { status: 'pending' };
     }
-    if (operation.readiness.kind !== 'balance') {
+    if (operation.condition.kind !== 'balance') {
       return { status: 'waiting' };
     }
-    const { token, account } = operation.readiness;
+    const { token, account } = operation.condition;
     // Relayer policy: this relayer only ingests `Transfer` logs of its configured token list, so it would never see
-    // a readiness on any other token fire. Dropping says that explicitly instead of waiting forever.
+    // a condition on any other token fire. Dropping says that explicitly instead of waiting forever.
     if (!this.deps.balanceWatcher?.watches(token)) {
       this.log.warn('L1 operation waits on a token this relayer does not watch; dropping', {
         event: 'l1_operation_dropped',
-        cause: 'unwatched_readiness_token',
+        cause: 'unwatched_condition_token',
         operationId,
         token: token.toString().toLowerCase(),
       });

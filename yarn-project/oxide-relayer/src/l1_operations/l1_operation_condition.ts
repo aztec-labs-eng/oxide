@@ -182,9 +182,9 @@ export class BalanceWatcher {
     if (!(await this.deps.store.wakeL1Operation(operation.operationId))) {
       return 0;
     }
-    this.log.info('L1 operation readiness fired; queueing for execution', {
+    this.log.info('L1 operation condition fired; queueing for execution', {
       event: 'l1_operation_ready',
-      readiness: 'balance',
+      condition: 'balance',
       source: trigger.source,
       operationId: operation.operationId,
       token: operation.token.toString().toLowerCase(),
@@ -281,9 +281,9 @@ export class ProvenWatcher {
         continue;
       }
       woken++;
-      this.log.info('L1 operation readiness fired; queueing for execution', {
+      this.log.info('L1 operation condition fired; queueing for execution', {
         event: 'l1_operation_ready',
-        readiness: 'broadcastBlockProven',
+        condition: 'broadcastBlockProven',
         operationId: operation.operationId,
         l2BlockNumber: operation.l2BlockNumber.toString(),
         provenBlock,

@@ -11,19 +11,15 @@ pub contract SIPABroadcaster {
         macros::{events::event, functions::external, storage::storage},
         messages::delivery::MessageDelivery,
         note::{constants::MAX_NOTES_PER_PAGE, note_viewer_options::NoteViewerOptions},
-        protocol::{
-            abis::function_selector::FunctionSelector,
-            address::{AztecAddress, EthAddress},
-            traits::{Serialize, ToField},
-        },
+        protocol::{abis::function_selector::FunctionSelector, address::{AztecAddress, EthAddress}, traits::Serialize},
         state_vars::{Owned, PrivateSet},
     };
     use oxide_lib::constants::{
         L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_2K,
         L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_4K, L1_OPERATION_CALLDATA_FIELDS_64K,
-        L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE, SIPA_INTENT_PAYLOAD_FIELDS_SMALL,
-        SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
+        SIPA_INTENT_PAYLOAD_FIELDS_LARGE, SIPA_INTENT_PAYLOAD_FIELDS_SMALL, SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
     };
+    use oxide_lib::l1_operation::Condition;
 
     #[event]
     struct L1Operation {}
@@ -48,9 +44,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
         self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
@@ -61,9 +55,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
@@ -175,9 +167,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -185,9 +175,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
@@ -197,9 +185,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_4K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -207,9 +193,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
@@ -219,9 +203,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_16K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -229,9 +211,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
@@ -241,9 +221,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_32K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -251,9 +229,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
@@ -263,9 +239,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_64K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -273,9 +247,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
@@ -285,9 +257,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_128K],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -295,15 +265,10 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
-            readiness_kind,
-            readiness_token,
-            readiness_account,
+            condition,
         );
     }
 
-    // `readiness_*` is the condition a relayer holds the operation until: the kind plus its fields, zero where
-    // the kind does not use them. It is unauthenticated like the rest of the tuple, so a wrong readiness only
-    // delays or loses the broadcaster's own operation. See `L1_OPERATION_READINESS_*` in oxide_lib::constants.
     #[contract_library_method]
     fn enqueue_l1_operation<let N: u32>(
         context: &mut PrivateContext,
@@ -311,18 +276,9 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; N],
-        readiness_kind: Field,
-        readiness_token: EthAddress,
-        readiness_account: EthAddress,
+        condition: Condition,
     ) {
-        let metadata: [Field; L1_OPERATION_METADATA_FIELDS] = [
-            target.to_field(),
-            payout_token.to_field(),
-            l1_calldata_bytes_len as Field,
-            readiness_kind,
-            readiness_token.to_field(),
-            readiness_account.to_field(),
-        ];
+        let metadata = oxide_lib::l1_operation::build_metadata(target, payout_token, l1_calldata_bytes_len, condition);
         context.call_public_function(
             context.this_address(),
             comptime { FunctionSelector::from_signature("l1_operation_event()") },

@@ -501,9 +501,9 @@ async function startL1OperationRelayer(
     await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
   }
   // The same token list the deposit mode scans: what a SIPA can be funded with, and so the only tokens a Balance
-  // readiness can name and be woken by. Read off the portal unless the operator named the list outright.
-  const readinessTokens = config.l1OperationsReadinessTokens?.length
-    ? config.l1OperationsReadinessTokens
+  // condition can name and be woken by. Read off the portal unless the operator named the list outright.
+  const conditionTokens = config.l1OperationsConditionTokens?.length
+    ? config.l1OperationsConditionTokens
     : depositTokensFor(chainId, await new OxidePortalContract(publicClient, publicConfig.portal).getUnderlying());
   const relayer = L1OperationRelayer.create({
     node,
@@ -512,7 +512,7 @@ async function startL1OperationRelayer(
     sipaBroadcaster: publicConfig.sipaBroadcaster,
     rollupVersion: publicConfig.rollupVersion,
     chainId,
-    readinessTokens,
+    conditionTokens,
     logScanWindow: config.logScanWindow,
     l1OperationsSubmission: config.l1OperationsSubmission,
     executor: publicConfig.operationExecutor,

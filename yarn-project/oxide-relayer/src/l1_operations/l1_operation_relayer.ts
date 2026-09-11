@@ -15,7 +15,7 @@ import { DEFAULT_LOG_SCAN_WINDOW } from '../deposits/deposit_relayer.js';
 import { l1ChainIdToName, l2NetworkName } from '../deposits/l1_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
-import { BalanceWatcher, ProvenWatcher } from './l1_operation_readiness.js';
+import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import { L1OperationSubmitter } from './submitter.js';
@@ -33,7 +33,7 @@ export interface L1OperationRelayerConfig {
    * Tokens whose `Transfer` logs this relayer ingests to wake `Balance` operations. A broadcast naming anything
    * else is dropped at discovery: the relayer would never see its condition fire.
    */
-  readinessTokens: EthAddress[];
+  conditionTokens: EthAddress[];
   /** Blocks per `eth_getLogs` call; shared with the deposit mode's log scan window. */
   logScanWindow?: bigint;
   /**
@@ -85,7 +85,7 @@ export class L1OperationRelayer {
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
-        tokens: config.readinessTokens,
+        tokens: config.conditionTokens,
         networkName: l1ChainIdToName(config.chainId),
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         logger: log.createChild('l1-operation-balance-watcher'),

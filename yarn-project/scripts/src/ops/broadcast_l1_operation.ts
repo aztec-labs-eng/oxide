@@ -4,8 +4,8 @@ import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import {
-  IMMEDIATE_READINESS,
-  type L1OperationReadiness,
+  IMMEDIATE_CONDITION,
+  type L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
@@ -20,9 +20,9 @@ import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
  * still holds the broadcast tx — relayers must poll faster than finalization. Machine-readable output:
  * `OPERATION_ID=0x…` (the content hash the relayer keys the operation by).
  *
- * The payload may carry an optional `readiness`, the condition a relayer holds the operation until. It
- * defaults to `{"kind":"immediate"}`, which is what a refund proof wants: executable as soon as it is seen.
- * The other kinds are `{"kind":"balance","token":"0x…","account":"0x…"}` and `{"kind":"broadcastBlockProven"}`.
+ * The payload may carry an optional `condition`, which a relayer holds the operation until. It defaults to
+ * `{"kind":"immediate"}`, which is what a refund proof wants: executable as soon as it is seen. The other kinds
+ * are `{"kind":"balance","token":"0x…","account":"0x…"}` and `{"kind":"broadcastBlockProven"}`.
  *
  * Usage: ops:broadcast-l1-operation <payload-file> <sender-alias>
  */
@@ -37,7 +37,7 @@ async function main() {
     target: string;
     payoutToken: string;
     calldata: string;
-    readiness?: { kind: string; token?: string; account?: string };
+    condition?: { kind: string; token?: string; account?: string };
   };
   const target = EthAddress.fromString(payload.target);
   const payoutToken = EthAddress.fromString(payload.payoutToken);
@@ -45,17 +45,17 @@ async function main() {
     throw new Error(`${file}: calldata is not a hex string`);
   }
   const calldata = Buffer.from(payload.calldata.slice(2), 'hex');
-  const readiness = parseReadiness(file, payload.readiness);
+  const condition = parseCondition(file, payload.condition);
 
   const { accounts, node, wallet } = await setupContext({ aliases: [senderAlias] });
   const sender = accounts[senderAlias];
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
 
-  const operation = { target, payoutToken, calldata, readiness };
+  const operation = { target, payoutToken, calldata, condition };
   const operationId = computeL1OperationId(operation);
   console.log(
     `Broadcasting L1 operation ${operationId}: target ${target.toString()}, payout token ${payoutToken.toString()}, ` +
-      `${calldata.length} calldata bytes, readiness ${readiness.kind}`,
+      `${calldata.length} calldata bytes, condition ${condition.kind}`,
   );
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, sender.address);
   const { receipt } = await broadcastL1Operation(broadcaster, operation).send({
@@ -66,24 +66,24 @@ async function main() {
   console.log(`OPERATION_ID=${operationId}`);
 }
 
-function parseReadiness(file: string, readiness: { kind?: string } | undefined): L1OperationReadiness {
-  if (!readiness) {
-    return IMMEDIATE_READINESS;
+function parseCondition(file: string, condition: { kind?: string } | undefined): L1OperationCondition {
+  if (!condition) {
+    return IMMEDIATE_CONDITION;
   }
-  switch (readiness.kind) {
+  switch (condition.kind) {
     case 'immediate':
-      return IMMEDIATE_READINESS;
+      return IMMEDIATE_CONDITION;
     case 'broadcastBlockProven':
       return { kind: 'broadcastBlockProven' };
     case 'balance': {
-      const { token, account } = readiness as { token?: string; account?: string };
+      const { token, account } = condition as { token?: string; account?: string };
       if (!token || !account) {
-        throw new Error(`${file}: balance readiness needs both a token and an account`);
+        throw new Error(`${file}: balance condition needs both a token and an account`);
       }
       return { kind: 'balance', token: EthAddress.fromString(token), account: EthAddress.fromString(account) };
     }
     default:
-      throw new Error(`${file}: unknown readiness kind ${readiness.kind}`);
+      throw new Error(`${file}: unknown condition kind ${condition.kind}`);
   }
 }
 

@@ -180,7 +180,7 @@ export const RELAYER_L1_OPERATION_PENDING = defineMetric({
 export const RELAYER_L1_OPERATION_WAITING = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.relayer.l1_operation.waiting',
-  description: 'L1 operations held until their readiness condition fires; never simulated while waiting.',
+  description: 'L1 operations held until their condition fires; never simulated while waiting.',
   unit: '{operation}',
   valueType: 'int',
   requiredAttributes: [],

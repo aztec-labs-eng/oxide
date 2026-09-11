@@ -2,7 +2,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { IMMEDIATE_READINESS, type L1OperationReadiness } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { IMMEDIATE_CONDITION, type L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -49,8 +49,8 @@ const PENDING_SWEEP: PendingSIPASweep = {
 
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
 
-const READINESS_BY_ID: Array<[Hex, L1OperationReadiness]> = [
-  [`0x${'01'.repeat(32)}`, IMMEDIATE_READINESS],
+const CONDITION_BY_ID: Array<[Hex, L1OperationCondition]> = [
+  [`0x${'01'.repeat(32)}`, IMMEDIATE_CONDITION],
   [`0x${'02'.repeat(32)}`, { kind: 'balance', token: TOKEN, account: SIPA }],
   [`0x${'03'.repeat(32)}`, { kind: 'broadcastBlockProven' }],
 ];
@@ -63,7 +63,7 @@ const PENDING_L1_OPERATION: PendingL1Operation = {
   target: EthAddress.fromString('0x0000000000000000000000000000000000000021'),
   payoutToken: TOKEN,
   calldata: Buffer.from('deadbeef', 'hex'),
-  readiness: IMMEDIATE_READINESS,
+  condition: IMMEDIATE_CONDITION,
   status: 'pending',
   attempts: 0,
 };
@@ -71,7 +71,7 @@ const PENDING_L1_OPERATION: PendingL1Operation = {
 const WAITING_BALANCE_OPERATION: PendingL1Operation = {
   ...PENDING_L1_OPERATION,
   operationId: `0x${'ba'.repeat(32)}`,
-  readiness: { kind: 'balance', token: TOKEN, account: SIPA },
+  condition: { kind: 'balance', token: TOKEN, account: SIPA },
   status: 'waiting',
 };
 
@@ -596,20 +596,20 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
-  it('round-trips every readiness kind and keeps a waiting row out of the pending list', async () => {
+  it('round-trips every condition kind and keeps a waiting row out of the pending list', async () => {
     await withStore(async store => {
-      for (const [id, readiness] of READINESS_BY_ID) {
+      for (const [id, condition] of CONDITION_BY_ID) {
         await store.upsertPendingL1Operation({
           ...PENDING_L1_OPERATION,
           operationId: id,
-          readiness,
-          status: readiness.kind === 'immediate' ? 'pending' : 'waiting',
+          condition,
+          status: condition.kind === 'immediate' ? 'pending' : 'waiting',
         });
       }
 
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
-      for (const [id, readiness] of READINESS_BY_ID) {
-        await expect(store.getPendingL1Operation(id)).resolves.toMatchObject({ readiness });
+      for (const [id, condition] of CONDITION_BY_ID) {
+        await expect(store.getPendingL1Operation(id)).resolves.toMatchObject({ condition });
       }
       await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(1);
       await expect(store.listWaitingL1Operations('broadcastBlockProven')).resolves.toHaveLength(1);
@@ -703,11 +703,11 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
-  it('reads an operation written before readiness existed as immediate, and can then write a waiting one', async () => {
+  it('reads an operation written before conditions existed as immediate, and can then write a waiting one', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-legacy-'));
     const filename = path.join(dir, 'state.sqlite3');
     try {
-      // The pre-readiness schema, as a relayer that has been running since before this change left it.
+      // The pre-condition schema, as a relayer that has been running since before this change left it.
       // eslint-disable-next-line import-x/no-named-as-default-member
       const legacy = await open({ filename, driver: sqlite3Driver.Database });
       await legacy.exec(`
@@ -748,7 +748,7 @@ describe('SqliteStateStore L1 operations', () => {
       const store = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
       try {
         await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
-          readiness: IMMEDIATE_READINESS,
+          condition: IMMEDIATE_CONDITION,
           status: 'pending',
         });
         await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);

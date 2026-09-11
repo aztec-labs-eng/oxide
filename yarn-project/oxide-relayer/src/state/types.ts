@@ -4,7 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
-import type { L1OperationReadiness } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import type { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 
@@ -30,8 +30,8 @@ export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverte
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
 /**
- * `waiting` costs nothing but a row: the operation's readiness condition has not fired, so the submitter never
- * sees it and never simulates it. The syncer owns the move to `pending`.
+ * `waiting` costs nothing but a row: the operation's condition has not fired, so the submitter never sees it and
+ * never simulates it. The syncer owns the move to `pending`.
  *
  * Terminal statuses (`executed`, `dropped`, `blocked`) stay in the table so a re-scan of the L2 broadcast log cannot
  * resurrect an operation that was already executed, given up on, or refused by the sanctions screen.
@@ -190,7 +190,7 @@ export interface PendingL1Operation {
   payoutToken: EthAddress;
   calldata: Buffer;
   /** The broadcaster-chosen condition that must fire before the operation leaves `waiting`. */
-  readiness: L1OperationReadiness;
+  condition: L1OperationCondition;
   status: L1OperationStatus;
   /** Consecutive failed executor simulations; the submitter drops the operation past its retry budget. */
   attempts: number;
@@ -215,7 +215,7 @@ export interface L1OperationBalanceTrigger {
   observedAt?: Date;
 }
 
-/** One waiting Balance operation and the `(token, account)` pair its readiness names. */
+/** One waiting Balance operation and the `(token, account)` pair its condition names. */
 export interface WaitingBalanceOperation {
   operationId: Hex;
   token: EthAddress;
@@ -287,9 +287,9 @@ export interface StateStore {
   setL1OperationL2Block(sipaBroadcaster: AztecAddress, l2TxHash: string, block: bigint, hash?: string): Promise<void>;
   /** Only `pending` rows; a `waiting` operation is never handed to the submitter. */
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
-  /** Waiting operations of one readiness kind, oldest first. */
-  listWaitingL1Operations(kind: L1OperationReadiness['kind'], limit?: number): Promise<PendingL1Operation[]>;
-  /** Waiting Balance operations whose readiness names `token` and one of `accounts`; one indexed lookup. */
+  /** Waiting operations of one condition kind, oldest first. */
+  listWaitingL1Operations(kind: L1OperationCondition['kind'], limit?: number): Promise<PendingL1Operation[]>;
+  /** Waiting Balance operations whose condition names `token` and one of `accounts`; one indexed lookup. */
   findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]>;
   /** Waiting Balance operations never balance-checked or checked before `before`, oldest first. */
   listBalanceOperationsDueForCheck(before: Date, limit: number): Promise<WaitingBalanceOperation[]>;
