@@ -635,30 +635,31 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
-  it('lists a waiting Balance operation as due for a check until one is recorded', async () => {
+  it('lists a waiting Balance operation as unchecked until its one read is recorded', async () => {
     await withStore(async store => {
       await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
-      const cutoff = new Date(Date.now() + 60_000);
 
-      await expect(store.listBalanceOperationsDueForCheck(cutoff, 10)).resolves.toHaveLength(1);
-      await expect(store.listBalanceOperationsDueForCheck(cutoff, 0)).resolves.toHaveLength(0);
+      await expect(store.listUncheckedBalanceOperations(10)).resolves.toHaveLength(1);
+      await expect(store.listUncheckedBalanceOperations(0)).resolves.toHaveLength(0);
 
       await store.markL1OperationBalanceChecked(WAITING_BALANCE_OPERATION.operationId);
-      await expect(store.listBalanceOperationsDueForCheck(new Date(Date.now() - 60_000), 10)).resolves.toHaveLength(0);
-      await expect(store.listBalanceOperationsDueForCheck(cutoff, 10)).resolves.toHaveLength(1);
+      await expect(store.listUncheckedBalanceOperations(10)).resolves.toHaveLength(0);
     });
   });
 
-  it('lists a never-checked Balance operation ahead of a stale one under the per-poll limit', async () => {
+  it('lists unchecked Balance operations oldest first under the per-poll limit', async () => {
     await withStore(async store => {
-      const stale = WAITING_BALANCE_OPERATION;
-      const fresh = { ...WAITING_BALANCE_OPERATION, operationId: `0x${'00'.repeat(32)}` as const };
-      await store.upsertPendingL1Operation(stale);
-      await store.markL1OperationBalanceChecked(stale.operationId, new Date(Date.now() - 120_000));
-      await store.upsertPendingL1Operation(fresh);
+      const older = WAITING_BALANCE_OPERATION;
+      const newer = {
+        ...WAITING_BALANCE_OPERATION,
+        operationId: `0x${'00'.repeat(32)}` as const,
+        createdAt: new Date(Date.now() + 60_000),
+      };
+      await store.upsertPendingL1Operation(older);
+      await store.upsertPendingL1Operation(newer);
 
-      const [first] = await store.listBalanceOperationsDueForCheck(new Date(Date.now() - 60_000), 1);
-      expect(first.operationId).toBe(fresh.operationId);
+      const [first] = await store.listUncheckedBalanceOperations(1);
+      expect(first.operationId).toBe(older.operationId);
     });
   });
 

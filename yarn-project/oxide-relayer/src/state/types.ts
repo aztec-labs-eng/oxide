@@ -192,7 +192,7 @@ export interface PendingL1Operation {
   attempts: number;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
-  /** When a waiting Balance operation's `balanceOf` was last read; drives the periodic revalidation. */
+  /** When a waiting Balance operation's one-time `balanceOf` read ran; a set value stops it being read again. */
   lastBalanceCheckAt?: Date;
   lastReason?: PendingL1OperationReason;
   createdAt?: Date;
@@ -275,9 +275,9 @@ export interface StateStore {
   listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]>;
   /** Waiting Balance operations whose condition names `token` and one of `accounts`; one indexed lookup. */
   findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]>;
-  /** Waiting Balance operations never balance-checked or checked before `before`, oldest first. */
-  listBalanceOperationsDueForCheck(before: Date, limit: number): Promise<WaitingBalanceOperation[]>;
-  markL1OperationBalanceChecked(operationId: Hex, at?: Date): Promise<void>;
+  /** Waiting Balance operations whose one-time `balanceOf` read has not run yet, oldest first. */
+  listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]>;
+  markL1OperationBalanceChecked(operationId: Hex): Promise<void>;
   /** `waiting` → `pending`, due immediately. False when the operation is not waiting. */
   markL1OperationPending(operationId: Hex): Promise<boolean>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;

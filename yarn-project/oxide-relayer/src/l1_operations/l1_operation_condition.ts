@@ -14,9 +14,6 @@ import type { PublicClient } from 'viem';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1LogCursor, LogCursorSources, type StateStore, type WaitingBalanceOperation } from '../state/types.js';
 
-/** How stale a waiting Balance operation's last `balanceOf` must be before it is re-read. */
-export const DEFAULT_FULL_REVALIDATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
-
 /** Cap on waiting operations balance-checked per poll, so a large waiting set cannot burst the L1 RPC. */
 export const DEFAULT_MAX_BALANCE_CHECKS_PER_POLL = 50;
 
@@ -30,7 +27,6 @@ export interface BalanceWatcherDeps {
   /** Max blocks per `eth_getLogs` call. */
   logWindow: bigint;
   maxReorgDepth?: bigint;
-  fullRevalidationIntervalMs?: number;
   maxBalanceChecksPerPoll?: number;
   logger?: Logger;
 }
@@ -45,7 +41,7 @@ export class BalanceWatcher {
 
   /** Returns how many waiting operations this poll woke. */
   async runOnce(): Promise<number> {
-    const markedByBalance = await this.#checkDueBalances();
+    const markedByBalance = await this.#readInitialBalances();
 
     let markedByTransfer = 0;
     const ingester = new TransferIngester({
@@ -92,18 +88,16 @@ export class BalanceWatcher {
   }
 
   /**
-   * Reads `balanceOf` for waiting operations that were never checked or whose last check is older than the
-   * revalidation interval.
+   * Reads `balanceOf` once per waiting operation. An account funded before its broadcast was discovered has its
+   * `Transfer` log behind the ingester cursor, so only this read can see it. Funding that arrives afterwards is a
+   * log the ingester scans, so no operation needs a second read.
    */
-  async #checkDueBalances(): Promise<number> {
-    const cutoff = new Date(
-      Date.now() - (this.deps.fullRevalidationIntervalMs ?? DEFAULT_FULL_REVALIDATION_INTERVAL_MS),
-    );
+  async #readInitialBalances(): Promise<number> {
     const limit = this.deps.maxBalanceChecksPerPoll ?? DEFAULT_MAX_BALANCE_CHECKS_PER_POLL;
     let markedPending = 0;
-    for (const operation of await this.deps.store.listBalanceOperationsDueForCheck(cutoff, limit)) {
+    for (const operation of await this.deps.store.listUncheckedBalanceOperations(limit)) {
       const balance = await this.#readBalance(operation.token, operation.account);
-      // Mark checked either way: a still-empty account is due again only after the next interval.
+      // Mark checked either way: an empty account is not read again, it waits for its transfer log.
       await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
       if (balance === 0n) {
         continue;

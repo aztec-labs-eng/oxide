@@ -98,7 +98,6 @@ describe('BalanceWatcher', () => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
 
-      // The default revalidation interval is a day; a never-checked operation is due regardless.
       await expect(balanceWatcher(store, { balance: 7n }).runOnce()).resolves.toBe(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
@@ -138,20 +137,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('marks a waiting operation pending when revalidation finds a non-zero balance', async () => {
-    await withStore(async store => {
-      const waiting = operation(BALANCE_CONDITION);
-      await store.upsertPendingL1Operation(waiting);
-
-      // A zero revalidation interval makes every waiting operation due this poll.
-      const watcher = balanceWatcher(store, { balance: 7n }, { fullRevalidationIntervalMs: 0 });
-      await expect(watcher.runOnce()).resolves.toBe(1);
-
-      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
-    });
-  });
-
-  it('marks a still-empty account checked so the next poll does not re-read it', async () => {
+  it('marks a still-empty account checked so no later poll re-reads it', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -163,7 +149,6 @@ describe('BalanceWatcher', () => {
         tokens: [TOKEN],
         networkName: 'sepolia',
         logWindow: 1_000n,
-        fullRevalidationIntervalMs: 60_000,
       });
       await expect(watcher.runOnce()).resolves.toBe(0);
       await expect(watcher.runOnce()).resolves.toBe(0);

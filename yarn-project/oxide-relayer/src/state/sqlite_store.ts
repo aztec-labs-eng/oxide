@@ -704,7 +704,7 @@ export class SqliteStateStore implements StateStore {
     return matched;
   }
 
-  async listBalanceOperationsDueForCheck(before: Date, limit: number): Promise<WaitingBalanceOperation[]> {
+  async listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]> {
     if (limit <= 0) {
       return [];
     }
@@ -714,21 +714,20 @@ export class SqliteStateStore implements StateStore {
         FROM pending_l1_operations
         WHERE status = 'waiting'
           AND condition_kind = ?
-          AND (last_balance_check_at IS NULL OR last_balance_check_at <= ?)
-        ORDER BY (last_balance_check_at IS NULL) DESC, COALESCE(last_balance_check_at, created_at) ASC, operation_id ASC
+          AND last_balance_check_at IS NULL
+        ORDER BY created_at ASC, operation_id ASC
         LIMIT ?
       `,
       L1OperationConditionKind.Balance,
-      before.toISOString(),
       limit,
     );
     return rows.map(waitingBalanceOperationFromRow);
   }
 
-  async markL1OperationBalanceChecked(operationId: Hex, at?: Date): Promise<void> {
+  async markL1OperationBalanceChecked(operationId: Hex): Promise<void> {
     await this.db.run(
       'UPDATE pending_l1_operations SET last_balance_check_at = ?, updated_at = ? WHERE operation_id = ?',
-      iso(at ?? new Date()),
+      iso(new Date()),
       iso(new Date()),
       operationId.toLowerCase(),
     );
