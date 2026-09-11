@@ -23,7 +23,7 @@ echo "==> Clearing foundry fork cache for block $FORK_BLOCK"
 rm -f "$CACHE"
 
 echo "==> Live fork run to repopulate the cache (aztec-forge test test/fork/*)"
-aztec-forge test --match-path 'test/fork/*'
+./bootstrap.sh test --match-path 'test/fork/*'
 
 [ -f "$CACHE" ] || { echo "cache not written at $CACHE — did the live run fork?" >&2; exit 1; }
 
