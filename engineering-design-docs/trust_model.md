@@ -25,6 +25,7 @@
 - PXE privacy keys are not normal spending keys.
 - PXE services may hold user privacy keys.
 - One delegated call can affect one owner change note.
+- Note delivery is unconstrained. An authorized execution that is otherwise valid can omit or corrupt the delivery of any note it creates, including the owner's change note. That loss is accepted delivery behaviour. It is not an authorization expansion, an invalid note, or a value diversion; those stay defects.
 
 ## Recovery
 
