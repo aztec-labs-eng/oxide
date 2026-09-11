@@ -294,21 +294,26 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 
   it(
-    'drops an operation waiting on a token the relayer does not watch',
+    'never stores an operation waiting on a token the relayer does not watch',
     async () => {
-      const operation = await deployOperation();
       const runCalldata = Buffer.from(
         encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
         'hex',
       );
-      const operationId = await broadcast(
-        operation,
+      const unwatched = await deployOperation();
+      const skippedId = await broadcast(
+        unwatched,
         runCalldata,
-        L1OperationCondition.balance(EthAddress.random(), EthAddress.fromString(operation)),
+        L1OperationCondition.balance(EthAddress.random(), EthAddress.fromString(unwatched)),
       );
 
-      await waitForStatus(operationId, 'dropped');
-      expect(await readExecuted(operation)).toBe(false);
+      // A later broadcast the relayer does execute. Reaching it proves the syncer read past the skipped one, so
+      // the absent row below is a decision and not a race with discovery.
+      const watched = await deployOperation();
+      await waitForStatus(await broadcast(watched, runCalldata), 'executed');
+
+      await expect(store.getPendingL1Operation(skippedId)).resolves.toBeUndefined();
+      expect(await readExecuted(unwatched)).toBe(false);
     },
     TIMEOUT,
   );
