@@ -111,7 +111,7 @@ contract TeeRegistryTest is Test {
     _newRegistry(testCertManager, nitroValidator, bytes32(0));
   }
 
-  function test_GivenPcr0Hash_WhenDeployed_ThenItIsExposed() external view {
+  function test_GivenPcr0Hash_WhenDeployed_ThenPcr0HashIsSet() external view {
     assertEq(registry.PCR0_HASH(), pcr0Hash);
   }
 

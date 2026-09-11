@@ -150,8 +150,8 @@ library TEERegistrationLib {
     require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
     INitroValidator.Ptrs memory ptrs = _validator.validateAttestation(_attestationTbs, _signature);
     pcr0Hash = _getPcr0HashFromAttestation(_attestationTbs, ptrs);
-    validateFreshness(ptrs, _maxAttestationAge);
-    validateUserData(
+    _validateFreshness(ptrs, _maxAttestationAge);
+    _validateUserData(
       _attestationTbs,
       ptrs,
       UserDataBinding({
@@ -217,15 +217,15 @@ library TEERegistrationLib {
     pcr0Hash = keccak256(sliceCalldata(_attestationTbs, _ptrs.pcrs[0].start(), _ptrs.pcrs[0].length()));
   }
 
-  function validateFreshness(INitroValidator.Ptrs memory _ptrs, uint256 _maxAge) internal view {
+  function _validateFreshness(INitroValidator.Ptrs memory _ptrs, uint256 _maxAge) private view {
     require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, Errors.TEERegistration__StaleTEEAttestation());
   }
 
-  function validateUserData(
+  function _validateUserData(
     bytes calldata _attestationTbs,
     INitroValidator.Ptrs memory _ptrs,
     UserDataBinding memory _binding
-  ) internal pure {
+  ) private pure {
     if (_ptrs.userData.isNull() || _ptrs.userData.length() != 32) {
       revert Errors.TEERegistration__InvalidTEERegistrationUserData();
     }
