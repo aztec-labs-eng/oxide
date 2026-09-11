@@ -57,12 +57,7 @@ export interface BuildSipaSweepOperationParams {
   multicall3?: Address;
 }
 
-/**
- * Build the L1 operation that sweeps a funded SIPA into its pool. An undeployed SIPA is deployed and swept
- * through Multicall3 `aggregate3`; an already-deployed SIPA is swept in one call, because a second `deploySIPA`
- * reverts on the create2 collision. The operation is the same bundle whoever executes it: the sweep pays the
- * executor named in `sweepArgs.relayer`, and the executor hands the payout to the relayer that ran it.
- */
+/** Build the L1 operation that deploys and sweeps a SIPA. */
 export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): SipaSweepOperation {
   const sweep: Aggregate3Call = params.depositSubsidyManager
     ? {
@@ -74,10 +69,9 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
   if (params.deployed) {
     return { target: sweep.target, payoutToken: params.payoutToken, calldata: sweep.callData };
   }
-  // Anyone can deploy the SIPA first and make the create2 collision revert this sub-call; the broadcast calldata
-  // is fixed, so a deploy that must not fail would strand the deposit for good.
   const deploy: Aggregate3Call = {
     target: params.sipaFactory,
+    // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
     allowFailure: true,
     callData: encodeDeploySIPA(params.deployArgs),
   };

@@ -50,7 +50,6 @@ describe('buildSipaSweepOperation', () => {
     expect(operation.payoutToken).toBe(TOKEN);
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
     expect(deploy.target).toBe(SIPA_FACTORY);
-    // Anyone may deploy the SIPA before the operation runs; the collision must not strand the sweep.
     expect(deploy.allowFailure).toBe(true);
     expect(decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData })).toEqual({
       functionName: 'deploySIPA',
