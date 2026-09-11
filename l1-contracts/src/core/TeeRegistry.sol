@@ -12,30 +12,21 @@ import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-/**
- * @title TeeRegistry
- * @notice A central registry for the rollup: it holds the one Nitro PCR0 measurement it trusts, fixed at
- *         construction, and links signers to it. Portals use it to verify the signatures they receive. It has
- *         a mirror on L2, `L2_MIRROR`, fed by L1→L2 messages.
- */
 contract TeeRegistry is ITeeRegistry {
-  /// @notice Oldest attestation timestamp `registerTee` accepts, relative to `block.timestamp`.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
 
-  /// @notice The verifier and cache for the Nitro certificate chain.
   ICertManager public immutable TEE_CERT_MANAGER;
-  /// @notice The validator for Nitro attestation documents.
+
   INitroValidator public immutable TEE_NITRO_VALIDATOR;
-  /// @notice Inbox of the rollup at `ROLLUP_VERSION`, where registration messages to `L2_MIRROR` go.
+
   IInbox public immutable INBOX;
-  /// @notice The rollup version this registry serves. One registry per rollup.
+
   uint256 public immutable ROLLUP_VERSION;
-  /// @notice The L2 `TeeRegistryMirror` that consumes this registry's messages.
+
   bytes32 public immutable L2_MIRROR;
-  /// @notice `keccak256(PCR0)` of the only enclave image this registry accepts attestations from.
+
   bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
-  /// @notice Announces a signer this registry accepted, and the L1→L2 message that told the mirror.
   event TEEAdded(
     address indexed tee,
     bytes32 pubKeyX,
@@ -46,7 +37,6 @@ contract TeeRegistry is ITeeRegistry {
     uint256 index
   );
 
-  /// @notice Signer eth address → the keys it attested to. Insert-only, written by `registerTee`.
   mapping(address tee => TEERegistrationLib.TEEKeys keys) public $teeKeys;
 
   constructor(
@@ -71,7 +61,6 @@ contract TeeRegistry is ITeeRegistry {
     PCR0_HASH = _pcr0Hash;
   }
 
-  /// @inheritdoc ITeeRegistry
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash)
     external
     override(ITeeRegistry)
@@ -80,7 +69,6 @@ contract TeeRegistry is ITeeRegistry {
     return TEERegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
   }
 
-  /// @inheritdoc ITeeRegistry
   function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash)
     external
     override(ITeeRegistry)
@@ -89,7 +77,6 @@ contract TeeRegistry is ITeeRegistry {
     return TEERegistrationLib.verifyClientCert(TEE_CERT_MANAGER, _cert, _parentCertHash);
   }
 
-  /// @inheritdoc ITeeRegistry
   function verifyTeeAttestationHash(bytes calldata _attestationTbs)
     external
     override(ITeeRegistry)
@@ -98,7 +85,6 @@ contract TeeRegistry is ITeeRegistry {
     return TEERegistrationLib.verifyAttestationHash(TEE_NITRO_VALIDATOR, _attestationTbs);
   }
 
-  /// @inheritdoc ITeeRegistry
   function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
     external
     override(ITeeRegistry)
@@ -106,7 +92,6 @@ contract TeeRegistry is ITeeRegistry {
     TEERegistrationLib.verifyAttestationSig(TEE_NITRO_VALIDATOR, _attestationTbsKeccak, _signature, _leafCertHash);
   }
 
-  /// @inheritdoc ITeeRegistry
   function registerTee(
     bytes calldata _attestationTbs,
     bytes calldata _signature,
@@ -125,10 +110,7 @@ contract TeeRegistry is ITeeRegistry {
     (key, index) = _recordTee(keys);
   }
 
-  /// @inheritdoc ITeeRegistry
   function isTeeRegistered(address _tee) public view override(ITeeRegistry) returns (bool) {
-    // A stored pubkey is the registered flag: `validateAttestation` rejects the point at infinity, so a
-    // registered TEE never has both coordinates zero.
     TEERegistrationLib.TEEKeys storage keys = $teeKeys[_tee];
     return keys.pubKeyX != bytes32(0) || keys.pubKeyY != bytes32(0);
   }
