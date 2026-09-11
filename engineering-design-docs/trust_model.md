@@ -9,6 +9,7 @@
 - Nullifier uniqueness is trusted; values are not.
 - Nitro hardware and its root certificate are trusted.
 - Allow-listed PCR0 enclaves are trusted to run honestly.
+- Every registered signer runs the one approved PCR0, so a signature made before the signer registered is as trustworthy as one made after.
 - Fund theft needs both private Aztec and TEE failure.
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
