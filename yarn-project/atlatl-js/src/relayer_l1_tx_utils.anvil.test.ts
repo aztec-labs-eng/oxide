@@ -49,9 +49,13 @@ describe('RelayerL1TxUtils against anvil', () => {
     const port = await freePort();
     url = `http://127.0.0.1:${port}`;
     // Mining off: blocks are produced only by the test, which is what makes the expiry clock deterministic.
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    anvil = spawn(
+      'aztec-anvil',
+      ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     await waitForListening(anvil);
     publicClient = createTestClient({ chain: foundry, mode: 'anvil', transport: http(url) }).extend(
       publicActions,

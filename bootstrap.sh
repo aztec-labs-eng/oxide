@@ -2,10 +2,10 @@
 # Top-level bootstrap. Subcommands:
 #   ./bootstrap.sh             — full setup: submodule init + per-subdir bootstrap (incl. yarn install + TS build)
 #   ./bootstrap.sh format         — fan out format to noir-projects (`aztec-nargo fmt`), l1-contracts
-#                                   (`forge fmt`), yarn-project (`prettier`). Writes in place.
+#                                   (`aztec-forge fmt`), yarn-project (`prettier`). Writes in place.
 #   ./bootstrap.sh format --check — same fan-out, check-only (CI mode, exits non-zero on diffs).
 #   ./bootstrap.sh test        — fan out tests to noir-projects (`aztec-nargo test`), l1-contracts
-#                                (`forge test`), and yarn-project (jest in every @oxide workspace
+#                                (`aztec-forge test`), and yarn-project (jest in every @oxide workspace
 #                                that defines a `test` script). Excludes @oxide/end-to-end — those
 #                                tests run via `yarn-project/end-to-end/scripts/run_e2e_serial.sh`.
 #   ./bootstrap.sh clean       — `git clean -ffdx`: nuke everything not tracked by git, including

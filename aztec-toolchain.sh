@@ -2,7 +2,7 @@
 # Shared Aztec toolchain pin and preflight for the bootstrap scripts. Source this file, do not run it.
 #
 # The repo builds with the aztec-up toolchain release below and calls only its prefixed binaries
-# (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`, ...). Install or switch with:
+# (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`, `aztec-forge`, `aztec-cast`, `aztec-anvil`). Install or switch with:
 #   aztec-up install <version> && aztec-up use <version>
 # Docs: https://docs.aztec.network/developers/getting_started_on_local_network#install-the-aztec-toolchain
 

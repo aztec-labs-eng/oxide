@@ -49,11 +49,9 @@ scripts/
 ```
 
 CI lives at the repo root: `.github/workflows/infra-bootstrap.yml` (plan-only,
-oxide-ci-readonly; apply is hand-run, local),
-`.github/workflows/infra-shared-l1.yml` (forge fmt + build + test for shared-l1,
-no AWS; deploy is hand-run, local), and
-`.github/workflows/infra-{format,lint,jest,e2e}.yml` (prettier + nargo fmt,
-eslint, TS unit tests, and the registry e2e for the noir / yarn subprojects).
+oxide-ci-readonly; apply is hand-run, local). The L1 contracts the shared-l1 deploy
+uses are covered by `ci-forge.yml` (aztec-forge test + coverage) and `ci-format.yml`
+(aztec-forge fmt, aztec-nargo fmt, prettier); the deploy itself is hand-run, local.
 
 ## IAM model
 

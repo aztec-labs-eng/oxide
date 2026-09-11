@@ -1,11 +1,6 @@
 // Boots a sidecar anvil before any test runs and exports ETHEREUM_HOSTS so upstream
 // `setup()` (in @aztec/end-to-end) takes the "external L1" branch and skips its own
-// `startAnvil()`. That upstream branch is broken at this dependency version:
-// `dest/test/start_anvil.js` spawns `scripts/anvil_kill_wrapper.sh`, but the package's
-// `files` field only ships `dest` and `src` — so `spawn()` fires ENOENT. The function
-// only listens for `'close'`, never `'error'`. Under Jest, the uncaughtException handler
-// swallows the throw, Node never emits `'close'` after a caught `'error'`, and `setup()`
-// hangs forever waiting on a Promise that can't settle.
+// `startAnvil()`. The binary is the toolchain's `aztec-anvil`.
 import { spawn } from 'node:child_process';
 
 const ANVIL_GLOBAL = '__OXIDE_ANVIL_PID__';
@@ -14,7 +9,7 @@ export default async function globalSetup(): Promise<void> {
   const port = process.env.ANVIL_PORT ? parseInt(process.env.ANVIL_PORT) : 8545;
 
   const child = spawn(
-    'anvil',
+    'aztec-anvil',
     // prettier-ignore
     [
       '--host',

@@ -251,9 +251,13 @@ describe('Relayer submission through Protect', () => {
   beforeAll(async () => {
     const port = await freePort();
     anvilUrl = `http://127.0.0.1:${port}`;
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    anvil = spawn(
+      'aztec-anvil',
+      ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     await waitForListening(anvil);
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
@@ -399,9 +403,13 @@ describe('Relayer submission through the read RPC', () => {
   beforeAll(async () => {
     const port = await freePort();
     const anvilUrl = `http://127.0.0.1:${port}`;
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    anvil = spawn(
+      'aztec-anvil',
+      ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     await waitForListening(anvil);
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,

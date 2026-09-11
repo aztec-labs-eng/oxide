@@ -78,7 +78,7 @@ jobs:
           done <<< "$matrix"
           exit $rc
 
-      - name: Set up toolchain (node + foundry + aztec)
+      - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore Node modules
@@ -88,7 +88,7 @@ jobs:
         id: noir-build-cache
         uses: ./.github/actions/restore-noir-build-cache
 
-      - name: bootstrap (forge + noir + yarn install + codegen + tsc)
+      - name: bootstrap (noir + l1 + yarn install + codegen + tsc)
         # The e2e suite imports compiled contract bindings + codegen output,
         # so the same full bootstrap that ci-lint runs is required here too.
         env:
@@ -100,8 +100,8 @@ jobs:
         # so shards reproduce a byte-identical bootstrapped checkout without
         # re-running the toolchain. `.git` and the yarn package cache are
         # excluded — neither is needed to *run* the tests (only to install),
-        # and dropping them keeps the artifact small. anvil + the aztec bb
-        # binary live outside the tree and are re-provisioned per shard.
+        # and dropping them keeps the artifact small. The aztec toolchain (anvil,
+        # bb) lives outside the tree and is re-provisioned per shard.
         run: |
           set -euo pipefail
           tar --use-compress-program='zstd -T0' \
@@ -174,8 +174,8 @@ jobs:
         with:
           sparse-checkout: .github
 
-      - name: Set up toolchain (node + foundry + aztec)
-        # bb (used by the prover node + refund client proving) lives in ~/.aztec,
+      - name: Set up toolchain (node + aztec)
+        # bb (prover node + refund client proving) and aztec-anvil live in ~/.aztec,
         # outside the packed tree; the action restores it from the same cache the
         # build job populated (install runs only as a first-run safety net).
         uses: ./.github/actions/setup-aztec-toolchain

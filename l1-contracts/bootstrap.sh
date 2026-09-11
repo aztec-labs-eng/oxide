@@ -6,13 +6,13 @@
 #
 # Usage:
 #   ./bootstrap.sh                  # deps + generate + build (default)
-#   ./bootstrap.sh build            # forge build only
+#   ./bootstrap.sh build            # aztec-forge build only
 #   ./bootstrap.sh deps             # submodule init + yarn install only
 #   ./bootstrap.sh generate         # regenerate src/generated/*Verifier.sol only
-#   ./bootstrap.sh format           # `forge fmt` — apply the [fmt] config in foundry.toml
-#   ./bootstrap.sh format --check   # `forge fmt --check` — exits non-zero if anything is unformatted
+#   ./bootstrap.sh format           # `aztec-forge fmt` — apply the [fmt] config in foundry.toml
+#   ./bootstrap.sh format --check   # `aztec-forge fmt --check` — exits non-zero if anything is unformatted
 #   ./bootstrap.sh lint             # `solhint` — the rules in .solhint.json, exits non-zero on an error
-#   ./bootstrap.sh test             # `forge test` — runs every Solidity test under test/
+#   ./bootstrap.sh test             # `aztec-forge test` — runs every Solidity test under test/
 #   ./bootstrap.sh clean            # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
 #   ./bootstrap.sh clean-lite       # remove forge artifacts + generated verifiers (no git, no submodules)
 set -euo pipefail
@@ -22,7 +22,10 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 NM="$PWD/node_modules"
 
-# forge build / generate / test all resolve sources from node_modules (@aztec/l1-artifacts, @oz5)
+# shellcheck source=../aztec-toolchain.sh
+source "$ROOT/aztec-toolchain.sh"
+
+# build / generate / test all resolve sources from node_modules (@aztec/l1-artifacts, @oz5)
 # and shell out to bb (@aztec/bb.js). When a caller runs one of those directly (e.g. CI's
 # per-toolchain jobs) without `deps` first, install on demand. Idempotent: a no-op once populated.
 ensure_node_modules() {
@@ -44,10 +47,11 @@ deps() {
 
 build() {
   ensure_node_modules
-  echo "==> forge build"
+  require_aztec_toolchain aztec-forge
+  echo "==> aztec-forge build"
   # Verifier contracts are too close to the EIP-170 runtime cap so we use the `--sizes` arg here to make compilation
   # fail if we hit the limit.
-  forge build --sizes
+  aztec-forge build --sizes
 }
 
 # Generates a Solidity verifier for one circuit from the vk produced by `noir-projects/bootstrap.sh`. Args:
@@ -107,16 +111,17 @@ generate() {
     ResolverVerifier
 }
 
-# Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,
+# Runs `aztec-forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,
 # 120-char wrap, ignore `**/generated/**/*.sol`) is what governs the output. Pass `--check` to
 # fail without writing — the same shape `yarn-project/bootstrap.sh format` exposes for CI.
 format() {
+  require_aztec_toolchain aztec-forge
   if [ "${1:-}" = "--check" ]; then
-    echo "==> forge fmt --check"
-    forge fmt --check
+    echo "==> aztec-forge fmt --check"
+    aztec-forge fmt --check
   else
-    echo "==> forge fmt"
-    forge fmt
+    echo "==> aztec-forge fmt"
+    aztec-forge fmt
   fi
 }
 
@@ -126,11 +131,12 @@ lint() {
   ./node_modules/.bin/solhint --disc '{src,script,test}/**/*.sol'
 }
 
-# Runs the full Solidity test suite. `forge test` resolves test paths via foundry.toml.
+# Runs the full Solidity test suite. `aztec-forge test` resolves test paths via foundry.toml.
 test_cmd() {
   ensure_node_modules
-  echo "==> forge test"
-  forge test "$@"
+  require_aztec_toolchain aztec-forge
+  echo "==> aztec-forge test"
+  aztec-forge test "$@"
 }
 
 clean_lite() {
