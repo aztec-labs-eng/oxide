@@ -29,8 +29,6 @@ export interface L1OperationSyncerDeps {
   node: AztecNode;
   store: StateStore;
   sipaBroadcaster: AztecAddress;
-  /** L2 network name keying the broadcaster cursor. */
-  networkName: string;
   /**
    * Tokens a `Balance` condition may name. This relayer only ingests `Transfer` logs of these, so it would never see
    * a condition on any other token fire; such an operation is skipped at discovery and never stored.
@@ -206,10 +204,9 @@ export class L1OperationSyncer {
     return this.selector;
   }
 
-  private cursorKey(): Pick<L2LogCursor, 'source' | 'networkName' | 'address'> {
+  private cursorKey(): Pick<L2LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.l1OperationBroadcaster,
-      networkName: this.deps.networkName,
       address: this.deps.sipaBroadcaster,
     };
   }

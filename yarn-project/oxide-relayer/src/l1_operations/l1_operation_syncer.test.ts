@@ -93,13 +93,11 @@ function buildSyncer(store: StateStore, node: AztecNode, balance = 0n): L1Operat
     node,
     store,
     sipaBroadcaster: BROADCASTER,
-    networkName: 'rollup-4',
     conditionTokens: [WATCHED_TOKEN],
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(balance),
       store,
       tokens: [WATCHED_TOKEN],
-      networkName: 'sepolia',
       logWindow: 1_000n,
     }),
     provenWatcher: new ProvenWatcher({ node, store }),
@@ -108,7 +106,6 @@ function buildSyncer(store: StateStore, node: AztecNode, balance = 0n): L1Operat
 
 const CURSOR_KEY = {
   source: LogCursorSources.l1OperationBroadcaster,
-  networkName: 'rollup-4',
   address: BROADCASTER,
 } as const;
 
@@ -179,7 +176,6 @@ describe('L1OperationSyncer', () => {
         node,
         store,
         sipaBroadcaster: BROADCASTER,
-        networkName: 'rollup-4',
         conditionTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });

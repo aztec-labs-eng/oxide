@@ -73,6 +73,15 @@ const L1_OPERATIONS_TABLE_COLUMNS = `
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL`;
 
+const LOG_CURSORS_TABLE_COLUMNS = `
+        source TEXT NOT NULL,
+        address TEXT NOT NULL,
+        block_number TEXT NOT NULL,
+        block_hash TEXT,
+        updated_at TEXT NOT NULL,
+        last_polled_at TEXT NOT NULL,
+        PRIMARY KEY (source, address)`;
+
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
   private readonly extraConnections: SqliteDatabase[] = [];
@@ -123,7 +132,6 @@ export class SqliteStateStore implements StateStore {
   async upsertL1Cursor(cursor: L1LogCursor): Promise<void> {
     await this.upsertCursorRow(
       cursor.source,
-      cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
       cursor.blockHash,
@@ -131,15 +139,14 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined> {
-    const row = await this.getCursorRow(key.source, key.networkName, key.address.toString());
+  async getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined> {
+    const row = await this.getCursorRow(key.source, key.address.toString());
     return row ? l1CursorFromRow(row) : undefined;
   }
 
   async upsertL2Cursor(cursor: L2LogCursor): Promise<void> {
     await this.upsertCursorRow(
       cursor.source,
-      cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
       undefined, // L2 cursors don't use block hash. Only L1 cursors do, for reorg detection
@@ -147,8 +154,8 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined> {
-    const row = await this.getCursorRow(key.source, key.networkName, key.address.toString());
+  async getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined> {
+    const row = await this.getCursorRow(key.source, key.address.toString());
     return row ? l2CursorFromRow(row) : undefined;
   }
 
@@ -159,7 +166,6 @@ export class SqliteStateStore implements StateStore {
    */
   private async upsertCursorRow(
     source: string,
-    networkName: string,
     address: string,
     blockNumber: bigint,
     blockHash: Hex | undefined,
@@ -170,17 +176,16 @@ export class SqliteStateStore implements StateStore {
       await this.db.run(
         `
           INSERT INTO log_cursors
-            (source, network_name, address, block_number, block_hash, updated_at, last_polled_at)
+            (source, address, block_number, block_hash, updated_at, last_polled_at)
           VALUES
-            (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(source, network_name, address) DO UPDATE SET
+            (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(source, address) DO UPDATE SET
             block_number = excluded.block_number,
             block_hash = excluded.block_hash,
             updated_at = excluded.updated_at,
             last_polled_at = excluded.last_polled_at
         `,
         source,
-        networkName,
         address,
         blockNumber.toString(),
         blockHash,
@@ -192,10 +197,10 @@ export class SqliteStateStore implements StateStore {
     await this.db.run(
       `
         INSERT INTO log_cursors
-          (source, network_name, address, block_number, updated_at, last_polled_at)
+          (source, address, block_number, updated_at, last_polled_at)
         VALUES
-          (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(source, network_name, address) DO UPDATE SET
+          (?, ?, ?, ?, ?)
+        ON CONFLICT(source, address) DO UPDATE SET
           block_number = CASE
             WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
             THEN excluded.block_number
@@ -209,7 +214,6 @@ export class SqliteStateStore implements StateStore {
           last_polled_at = excluded.last_polled_at
       `,
       source,
-      networkName,
       address,
       blockNumber.toString(),
       ts,
@@ -217,15 +221,14 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  private async getCursorRow(source: string, networkName: string, address: string): Promise<Row | undefined> {
+  private async getCursorRow(source: string, address: string): Promise<Row | undefined> {
     return await this.db.get<Row>(
       `
-        SELECT source, network_name, address, block_number, block_hash, updated_at, last_polled_at
+        SELECT source, address, block_number, block_hash, updated_at, last_polled_at
         FROM log_cursors
-        WHERE source = ? AND network_name = ? AND address = ?
+        WHERE source = ? AND address = ?
       `,
       source,
-      networkName,
       address,
     );
   }
@@ -815,16 +818,7 @@ export class SqliteStateStore implements StateStore {
         value TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS log_cursors (
-        source TEXT NOT NULL,
-        network_name TEXT NOT NULL,
-        address TEXT NOT NULL,
-        block_number TEXT NOT NULL,
-        block_hash TEXT,
-        updated_at TEXT NOT NULL,
-        last_polled_at TEXT NOT NULL,
-        PRIMARY KEY (source, network_name, address)
-      );
+      CREATE TABLE IF NOT EXISTS log_cursors (${LOG_CURSORS_TABLE_COLUMNS});
 
       CREATE TABLE IF NOT EXISTS known_sipas (
         sipa TEXT PRIMARY KEY,
@@ -909,6 +903,7 @@ export class SqliteStateStore implements StateStore {
     await this.addColumnIfMissing('pending_l1_operations', 'condition_recipient', 'TEXT');
     await this.addColumnIfMissing('pending_l1_operations', 'last_balance_check_at', 'TEXT');
     await this.widenL1OperationStatusCheck();
+    await this.dropLogCursorNetworkName();
     // Indexed after the columns exist, so an old database gets the index too.
     await this.db.exec(`
       CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
@@ -968,6 +963,37 @@ export class SqliteStateStore implements StateStore {
       await this.db.exec('PRAGMA foreign_keys = ON');
     }
   }
+
+  /**
+   * `log_cursors` used to carry a `network_name` key column, redundant with the chain id and rollup version the
+   * store pins at open. SQLite cannot drop a primary-key column, so a database of that vintage is copied into the
+   * current schema. One deployment only ever wrote one network name per `(source, address)`, so no rows collide.
+   */
+  private async dropLogCursorNetworkName(): Promise<void> {
+    const columns = (await this.db.all<Row[]>('PRAGMA table_info(log_cursors)')).map(column =>
+      stringField(column, 'name'),
+    );
+    if (!columns.includes('network_name')) {
+      return;
+    }
+    const kept = columns.filter(column => column !== 'network_name').join(', ');
+    let committed = false;
+    await this.db.exec('BEGIN IMMEDIATE');
+    try {
+      await this.db.exec(`
+        CREATE TABLE log_cursors_migrated (${LOG_CURSORS_TABLE_COLUMNS});
+        INSERT INTO log_cursors_migrated (${kept}) SELECT ${kept} FROM log_cursors;
+        DROP TABLE log_cursors;
+        ALTER TABLE log_cursors_migrated RENAME TO log_cursors;
+      `);
+      await this.db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await this.db.exec('ROLLBACK').catch(() => undefined);
+      }
+    }
+  }
 }
 
 /** Convenience factory used by the runner and tests. */
@@ -978,7 +1004,6 @@ export function openSqliteStateStore(filename: string, deployment: RelayerDeploy
 function l1CursorFromRow(row: Row): L1LogCursor {
   return {
     source: stringField(row, 'source') as LogCursorSource,
-    networkName: stringField(row, 'network_name'),
     address: EthAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     blockHash: stringField(row, 'block_hash', { optional: true }) as Hex | undefined,
@@ -990,7 +1015,6 @@ function l1CursorFromRow(row: Row): L1LogCursor {
 function l2CursorFromRow(row: Row): L2LogCursor {
   return {
     source: stringField(row, 'source') as LogCursorSource,
-    networkName: stringField(row, 'network_name'),
     address: AztecAddress.fromStringUnsafe(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     updatedAt: dateField(row, 'updated_at'),

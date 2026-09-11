@@ -14,20 +14,14 @@ import type { PublicClient } from 'viem';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1LogCursor, LogCursorSources, type StateStore, type WaitingBalanceOperation } from '../state/types.js';
 
-/** Cap on waiting operations balance-checked per poll, so a large waiting set cannot burst the L1 RPC. */
-export const DEFAULT_MAX_BALANCE_CHECKS_PER_POLL = 50;
-
 export interface BalanceWatcherDeps {
   publicClient: PublicClient;
   store: StateStore;
   /** Tokens whose `Transfer` logs are ingested. The syncer only stores Balance operations naming one of them. */
   tokens: EthAddress[];
-  /** L1 network name keying the discovery cursor. */
-  networkName: string;
   /** Max blocks per `eth_getLogs` call. */
   logWindow: bigint;
   maxReorgDepth?: bigint;
-  maxBalanceChecksPerPoll?: number;
   logger?: Logger;
 }
 
@@ -87,15 +81,10 @@ export class BalanceWatcher {
     return markedPending;
   }
 
-  /**
-   * Reads `balanceOf` once per waiting operation. A recipient funded before its broadcast was discovered has its
-   * `Transfer` log behind the ingester cursor, so only this read can see it. Funding that arrives afterwards is a
-   * log the ingester scans, so no operation needs a second read.
-   */
   async #readInitialBalances(): Promise<number> {
-    const limit = this.deps.maxBalanceChecksPerPoll ?? DEFAULT_MAX_BALANCE_CHECKS_PER_POLL;
     let markedPending = 0;
-    for (const operation of await this.deps.store.listUncheckedBalanceOperations(limit)) {
+    // Intentionally not `Promise.all`ing this to not kill the RPC.
+    for (const operation of await this.deps.store.listUncheckedBalanceOperations(50)) {
       const balance = await this.#readBalance(operation.token, operation.recipient);
       // Mark checked either way: an empty recipient is not read again, it waits for its transfer log.
       await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
@@ -154,10 +143,9 @@ export class BalanceWatcher {
     };
   }
 
-  #cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
+  #cursorKey(): Pick<L1LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.l1OperationTransferDiscovery,
-      networkName: this.deps.networkName,
       // One cursor spans every watched token, so it is keyed by the zero address rather than a token.
       address: EthAddress.ZERO,
     };

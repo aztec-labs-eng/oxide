@@ -86,7 +86,6 @@ function balanceWatcher(store: StateStore, opts: ClientOpts = {}, overrides: Rec
     publicClient: fakePublicClient(opts),
     store,
     tokens: [TOKEN],
-    networkName: 'sepolia',
     logWindow: 1_000n,
     ...overrides,
   });
@@ -147,7 +146,6 @@ describe('BalanceWatcher', () => {
         publicClient: client,
         store,
         tokens: [TOKEN],
-        networkName: 'sepolia',
         logWindow: 1_000n,
       });
       await expect(watcher.runOnce()).resolves.toBe(0);

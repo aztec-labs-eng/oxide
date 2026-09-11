@@ -40,7 +40,8 @@ export const L1_OPERATION_STATUSES = ['waiting', 'pending', 'executed', 'dropped
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
 /**
- * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
+ * Per-stream log cursor. The `(source, address)` tuple is the stable key. The store is pinned to one L1 chain and
+ * one rollup version at open, so a cursor needs no network dimension.
  *
  * The cursor records the last fully-processed block for a stream; intra-block precision is unnecessary because
  * discovered work is upserted idempotently, so re-scanning a block on restart only re-applies work that already exists.
@@ -53,7 +54,6 @@ export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
  */
 export interface BaseLogCursor {
   source: LogCursorSource;
-  networkName: string;
   blockNumber: bigint;
   updatedAt?: Date;
   lastPolledAt?: Date;
@@ -233,9 +233,9 @@ export interface RelayerDeployment {
  */
 export interface StateStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
-  getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
+  getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
-  getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
+  getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;

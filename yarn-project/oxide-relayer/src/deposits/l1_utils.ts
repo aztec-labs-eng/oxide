@@ -18,13 +18,3 @@ export async function getL1PublicClient(
   }
   return { publicClient, chainId: BigInt(expectedChainId) };
 }
-
-const KNOWN_L1_NETWORKS: Record<string, string> = { '1': 'mainnet', '11155111': 'sepolia', '31337': 'anvil' };
-
-export function l1ChainIdToName(chainId: bigint): string {
-  return KNOWN_L1_NETWORKS[chainId.toString()] ?? `chain-${chainId}`;
-}
-
-export function l2NetworkName(rollupVersion: bigint): string {
-  return `rollup-${rollupVersion}`;
-}

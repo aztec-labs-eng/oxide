@@ -24,8 +24,6 @@ export interface DepositSyncerDeps {
   /** Tokens a SIPA may be funded with; one ingester scans them all under a single discovery cursor. */
   tokens: EthAddress[];
   chainId: bigint;
-  /** L1 network name keying the discovery cursor. */
-  networkName: string;
   /** Max blocks per `eth_getLogs` call. */
   logWindow: bigint;
   /** Screens the sender of every deposit into a known SIPA; a listed sender blocks the SIPA. */
@@ -237,10 +235,9 @@ export class DepositSyncer {
     return `balance:${this.deps.chainId}:${addressKey(token)}:${addressKey(sipa)}`;
   }
 
-  private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
+  private cursorKey(): Pick<L1LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.l1TransferDiscovery,
-      networkName: this.deps.networkName,
       // One cursor spans every watched token, so it is keyed by the zero address rather than a token.
       address: EthAddress.ZERO,
     };

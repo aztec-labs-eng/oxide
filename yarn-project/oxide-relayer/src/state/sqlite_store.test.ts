@@ -122,7 +122,6 @@ describe('SqliteStateStore', () => {
     await withStore(async store => {
       const key = {
         source: LogCursorSources.sipaBroadcaster,
-        networkName: 'testnet',
         address: KNOWN_SIPA.sipaBroadcaster,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n });
@@ -138,7 +137,6 @@ describe('SqliteStateStore', () => {
     await withStore(async store => {
       const key = {
         source: LogCursorSources.l1TransferDiscovery,
-        networkName: 'sepolia',
         address: EthAddress.fromString(PORTAL_ADDRESS),
       };
       const firstPoll = new Date('2026-06-16T00:00:00.000Z');
@@ -164,7 +162,7 @@ describe('SqliteStateStore', () => {
   it('round-trips an L1 cursor with a domain-typed address', async () => {
     await withStore(async store => {
       const address = EthAddress.fromString(PORTAL_ADDRESS);
-      const l1Key = { source: LogCursorSources.l1TransferDiscovery, networkName: 'sepolia', address };
+      const l1Key = { source: LogCursorSources.l1TransferDiscovery, address };
       await store.upsertL1Cursor({ ...l1Key, blockNumber: 42n });
 
       const cursor = await store.getL1Cursor(l1Key);
@@ -204,7 +202,47 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('keeps a database at the current schema version and empties one at another', async () => {
+  it('drops the network name from the cursor key of a database created with one', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
+    const filename = path.join(dir, 'state.sqlite3');
+    const address = EthAddress.fromString(PORTAL_ADDRESS);
+    const key = { source: LogCursorSources.l1TransferDiscovery, address };
+    try {
+      const first = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      await first.close();
+      // eslint-disable-next-line import-x/no-named-as-default-member
+      const legacy = await open({ filename, driver: sqlite3Driver.Database });
+      await legacy.exec(`
+        DROP TABLE log_cursors;
+        CREATE TABLE log_cursors (
+          source TEXT NOT NULL,
+          network_name TEXT NOT NULL,
+          address TEXT NOT NULL,
+          block_number TEXT NOT NULL,
+          block_hash TEXT,
+          updated_at TEXT NOT NULL,
+          last_polled_at TEXT NOT NULL,
+          PRIMARY KEY (source, network_name, address)
+        );
+        INSERT INTO log_cursors VALUES
+          ('${key.source}', 'sepolia', '${address}', '42', NULL, '2026-06-16T00:00:00.000Z', '2026-06-16T00:00:00.000Z');
+      `);
+      await legacy.close();
+
+      const migrated = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      try {
+        await expect(migrated.getL1Cursor(key)).resolves.toMatchObject({ blockNumber: 42n });
+        await migrated.upsertL1Cursor({ ...key, blockNumber: 43n });
+        await expect(migrated.getL1Cursor(key)).resolves.toMatchObject({ blockNumber: 43n });
+      } finally {
+        await migrated.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('adds the discovery block column to a database created before it existed', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
     const filename = path.join(dir, 'state.sqlite3');
     try {
@@ -431,7 +469,7 @@ describe('SqliteStateStore', () => {
   it('round-trips a reorg-aware L1 cursor with a block hash and allows it to rewind', async () => {
     await withStore(async store => {
       const address = EthAddress.fromString(PORTAL_ADDRESS);
-      const key = { source: LogCursorSources.l1TransferDiscovery, networkName: 'sepolia', address };
+      const key = { source: LogCursorSources.l1TransferDiscovery, address };
       await store.upsertL1Cursor({ ...key, blockNumber: 100n, blockHash: `0x${'aa'.repeat(32)}` });
 
       await expect(store.getL1Cursor(key)).resolves.toMatchObject({

@@ -14,7 +14,6 @@ import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
-import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 import { createSipaScreener } from './sipa_screening.js';
 import { SIPASyncer } from './sipa_syncer.js';
@@ -93,8 +92,6 @@ export class DepositRelayer {
 
   static async create(config: DepositRelayerConfig): Promise<DepositRelayer> {
     const log = config.logger ?? createLogger('oxide-relayer:deposit-relayer');
-    const l1Net = l1ChainIdToName(config.chainId);
-    const l2Net = l2NetworkName(config.rollupVersion);
 
     const portal = new OxidePortalContract(config.publicClient, config.portal);
     const portalToken = await portal.getUnderlying();
@@ -142,7 +139,6 @@ export class DepositRelayer {
       sipaBroadcaster: config.sipaBroadcaster,
       blessedSIPAImplementations,
       rollupVersion: config.rollupVersion,
-      networkName: l2Net,
       logger: log.createChild('sipa-syncer'),
     });
 
@@ -151,7 +147,6 @@ export class DepositRelayer {
       store: config.store,
       tokens,
       chainId: config.chainId,
-      networkName: l1Net,
       logWindow: logScanWindow,
       sanctionsList: config.sanctionsList,
       telemetry: config.telemetry,

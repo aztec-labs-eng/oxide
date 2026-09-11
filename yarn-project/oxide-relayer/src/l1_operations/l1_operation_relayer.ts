@@ -12,7 +12,6 @@ import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { DEFAULT_LOG_SCAN_WINDOW } from '../deposits/deposit_relayer.js';
-import { l1ChainIdToName, l2NetworkName } from '../deposits/l1_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
@@ -81,13 +80,11 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       sipaBroadcaster: config.sipaBroadcaster,
-      networkName: l2NetworkName(config.rollupVersion),
       conditionTokens: config.conditionTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
         tokens: config.conditionTokens,
-        networkName: l1ChainIdToName(config.chainId),
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         logger: log.createChild('l1-operation-balance-watcher'),
       }),
