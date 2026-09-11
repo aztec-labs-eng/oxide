@@ -93,7 +93,7 @@ function balanceWatcher(store: StateStore, opts: ClientOpts = {}, overrides: Rec
 }
 
 describe('BalanceWatcher', () => {
-  it('wakes a never-checked operation whose account was funded before its broadcast was seen', async () => {
+  it('marks a never-checked operation pending when its account was funded before its broadcast was seen', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -104,7 +104,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('wakes a waiting operation on a transfer into its account', async () => {
+  it('marks a waiting operation pending on a transfer into its account', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -138,7 +138,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('wakes a waiting operation whose revalidation finds a non-zero balance', async () => {
+  it('marks a waiting operation pending when revalidation finds a non-zero balance', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -173,7 +173,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('leaves a woken operation alone when a reorg takes away the transfer that woke it', async () => {
+  it('leaves a pending operation alone when a reorg takes away the transfer that marked it pending', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -207,7 +207,7 @@ describe('ProvenWatcher', () => {
     });
   });
 
-  it('wakes an operation whose broadcast block is proven and still canonical', async () => {
+  it('marks an operation pending when its broadcast block is proven and still canonical', async () => {
     await withStore(async store => {
       const waiting = operation(PROVEN);
       await store.upsertPendingL1Operation(waiting);

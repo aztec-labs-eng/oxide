@@ -30,7 +30,7 @@ export interface L1OperationRelayerConfig {
   rollupVersion: bigint;
   chainId: bigint;
   /**
-   * Tokens whose `Transfer` logs this relayer ingests to wake `Balance` operations. A broadcast naming anything
+   * Tokens whose `Transfer` logs this relayer ingests to mark `Balance` operations pending. A broadcast naming anything
    * else is dropped at discovery: the relayer would never see its condition fire.
    */
   conditionTokens: EthAddress[];
@@ -150,13 +150,13 @@ export class L1OperationRelayer {
 
   /** Run one full poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
-    const { discovered, woken } = await this.syncer.runOnce();
+    const { discovered, markedPending } = await this.syncer.runOnce();
     this.telemetry?.watcherPolled('l1_operation_broadcaster');
     this.telemetry?.watcherPolled('l1_operation_transfer_discovery');
     const summary = await this.submitter?.runOnce();
     const activity =
       discovered > 0 ||
-      woken > 0 ||
+      markedPending > 0 ||
       (summary !== undefined &&
         (summary.submitted > 0 ||
           summary.confirmed > 0 ||
@@ -167,7 +167,7 @@ export class L1OperationRelayer {
       this.log.info('L1 operation poll cycle finished', {
         event: 'l1_operation_poll_cycle',
         discovered,
-        woken,
+        markedPending,
         readOnly: summary === undefined,
         submitted: summary?.submitted ?? 0,
         confirmed: summary?.confirmed ?? 0,

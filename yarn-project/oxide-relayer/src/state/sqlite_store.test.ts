@@ -629,8 +629,8 @@ describe('SqliteStateStore L1 operations', () => {
       await expect(store.findWaitingBalanceOperations(TOKEN, [EthAddress.random()])).resolves.toHaveLength(0);
       await expect(store.findWaitingBalanceOperations(TOKEN, [])).resolves.toHaveLength(0);
 
-      // A woken operation is no longer a match: it is already queued.
-      await store.wakeL1Operation(WAITING_BALANCE_OPERATION.operationId);
+      // A pending operation is no longer a match: it is already queued.
+      await store.markL1OperationPending(WAITING_BALANCE_OPERATION.operationId);
       await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toHaveLength(0);
     });
   });
@@ -662,13 +662,13 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
-  it('wakes a waiting operation only once', async () => {
+  it('marks a waiting operation pending only once', async () => {
     await withStore(async store => {
       const { operationId } = WAITING_BALANCE_OPERATION;
       await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
 
-      await expect(store.wakeL1Operation(operationId)).resolves.toBe(true);
-      await expect(store.wakeL1Operation(operationId)).resolves.toBe(false);
+      await expect(store.markL1OperationPending(operationId)).resolves.toBe(true);
+      await expect(store.markL1OperationPending(operationId)).resolves.toBe(false);
       await expect(store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });

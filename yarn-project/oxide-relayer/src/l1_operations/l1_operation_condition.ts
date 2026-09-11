@@ -45,9 +45,9 @@ export class BalanceWatcher {
 
   /** Returns how many waiting operations this poll woke. */
   async runOnce(): Promise<number> {
-    const wokenByBalance = await this.#checkDueBalances();
+    const markedByBalance = await this.#checkDueBalances();
 
-    let wokenByTransfer = 0;
+    let markedByTransfer = 0;
     const ingester = new TransferIngester({
       publicClient: this.deps.publicClient,
       cursorStore: this.#cursorStore(),
@@ -56,20 +56,20 @@ export class BalanceWatcher {
       maxReorgDepth: this.deps.maxReorgDepth,
       log: this.log,
       onEvents: async events => {
-        wokenByTransfer += await this.#recordMatches(events);
+        markedByTransfer += await this.#recordMatches(events);
       },
     });
     const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
     await ingester.ingestUpTo(chainTip, chainTipHash);
 
-    return wokenByBalance + wokenByTransfer;
+    return markedByBalance + markedByTransfer;
   }
 
   /** Matches a window's transfer recipients against the waiting Balance rows, one indexed lookup per token. */
   async #recordMatches(events: TransferEvent[]): Promise<number> {
-    let woken = 0;
+    let markedPending = 0;
     for (const [token, forToken] of groupByToken(events)) {
-      // A zero-value transfer funds nothing, so it wakes nothing; anyone can forge one to any address.
+      // A zero-value transfer funds nothing, so it marks nothing pending; anyone can forge one to any address.
       const funding = forToken.filter(event => event.value > 0n);
       const matched = await this.deps.store.findWaitingBalanceOperations(
         token,
@@ -85,10 +85,10 @@ export class BalanceWatcher {
           continue;
         }
         byAccount.delete(addressKey(event.recipient));
-        woken += await this.#wake(operation, 'transfer', event.block);
+        markedPending += await this.#markPending(operation, 'transfer', event.block);
       }
     }
-    return woken;
+    return markedPending;
   }
 
   /**
@@ -100,7 +100,7 @@ export class BalanceWatcher {
       Date.now() - (this.deps.fullRevalidationIntervalMs ?? DEFAULT_FULL_REVALIDATION_INTERVAL_MS),
     );
     const limit = this.deps.maxBalanceChecksPerPoll ?? DEFAULT_MAX_BALANCE_CHECKS_PER_POLL;
-    let woken = 0;
+    let markedPending = 0;
     for (const operation of await this.deps.store.listBalanceOperationsDueForCheck(cutoff, limit)) {
       const balance = await this.#readBalance(operation.token, operation.account);
       // Mark checked either way: a still-empty account is due again only after the next interval.
@@ -108,13 +108,17 @@ export class BalanceWatcher {
       if (balance === 0n) {
         continue;
       }
-      woken += await this.#wake(operation, 'balance');
+      markedPending += await this.#markPending(operation, 'balance');
     }
-    return woken;
+    return markedPending;
   }
 
-  async #wake(operation: WaitingBalanceOperation, source: 'balance' | 'transfer', block?: bigint): Promise<number> {
-    if (!(await this.deps.store.wakeL1Operation(operation.operationId))) {
+  async #markPending(
+    operation: WaitingBalanceOperation,
+    source: 'balance' | 'transfer',
+    block?: bigint,
+  ): Promise<number> {
+    if (!(await this.deps.store.markL1OperationPending(operation.operationId))) {
       return 0;
     }
     this.log.info('L1 operation condition fired; queueing for execution', {
@@ -184,7 +188,7 @@ export class ProvenWatcher {
   /** Returns how many waiting operations this poll woke. */
   async runOnce(provenBlock: number): Promise<number> {
     const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven);
-    let woken = 0;
+    let markedPending = 0;
     // One receipt read per broadcast tx, however many operations it carried.
     const receipts = new Map<string, { block: bigint; hash?: string } | undefined>();
     for (const operation of waiting) {
@@ -215,10 +219,10 @@ export class ProvenWatcher {
         });
         continue;
       }
-      if (!(await this.deps.store.wakeL1Operation(operation.operationId))) {
+      if (!(await this.deps.store.markL1OperationPending(operation.operationId))) {
         continue;
       }
-      woken++;
+      markedPending++;
       this.log.info('L1 operation condition fired; queueing for execution', {
         event: 'l1_operation_ready',
         condition: 'broadcastBlockProven',
@@ -227,7 +231,7 @@ export class ProvenWatcher {
         provenBlock,
       });
     }
-    return woken;
+    return markedPending;
   }
 
   async #readReceipt(l2TxHash: string): Promise<{ block: bigint; hash?: string } | undefined> {

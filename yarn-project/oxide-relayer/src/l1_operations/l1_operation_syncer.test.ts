@@ -137,7 +137,7 @@ describe('L1OperationSyncer', () => {
   it('holds a Balance operation on an empty account, and the submitter never sees it', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
-      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
+      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
@@ -147,10 +147,13 @@ describe('L1OperationSyncer', () => {
     });
   });
 
-  it('wakes a Balance operation whose account is already funded on the poll that discovers it', async () => {
+  it('marks a Balance operation pending whose account is already funded on the poll that discovers it', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
-      await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 1 });
+      await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({
+        discovered: 1,
+        markedPending: 1,
+      });
 
       const [operation] = await store.listPendingL1Operations();
       expect(operation).toMatchObject({ status: 'pending', condition: BALANCE_CONDITION });
@@ -179,7 +182,7 @@ describe('L1OperationSyncer', () => {
         networkName: 'rollup-4',
         conditionTokens: [WATCHED_TOKEN],
       });
-      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
       expect(waiting).toMatchObject({ status: 'waiting', lastBalanceCheckAt: undefined });
@@ -190,14 +193,16 @@ describe('L1OperationSyncer', () => {
     await withStore(async store => {
       const condition: L1OperationCondition = L1OperationCondition.broadcastBlockProven();
       const unproven = fakeNode(10, 4, { condition });
-      await expect(buildSyncer(store, unproven).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
+      await expect(buildSyncer(store, unproven).runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       await expect(store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven)).resolves.toHaveLength(
         1,
       );
 
       // The same broadcast, now below the proven tip.
-      await expect(buildSyncer(store, fakeNode(10, 6, { condition })).runOnce()).resolves.toMatchObject({ woken: 1 });
+      await expect(buildSyncer(store, fakeNode(10, 6, { condition })).runOnce()).resolves.toMatchObject({
+        markedPending: 1,
+      });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
     });
   });

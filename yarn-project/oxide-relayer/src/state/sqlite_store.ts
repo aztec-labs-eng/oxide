@@ -734,7 +734,7 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async wakeL1Operation(operationId: Hex): Promise<boolean> {
+  async markL1OperationPending(operationId: Hex): Promise<boolean> {
     const result = await this.db.run(
       `
         UPDATE pending_l1_operations

@@ -278,8 +278,8 @@ export interface StateStore {
   /** Waiting Balance operations never balance-checked or checked before `before`, oldest first. */
   listBalanceOperationsDueForCheck(before: Date, limit: number): Promise<WaitingBalanceOperation[]>;
   markL1OperationBalanceChecked(operationId: Hex, at?: Date): Promise<void>;
-  /** `waiting` → `pending`, due immediately. False when the operation is no longer waiting. */
-  wakeL1Operation(operationId: Hex): Promise<boolean>;
+  /** `waiting` → `pending`, due immediately. False when the operation is not waiting. */
+  markL1OperationPending(operationId: Hex): Promise<boolean>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
