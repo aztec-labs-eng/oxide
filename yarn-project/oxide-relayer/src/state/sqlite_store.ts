@@ -715,7 +715,7 @@ export class SqliteStateStore implements StateStore {
         WHERE status = 'waiting'
           AND condition_kind = ?
           AND (last_balance_check_at IS NULL OR last_balance_check_at <= ?)
-        ORDER BY COALESCE(last_balance_check_at, created_at) ASC, operation_id ASC
+        ORDER BY (last_balance_check_at IS NULL) DESC, COALESCE(last_balance_check_at, created_at) ASC, operation_id ASC
         LIMIT ?
       `,
       L1OperationConditionKind.Balance,

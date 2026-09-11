@@ -94,6 +94,7 @@ function buildSyncer(store: StateStore, node: AztecNode, balance = 0n): L1Operat
     store,
     sipaBroadcaster: BROADCASTER,
     networkName: 'rollup-4',
+    conditionTokens: [WATCHED_TOKEN],
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(balance),
       store,
@@ -141,27 +142,47 @@ describe('L1OperationSyncer', () => {
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
       expect(waiting).toMatchObject({ status: 'waiting', condition: BALANCE_CONDITION });
+      // The balance watcher ran on the same poll and recorded its first check.
       expect(waiting.lastBalanceCheckAt).toBeInstanceOf(Date);
     });
   });
 
-  it('queues a Balance operation whose account is already funded at discovery', async () => {
+  it('wakes a Balance operation whose account is already funded on the poll that discovers it', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
-      await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({ discovered: 1 });
+      await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 1 });
 
       const [operation] = await store.listPendingL1Operations();
       expect(operation).toMatchObject({ status: 'pending', condition: BALANCE_CONDITION });
     });
   });
 
-  it('drops a Balance operation naming a token this relayer does not watch', async () => {
+  it('never stores a Balance operation naming a token this relayer does not watch', async () => {
     await withStore(async store => {
       const condition: L1OperationCondition = L1OperationCondition.balance(UNWATCHED_TOKEN, SIPA);
-      await buildSyncer(store, fakeNode(10, 4, { condition })).runOnce();
+      await expect(buildSyncer(store, fakeNode(10, 4, { condition })).runOnce()).resolves.toMatchObject({
+        discovered: 0,
+      });
 
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(0);
+    });
+  });
+
+  it('stores a Balance operation waiting when there is no balance watcher', async () => {
+    await withStore(async store => {
+      const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
+      const syncer = new L1OperationSyncer({
+        node,
+        store,
+        sipaBroadcaster: BROADCASTER,
+        networkName: 'rollup-4',
+        conditionTokens: [WATCHED_TOKEN],
+      });
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
+
+      const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
+      expect(waiting).toMatchObject({ status: 'waiting', lastBalanceCheckAt: undefined });
     });
   });
 

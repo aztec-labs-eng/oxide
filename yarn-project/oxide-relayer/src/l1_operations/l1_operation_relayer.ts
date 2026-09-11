@@ -82,6 +82,7 @@ export class L1OperationRelayer {
       store: config.store,
       sipaBroadcaster: config.sipaBroadcaster,
       networkName: l2NetworkName(config.rollupVersion),
+      conditionTokens: config.conditionTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,

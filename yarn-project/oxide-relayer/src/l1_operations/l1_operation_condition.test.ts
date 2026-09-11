@@ -18,7 +18,6 @@ import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TOKEN = EthAddress.random();
-const OTHER_TOKEN = EthAddress.random();
 const SIPA = EthAddress.random();
 const FUNDER = EthAddress.random();
 const L2_TX = TxHash.random();
@@ -94,12 +93,14 @@ function balanceWatcher(store: StateStore, opts: ClientOpts = {}, overrides: Rec
 }
 
 describe('BalanceWatcher', () => {
-  it('only claims the tokens it ingests', async () => {
-    await withStore(store => {
-      const watcher = balanceWatcher(store);
-      expect(watcher.watches(TOKEN)).toBe(true);
-      expect(watcher.watches(OTHER_TOKEN)).toBe(false);
-      return Promise.resolve();
+  it('wakes a never-checked operation whose account was funded before its broadcast was seen', async () => {
+    await withStore(async store => {
+      const waiting = operation(BALANCE_CONDITION);
+      await store.upsertPendingL1Operation(waiting);
+
+      // The default revalidation interval is a day; a never-checked operation is due regardless.
+      await expect(balanceWatcher(store, { balance: 7n }).runOnce()).resolves.toBe(1);
+      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });
 

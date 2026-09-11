@@ -1,4 +1,4 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { type EventCursor, getPublicEvents } from '@aztec/aztec.js/events';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber } from '@aztec/foundation/branded-types';
@@ -8,12 +8,12 @@ import type { TxHash } from '@aztec/stdlib/tx';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import {
-  type BroadcastL1Operation,
   L1OperationConditionKind,
   computeL1OperationId,
   extractL1Operations,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1OperationStatus, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
@@ -31,7 +31,12 @@ export interface L1OperationSyncerDeps {
   sipaBroadcaster: AztecAddress;
   /** L2 network name keying the broadcaster cursor. */
   networkName: string;
-  /** Wakes waiting `Balance` operations. Undefined leaves them waiting: no watched tokens, no wake. */
+  /**
+   * Tokens a `Balance` condition may name. This relayer only ingests `Transfer` logs of these, so it would never see
+   * a condition on any other token fire; such an operation is skipped at discovery and never stored.
+   */
+  conditionTokens: EthAddress[];
+  /** Wakes waiting `Balance` operations. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
   /** Wakes waiting `BroadcastBlockProven` operations. */
   provenWatcher?: ProvenWatcher;
@@ -95,7 +100,10 @@ export class L1OperationSyncer {
     return { discovered, woken: await this.wakeReady(provenBlock) };
   }
 
-  /** Runs after the broadcast scan, so an operation discovered this poll can also be woken by it. */
+  /**
+   * Runs after the broadcast scan, so an operation whose condition already holds at discovery is woken on the same
+   * poll: every non-`Immediate` operation is stored waiting, and only the watchers decide when it is executable.
+   */
   private async wakeReady(provenBlock: number): Promise<number> {
     const byProven = (await this.deps.provenWatcher?.runOnce(provenBlock)) ?? 0;
     const byBalance = (await this.deps.balanceWatcher?.runOnce()) ?? 0;
@@ -141,9 +149,23 @@ export class L1OperationSyncer {
       return 0;
     }
 
+    let stored = 0;
     for (const operation of operations) {
       const operationId = computeL1OperationId(operation);
-      const { status, balance } = await this.initialStatus(operationId, operation);
+      if (
+        operation.condition.kind === L1OperationConditionKind.Balance &&
+        !this.watchesToken(operation.condition.token)
+      ) {
+        this.log.debug('Skipping L1 operation that waits on a token this relayer does not watch', {
+          operationId,
+          token: operation.condition.token.toString().toLowerCase(),
+          l2TxHash,
+        });
+        continue;
+      }
+      stored++;
+      const status: L1OperationStatus =
+        operation.condition.kind === L1OperationConditionKind.Immediate ? 'pending' : 'waiting';
       await this.deps.store.upsertPendingL1Operation({
         operationId,
         sipaBroadcaster: this.deps.sipaBroadcaster,
@@ -155,7 +177,6 @@ export class L1OperationSyncer {
         condition: operation.condition,
         status,
         attempts: 0,
-        lastBalanceCheckAt: balance === undefined ? undefined : new Date(),
       });
       this.log.info('Discovered L1 operation from L2 broadcast', {
         event: 'l1_operation_discovered',
@@ -172,39 +193,12 @@ export class L1OperationSyncer {
         this.deps.telemetry?.l1OperationOutcome('waiting');
       }
     }
-    return operations.length;
+    return stored;
   }
 
-  /**
-   * The status a freshly discovered operation is stored with. An `immediate` operation is executable now; the other
-   * kinds wait. A `Balance` operation gets one `balanceOf` here, for money that arrived before the broadcast was
-   * seen, and its result is returned so the caller can record it as the discovery trigger.
-   */
-  private async initialStatus(
-    operationId: `0x${string}`,
-    operation: BroadcastL1Operation,
-  ): Promise<{ status: L1OperationStatus; balance?: bigint }> {
-    if (operation.condition.kind === L1OperationConditionKind.Immediate) {
-      return { status: 'pending' };
-    }
-    if (operation.condition.kind !== L1OperationConditionKind.Balance) {
-      return { status: 'waiting' };
-    }
-    const { token, account } = operation.condition;
-    // Relayer policy: this relayer only ingests `Transfer` logs of its configured token list, so it would never see
-    // a condition on any other token fire. Dropping says that explicitly instead of waiting forever.
-    if (!this.deps.balanceWatcher?.watches(token)) {
-      this.log.warn('L1 operation waits on a token this relayer does not watch; dropping', {
-        event: 'l1_operation_dropped',
-        cause: 'unwatched_condition_token',
-        operationId,
-        token: token.toString().toLowerCase(),
-      });
-      this.deps.telemetry?.l1OperationOutcome('dropped');
-      return { status: 'dropped' };
-    }
-    const balance = await this.deps.balanceWatcher.readBalance(token, account);
-    return { status: balance > 0n ? 'pending' : 'waiting', balance };
+  private watchesToken(token: EthAddress): boolean {
+    const key = addressKey(token);
+    return this.deps.conditionTokens.some(watched => addressKey(watched) === key);
   }
 
   private async eventSelector(): Promise<FunctionSelector> {

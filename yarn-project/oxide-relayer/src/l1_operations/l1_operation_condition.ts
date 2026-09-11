@@ -23,7 +23,7 @@ export const DEFAULT_MAX_BALANCE_CHECKS_PER_POLL = 50;
 export interface BalanceWatcherDeps {
   publicClient: PublicClient;
   store: StateStore;
-  /** Tokens whose `Transfer` logs are ingested. A Balance operation naming anything else is never woken. */
+  /** Tokens whose `Transfer` logs are ingested. The syncer only stores Balance operations naming one of them. */
   tokens: EthAddress[];
   /** L1 network name keying the discovery cursor. */
   networkName: string;
@@ -35,19 +35,7 @@ export interface BalanceWatcherDeps {
   logger?: Logger;
 }
 
-/**
- * Wakes waiting `Balance` operations. Reuses the deposit mode's push model: one `TransferIngester` over the watched
- * token list under its own cursor, matching every window's recipients against the waiting rows with one indexed
- * lookup. The periodic `balanceOf` revalidation behind it covers non-standard tokens that emit no usable `Transfer`
- * and windows a failed poll never handed over.
- *
- * The funder screen is not here. A listed funder's transfer shows up in the `eth_simulateV1` quote of the sweep, so
- * the L1 operation screener catches it at quote time; waking on a transfer commits to nothing.
- *
- * Nor is reorg handling. A wake whose transfer was reorged away only makes the sweep's quote revert, and the transfer
- * is almost always re-included a block later; if not, the operation drops through the retry budget like any other,
- * and the user can execute it themselves.
- */
+/** Checks whether operations conditioned by incoming balance are ready and marks them as such if yes. */
 export class BalanceWatcher {
   private readonly log: Logger;
 
@@ -55,36 +43,20 @@ export class BalanceWatcher {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-balance-watcher');
   }
 
-  /** Whether a Balance operation naming `token` can ever be woken by this relayer. */
-  watches(token: EthAddress): boolean {
-    const key = addressKey(token);
-    return this.deps.tokens.some(watched => addressKey(watched) === key);
-  }
-
-  /** Reads `token.balanceOf(account)`; the discovery check the syncer runs before it inserts a Balance operation. */
-  readBalance(token: EthAddress, account: EthAddress): Promise<bigint> {
-    return this.deps.publicClient.readContract({
-      address: token.toString(),
-      abi: TestERC20Abi,
-      functionName: 'balanceOf',
-      args: [account.toString()],
-    }) as Promise<bigint>;
-  }
-
   /** Returns how many waiting operations this poll woke. */
   async runOnce(): Promise<number> {
-    const wokenByBalance = await this.checkDueBalances();
+    const wokenByBalance = await this.#checkDueBalances();
 
     let wokenByTransfer = 0;
     const ingester = new TransferIngester({
       publicClient: this.deps.publicClient,
-      cursorStore: this.cursorStore(),
+      cursorStore: this.#cursorStore(),
       tokens: this.deps.tokens,
       window: this.deps.logWindow,
       maxReorgDepth: this.deps.maxReorgDepth,
       log: this.log,
       onEvents: async events => {
-        wokenByTransfer += await this.recordMatches(events);
+        wokenByTransfer += await this.#recordMatches(events);
       },
     });
     const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
@@ -94,7 +66,7 @@ export class BalanceWatcher {
   }
 
   /** Matches a window's transfer recipients against the waiting Balance rows, one indexed lookup per token. */
-  private async recordMatches(events: TransferEvent[]): Promise<number> {
+  async #recordMatches(events: TransferEvent[]): Promise<number> {
     let woken = 0;
     for (const [token, forToken] of groupByToken(events)) {
       // A zero-value transfer funds nothing, so it wakes nothing; anyone can forge one to any address.
@@ -113,36 +85,35 @@ export class BalanceWatcher {
           continue;
         }
         byAccount.delete(addressKey(event.recipient));
-        woken += await this.wake(operation, 'transfer', event.block);
+        woken += await this.#wake(operation, 'transfer', event.block);
       }
     }
     return woken;
   }
 
-  /** Re-reads `balanceOf` for waiting operations whose last check is older than the revalidation interval. */
-  private async checkDueBalances(): Promise<number> {
+  /**
+   * Reads `balanceOf` for waiting operations that were never checked or whose last check is older than the
+   * revalidation interval.
+   */
+  async #checkDueBalances(): Promise<number> {
     const cutoff = new Date(
       Date.now() - (this.deps.fullRevalidationIntervalMs ?? DEFAULT_FULL_REVALIDATION_INTERVAL_MS),
     );
     const limit = this.deps.maxBalanceChecksPerPoll ?? DEFAULT_MAX_BALANCE_CHECKS_PER_POLL;
     let woken = 0;
     for (const operation of await this.deps.store.listBalanceOperationsDueForCheck(cutoff, limit)) {
-      const balance = await this.readBalance(operation.token, operation.account);
+      const balance = await this.#readBalance(operation.token, operation.account);
       // Mark checked either way: a still-empty account is due again only after the next interval.
       await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
       if (balance === 0n) {
         continue;
       }
-      woken += await this.wake(operation, 'balance');
+      woken += await this.#wake(operation, 'balance');
     }
     return woken;
   }
 
-  private async wake(
-    operation: WaitingBalanceOperation,
-    source: 'balance' | 'transfer',
-    block?: bigint,
-  ): Promise<number> {
+  async #wake(operation: WaitingBalanceOperation, source: 'balance' | 'transfer', block?: bigint): Promise<number> {
     if (!(await this.deps.store.wakeL1Operation(operation.operationId))) {
       return 0;
     }
@@ -158,8 +129,17 @@ export class BalanceWatcher {
     return 1;
   }
 
-  private cursorStore(): CursorStore {
-    const key = this.cursorKey();
+  #readBalance(token: EthAddress, account: EthAddress): Promise<bigint> {
+    return this.deps.publicClient.readContract({
+      address: token.toString(),
+      abi: TestERC20Abi,
+      functionName: 'balanceOf',
+      args: [account.toString()],
+    }) as Promise<bigint>;
+  }
+
+  #cursorStore(): CursorStore {
+    const key = this.#cursorKey();
     return {
       get: async () => {
         const cursor = await this.deps.store.getL1Cursor(key);
@@ -176,7 +156,7 @@ export class BalanceWatcher {
     };
   }
 
-  private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
+  #cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
     return {
       source: LogCursorSources.l1OperationTransferDiscovery,
       networkName: this.deps.networkName,
@@ -193,13 +173,7 @@ export interface ProvenWatcherDeps {
   logger?: Logger;
 }
 
-/**
- * Wakes waiting `BroadcastBlockProven` operations: those whose broadcast tx sits at or below the node's proven tip.
- *
- * The stored block number is only where the broadcast was last seen. Before waking, the tx receipt is re-read: a
- * receipt in a different block re-anchors the operation and it keeps waiting, and a broadcast with no receipt once
- * the proven tip has passed its block was pruned and never re-included, so its operation is dropped.
- */
+/** Checks whether operations conditioned by a proven l2 block are ready and marks them as such if yes. */
 export class ProvenWatcher {
   private readonly log: Logger;
 
@@ -218,11 +192,11 @@ export class ProvenWatcher {
         continue;
       }
       if (!receipts.has(operation.l2TxHash)) {
-        receipts.set(operation.l2TxHash, await this.readReceipt(operation.l2TxHash));
+        receipts.set(operation.l2TxHash, await this.#readReceipt(operation.l2TxHash));
       }
       const receipt = receipts.get(operation.l2TxHash);
       if (!receipt) {
-        await this.dropPruned(operation.operationId, operation.l2TxHash, operation.l2BlockNumber);
+        await this.#dropPruned(operation.operationId, operation.l2TxHash, operation.l2BlockNumber);
         continue;
       }
       if (receipt.block !== operation.l2BlockNumber) {
@@ -256,7 +230,7 @@ export class ProvenWatcher {
     return woken;
   }
 
-  private async readReceipt(l2TxHash: string): Promise<{ block: bigint; hash?: string } | undefined> {
+  async #readReceipt(l2TxHash: string): Promise<{ block: bigint; hash?: string } | undefined> {
     const receipt = await this.deps.node.getTxReceipt(TxHash.fromString(l2TxHash));
     if (!receipt || receipt.blockNumber === undefined) {
       return undefined;
@@ -264,7 +238,7 @@ export class ProvenWatcher {
     return { block: BigInt(receipt.blockNumber), hash: receipt.blockHash?.toString() };
   }
 
-  private async dropPruned(operationId: `0x${string}`, l2TxHash: string, l2BlockNumber: bigint): Promise<void> {
+  async #dropPruned(operationId: `0x${string}`, l2TxHash: string, l2BlockNumber: bigint): Promise<void> {
     if (!(await this.deps.store.setL1OperationStatus(operationId, 'dropped'))) {
       return;
     }

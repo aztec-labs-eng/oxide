@@ -649,6 +649,19 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
+  it('lists a never-checked Balance operation ahead of a stale one under the per-poll limit', async () => {
+    await withStore(async store => {
+      const stale = WAITING_BALANCE_OPERATION;
+      const fresh = { ...WAITING_BALANCE_OPERATION, operationId: `0x${'00'.repeat(32)}` as const };
+      await store.upsertPendingL1Operation(stale);
+      await store.markL1OperationBalanceChecked(stale.operationId, new Date(Date.now() - 120_000));
+      await store.upsertPendingL1Operation(fresh);
+
+      const [first] = await store.listBalanceOperationsDueForCheck(new Date(Date.now() - 60_000), 1);
+      expect(first.operationId).toBe(fresh.operationId);
+    });
+  });
+
   it('wakes a waiting operation only once', async () => {
     await withStore(async store => {
       const { operationId } = WAITING_BALANCE_OPERATION;
