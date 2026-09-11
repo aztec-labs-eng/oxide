@@ -1,12 +1,14 @@
 import {
-  deployMockDepositPool,
+  SipaIntent,
+  deployMockPortal,
+  deploySIPAImplementations,
   encodeDepositIntentData,
   encodeResolve,
   predictSIPA,
-  readDepositSIPAImplementation,
   readResolverOperator,
+  readSIPAImplementation,
   resolveWithProof,
-  updateResolverOperator,
+  setResolverOperator,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
@@ -34,6 +36,7 @@ import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
   DOMAIN_OWNER_PRIVATE_KEY,
+  MOCK_PORTAL_UNDERLYING,
   NAME,
   NAME_HASH,
   RESOLVER_OPERATOR_PUBLIC_KEY,
@@ -70,22 +73,27 @@ describe('name resolution', () => {
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
-    const { depositPoolAddress, depositFeeStoreAddress, registryAddress, sipaFactoryAddress, sipaResolverAddress } =
-      await deployResolverStack({
-        deployerWallet,
-        publicClient,
-        deployer,
-        domainOwner,
-      });
+    const {
+      portalAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress,
+    } = await deployResolverStack({
+      deployerWallet,
+      publicClient,
+      deployer,
+      domainOwner,
+    });
     await registerResolverOperatorAndUser({
       deployerWallet,
       publicClient,
       deployer,
       domainOwner,
       user,
-      registryAddress,
-      depositPoolAddress,
-      depositFeeStoreAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      portalAddress,
       resolverUrl: RESOLVER_URL,
     });
 
@@ -121,7 +129,12 @@ describe('name resolution', () => {
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
     // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
-    const implementation = await readDepositSIPAImplementation(publicClient, sipaFactoryAddress);
+    const implementation = await readSIPAImplementation(
+      publicClient,
+      sipaFactoryAddress,
+      portalAddress,
+      SipaIntent.Deposit,
+    );
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
     const predictedSipa = await predictSIPA(
       publicClient,
@@ -130,8 +143,6 @@ describe('name resolution', () => {
       intentHash,
       recoveryAddress,
       ROLLUP_VERSION,
-      depositPoolAddress,
-      depositFeeStoreAddress,
       true,
     );
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
@@ -146,11 +157,20 @@ describe('name resolution', () => {
 
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
     // address the resolver's deposit watcher never scans.
-    const rotatedPool = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
-    const operatorRecord = await readResolverOperator(publicClient, registryAddress, deployer.address);
-    await updateResolverOperator(deployerWallet, publicClient, registryAddress, {
+    //
+    // The rotated portal gets its own blessed implementations, so the resolver derives a SIPA for it and finds it
+    // differs. Rotating to a portal with no implementation reverts one gate earlier, on admission, and never
+    // reaches the comparison this is here to cover.
+    const rotatedPortal = await deployMockPortal(deployerWallet, publicClient, MOCK_PORTAL_UNDERLYING, ROLLUP_VERSION);
+    await deploySIPAImplementations(deployerWallet, publicClient, {
+      sipaFactory: sipaFactoryAddress,
+      portal: rotatedPortal,
+      nameRegistry: nameRegistryAddress,
+    });
+    const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
+    await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
       ...operatorRecord,
-      oxidePortal: rotatedPool,
+      oxidePortal: rotatedPortal,
     });
     await expect(
       resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),

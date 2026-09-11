@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
@@ -14,7 +13,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-forced-not-frozen")
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
@@ -30,9 +28,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced")
     givenPortalIsFrozen
   {
-    // it should verify the Noir proof against the frozen archive public inputs
-    // it should mark the source nullifiers as spent
-    // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
@@ -73,7 +68,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-over-cap")
     givenPortalIsFrozen
   {
-    // it should revert before verifying the proof so a refund cannot exceed the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
@@ -89,7 +83,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-replaced-rollup")
     givenRollupIsNonCanonical
   {
-    // it should allow frozen-note withdrawals against the frozen archive
     vm.prank(USER);
     portal.freeze();
 
@@ -116,7 +109,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-empty")
     givenPortalIsFrozen
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = new bytes32[](0);
     bytes memory proof = hex"c0ffee";
@@ -132,7 +124,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-too-many")
     givenPortalIsFrozen
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = new bytes32[](OxideConstants.MAX_FROZEN_NOTES_PER_REFUND + 1);
     bytes memory proof = hex"c0ffee";
@@ -150,7 +141,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-zero")
     givenPortalIsFrozen
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     nullifiers[1] = bytes32(0);
@@ -167,7 +157,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-duplicate")
     givenPortalIsFrozen
   {
-    // it should revert before proof verification
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     nullifiers[1] = nullifiers[0];
@@ -186,7 +175,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-invalid-proof")
     givenPortalIsFrozen
   {
-    // it should revert without marking nullifiers
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
@@ -206,7 +194,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenPortalIsInitialized
     givenPortalIsFrozen
   {
-    // it should revert
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-forced-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
@@ -225,7 +212,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-wrong-domain")
     givenPortalIsFrozen
   {
-    // it should reject signatures from the normal withdrawal finalization domain
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
@@ -243,7 +229,6 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     givenTeeIsRegistered("tee-forced-replay")
     givenPortalIsFrozen
   {
-    // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";

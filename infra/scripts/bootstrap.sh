@@ -180,10 +180,11 @@ Next steps (out-of-band, see bootstrap/README.md):
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key --secret-string '0x<32-byte-hex>'
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/l1-rpc-url        --secret-string 'https://<provider>/<api-key>'
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
+       aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/aztec-node-api-key --secret-string '<aztec-node-api-key>'
        aws secretsmanager put-secret-value --secret-id oxide/${DEPLOYMENT_ENV_NAME}/prover-node-url \\
          --secret-string 'https://<prover-node-rpc>'  # optional early withdrawal proofs
   2. Seed the deployment-env manifest object:
-       echo '{"schemaVersion":"3","versions":{}}' | aws s3 cp - s3://oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}/${DEPLOYMENT_ENV_NAME}.json \\
+       echo '{"schemaVersion":"4","deployments":[]}' | aws s3 cp - s3://oxide-deployment-env-manifest-${DEPLOYMENT_ENV_NAME}/${DEPLOYMENT_ENV_NAME}.v4.json \\
          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-${DEPLOYMENT_ENV_NAME}
   3. Enable plan-only CI: add repo variable AWS_ACCOUNT_ID = ${ACCOUNT_ID}.
 EOF

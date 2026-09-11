@@ -72,7 +72,17 @@ async function authenticateBlobFieldsAndDecodeTxEffect(
   txBlockHeader: Constrained<BlockHeader>,
   archiveRoot: Constrained<Fr>,
 ): Promise<Constrained<TxEffect>> {
-  const { isFirstBlockInCheckpoint, previousBlockEndSpongeBlob } = await verifyPreviousBlockEndSponge(
+  if (
+    !Number.isInteger(hints.txBlockStartOffset) ||
+    hints.txBlockStartOffset < 0 ||
+    hints.txBlockStartOffset >= hints.checkpointBlobFields.length
+  ) {
+    throw new Error(
+      `txBlockStartOffset ${hints.txBlockStartOffset} is out of range [0, ${hints.checkpointBlobFields.length})`,
+    );
+  }
+
+  const { isFirstBlockInCheckpoint, previousBlockEndSpongeBlob } = await reconstructPreviousBlockEndSponge(
     hints,
     txBlockHeader,
     archiveRoot,
@@ -80,7 +90,7 @@ async function authenticateBlobFieldsAndDecodeTxEffect(
 
   const blockBlobData = await verifyAndDecodeBlockBlobFields(
     previousBlockEndSpongeBlob,
-    hints.blockBlobFields,
+    hints.checkpointBlobFields.slice(hints.txBlockStartOffset),
     isFirstBlockInCheckpoint,
     derive(txBlockHeader, h => h.spongeBlobHash),
   );
@@ -120,8 +130,8 @@ export async function verifyAndDecodeBlockBlobFields(
   return markConstrained(blockBlobData, 'blob fields absorb to constrained sponge hash');
 }
 
-/** Authenticates the previous-block-end sponge state and returns whether the target is first in its checkpoint */
-async function verifyPreviousBlockEndSponge(
+/** Reconstructs the sponge from checkpoint start and authenticates the boundary before the target block. */
+async function reconstructPreviousBlockEndSponge(
   hints: TxEffectsHints,
   txBlockHeader: Constrained<BlockHeader>,
   archiveRoot: Constrained<Fr>,
@@ -132,8 +142,7 @@ async function verifyPreviousBlockEndSponge(
     archiveRoot,
   );
 
-  // Previous block must be the immediate predecessor by block number (derived from slot comparison, to avoid trusting
-  // an attacker-provided flag)
+  // The authenticated previous block must be the immediate predecessor.
   const prevBlockNumber = previousBlockHeader.getBlockNumber();
   const txBlockNumber = txBlockHeader.getBlockNumber();
   if (prevBlockNumber + 1 !== txBlockNumber) {
@@ -147,23 +156,20 @@ async function verifyPreviousBlockEndSponge(
   const targetSlot = txBlockHeader.globalVariables.slotNumber;
   const isFirstBlockInCheckpoint = prevSlot !== targetSlot;
 
+  // Never accept a continuation state from the caller. A squeezed hash does not authenticate the full state.
+  const sponge = SpongeBlob.init();
   if (isFirstBlockInCheckpoint) {
-    // Previous block is in a different checkpoint (different slot) ⇒ sponge was re-initialized.
-    const initSpongeBuffer = SpongeBlob.init().toBuffer();
-    if (!hints.previousBlockEndSpongeBlob.toBuffer().equals(initSpongeBuffer)) {
-      throw new Error(
-        `First block in checkpoint (prev slot ${prevSlot} differs from target slot ${targetSlot}): ` +
-          `previousBlockEndSpongeBlob must equal SpongeBlob.init()`,
-      );
+    if (hints.txBlockStartOffset !== 0) {
+      throw new Error('First block in checkpoint must have txBlockStartOffset 0');
     }
   } else {
-    // Same checkpoint ⇒ the sponge must squeeze to the previous block's published spongeBlobHash.
-    // This is the core soundness check — without it, the attacker could forge any sponge state.
-    const squeezed = await hints.previousBlockEndSpongeBlob.clone().squeeze();
+    await sponge.absorb(hints.checkpointBlobFields.slice(0, hints.txBlockStartOffset));
+    // Check a clone so the reconstructed sponge can continue into the target block without a squeeze.
+    // This check authenticates the split between preceding fields and target fields.
+    const squeezed = await sponge.clone().squeeze();
     if (!squeezed.equals(previousBlockHeader.spongeBlobHash)) {
       throw new Error(
-        `previousBlockEndSpongeBlob does not squeeze to previousBlockHeader.spongeBlobHash: ` +
-          `computed ${squeezed}, expected ${previousBlockHeader.spongeBlobHash}`,
+        `Previous blocks blob hash mismatch: computed ${squeezed}, expected ${previousBlockHeader.spongeBlobHash}`,
       );
     }
   }
@@ -171,8 +177,8 @@ async function verifyPreviousBlockEndSponge(
   return {
     isFirstBlockInCheckpoint,
     previousBlockEndSpongeBlob: markConstrained(
-      hints.previousBlockEndSpongeBlob,
-      'squeezes to previous block spongeBlobHash / equals init',
+      sponge,
+      'reconstructed from init; block boundary checked against authenticated predecessor',
     ),
   };
 }

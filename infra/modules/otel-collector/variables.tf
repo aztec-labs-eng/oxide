@@ -72,6 +72,11 @@ variable "alarm_sns_topic_arn" {
   type        = string
 }
 
+variable "heartbeat_missing_minutes" {
+  description = "Consecutive one-minute periods without a collector heartbeat that make the alarm active."
+  type        = number
+}
+
 variable "tags" {
   description = "Additional tags. Merged with provider-level default_tags."
   type        = map(string)

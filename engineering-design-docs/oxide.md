@@ -121,7 +121,7 @@ Since all these validations occur "after the fact", **this token is not composab
 
 The `OxidePortal` contract needs some initialization parameters:
 
-- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: stablecoin deposits are swapped into DAI before the cap check, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
+- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter. It sits above the client-facing deposit limit: the SIPA swaps a USDC or USDT funding into DAI before it deposits, so the cap check sees the DAI amount, so the DAI amount exceeds the sent dollar amount when DAI trades below peg, and the headroom keeps those deposits clearing
 - Aztec L2 deployment
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
@@ -162,7 +162,7 @@ Each enclave instance signs at most a fixed number of ECDSA signatures. This bou
 
 Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM) to the enclave's P-256 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext. The channel is one-shot — one sealed request, one sealed response — and its message cap is sized above the largest operation the protocol admits (64 spends, each carrying the blob fields of a creation block that fills a full checkpoint), so any legal operation fits in a single request.
 
-Encryption hides content, not size. Sizes reveal the operation's note/withdrawal counts (public on L2 anyway - part of L2 TxEffect) plus two things that are not: which block created each spent note (requests embed that block's blob fields), and how many nullifiers are note spends vs deposit spends.
+Encryption hides content, not size. Sizes reveal the operation's note/withdrawal counts (public on L2 anyway - part of L2 TxEffect) plus two things that are not: which block created each spent note (requests embed the blob fields of that block and of the earlier blocks in its checkpoint), and how many nullifiers are note spends vs deposit spends.
 The Aztec node used by the user upon l2 tx witness generation gets to know this info as well since user is obtaining witnesses of the notes etc.
 Hence this is an information leak only if users run their own node but not their own enclave.
 
@@ -205,6 +205,24 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
 The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
 
+### Deployment-env manifest
+
+Each deployment env publishes one JSON document behind CloudFront: `<deployment-env>.v4.json`, `{ "schemaVersion": "4", "deployments": [Deployment, …] }`, one self-contained entry per deployment. Its URL is the SSM parameter `/oxide/<env>/shared/deployment-env-manifest-url`, declared by the infra bootstrap.
+
+A `Deployment` is one portal and everything a consumer needs to use it: the on-chain tuple (portal, L2 token, SIPA broadcaster, the blessed deposit and registration SIPA implementations, subsidy managers, operation executor, FPC funder, refund verifiers), the env handles it was built against (name registry, account metadata registry, name portal, SIPA factory, resolver, token, attestation contracts, account abstraction contracts, ENS), the two service endpoints, the ClaimFPC beneficiary pair, and provenance (`label`, `gitSha`, `rollupVersion`, `chainId`, `deployedAt`, `updatedAt`).
+
+The rules:
+
+- `portal` is the identity and the key of the list. It is unique and compared lowercase. `label` is the name of the deployment: the SSM scope `/oxide/<env>/versions/<label>/*`, the enclave fleet and its DNS name. Each label names one portal.
+- A publish is an upsert by portal. A republish can change `gitSha`, the fleet fields (`enclaveUrl`, `pcr0`), the endpoints, the relayer identity and `updatedAt`, and can set a field that was the zero address or empty. It cannot change any other field; that is a new deployment under a new label. `deployedAt` is the first publish of the portal and never changes.
+- Chain handles are frozen in the entry. A registry, ENS or factory redeploy in the env layer does not rewrite an old entry. A consumer pinned to an old entry keeps the old handles until it changes its pin.
+- Membership means supported. An entry is a valid consumer pin, a migration source and a relayer watch target. Retirement removes the entry (`05-manifest --remove <portal>`).
+- The document has one shape. A reader rejects any other `schemaVersion`. A breaking change to the entry is a new document `schemaVersion` and a republish of every env.
+
+`05-manifest` is the only writer. It composes the entry from the label's SSM scope and the env handles in SSM at publish time. Its modes: publish (upsert), `--patch-endpoints` (rewrite the two URLs on every entry), `--remove <portal>`; `--plan` prints the diff and writes nothing.
+
+Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches withdrawals on the other same-rollup entries; the L1 observer reads every entry.
+
 ## Deposit
 
 To deposit, a user first computes a `recipientCommitment` offchain as:
@@ -213,7 +231,7 @@ $$
 \texttt{recipientCommitment} = \mathcal{H}_{\texttt{DOMAIN}}(\texttt{sharedSecretSalt}, \texttt{recipient})
 $$
 
-> **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via the stealth-address scheme described in [the SIPA design doc](./sipa.md#deposit-stealth-address-cryptography) — periphery infrastructure layered on top of the portal, not part of the core protocol.
+> **Note — `sharedSecretSalt` derivation is out of core scope.** Oxide only requires that `sharedSecretSalt` be a high-entropy salt the depositor and recipient both know; how it is produced is left to the depositing application. zk.money derives it as an ECDH shared secret between the resolver and recipient via a stealth-address scheme — periphery infrastructure layered on top of the portal, not part of the core protocol.
 
 The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract. The contract checks `amount` is above the FPC funding cut and within initial limits, transfers `amount` to itself, sends the flat cut to the [FPC Funder](./fpc_funding.md), and deposits the remainder (`amount - FPC_FUNDING_CUT`) to Aztec using the standard flow (calling `Inbox` contract). The L2-credited amount is therefore the net amount, and it is what the deposit message and `Deposit` event carry and what `deposit` returns.
 
@@ -250,7 +268,7 @@ With that information, the enclave can validate the spend, by checking:
   - The siloed note hash that was signed produces exactly one unique note hash in the effects following protocol uniquefying rules
   - All logs prefixed by the known selector for `teeNotes` are collected, and their union contains the siloed note hash being spent
   - All logs prefixed by the known selector for `requiredNullifiers` are collected, and their union covers nullifiers all emitted in the tx
-  - All logs prefixed by the known selector for `withdrawalMessageHashes` are collected, and their union is the set of L2→L1 messages emitted in the tx
+  - All logs prefixed by the known selector for `withdrawalMessageHashes` are collected, and every hash in their union is an L2→L1 message emitted in the tx
   - Exactly one log prefixed by the known selector for `teeMetadata` carries the signer's public key and the `anchorBlockHash` it signed against
 - The `teeMetadata.anchorBlockHash` of the note being spent is an ancestor of the current `anchorBlockHash`
 - The spend signature is valid
@@ -296,6 +314,8 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 ## Withdrawal
 
 Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
+
+The relayer for the selected deployment also watches withdrawals for all manifest deployments that use the same rollup version. Each deployment uses its own portal, operation executor, enclave URL, and persistent state.
 
 The co-signature binds a specific archive root, which the portal derives from a caller-named checkpoint on the rollup's chain; that checkpoint must be proven and its archive must cover the burn. The withdrawal's backing rests on the message's membership in the proven outbox.
 

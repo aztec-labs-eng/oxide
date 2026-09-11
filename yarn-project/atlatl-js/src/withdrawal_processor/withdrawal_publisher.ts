@@ -83,6 +83,8 @@ export class WithdrawalPublisher {
       receipt = await sent.settled;
     } catch (error) {
       this.retryJobIds.add(job.id);
+      // An expired tx is a price event, like a quote below the floor, not a submission failure: the job keeps its
+      // full retry budget. Through a private relay it also costs nothing; on a public mempool it may still land.
       chargeRetry = !(error instanceof TimeoutError);
       if (chargeRetry) {
         this.log.error(`Error publishing withdrawal job: ${error}`);

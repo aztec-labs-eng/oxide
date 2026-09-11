@@ -1,5 +1,5 @@
 import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
-import type { VersionDeployment } from '@oxide/deploy-lib/state.js';
+import { type DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
 
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
 import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -10,15 +10,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The `<deployment-env>.json` deployment-env-manifest document and the read-modify-write publisher both the per-version
- * deploy and the deployment-env-level deploy go through. One CloudFront-fronted object per env holds the shared
- * (version-independent) block plus every version's current+history tuple. Two writers (the deployment env step
- * mutates `shared`, the version step mutates `versions`) share this code so they preserve each
- * other's keys; serialize their publishes so a read-modify-write race can't drop one.
+ * The `<deployment-env>.v4.json` document: `{ schemaVersion: "4", deployments: [Deployment…] }`, one self-contained
+ * entry per portal. Entries are frozen facts: a republish can change provenance, the fleet fields, the endpoints and
+ * the relayer identity, never a chain handle; a new deployment appends one entry and changes no other entry;
+ * membership means supported. `05-manifest` is the only writer; publishes are read-modify-write with no
+ * compare-and-swap, so one operator publishes at a time per env.
  */
 
-// ajv + ajv-formats ship CommonJS default exports; unwrap defensively rather than flipping
-// esModuleInterop for the whole workspace.
 type AjvCtor = new (opts?: { allErrors?: boolean; strict?: boolean }) => {
   compile: (schema: unknown) => ValidateFunction;
 };
@@ -28,23 +26,21 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-/** Deployment-env-level, version-independent deployment. Zeros/empties until the deployment env deploy
- * populates them. */
+/** The env-level handles every entry carries, read from `/oxide/<env>/shared/*` at publish time. */
 export interface SharedConfig {
   chainId: string;
-  accountRegistry: string;
+  nameRegistry: string;
+  accountMetadataRegistry: string;
   paymaster: string;
   accountFactory: string;
   resolverProofVerifier: string;
-  depositFeeStore: string;
   entryPoint: string;
-  /** Permanent CREATE2 deployer every SIPA address commits to. */
+  /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
+   *  implementations each version's deploy adds its pair to. */
   sipaFactory: string;
-  /** Latest CCIP resolution module (`AccountRegistry.latestResolver`). */
   sipaResolver: string;
-  /** Linked library the resolver-proof verifier was deployed against (for source verification). */
+  namePortal: string;
   zkTranscriptLib: string;
-  /** Shared L1 handles every version's portal binds to. */
   token: string;
   certManager: string;
   nitroValidator: string;
@@ -54,146 +50,332 @@ export interface SharedConfig {
   accountServiceUrl: string;
 }
 
-/** The published per-version entry: on-chain tuple + the provenance the deploy can't read from chain. */
-export type DeploymentEntry = VersionDeployment & {
-  version: string;
-  gitSha: string;
-  timestamp: string;
-  frozenNotesRefundVkSha256: string;
-  frozenDepositRefundVkSha256: string;
-  unprocessedDepositRefundVkSha256: string;
-};
-
-export interface VersionRecord {
-  current: DeploymentEntry;
-  history: DeploymentEntry[];
-}
-
-export interface DeploymentEnvManifest {
-  schemaVersion: '3';
-  shared: SharedConfig;
-  versions: Record<string, VersionRecord>;
-}
-
-/** A fully-zeroed shared block — what a freshly-seeded or migrated doc carries before the deployment env deploy. */
-export function zeroShared(): SharedConfig {
+export async function readSharedConfig(state: DeploymentEnvState): Promise<SharedConfig> {
+  const contracts = await state.getContracts();
+  if (!contracts) {
+    throw new Error(
+      'no deployment-env contracts recorded under /oxide/<env>/shared/{name-registry,account-metadata-registry,paymaster,account-factory,resolver-proof-verifier,entry-point,sipa-factory,sipa-resolver} — run the deployment-env contracts step first (an env deployed before the registry split records account-registry only).',
+    );
+  }
+  const [chainId, token, certManager, nitroValidator, ensDomain, ensNode, resolverBase, accountUrl] = await Promise.all(
+    [
+      state.chainId(),
+      state.token(),
+      state.certManager(),
+      state.nitroValidator(),
+      state.getEnsDomain(),
+      state.getEnsNode(),
+      state.getResolverServiceUrl(),
+      state.accountServiceUrl(),
+    ],
+  );
   return {
-    chainId: '0',
-    accountRegistry: ZERO_ADDRESS,
-    paymaster: ZERO_ADDRESS,
-    accountFactory: ZERO_ADDRESS,
-    resolverProofVerifier: ZERO_ADDRESS,
-    depositFeeStore: ZERO_ADDRESS,
-    entryPoint: ZERO_ADDRESS,
-    sipaFactory: ZERO_ADDRESS,
-    sipaResolver: ZERO_ADDRESS,
-    zkTranscriptLib: ZERO_ADDRESS,
-    token: ZERO_ADDRESS,
-    certManager: ZERO_ADDRESS,
-    nitroValidator: ZERO_ADDRESS,
-    ensDomain: '',
-    ensNode: '',
-    resolverGatewayUrl: '',
-    accountServiceUrl: '',
+    chainId,
+    nameRegistry: contracts.nameRegistry,
+    accountMetadataRegistry: contracts.accountMetadataRegistry,
+    paymaster: contracts.paymaster,
+    accountFactory: contracts.accountFactory,
+    resolverProofVerifier: contracts.resolverProofVerifier,
+    entryPoint: contracts.entryPoint,
+    sipaFactory: contracts.sipaFactory,
+    sipaResolver: contracts.sipaResolver,
+    namePortal: contracts.namePortal ?? ZERO_ADDRESS,
+    zkTranscriptLib: contracts.zkTranscriptLib ?? ZERO_ADDRESS,
+    token,
+    certManager,
+    nitroValidator,
+    ensDomain: ensDomain ?? '',
+    ensNode: ensNode ?? '',
+    resolverGatewayUrl: resolverBase ? ccipGatewayUrl(resolverBase) : '',
+    accountServiceUrl: accountUrl ?? '',
   };
 }
 
-const SCHEMA_RELATIVE_PATHS = ['../generated/deployment-env-manifest.schema.json'];
+export type Deployment = SharedConfig & {
+  portal: string;
+  label: string;
+  deployedAt: string;
+  updatedAt: string;
+  gitSha: string;
+  rollupVersion: string;
+  l2Token: string;
+  l2SipaBroadcaster: string;
+  enclaveUrl: string;
+  pcr0: string;
+  frozenNotesRefundVerifier: string;
+  frozenDepositRefundVerifier: string;
+  unprocessedDepositRefundVerifier: string;
+  frozenNotesRefundVkSha256: string;
+  frozenDepositRefundVkSha256: string;
+  unprocessedDepositRefundVkSha256: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager: string;
+  operationExecutor: string;
+  fpcFunder: string;
+  fpcBeneficiary: string;
+  fpcBeneficiarySalt: string;
+  firstProverProofSubmitter?: string;
+  /** The rollup version's blessed intent implementations. Absent on entries published before the implementations
+   *  became version-scoped. */
+  depositSIPAImplementation?: string;
+  registrationSIPAImplementation?: string;
+  relayerAddress?: string;
+  swapEscrowFactory?: string;
+  registrationController?: string;
+};
 
-export function loadValidator(): ValidateFunction {
+export interface DeploymentEnvManifest {
+  schemaVersion: '4';
+  deployments: Deployment[];
+}
+
+export function emptyManifest(): DeploymentEnvManifest {
+  return { schemaVersion: '4', deployments: [] };
+}
+
+/** The fields a republish of a known portal may change. The writer owns `deployedAt` and `updatedAt`; every other
+ *  field of the stored entry is frozen. */
+const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
+  'gitSha',
+  'enclaveUrl',
+  'pcr0',
+  'resolverGatewayUrl',
+  'accountServiceUrl',
+  'relayerAddress',
+  'firstProverProofSubmitter',
+]);
+
+/** The fields the env provisions after the first publish: a stored zero address or empty string may take a real
+ *  value once, and is frozen from then on. */
+const LATE_FIELDS: ReadonlySet<string> = new Set(['namePortal', 'zkTranscriptLib', 'ensDomain', 'ensNode']);
+
+/** The fields the writer no longer produces. A stored entry carries its value through a republish untouched — it is
+ *  frozen, not mutable — and a new entry never gains one. `pool` and its successor `depositGateway` both named the
+ *  contract deposits routed through before a SIPA settled straight into the Portal. */
+const RETIRED_FIELDS: ReadonlySet<string> = new Set(['depositFeeStore', 'pool', 'depositGateway']);
+
+function normalize(value: unknown): unknown {
+  return typeof value === 'string' && value.startsWith('0x') ? value.toLowerCase() : value;
+}
+
+function isUnset(value: unknown): boolean {
+  return value === '' || normalize(value) === ZERO_ADDRESS;
+}
+
+function samePortal(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+const SCHEMA_PATH = '../generated/deployment-env-manifest.schema.json';
+
+interface SchemaDocument {
+  properties: { deployments: { items: unknown } };
+}
+
+function loadSchema(): SchemaDocument {
+  const base = path.dirname(fileURLToPath(import.meta.url));
+  return JSON.parse(readFileSync(path.resolve(base, SCHEMA_PATH), 'utf8')) as SchemaDocument;
+}
+
+function newAjv(): { compile: (schema: unknown) => ValidateFunction } {
   const ajv = new Ajv({ allErrors: true, strict: false });
   addFormats(ajv);
-  // The schema lives at `src/generated/deployment-env-manifest.schema.json`, copied to `dest/generated/` by the
-  // build. Resolving relative to this module works for both `dest/lib/*.js` and `dest/deploy/*.js`.
-  const base = path.dirname(fileURLToPath(import.meta.url));
-  for (const rel of SCHEMA_RELATIVE_PATHS) {
-    try {
-      return ajv.compile(JSON.parse(readFileSync(path.resolve(base, rel), 'utf8')));
-    } catch {
-      // try next
-    }
-  }
-  throw new Error(`deployment-env-manifest.schema.json not found relative to ${base}.`);
+  return ajv;
 }
 
 function formatErrors(validate: ValidateFunction): string {
   return (validate.errors ?? []).map(e => `  - ${e.instancePath} ${e.message}`).join('\n');
 }
 
-/** Validate one deployment entry in isolation — a failure here is easier to debug than in the full doc. */
-export function validateDeploymentEntry(validate: ValidateFunction, entry: DeploymentEntry): void {
-  const wrapped: DeploymentEnvManifest = {
-    schemaVersion: '3',
-    shared: zeroShared(),
-    versions: { [entry.version]: { current: entry, history: [] } },
-  };
-  if (!validate(wrapped)) {
-    throw new Error(`Input entry failed schema validation:\n${formatErrors(validate)}`);
+export function loadValidator(): ValidateFunction {
+  return newAjv().compile(loadSchema());
+}
+
+let entryValidator: ValidateFunction | undefined;
+
+export function validateDeployment(entry: unknown): asserts entry is Deployment {
+  entryValidator ??= newAjv().compile(loadSchema().properties.deployments.items);
+  if (!entryValidator(entry)) {
+    const portal = (entry as { portal?: string })?.portal ?? '?';
+    throw new Error(`entry ${portal} fails the deployment schema:\n${formatErrors(entryValidator)}`);
   }
 }
 
-async function fetchManifest(s3: S3Client, bucket: string, key: string): Promise<DeploymentEnvManifest> {
+export function validateManifest(doc: DeploymentEnvManifest): void {
+  const validate = loadValidator();
+  if (!validate(doc)) {
+    throw new Error(`manifest fails schema validation:\n${formatErrors(validate)}`);
+  }
+  const portals = new Set<string>();
+  const labels = new Map<string, string>();
+  for (const d of doc.deployments) {
+    const portal = d.portal.toLowerCase();
+    if (portals.has(portal)) {
+      throw new Error(`portal ${d.portal} is listed twice`);
+    }
+    portals.add(portal);
+    const other = labels.get(d.label);
+    if (other && !samePortal(other, d.portal)) {
+      throw new Error(`label ${d.label} names two portals: ${other} and ${d.portal}`);
+    }
+    labels.set(d.label, d.portal);
+  }
+}
+
+export function upsertDeployment(doc: DeploymentEnvManifest, entry: Deployment, now: string): DeploymentEnvManifest {
+  const index = doc.deployments.findIndex(d => samePortal(d.portal, entry.portal));
+  if (index === -1) {
+    const clash = doc.deployments.find(d => d.label === entry.label);
+    if (clash) {
+      throw new Error(`label ${entry.label} already names portal ${clash.portal}; a new portal needs a new label`);
+    }
+    return { ...doc, deployments: [...doc.deployments, { ...entry, deployedAt: now, updatedAt: now }] };
+  }
+  const stored = doc.deployments[index];
+  const retired: Record<string, unknown> = {};
+  for (const key of Object.keys(stored) as (keyof Deployment)[]) {
+    if (key === 'deployedAt' || key === 'updatedAt' || MUTABLE_FIELDS.has(key)) {
+      continue;
+    }
+    if (RETIRED_FIELDS.has(key)) {
+      retired[key] = stored[key];
+      continue;
+    }
+    if (LATE_FIELDS.has(key) && isUnset(stored[key])) {
+      continue;
+    }
+    if (normalize(stored[key]) !== normalize(entry[key])) {
+      throw new Error(`${key} changed for portal ${stored.portal}; deploy under a new label`);
+    }
+  }
+  const replaced = { ...entry, ...retired, deployedAt: stored.deployedAt, updatedAt: now };
+  return { ...doc, deployments: doc.deployments.map((d, i) => (i === index ? replaced : d)) };
+}
+
+export function removeDeployment(doc: DeploymentEnvManifest, portal: string): DeploymentEnvManifest {
+  if (!doc.deployments.some(d => samePortal(d.portal, portal))) {
+    throw new Error(`no entry for portal ${portal}`);
+  }
+  return { ...doc, deployments: doc.deployments.filter(d => !samePortal(d.portal, portal)) };
+}
+
+export function patchEndpoints(
+  doc: DeploymentEnvManifest,
+  urls: { resolverGatewayUrl: string; accountServiceUrl: string },
+  now: string,
+): DeploymentEnvManifest {
+  return { ...doc, deployments: doc.deployments.map(d => ({ ...d, ...urls, updatedAt: now })) };
+}
+
+export function diffManifests(before: DeploymentEnvManifest, after: DeploymentEnvManifest): string[] {
+  const lines: string[] = [];
+  for (const old of before.deployments) {
+    const next = after.deployments.find(d => samePortal(d.portal, old.portal));
+    if (!next) {
+      lines.push(`removed ${old.label} ${old.portal}`);
+      continue;
+    }
+    const keys = [...new Set([...Object.keys(old), ...Object.keys(next)])].filter(
+      k => JSON.stringify(old[k as keyof Deployment]) !== JSON.stringify(next[k as keyof Deployment]),
+    );
+    if (keys.length > 0) {
+      lines.push(`replaced ${next.label} ${next.portal} (${keys.join(', ')})`);
+    }
+  }
+  for (const next of after.deployments) {
+    if (!before.deployments.some(d => samePortal(d.portal, next.portal))) {
+      lines.push(`added ${next.label} ${next.portal}`);
+    }
+  }
+  return lines;
+}
+
+export interface PublishClients {
+  s3: S3Client;
+  cloudfront: CloudFrontClient;
+}
+
+export function defaultClients(): PublishClients {
+  const credentials = cliCredentialProvider();
+  return {
+    s3: new S3Client({ region: 'us-east-1', credentials }),
+    cloudfront: new CloudFrontClient({ region: 'us-east-1', credentials }),
+  };
+}
+
+async function readManifestObject(
+  s3: S3Client,
+  bucket: string,
+  key: string,
+): Promise<{ document: Partial<DeploymentEnvManifest> | null; etag: string } | undefined> {
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    const parsed = JSON.parse(await res.Body!.transformToString('utf8')) as Partial<DeploymentEnvManifest>;
-    // A conforming v3 object is reused verbatim (preserving the other writer's keys); anything else
-    // (a hand-seeded placeholder, an older document) seeds fresh rather than crash.
-    if (parsed && parsed.schemaVersion === '3' && parsed.versions) {
-      return parsed as DeploymentEnvManifest;
+    if (!res.ETag) {
+      throw new Error(`s3://${bucket}/${key} came back without an ETag; a conditional write is not possible.`);
     }
-    console.log('  existing object is not a v3 manifest — seeding a fresh one.');
+    return { document: JSON.parse(await res.Body!.transformToString('utf8')), etag: res.ETag };
   } catch (err: unknown) {
-    if (!(err instanceof NoSuchKey)) {
-      throw err;
+    if (err instanceof NoSuchKey) {
+      return undefined;
     }
-    console.log('  no existing object — seeding a fresh manifest.');
+    throw err;
   }
-  return { schemaVersion: '3', shared: zeroShared(), versions: {} };
 }
 
-/**
- * Fetch `<deployment-env>.json`, apply `mutate`, validate the full payload, upload, and invalidate CloudFront.
- * Self-heals a legacy doc missing `shared` by seeding zeros, so the required-`shared` schema never
- * rejects a pre-existing object.
- */
 export async function publishDeploymentEnvManifest(opts: {
   bucket: string;
   distributionId: string;
+  kmsKeyArn: string;
   key: string;
-  region?: string;
   label?: string;
-  mutate: (manifest: DeploymentEnvManifest) => void;
-}): Promise<void> {
-  const region = opts.region ?? 'us-east-1';
-  const credentials = cliCredentialProvider();
-  const s3 = new S3Client({ region, credentials });
-  const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
-
+  plan?: boolean;
+  clients?: PublishClients;
+  mutate: (doc: DeploymentEnvManifest) => DeploymentEnvManifest;
+}): Promise<{ before: DeploymentEnvManifest; after: DeploymentEnvManifest; changes: string[] }> {
+  const { s3, cloudfront } = opts.clients ?? defaultClients();
   console.log(`Fetching s3://${opts.bucket}/${opts.key}...`);
-  const manifest = await fetchManifest(s3, opts.bucket, opts.key);
-  if (!manifest.shared) {
-    manifest.shared = zeroShared();
+  const read = await readManifestObject(s3, opts.bucket, opts.key);
+  const fetched = read?.document;
+  if (read !== undefined && fetched?.schemaVersion !== '4') {
+    throw new Error(
+      `s3://${opts.bucket}/${opts.key} holds schemaVersion ${JSON.stringify(fetched?.schemaVersion)}, not "4"; refusing to overwrite it.`,
+    );
   }
-  opts.mutate(manifest);
-
-  console.log('Validating full manifest payload against schema...');
-  const validate = loadValidator();
-  if (!validate(manifest)) {
-    throw new Error(`Schema validation failed:\n${formatErrors(validate)}`);
+  const before = (fetched as DeploymentEnvManifest | undefined) ?? emptyManifest();
+  const after = opts.mutate(before);
+  validateManifest(after);
+  const changes = diffManifests(before, after);
+  console.log(changes.length ? changes.map(l => `  ${l}`).join('\n') : '  (no entry changes)');
+  if (opts.plan) {
+    console.log(`--plan: no write to s3://${opts.bucket}/${opts.key}.`);
+    return { before, after, changes };
   }
-
-  const body = JSON.stringify(manifest, null, 2) + '\n';
+  const body = JSON.stringify(after, null, 2) + '\n';
+  if (read !== undefined && body === JSON.stringify(before, null, 2) + '\n') {
+    console.log(`No change to s3://${opts.bucket}/${opts.key}; nothing written.`);
+    return { before, after, changes };
+  }
   console.log(`Uploading ${body.length} bytes to s3://${opts.bucket}/${opts.key}...`);
-  await s3.send(
-    new PutObjectCommand({
-      Bucket: opts.bucket,
-      Key: opts.key,
-      Body: body,
-      ContentType: 'application/json',
-      CacheControl: 'public, max-age=60',
-    }),
-  );
-
+  const condition = read === undefined ? { IfNoneMatch: '*' } : { IfMatch: read.etag };
+  try {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: opts.bucket,
+        Key: opts.key,
+        Body: body,
+        ContentType: 'application/json',
+        CacheControl: 'public, max-age=60',
+        ServerSideEncryption: 'aws:kms',
+        SSEKMSKeyId: opts.kmsKeyArn,
+        ...condition,
+      }),
+    );
+  } catch (err: unknown) {
+    if ((err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode === 412) {
+      throw new Error(`s3://${opts.bucket}/${opts.key} changed since it was read; re-run the publish.`);
+    }
+    throw err;
+  }
   console.log(`Invalidating /${opts.key} on CloudFront distribution ${opts.distributionId}...`);
   await cloudfront.send(
     new CreateInvalidationCommand({
@@ -204,4 +386,5 @@ export async function publishDeploymentEnvManifest(opts: {
       },
     }),
   );
+  return { before, after, changes };
 }

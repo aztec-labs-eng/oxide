@@ -85,7 +85,7 @@ describe('collectAccountingEffects', () => {
     expect(collected.nullifiedNotes[0].owner.equals(owner)).toBe(true);
     expect(collected.nullifiedNotes[0].creationTxHash.equals(TxHash.fromField(new Fr(42n)))).toBe(true);
     expect(collected.createdNotes).toHaveLength(1);
-    expect(collected.createdNotes[0].amount.toBigInt()).toBe(200n);
+    expect(collected.createdNotes[0].amount).toBe(200n);
     expect(collected.withdrawals).toHaveLength(1);
     expect(collected.withdrawals[0].amount).toBe(300n);
     expect(collected.deposits).toHaveLength(1);
@@ -109,7 +109,7 @@ describe('collectAccountingEffects', () => {
     ]);
 
     expect(collected.createdNotes).toHaveLength(1);
-    expect(collected.createdNotes[0].amount.toBigInt()).toBe(200n);
+    expect(collected.createdNotes[0].amount).toBe(200n);
     expect(collected.nullifiedNotes).toHaveLength(0);
     expect(collected.withdrawals).toHaveLength(0);
     expect(collected.deposits).toHaveLength(0);

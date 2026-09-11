@@ -14,14 +14,16 @@ name: ci-forge
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
   push:
     branches: [main, next]
 
 permissions: read-all
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name != 'ci-draft' || !github.event.pull_request.draft) && github.run_id || '' }}ci-forge-${{ github.ref }}
+  group: ci-forge-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -32,10 +34,8 @@ jobs:
     name: forge test + coverage (l1-contracts)
     if: >-
       github.event_name != 'pull_request' ||
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') &&
-       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft'))) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ci-draft' &&
-       github.event.pull_request.draft)
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -99,8 +99,10 @@ jobs:
         # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
         # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
         # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
-        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads.
-        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
+        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads. The
+        # fork tests exercise periphery against pinned mainnet state and reach the same WebAuthn
+        # dependency through the registration fixtures, so they are skipped for the same reason.
+        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts

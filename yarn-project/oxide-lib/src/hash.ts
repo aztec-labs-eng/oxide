@@ -41,13 +41,13 @@ export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: Ou
 }
 
 export async function computeSiloedNoteHash(args: {
-  amount: Fr;
+  amount: bigint;
   owner: AztecAddress;
   randomness: Fr;
   l2Portal: AztecAddress;
 }) {
   const innerNoteHash = await poseidon2HashWithSeparator(
-    [args.amount, args.owner, BALANCES_STORAGE_SLOT, args.randomness],
+    [new Fr(args.amount), args.owner, BALANCES_STORAGE_SLOT, args.randomness],
     DomainSeparator.NOTE_HASH,
   );
   return siloNoteHash(args.l2Portal, innerNoteHash);

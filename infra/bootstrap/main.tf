@@ -12,8 +12,6 @@ locals {
   # state isolated from the legacy `oxide-tfstate-*` bucket during migration.
   state_bucket_name = var.state_bucket_name != "" ? var.state_bucket_name : "oxide-infra-tfstate-${var.account_id}"
 
-  registration_ui_bucket_name = var.registration_ui_bucket_name != "" ? var.registration_ui_bucket_name : "oxide-registration-ui-${var.deployment_env_name}"
-
   # Naming.
   host_name         = "tee-${var.deployment_env_name}"     # → oxide-tee-<deployment-env>-host
   svc_host_name     = "svc-${var.deployment_env_name}"     # → oxide-svc-<deployment-env>-host
@@ -32,6 +30,7 @@ locals {
 
   # ECR repos for the off-chain services. The per-deployment-env service deploy pushes here.
   ecr_account_service_repo  = "oxide-account-service"
+  ecr_l1_observer_repo      = "oxide-l1-observer"
   ecr_resolver_service_repo = "oxide-resolver-service"
   ecr_relayer_repo          = "oxide-relayer"
 
@@ -49,11 +48,11 @@ locals {
   resolver_cache_name   = "resolver-cache-${var.deployment_env_name}"
   resolver_gateway_name = "resolver-gateway-${var.deployment_env_name}"
 
-  # Wall-clock a warm resolve, measured on dev at the gateway's memory setting: 4.0s p50, 4.2s p99, ~96% of it proving.
-  # The throttle and concurrency knobs are sized against the worst case, rounded up from p99 — sizing against the
-  # typical figure would admit more load than the fleet can hold exactly when resolves run long.
+  # Typical is the warm p50 at the gateway's 6 vCPU memory setting (~4s, pending dev measurement). Worst is a
+  # cold-scale p99 bound (~8s, pending dev measurement): a burst scales out cold environments, and the throttle
+  # check bounds all admitted traffic, so it must be sized against cold-scale latency, not warm p99.
   resolve_time_typical_s = 4
-  resolve_time_worst_s   = 5
+  resolve_time_worst_s   = 8
 
   # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
@@ -225,7 +224,7 @@ resource "aws_dynamodb_table" "tfstate_locks" {
 # =============================================================================
 #
 # App-level customer-managed KMS key. Distinct from the tfstate key. Encrypts:
-#   - deployment-env manifest + static-site S3 buckets
+#   - the deployment-env manifest S3 bucket
 #   - ECR repos (CMK upgrade from the default alias/aws/ecr)
 #   - Secrets Manager secrets
 #   - the TEE host root EBS volume
@@ -248,7 +247,7 @@ moved {
   to   = module.app_kms.aws_kms_alias.this
 }
 
-# CloudFront serves the static-site + deployment-env manifest objects, which are SSE-KMS
+# CloudFront serves the deployment-env manifest objects, which are SSE-KMS
 # encrypted under this key. Its OAC reaches S3 as the cloudfront.amazonaws.com
 # service principal, which the default root-only key policy doesn't cover — so
 # every KMS-encrypted object would 403 at the edge. Grant Decrypt to CloudFront,
@@ -283,7 +282,6 @@ data "aws_iam_policy_document" "app_kms" {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
       values = [
-        module.registration_ui.cloudfront_distribution_arn,
         module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
       ]
     }
@@ -386,6 +384,9 @@ module "ecr" {
     (local.ecr_account_service_repo) = {
       description = "account-service image: bundler + paymaster + domain signer."
     }
+    (local.ecr_l1_observer_repo) = {
+      description = "L1 observer Lambda image: portal escrow metrics."
+    }
     (local.ecr_resolver_service_repo) = {
       description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
     }
@@ -407,11 +408,12 @@ module "ecr" {
 #  Deployment-env manifest bucket
 # =============================================================================
 #
-# Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.json` — the
-# version→addresses map the upstream app resolves. The scoped deploy role (constructed ARN) is the
-# writer; writes are gated on SSE-KMS. Uses the shared static-site module in its
-# path-served mode: a single well-known file fetched by explicit path, no SPA
-# fallback, no default root object, and an overwrite-only (never-delete) writer.
+# Deployment-env manifest bucket + CloudFront. Hosts `<deployment-env>.v4.json` — the
+# deployment list every consumer pins into. The scoped deploy role (constructed ARN) is the
+# writer, and its bucket-policy grant carries the SSE-KMS condition. Uses the
+# shared static-site module in its path-served mode: a single well-known file
+# fetched by explicit path, no SPA fallback, no default root object, and a
+# bucket policy that withholds DeleteObject from the writer.
 module "deployment_env_manifest_bucket" {
   source              = "../modules/static-site"
   deployment_env_name = var.deployment_env_name
@@ -439,8 +441,8 @@ moved {
 # Renaming the bucket REPLACES it (S3 bucket names are immutable), and secure-bucket's
 # prevent_destroy makes that plan fail outright. The migration (verified on dev) instead removes the
 # old bucket from state — the apply then creates the new bucket and leaves the old one intact in AWS:
-#   1. Back up the manifest, or the deploy history in `versions.*.history` is lost:
-#        aws s3 cp s3://oxide-env-registry-<deployment-env>/<deployment-env>.json /tmp/<deployment-env>.json
+#   1. Back up every object in the bucket (the bucket is versioned, but the copy is the cheap safety net):
+#        aws s3 sync s3://oxide-env-registry-<deployment-env>/ /tmp/<deployment-env>-manifest/
 #   2. terraform state rm \
 #        module.env_registry_bucket.module.bucket.aws_s3_bucket.this \
 #        module.env_registry_bucket.module.bucket.aws_s3_bucket_ownership_controls.this \
@@ -450,28 +452,11 @@ moved {
 #        module.env_registry_bucket.aws_s3_bucket_policy.this \
 #        'module.env_registry_bucket.aws_s3_bucket_cors_configuration.this[0]'
 #      (keep the CloudFront distribution + OAC — they update in place to the new origin)
-#   3. terraform apply, then copy the manifest into the new bucket:
-#        aws s3 cp /tmp/<deployment-env>.json \
-#          s3://oxide-deployment-env-manifest-<deployment-env>/<deployment-env>.json \
+#   3. terraform apply, then copy every object into the new bucket:
+#        aws s3 sync /tmp/<deployment-env>-manifest/ \
+#          s3://oxide-deployment-env-manifest-<deployment-env>/ \
 #          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-<deployment-env>
 #   4. Delete the orphaned oxide-env-registry-<deployment-env> bucket by hand once the new URL serves.
-
-# =============================================================================
-#  Static sites
-# =============================================================================
-#
-# Static site: registration UI. Aliases + ACM cert are deliberately unset until a
-# root-domain decision lands; it serves from its auto-generated *.cloudfront.net
-# domain for now. The scoped deploy role (constructed ARN) syncs it.
-
-module "registration_ui" {
-  source              = "../modules/static-site"
-  deployment_env_name = var.deployment_env_name
-  purpose             = "registration-ui"
-  bucket_name         = local.registration_ui_bucket_name
-  kms_key_arn         = module.app_kms.arn
-  writer_role_arn     = local.deploy_role_arn
-}
 
 # =============================================================================
 #  Secrets
@@ -509,7 +494,7 @@ module "l1_rpc_url" {
   description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
-  allowed_reader_arns = [local.deploy_role_arn]
+  allowed_reader_arns = [local.deploy_role_arn, module.l1_observer.execution_role_arn]
 }
 
 # Etherscan V2 API key (one key authorizes every chain). Both L1 deploys verify
@@ -544,6 +529,17 @@ module "domain_owner_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/domain-owner-key"
   description = "account-service domain owner EOA private key. 32-byte hex. Signs registry NameClaim authorizations. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+# Empty slot = every oxide service calls the anonymous endpoint, where the rate limit counts each
+# source address once and the whole fleet leaves through one NAT address.
+module "aztec_node_api_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/aztec-node-api-key"
+  description = "Optional Aztec node API key. Sent as the `x-api-key` header by the relayer, the resolver watcher and the deploy tooling. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
@@ -699,6 +695,13 @@ module "relayer_host" {
   region              = var.region
 
   vpc_id = data.aws_vpc.default.id
+
+  # This topic takes every resolver and relayer alarm, not just resolver ones, and keeps the name it was
+  # created with. It is the only topic in this file whose policy grants cloudwatch.amazonaws.com publish
+  # rights; the fleet alarms use their own topic.
+  alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
+
+  telemetry_missing_minutes = var.alert_thresholds.labs_relayer_missing_minutes
 
   root_volume_kms_key_id = module.app_kms.arn
 }
@@ -938,6 +941,13 @@ module "resolver_gateway" {
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
 
+  failed_request_threshold                 = var.alert_thresholds.resolver_failure_count
+  failed_request_window_minutes            = var.alert_thresholds.resolver_failure_window_minutes
+  watcher_stall_threshold_seconds          = var.alert_thresholds.watcher_stall_minutes * 60
+  watcher_telemetry_missing_minutes        = var.alert_thresholds.watcher_missing_minutes
+  watcher_broadcast_failure_threshold      = var.alert_thresholds.watcher_broadcast_failure_count
+  watcher_broadcast_failure_window_minutes = var.alert_thresholds.watcher_broadcast_failure_window_minutes
+
   geo_blocked_countries = var.geo_blocked_countries
 }
 
@@ -986,6 +996,16 @@ check "resolver_throttle_fits_concurrency" {
 # Oxide namespace. It holds the account's only metric-write identity; producers are allow-listed by
 # security group (default VPC) or CIDR (peered resolver VPC). See modules/otel-collector.
 
+module "l1_observer" {
+  source              = "../modules/l1-observer"
+  account_id          = var.account_id
+  deployment_env_name = var.deployment_env_name
+  kms_key_arn         = module.app_kms.arn
+  region              = var.region
+  vpc_id              = data.aws_vpc.default.id
+  l1_rpc_secret_arn   = module.l1_rpc_url.arn
+}
+
 module "otel_collector" {
   source     = "../modules/otel-collector"
   env_name   = var.deployment_env_name
@@ -999,6 +1019,7 @@ module "otel_collector" {
   producer_security_group_ids = {
     tee-router    = module.tee_fleet.router_security_group_id
     tee-registrar = module.tee_fleet.registrar_security_group_id
+    l1-observer   = module.l1_observer.security_group_id
     svc-host      = module.service_host.security_group_id
     relayer-host  = module.relayer_host.security_group_id
   }
@@ -1010,7 +1031,8 @@ module "otel_collector" {
     }
   }
 
-  alarm_sns_topic_arn = module.tee_fleet.alarms_topic_arn
+  alarm_sns_topic_arn       = module.tee_fleet.alarms_topic_arn
+  heartbeat_missing_minutes = var.alert_thresholds.collector_missing_minutes
 }
 
 # =============================================================================
@@ -1054,14 +1076,11 @@ module "deploy_role" {
   # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
   # create/update it and PassRole its bootstrap-minted execution role.
   resolver_gateway_execution_role_arn = module.resolver_gateway.execution_role_arn
+  l1_observer_execution_role_arn      = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
-  static_site_bucket_arns = [
-    module.registration_ui.bucket_arn,
-  ]
   cloudfront_distribution_arns = [
     module.deployment_env_manifest_bucket.cloudfront_distribution_arn,
-    module.registration_ui.cloudfront_distribution_arn,
   ]
 
   host_role_arn = module.tee_host.host_role_arn
@@ -1098,7 +1117,7 @@ check "deploy_role_arn_matches" {
 #
 # Runtime-owned params are intentionally NOT managed here:
 #   - The shared L1 deploy writes /oxide/<deployment-env>/l1/{test-token-address,
-#     cert-manager,nitro-validator}.
+#     cert-manager,nitro-validator,price-feed,aztec-registry}.
 #   - The per-version deploy seeds per-version /oxide/<deployment-env>/versions/<version>/{rollup-version,
 #     aztec-node-url,aztec-deployment} and writes outputs /oxide/<deployment-env>/versions/<version>/{portal,
 #     l2-token,pcr0,verifiers,enclave-url}.
@@ -1136,6 +1155,10 @@ module "shared_config" {
       description = "ECR repo URI for the account-service image."
       value       = module.ecr.repository_urls[local.ecr_account_service_repo]
     }
+    "shared/ecr/oxide-l1-observer-uri" = {
+      description = "ECR repo URI for the L1 observer Lambda image."
+      value       = module.ecr.repository_urls[local.ecr_l1_observer_repo]
+    }
     "shared/ecr/oxide-resolver-service-uri" = {
       description = "ECR repo URI for the resolver-service image."
       value       = module.ecr.repository_urls[local.ecr_resolver_service_repo]
@@ -1146,24 +1169,16 @@ module "shared_config" {
     }
 
     "shared/deployment-env-manifest-bucket" = {
-      description = "S3 bucket hosting <deployment-env>.json behind CloudFront."
+      description = "S3 bucket hosting <deployment-env>.v4.json behind CloudFront."
       value       = module.deployment_env_manifest_bucket.bucket_id
     }
     "shared/deployment-env-manifest-cloudfront-id" = {
-      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.json."
+      description = "CloudFront distribution fronting the deployment-env manifest bucket. Invalidate after writing <deployment-env>.v4.json."
       value       = module.deployment_env_manifest_bucket.cloudfront_distribution_id
     }
     "shared/deployment-env-manifest-url" = {
-      description = "Public deployment-env manifest document URL consumed by oxide-relayer."
-      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.json"
-    }
-    "shared/registration-ui-bucket" = {
-      description = "S3 bucket for the registration UI static site."
-      value       = module.registration_ui.bucket_id
-    }
-    "shared/registration-ui-cloudfront-id" = {
-      description = "CloudFront distribution fronting the registration UI."
-      value       = module.registration_ui.cloudfront_distribution_id
+      description = "Public URL of the deployment-env manifest document (schema 4). Every consumer reads it: the relayer hosts, the L1 observer, the wallet profiles."
+      value       = "${trimsuffix(module.deployment_env_manifest_bucket.site_url, "/")}/${var.deployment_env_name}.v4.json"
     }
 
     "shared/tee-host/instance-profile-arn" = {
@@ -1277,6 +1292,18 @@ module "shared_config" {
       description = "SNS topic ARN the per-version fleet alarms (created by 03/04, deleted by teardown) publish to."
       value       = module.tee_fleet.alarms_topic_arn
     }
+    "shared/fleet/alert-tee-unavailable-minutes" = {
+      description = "Minutes without a healthy, non-draining TEE that make the per-version availability alarm active."
+      value       = tostring(var.alert_thresholds.tee_unavailable_minutes)
+    }
+    "shared/fleet/alert-tee-failure-count" = {
+      description = "TEE target 5xx responses in one evaluation window that make the per-version failure alarm active."
+      value       = tostring(var.alert_thresholds.tee_failure_count)
+    }
+    "shared/fleet/alert-tee-failure-window-minutes" = {
+      description = "Evaluation window in minutes for the per-version TEE target 5xx alarm."
+      value       = tostring(var.alert_thresholds.tee_failure_window_minutes)
+    }
     "shared/fleet/web-acl-arn" = {
       description = "Regional WAF Web ACL ARN. The per-version deploy associates it with the ALB it creates. The geo-block rule is empty unless tee_fleet_geo_blocked_countries is set."
       value       = module.tee_fleet.web_acl_arn
@@ -1317,6 +1344,22 @@ module "shared_config" {
     "shared/resolver-gateway/reserved-concurrency" = {
       description = "Reserved concurrency the deploy puts on the gateway function. The primary spend cap."
       value       = tostring(var.resolver_gateway_reserved_concurrency)
+    }
+    "shared/l1-observer/function-name" = {
+      description = "Name of the scheduled L1 observer Lambda."
+      value       = module.l1_observer.function_name
+    }
+    "shared/l1-observer/execution-role-arn" = {
+      description = "Execution role for the scheduled L1 observer Lambda."
+      value       = module.l1_observer.execution_role_arn
+    }
+    "shared/l1-observer/security-group-id" = {
+      description = "Security group for the L1 observer Lambda ENIs."
+      value       = module.l1_observer.security_group_id
+    }
+    "shared/l1-observer/subnet-ids" = {
+      description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
+      value       = join(",", module.tee_fleet.private_subnet_ids)
     }
     "shared/resolver-db/proxy-endpoint" = {
       description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."

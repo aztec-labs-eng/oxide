@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {Pool} from "@periphery/Pool.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {NameRegistry} from "@periphery/NameRegistry.sol";
+import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {IAccountRegistry} from "@periphery/interfaces/IAccountRegistry.sol";
+import {NamePortal} from "@periphery/NamePortal.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
-import {IDepositSubsidyManager} from "@periphery/interfaces/IDepositSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -24,10 +24,8 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-// The registry takes the OZ 5.6.1 IERC20, a distinct type from the Aztec-vendored `@oz` one above.
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -40,14 +38,17 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
 abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
-  Pool internal pool;
-  AccountRegistry internal accountRegistry;
+  NameRegistry internal nameRegistry;
+  AccountMetadataRegistry internal metadataRegistry;
   RegistrationController internal registrationController;
+  NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
   SIPAFactory internal sipaFactory;
+  DepositSIPA internal depositSIPAImplementation;
+  RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
-  IDepositSubsidyManager internal depositSubsidyManager;
-  /// @dev Unconfigured, so every quote is zero; Portal tests exercising tips pass it as the batch manager.
+  DepositSubsidyManager internal depositSubsidyManager;
+  AggregatorV3Interface internal ethUsdFeed;
   IWithdrawalSubsidyManager internal withdrawalSubsidyManager;
   TestERC20 internal underlying;
   MockInbox internal inbox;
@@ -74,20 +75,15 @@ abstract contract OxidePortalBase is Test {
   address internal constant USER = address(0xA11CE);
   address internal constant FPC_FUNDER = address(0xF9C);
 
-  // Registration parameters wired into `accountRegistry`. The fee token is the portal underlying so registration
-  // deposits flow through the real pool; the floor and fee sit above the pool's deposit fee. `FEE_BENEFICIARY` is the
-  // registry's initial allowlisted funder (beneficiary id 0), the address a paid registration routes its fee to.
   address internal constant FEE_BENEFICIARY = address(0xD819);
-  uint256 internal constant REGISTRATION_MIN = 10 ether;
-  uint256 internal constant REGISTRATION_FEE = 1 ether;
+  uint256 internal constant REGISTRATION_MIN = 9.5 ether;
+  uint256 internal constant REGISTRATION_FEE = 5 ether;
+  uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 
-  /// @dev Zero by default so amount math in the broad suites stays flat; cut suites override it before setUp.
   uint256 internal fpcFundingCut;
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
-  // Halves of TEST_TEE_PUBLIC_KEY exposed as bytes32 since the new `registerTee` takes the
-  // signing pubkey as separate X/Y inputs and derives the eth address from them.
   bytes32 internal constant TEST_TEE_PUBLIC_KEY_X =
     bytes32(0xf079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5);
   bytes32 internal constant TEST_TEE_PUBLIC_KEY_Y =
@@ -156,31 +152,27 @@ abstract contract OxidePortalBase is Test {
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     accountFactory = _deployAccountFactory();
-    sipaFactory = new SIPAFactory();
-    // A default resolution module exists from construction — new records are stamped with it, and the Pool asks it
-    // to authenticate SIPA callers. These suites never resolve, so the verifier is a mock. The registry ctor takes
-    // the resolver and the resolver ctor takes the registry, so the resolver is built against the registry's
-    // precomputed CREATE address.
     IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
-    AccountRegistry predictedRegistry =
-      AccountRegistry(vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1));
-    resolver = new Resolver(predictedRegistry, sipaFactory, mockResolverVerifier);
-    accountRegistry = new AccountRegistry(OWNER, OWNER, address(resolver));
-    assertEq(address(accountRegistry), address(predictedRegistry));
-    // Payment policy lives in a separate controller the registry's owner (OWNER) blesses. The controller
-    // holds FEE_TOKEN/MIN/FEE and the beneficiary allowlist (FEE_BENEFICIARY seeded as id 0).
+    nameRegistry = new NameRegistry(OWNER, OWNER);
+    sipaFactory = new SIPAFactory(OWNER);
+    metadataRegistry = new AccountMetadataRegistry(nameRegistry);
+    namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)));
+    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
     registrationController = new RegistrationController(
-      IAccountRegistry(address(accountRegistry)),
+      INameRegistry(address(nameRegistry)),
       sipaFactory,
       accountFactory,
+      namePortal,
       IERC20OZ(address(underlying)),
       REGISTRATION_MIN,
       REGISTRATION_FEE,
       FEE_BENEFICIARY
     );
-    vm.prank(OWNER);
-    accountRegistry.updateRegistrationController(address(registrationController));
-    pool = new Pool(IRollup(address(rollup)), OWNER, address(accountRegistry));
+    vm.startPrank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
+    nameRegistry.updateResolver(address(resolver));
+    nameRegistry.updateRegistrationController(address(registrationController));
+    vm.stopPrank();
     portal = new OxidePortal(
       OWNER,
       OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: fpcFundingCut}),
@@ -197,22 +189,22 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    AggregatorV3Interface feed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), address(pool), feed);
-    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), feed);
-
-    vm.prank(OWNER);
-    pool.registerPortal(ITippedPortal(address(portal)));
+    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
+    registrationSIPAImplementation =
+      new RegistrationSIPA(IOxidePortal(address(portal)), INameRegistry(address(nameRegistry)), REGISTRATION_SWEEP_FEE);
+    vm.startPrank(OWNER);
+    sipaFactory.bless(address(depositSIPAImplementation));
+    sipaFactory.bless(address(registrationSIPAImplementation));
+    vm.stopPrank();
+    ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
+    depositSubsidyManager = new DepositSubsidyManager(OWNER, address(portal), ethUsdFeed, sipaFactory);
+    withdrawalSubsidyManager = new WithdrawalSubsidyManager(OWNER, address(portal), ethUsdFeed);
 
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
   }
 
-  /// @dev The account factory the registry binds to. A placeholder here — the core suites never register, and a real
-  ///      `OxideAccountFactory` would pull its WebAuthn dependency into the coverage compile. `RegistrationTestBase`
-  ///      overrides this with a real factory (that suite is out of the coverage compile).
   function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {
     return IOxideAccountFactory(makeAddr("placeholderAccountFactory"));
   }
@@ -222,7 +214,6 @@ abstract contract OxidePortalBase is Test {
     wiredOutbox = IOutbox(address(outbox));
   }
 
-  /// @dev Runs after `rollup` exists so overrides can wire the real Inbox against it.
   function _setupInbox() internal virtual {
     inbox = new MockInbox();
     wiredInbox = IInbox(address(inbox));
@@ -263,8 +254,7 @@ abstract contract OxidePortalBase is Test {
   function _registerSigner() internal {
     bytes32 userData =
       _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
-    // Mock attestation layout: PCR0 (48 bytes) || user_data (32 bytes). The signing pubkey and
-    // encryption pubkey live in `user_data` and are passed to `registerTee` directly, not embedded.
+
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     vm.prank(OWNER);
@@ -275,10 +265,6 @@ abstract contract OxidePortalBase is Test {
     );
   }
 
-  /// @dev Mirrors `TEERegistrationLib.validateUserData` so tests can compute the expected
-  ///      `user_data` for a given signing pubkey + P-256 encryption pubkey. The L1 eth address is
-  ///      derived from the pubkey on registration and is NOT part of the preimage — see
-  ///      `TEERegistrationLib.UserDataBinding`.
   function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
     internal
     pure
@@ -414,8 +400,6 @@ abstract contract OxidePortalBase is Test {
     );
   }
 
-  /// @dev `withdraw` with caller-chosen consume depth and leaf index, for freeze-epoch scenarios that cap
-  ///      the depth at the freeze checkpoint count.
   function _withdrawFrozen(
     WithdrawParams memory p,
     uint256 _numCheckpointsInEpoch,
@@ -589,12 +573,9 @@ abstract contract OxidePortalBase is Test {
     path[3] = bytes32(uint256(0x4444));
   }
 
-  /// @dev A path of `_length` sibling hashes. The mock outbox ignores the path, so any length works and the
-  ///      length alone is what the reward context carries to the subsidy manager.
   function _pathOfLength(uint256 _length) internal pure returns (bytes32[] memory path) {
     path = new bytes32[](_length);
     for (uint256 i = 0; i < _length; i++) {
-      // A real sibling is a hash, so keep every byte non-zero — calldata gas depends on it.
       path[i] = keccak256(abi.encode("sibling", i));
     }
   }

@@ -2,7 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-import { readLatestResolver } from '@oxide/l1-contracts';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, getAddress, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -12,9 +12,8 @@ import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Points the deployment env's ENS name at the registry's default SIPAResolver module (read from
- * `AccountRegistry.latestResolver`), as the name owner (the deployer key), then relies on ENSIP-10 wildcard
- * resolution for every subname. Idempotent: a no-op once the name already resolves to the current default; re-run
+ * Points the deployment env's ENS name at the recorded SIPAResolver module, as the name owner (the deployer key),
+ * then relies on ENSIP-10 wildcard resolution for every subname. Idempotent: a no-op once the name already resolves to the current default; re-run
  * after a module is added to move the ENS record with the default.
  *
  * `--ens-version` selects the ENS generation:
@@ -51,10 +50,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.writeEnsConfig(domainFlag, getAddress(registryFlag), versionFlag);
   }
 
-  const ourRegistry = await state.getAccountRegistry();
-  if (!ourRegistry) {
-    throw new Error('no deployment-env AccountRegistry recorded — run the deployment-env contracts step first.');
-  }
   const [domain, ensRegistry, chainId, l1RpcUrl, deployerKey] = await Promise.all([
     state.ensDomain(),
     state.ensRegistry(),
@@ -67,16 +62,20 @@ export async function run(opts?: StepOpts): Promise<void> {
     throw new Error(`--ens-version must be 'v1' or 'v2', got '${version}'.`);
   }
 
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(deployerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
   const registry = getAddress(ensRegistry);
   // ENS must point at the resolution module, not the registry: EIP-3668 clients call back the contract the record
   // names, and only the SIPAResolver answers `resolve`.
-  const sipaResolver = await readLatestResolver(publicClient, getAddress(ourRegistry));
-  if (/^0x0+$/i.test(sipaResolver)) {
-    throw new Error('AccountRegistry.latestResolver is unset — run the deployment-env contracts step first.');
+  //
+  // The address comes from the recorded deployment-env state, not from `NameRegistry.resolver`. On a deployment env
+  // that keeps a NameRegistry across generations, that pointer keeps naming the previous module on purpose, because
+  // the contracts deployed against it read the pointer to admit a sweep. The state names the module clients must reach.
+  const sipaResolver = (await state.getContracts())?.sipaResolver;
+  if (!sipaResolver || /^0x0+$/i.test(sipaResolver)) {
+    throw new Error('No sipaResolver recorded for this deployment env — run the deployment-env contracts step first.');
   }
   const target = getAddress(sipaResolver);
 

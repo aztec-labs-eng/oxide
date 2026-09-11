@@ -14,7 +14,7 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { type Hex, keccak256 } from 'viem';
 
 import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import type { ResolverPoolSet, ResolverRegistryReader } from './resolver_registry.js';
+import type { ResolverPortalSet, ResolverRegistryReader } from './resolver_registry.js';
 import { predictSIPA } from './sipa.js';
 import { type BroadcastSIPA, extractSipaBroadcasts, sipaBroadcastEventSelector } from './sipa_broadcast.js';
 
@@ -39,8 +39,9 @@ export interface SIPASyncerDeps {
  * Reads `SIPABroadcast` public logs into the `KnownSIPA` table. Intent-agnostic: the log is only a signal, the intent
  * payload lives in the broadcast tx's public call arguments, which the node holds until the tx finalizes, so the syncer
  * scans through the *pending* L2 head and commits the cursor only to the proven tip. The unproven window is re-scanned
- * every poll, which is idempotent because `KnownSIPA` is keyed by the SIPA address. A fresh store bootstraps at the
- * proven tip: older payloads are pruned, so a historical scan could only warn.
+ * every poll, which is idempotent because `KnownSIPA` is keyed by the SIPA address. A re-sight is not a discovery:
+ * `runOnce` counts and logs only the first sight of each SIPA. A fresh store bootstraps at the proven tip: older
+ * payloads are pruned, so a historical scan could only warn.
  */
 export class SIPASyncer {
   private readonly log: Logger;
@@ -62,7 +63,7 @@ export class SIPASyncer {
       return 0;
     }
 
-    const pools = await this.deps.resolverReader.inScopePools();
+    const portals = await this.deps.resolverReader.inScopePortals();
     let discovered = 0;
     const processedTxs = new Set<string>();
     let afterEvent: EventCursor | undefined;
@@ -83,7 +84,7 @@ export class SIPASyncer {
           continue;
         }
         processedTxs.add(txHash.toString());
-        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber), pools);
+        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber), portals);
       }
       afterEvent = nextCursor;
     } while (afterEvent);
@@ -96,7 +97,7 @@ export class SIPASyncer {
   }
 
   /** Fetch the broadcast tx and persist every SIPA it carries. */
-  private async processTx(txHash: TxHash, l2BlockNumber: bigint, pools: ResolverPoolSet): Promise<number> {
+  private async processTx(txHash: TxHash, l2BlockNumber: bigint, portals: ResolverPortalSet): Promise<number> {
     const l2TxHash = txHash.toString();
     const tx = await this.deps.node.getTxByHash(txHash);
     if (!tx) {
@@ -124,7 +125,7 @@ export class SIPASyncer {
 
     let discovered = 0;
     for (let index = 0; index < broadcasts.length; index++) {
-      if (await this.persist(broadcasts[index], pools, l2BlockNumber, l2TxHash, index, discoveryL1Block)) {
+      if (await this.persist(broadcasts[index], portals, l2BlockNumber, l2TxHash, index, discoveryL1Block)) {
         discovered++;
       }
     }
@@ -133,14 +134,13 @@ export class SIPASyncer {
 
   private async persist(
     broadcast: BroadcastSIPA,
-    pools: ResolverPoolSet,
+    portals: ResolverPortalSet,
     l2BlockNumber: bigint,
     l2TxHash: string,
     index: number,
     discoveryL1Block: bigint,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, depositFeeStore, resweepable, intentData, proofs } =
-      broadcast;
+    const { implementation, recoveryAddress, portal, resweepable, intentData, proofs } = broadcast;
 
     // The sweep runs the implementation's code, so an unblessed one can take the funds without paying the relayer.
     if (!this.deps.blessedSIPAImplementations.some(blessed => blessed.equals(implementation))) {
@@ -153,12 +153,11 @@ export class SIPASyncer {
       return false;
     }
 
-    const match = pools.match(depositPool, depositFeeStore);
+    const match = portals.match(portal);
     if (!match.inScope) {
       this.log.debug('SIPA broadcast out of resolver scope', {
         event: 'sipa_broadcast_out_of_scope',
-        depositPool: depositPool.toString().toLowerCase(),
-        depositFeeStore: depositFeeStore.toString().toLowerCase(),
+        portal: portal.toString().toLowerCase(),
         l2Block: Number(l2BlockNumber),
         l2TxHash,
       });
@@ -166,15 +165,15 @@ export class SIPASyncer {
     }
 
     // The SIPA address commits to `intentHash`, so a swapped intent lands at a different address the payer never
-    // funded. The sweep re-checks `keccak256(intentData) == intentHash`, so a wrong recompute only reverts.
+    // funded. The sweep re-checks `keccak256(intentData) == intentHash`, so a wrong recompute only reverts. The
+    // broadcast's pool scopes which SIPAs this relayer serves; it does not reach the address, because a SIPA reads
+    // it from its implementation rather than carrying it.
     const intentHash = keccak256(intentData) as Hex;
     const sipa = await predictSIPA(this.deps.publicClient, this.deps.sipaFactory, {
       implementation,
       intentHash: Buffer32.fromString(intentHash),
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
-      depositPool,
-      depositFeeStore,
       resweepable,
     });
 
@@ -188,26 +187,32 @@ export class SIPASyncer {
       intentPayload: Buffer.from(encodeIntentPayload(intentData, proofs).slice(2), 'hex'),
       recoveryAddress,
       rollupVersion: this.deps.rollupVersion,
-      depositPool,
-      depositFeeStore,
+      portal,
       resweepable,
       sipa,
       discoveryL1Block,
     };
+    // The unproven window is re-scanned every poll, so the same broadcast arrives here many times. Only the first
+    // sight is a discovery: a re-sight writes the same row again and tells an operator nothing.
+    const firstSight = (await this.deps.store.getKnownSIPA(sipa)) === undefined;
     await this.deps.store.upsertKnownSIPA(known);
-    this.log.info('Discovered SIPA from L2 broadcast', {
+    const fields = {
       event: 'sipa_discovered',
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
-      depositPool: depositPool.toString().toLowerCase(),
-      depositFeeStore: depositFeeStore.toString().toLowerCase(),
+      portal: portal.toString().toLowerCase(),
       recoveryAddress: recoveryAddress.toString().toLowerCase(),
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,
       resweepable,
       l1Block: Number(discoveryL1Block),
       l2LogId: known.l2LogId,
-    });
+    };
+    if (!firstSight) {
+      this.log.debug('Re-read a known SIPA from the unproven window', fields);
+      return false;
+    }
+    this.log.info('Discovered SIPA from L2 broadcast', fields);
     return true;
   }
 

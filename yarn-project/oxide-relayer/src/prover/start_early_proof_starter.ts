@@ -21,13 +21,11 @@ export async function startEarlyProofStarter(
     throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
   }
 
-  const subsidyManager = config.withdrawalSubsidyManager;
-  if (!subsidyManager) {
-    throw new Error('--withdrawal-subsidy-manager is required the epoch-proofs mode is enabled.');
-  }
+  const subsidyManager = publicConfig.withdrawalSubsidyManager;
 
   const starter = await ProfitablePartialEpochProofStarter.create({
     nodeUrl: config.aztecNodeUrl,
+    nodeApiKey: config.aztecNodeApiKey,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
     portalAddress: publicConfig.portal,

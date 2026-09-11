@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IOutbox, MAX_CHECKPOINTS_PER_EPOCH} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
@@ -21,8 +20,6 @@ contract MockOutbox is IOutbox {
   Call[] public calls;
   bool public shouldRevert;
   bytes public revertData;
-  // Keyed by partial-proof depth like the real outbox, so tests must seed the exact slot the code
-  // under test reads (e.g. ProverClaimLib's derived `checkpointIndexInEpoch + 1`).
   mapping(uint256 epoch => mapping(uint256 numCheckpointsInEpoch => bytes32 root)) internal roots;
   uint256 public VERSION = 7;
 

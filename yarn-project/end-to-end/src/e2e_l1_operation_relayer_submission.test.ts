@@ -11,7 +11,7 @@ import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, type Hex, encodeFunctionData, encodePacked, getContract, keccak256 } from 'viem';
@@ -23,6 +23,7 @@ import {
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
+import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -84,6 +85,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
         nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
         process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
         await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
+          portal: DUMMY_PORTAL,
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
@@ -91,7 +93,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
         const relayerConfig: RunConfig = {
           deploymentEnvManifestUrl: deploymentEnvManifestPath,
-          version: 'local',
+          portal: EthAddress.fromString(DUMMY_PORTAL),
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
           aztecNodeUrl: nodeHttpServer.url,
@@ -193,38 +195,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     TIMEOUT,
   );
 });
-
-async function writeRelayerDeploymentEnvManifest(
-  deploymentEnvManifestPath: string,
-  args: { rollupVersion: bigint; sipaBroadcaster: string; operationExecutor: Address },
-): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '3',
-        shared: { accountRegistry: EthAddress.ZERO.toString(), sipaFactory: EthAddress.ZERO.toString() },
-        versions: {
-          local: {
-            current: {
-              version: 'local',
-              portal: DUMMY_PORTAL,
-              l2Token: AztecAddress.ZERO.toString(),
-              rollupVersion: String(args.rollupVersion),
-              enclaveUrl: '',
-              l2SipaBroadcaster: args.sipaBroadcaster,
-              operationExecutor: args.operationExecutor,
-              fpcFunder: EthAddress.ZERO.toString(),
-            },
-            history: [],
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-}
 
 function assertRelayerHealthy(error: unknown): void {
   if (error instanceof Error) {

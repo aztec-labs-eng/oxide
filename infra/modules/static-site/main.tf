@@ -14,14 +14,14 @@ terraform {
 #     object with a 200 so deep links resolve, and the writer syncs assets
 #     (allow_writer_delete = true). Vite + React want default_root_object =
 #     `index.html`.
-#   - A path-served origin (e.g. the deployment-env manifest's `<deployment-env>.json`): spa_fallback
+#   - A path-served origin (e.g. the deployment-env manifest's `<deployment-env>.v4.json`): spa_fallback
 #     = false, default_root_object = "" so a request to bare `/` 404s instead of
-#     silently 200-ing, and allow_writer_delete = false for an overwrite-only
-#     writer that never deletes.
-# The bucket stays private in both cases — CloudFront-with-OAC is the only
-# reader — and writes are gated on SSE-KMS. The OPA s3.rego whitelist that once
-# let `oxide-env-registry-*` buckets be public was an unused escape hatch; the
-# production path keeps the bucket private regardless of consumer.
+#     silently 200-ing, and allow_writer_delete = false to withhold DeleteObject
+#     from the writer in the bucket policy.
+# The bucket is private in both cases: no public access, and the bucket policy
+# grants read to CloudFront through the OAC alone. Objects are SSE-KMS encrypted
+# by the bucket default encryption; the bucket-policy write grant below is
+# additionally conditional on the caller sending the aws:kms header.
 
 module "bucket" {
   source          = "../secure-bucket"
@@ -65,8 +65,8 @@ resource "aws_cloudfront_distribution" "this" {
     allowed_methods        = var.cors ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     compress               = true
-    # AWS-managed "CachingOptimized" policy. CloudFront invalidates after
-    # every cd-dev deploy, so longer TTLs are fine.
+    # AWS-managed "CachingOptimized" policy. The writer invalidates the
+    # distribution after every publish, so longer TTLs are fine.
     cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
     # CORS mode: the AWS-managed "CORS-S3Origin" origin-request policy forwards Origin +
     # Access-Control-Request-* to S3 (which answers the preflight, see the bucket CORS config below),
@@ -146,10 +146,10 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
-  # Writer role (cd-dev) syncs the built assets. PutObject + DeleteObject
-  # (atomic-rename-style syncs need delete). The SSE condition only attaches
-  # to PutObject — DeleteObject doesn't carry an SSE header, and AWS rejects
-  # the condition + action pairing if we try. `s3:PutObjectAcl` is dropped
+  # The writer role uploads the site content. This statement grants PutObject
+  # only; the optional DeleteObject grant is the separate block below. The SSE
+  # condition attaches to PutObject alone — DeleteObject carries no SSE header,
+  # and AWS rejects the condition + action pairing. `s3:PutObjectAcl` is dropped
   # because secure-bucket sets BucketOwnerEnforced (ACLs disabled).
   statement {
     sid     = "AllowWriterPut"
@@ -167,9 +167,10 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
-  # A sync-style writer (SPA assets) needs DeleteObject; an overwrite-only writer
-  # (the deployment env registry, allow_writer_delete = false) must not. Kept in this
-  # position so the rendered policy is unchanged for delete-enabled consumers.
+  # A sync-style writer (SPA assets) needs DeleteObject; the deployment-env manifest
+  # writer (allow_writer_delete = false) does not. The bucket policy is one of two
+  # inputs to the effective permission — an identity policy on the writer role can
+  # grant DeleteObject independently.
   dynamic "statement" {
     for_each = var.allow_writer_delete ? [1] : []
     content {

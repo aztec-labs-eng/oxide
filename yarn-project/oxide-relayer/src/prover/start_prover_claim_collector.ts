@@ -26,10 +26,7 @@ export async function startProverClaimCollector(
     throw new Error('epoch-proofs mode requires enclaveUrl in the deployment env manifest public config.');
   }
 
-  const subsidyManager = config.withdrawalSubsidyManager;
-  if (!subsidyManager) {
-    throw new Error('--withdrawal-subsidy-manager is required when the epoch-proofs mode submits L1 transactions.');
-  }
+  const subsidyManager = publicConfig.withdrawalSubsidyManager;
 
   const proverId = l1TxUtils.getSenderAddress();
 
@@ -44,6 +41,7 @@ export async function startProverClaimCollector(
     l1TxUtils,
     l1SubmissionBatcher,
     nodeUrl: config.aztecNodeUrl,
+    nodeApiKey: config.aztecNodeApiKey,
     signer: teeSigner,
     priceOracle,
     log: undefined,

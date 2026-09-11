@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
 import {IHaveVersion} from "@aztec/governance/interfaces/IRegistry.sol";
 
 contract MockRegistry {
@@ -19,7 +18,6 @@ contract MockRegistry {
     rollups[_version] = _rollup;
   }
 
-  // Reverts on an unknown version like the real Registry.
   function getRollup(uint256 _version) external view returns (IHaveVersion) {
     IHaveVersion rollup = rollups[_version];
     require(address(rollup) != address(0), "MockRegistry: unknown version");

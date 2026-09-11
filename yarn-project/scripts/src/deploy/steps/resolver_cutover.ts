@@ -2,8 +2,9 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
+import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
-import { readResolverOperator, updateResolverOperator } from '@oxide/l1-contracts';
+import { readAccountMetadataRegistry, readResolverOperator, setResolverOperator } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -34,16 +35,16 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [registry, pool, l2SipaBroadcaster] = await Promise.all([
-    deploymentEnvState.getAccountRegistry(),
-    versionState.getPool(),
+  const [nameRegistry, portal, l2SipaBroadcaster] = await Promise.all([
+    deploymentEnvState.getNameRegistry(),
+    versionState.getPortal(),
     versionState.getL2SipaBroadcaster(),
   ]);
-  if (!registry) {
-    throw new Error('no deployment-env AccountRegistry recorded — run the deployment-env deploy first.');
+  if (!nameRegistry) {
+    throw new Error('no deployment-env NameRegistry recorded — run the deployment-env deploy first.');
   }
-  if (!pool) {
-    throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
+  if (!portal) {
+    throw new Error(`no Portal for '${version}' — run the 01-l1 step first.`);
   }
   if (!l2SipaBroadcaster) {
     throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
@@ -51,7 +52,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      `--plan: would provision the resolver L2 account, re-point the resolver record (pool ${pool} + ` +
+      `--plan: would provision the resolver L2 account, re-point the resolver record (Portal ${portal} + ` +
         `resolver L2 publishing address + CCIP URL) and (re)start the resolver watcher + elastic gateway fleet ` +
         `against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}). No txs, no service changes.`,
     );
@@ -62,38 +63,40 @@ export async function run(opts?: StepOpts): Promise<void> {
   // account and resolver-service never has to deploy or fund anything itself.
   const l2Account = await ensureL2Account({ deploymentEnv, version, role: 'resolver' });
 
-  // 2. Re-point the resolver record's deposit pool and L2 publishing account (both idempotent).
+  // 2. Re-point the resolver record's Portal and L2 publishing account (both idempotent).
   const [chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
     deploymentEnvState.chainId(),
     deploymentEnvState.l1RpcUrl(),
     deploymentEnvState.resolverRecordOwnerKey(),
   ]);
-  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const chain = withL1PriorityFee(createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo);
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const owner = privateKeyToAccount(recordOwnerKey as Hex);
   const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
 
-  const record = await readResolverOperator(publicClient, registry as Address, owner.address);
+  // Operator entries live in the metadata registry the NameRegistry currently points at.
+  const registry = await readAccountMetadataRegistry(publicClient, nameRegistry as Address);
+  const record = await readResolverOperator(publicClient, registry, owner.address);
   if (!record.url) {
     throw new Error(`no resolver record for ${owner.address} — run the deployment-env 03-resolver-signup step first.`);
   }
 
-  // The record is replaced wholesale (`updateResolverOperator` is an upsert), so patch the read-back record and
+  // The record is replaced wholesale (`setResolverOperator` is an upsert), so patch the read-back record and
   // rewrite it. The L2 address is the account the resolver broadcasts SIPA notes from; recipients register it as a
   // note sender.
   if (
-    record.oxidePortal.toLowerCase() === pool.toLowerCase() &&
+    record.oxidePortal.toLowerCase() === portal.toLowerCase() &&
     record.l2Address.toLowerCase() === l2Account.address.toLowerCase()
   ) {
-    console.error(`Resolver record already points at portal ${pool} and L2 address ${l2Account.address}.`);
+    console.error(`Resolver record already points at Portal ${portal} and L2 address ${l2Account.address}.`);
   } else {
     console.error(
-      `Re-pointing resolver ${owner.address}: portal ${record.oxidePortal} -> ${pool}, ` +
+      `Re-pointing resolver ${owner.address}: Portal ${record.oxidePortal} -> ${portal}, ` +
         `L2 address ${record.l2Address} -> ${l2Account.address}`,
     );
-    record.oxidePortal = pool as Address;
+    record.oxidePortal = portal as Address;
     record.l2Address = l2Account.address as Hex;
-    await updateResolverOperator(wallet, publicClient, registry as Address, record);
+    await setResolverOperator(wallet, publicClient, registry, record);
     console.error('Re-point confirmed.');
   }
 
@@ -102,7 +105,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   //
   // The two halves are split: the svc host keeps only the deposit watcher/broadcaster (on the shared SQL
   // store) and the elastic gateway fleet serves CCIP.
-  const aztecNodeUrl = await versionState.aztecNodeUrl();
+  const [aztecNodeUrl, aztecNodeApiKey] = await Promise.all([
+    versionState.aztecNodeUrl(),
+    deploymentEnvState.aztecNodeApiKey(),
+  ]);
 
   console.error(
     `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
@@ -111,6 +117,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     force,
     resolver: {
       aztecNodeUrl,
+      aztecNodeApiKey,
       sipaBroadcasterAddress: l2SipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
@@ -132,7 +139,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   } else {
     console.error(`Setting resolver ${owner.address} URL ${record.url} -> ${url}`);
     record.url = url;
-    await updateResolverOperator(wallet, publicClient, registry as Address, record);
+    await setResolverOperator(wallet, publicClient, registry, record);
     console.error('URL update confirmed.');
   }
 

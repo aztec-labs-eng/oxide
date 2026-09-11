@@ -16,14 +16,12 @@ import { LogCursorSources } from './types.js';
 
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
 const SIPA_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
-const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
-const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
+const PORTAL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');
 const SIPA_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000013');
 const SIPA_BLOCKED = EthAddress.fromString('0x0000000000000000000000000000000000000014');
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
-const DEPOSIT_POOL_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000011');
-const DEPOSIT_FEE_STORE_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000012');
+const PORTAL_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000011');
 const TOKEN_ALT = EthAddress.fromString('0x000000000000000000000000000000000000000b');
 
 const KNOWN_SIPA: KnownSIPA = {
@@ -36,8 +34,7 @@ const KNOWN_SIPA: KnownSIPA = {
   intentPayload: Buffer.from('abcdef', 'hex'),
   recoveryAddress: EthAddress.fromString('0x0000000000000000000000000000000000000006'),
   rollupVersion: 4n,
-  depositPool: DEPOSIT_POOL,
-  depositFeeStore: DEPOSIT_FEE_STORE,
+  portal: PORTAL,
   resweepable: true,
   sipa: SIPA,
 };
@@ -154,15 +151,13 @@ describe('SqliteStateStore', () => {
       await store.upsertKnownSIPA({
         ...KNOWN_SIPA,
         resolver: undefined,
-        depositPool: DEPOSIT_POOL_ALT,
-        depositFeeStore: DEPOSIT_FEE_STORE_ALT,
+        portal: PORTAL_ALT,
         resweepable: false,
       });
 
       await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({
         sipa: KNOWN_SIPA.sipa,
-        depositPool: DEPOSIT_POOL_ALT,
-        depositFeeStore: DEPOSIT_FEE_STORE_ALT,
+        portal: PORTAL_ALT,
         resolver: undefined,
         resweepable: false,
       });

@@ -8,6 +8,7 @@ import {
   parseImportArgs,
   parseSeedArgs,
   parseTeardownArgs,
+  rejectUnknownFlags,
   requireVersionLabel,
   selectSteps,
   stepsFor,
@@ -139,6 +140,7 @@ describe('selectSteps', () => {
       'build',
       '01-l1',
       '02-l2',
+      '05-manifest',
       '06-relayer',
       '07-resolver-cutover',
       '08-fund-subsidies',
@@ -148,11 +150,16 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, plan: true, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
     expect(selectSteps({ ...base, plan: true, only: '07-resolver-cutover' }, dev)).toEqual(['07-resolver-cutover']);
   });
+  it('accepts --plan on 05-manifest (a real dry run)', () => {
+    expect(selectSteps({ ...base, plan: true, only: '05-manifest' }, dev)).toEqual(['05-manifest']);
+  });
+
   it('rejects --plan on a step with no dry-run', () => {
     expect(() => selectSteps({ ...base, plan: true, only: '04-register' }, dev)).toThrow(/has no dry-run/);
   });
   it('drops steps with no dry-run from a --plan range', () => {
     expect(selectSteps({ ...base, plan: true, from: '03-enclave-fleet', to: '07-resolver-cutover' }, dev)).toEqual([
+      '05-manifest',
       '06-relayer',
       '07-resolver-cutover',
     ]);
@@ -206,6 +213,11 @@ describe('parseSeedArgs', () => {
       ]),
     ).toMatchObject({ claimFpcClassId: '0x01', claimFpcPasswordHash: '0x02', claimFpcSalt: '0x03' });
   });
+  it('parses --swap-escrow-factory', () => {
+    expect(parseSeedArgs(['--version', 'v4', '--swap-escrow-factory', `0x${'ab'.repeat(20)}`])).toMatchObject({
+      swapEscrowFactory: `0x${'ab'.repeat(20)}`,
+    });
+  });
   it('requires --version', () => {
     expect(() => parseSeedArgs(['--aztec-node-url', 'https://n/'])).toThrow(/--version is required/);
   });
@@ -239,5 +251,37 @@ describe('parseTeardownArgs', () => {
       complete: true,
       yes: true,
     });
+  });
+});
+
+describe('rejectUnknownFlags', () => {
+  it('refuses a retired or misspelled flag before any step runs, and accepts every deploy flag', () => {
+    for (const flag of ['--legacy', '--backfill', '--plna']) {
+      expect(() => parseDeployArgs(['--deployment-env', 'dev', '--version', 'v2', flag])).toThrow(
+        new RegExp(`unknown flag ${flag}`),
+      );
+    }
+    const stepFlags = [
+      ['--pricing-config', 'deploy/pricing/prod.json'],
+      ['--verify'],
+      ['--portal', '0x' + '1'.repeat(40)],
+      ['--role', 'relayer'],
+      ['--key', 'dev.v4.json'],
+      ['--bucket', 'oxide-deployment-env-manifest-dev'],
+      ['--cloudfront-distribution-id', 'E123'],
+      ['--git-sha', 'a'.repeat(40)],
+      ['--frozen-notes-refund-vk-sha256', 'c'.repeat(64)],
+      ['--frozen-deposit-refund-vk-sha256', 'd'.repeat(64)],
+      ['--unprocessed-deposit-refund-vk-sha256', 'e'.repeat(64)],
+      ['--patch-endpoints'],
+      ['--remove', '0x' + '2'.repeat(40)],
+    ];
+    for (const extra of stepFlags) {
+      expect(() => parseDeployArgs(['--deployment-env', 'dev', '--version', 'v2', ...extra])).not.toThrow();
+    }
+    expect(() => rejectUnknownFlags(['--deployment-env=dev', '--plan'])).not.toThrow();
+    expect(
+      parseDeployArgs(['--deployment-env', 'dev', '--version', 'v2', '--only', '05-manifest', '--plan']).plan,
+    ).toBe(true);
   });
 });

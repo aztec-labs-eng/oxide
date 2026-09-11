@@ -15,15 +15,10 @@ export {
   TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
-  PoolAbi,
-  PoolBytecode,
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
-  DepositFeeStoreAbi,
-  DepositFeeStoreBytecode,
   DepositSubsidyManagerAbi,
   DepositSubsidyManagerBytecode,
-  IDepositSubsidyManagerAbi,
   IFPCFunderAbi,
   ErrorsAbi,
   WithdrawalSubsidyManagerAbi,
@@ -39,9 +34,7 @@ export {
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
-  deployDepositFeeStore,
   deployNitroValidator,
-  deployPool,
   deployFirstProverProofSubmitter,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
@@ -57,7 +50,6 @@ export {
   type ProverClaimArgs,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { PoolContract } from './pool.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
@@ -66,8 +58,8 @@ export {
   EntryPointBytecode,
   OxidePaymasterAbi,
   OxidePaymasterBytecode,
-  MockDepositPoolAbi,
-  MockDepositPoolBytecode,
+  MockPortalAbi,
+  MockPortalBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   MockV3AggregatorAbi,
@@ -75,13 +67,21 @@ export {
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
-  AccountRegistryAbi,
-  AccountRegistryBytecode,
+  NameRegistryAbi,
+  NameRegistryBytecode,
+  AccountMetadataRegistryAbi,
+  AccountMetadataRegistryBytecode,
   RegistrationControllerAbi,
   RegistrationControllerBytecode,
+  NamePortalAbi,
+  NamePortalBytecode,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
+  DepositSIPAAbi,
+  DepositSIPABytecode,
+  RegistrationSIPAAbi,
+  RegistrationSIPABytecode,
   SIPAAbi,
   SIPABytecode,
   SIPAFactoryAbi,
@@ -103,48 +103,64 @@ export {
   deployContract,
   deployEntryPoint,
   deployOxidePaymaster,
-  deployMockDepositPool,
+  deployMockPortal,
   deployOxideAccountFactory,
-  deployAccountRegistryStack,
+  deployNameRegistry,
+  deployAccountMetadataRegistry,
   deployRegistrationController,
+  deployDepositSIPA,
+  deployRegistrationSIPA,
+  DEPOSIT_SWEEP_FEE,
+  REGISTRATION_SWEEP_FEE,
+  deploySIPAImplementations,
+  blessSIPAImplementation,
+  deployNamePortal,
+  deploySIPAFactory,
   deploySIPAResolver,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   deployOperationExecutor,
   linkBytecode,
 } from './deploy/index.js';
-export type { LinkLibraries, LinkReferences } from './deploy/index.js';
+export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
-  encodeUpdateUserL2Address,
-  encodeUpdateUserNameHash,
-  encodeUpdateUserPublicKey,
-  encodeUpdateUserResolverOperator,
-  encodeUpdateUserResolver,
-  registerUser,
-  getUser,
-  readLatestResolver,
+  changeName,
+  claimName,
+  encodeChangeName,
+  readAccountMetadataRegistry,
   readDomainOwner,
-  readResolverOperator,
+  readResolver,
+  readNameOf,
+  readRegistrationController,
+  readRegistrationFee,
+  readRegistrationMin,
   readUserAddress,
-  transferDomainOwnership,
-  updateResolverOperator,
+  updateAccountMetadataRegistry,
+  updateDomainOwner,
   updateRegistrationController,
-} from './account_registry.js';
-export type {
-  DomainAuthArg,
-  K1PointArg,
-  NameClaimTypedData,
-  NameClaimTypedDataArgs,
-  ResolverOperatorArg,
-  UserArg,
-} from './account_registry.js';
+  updateResolver,
+} from './name_registry.js';
+export type { DomainAuthArg, NameClaimTypedData, NameClaimTypedDataArgs } from './name_registry.js';
+export {
+  encodeSetUserRecord,
+  encodeUpdateL2Address,
+  encodeUpdatePublicKey,
+  encodeUpdateUserResolverOperator,
+  getUserRecord,
+  hasUserRecord,
+  readResolverOperator,
+  setUserRecord,
+  setResolverOperator,
+} from './account_metadata_registry.js';
+export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
+  SipaIntent,
   encodeDeploySIPA,
   predictSIPA,
-  readDepositSIPAImplementation,
-  readRegistrationSIPAImplementation,
+  readBlessedIntent,
+  readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
@@ -196,15 +212,16 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, getSipaSweeps, readSipaSwept } from './sipa.js';
+export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
+export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
   encodeIntentPayload,
   decodeIntentPayload,
   encodeDepositIntentData,
-  encodeUserRecord,
-  decodeUserRecord,
+  encodeRegistrationRecord,
+  decodeRegistrationRecord,
   encodeRegistrationIntentData,
   decodeRegistrationIntentData,
   encodeRegistrationProofs,

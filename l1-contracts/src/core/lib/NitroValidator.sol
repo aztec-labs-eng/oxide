@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// adapted from
+// https://github.com/base/nitro-validator/blob/55860bc2f7b934fa0337ca057ac18f0a53760c21/src/NitroValidator.sol
 pragma solidity ^0.8.27;
 
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
@@ -9,36 +11,23 @@ import {ECDSA384Jacobian} from "./ECDSA384Jacobian.sol";
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 import {CertManager as OxideCertManager} from "./CertManager.sol";
 
-// Forked from lib/nitro-validator/src/NitroValidator.sol. Divergences from upstream:
-//   1. `_verifySignature` calls into `ECDSA384Jacobian.verify` (the COSE-Sign1 attestation
-//      verify) instead of solarity's affine `ECDSA384.verify`.
-//   2. Two new staging entry points — `verifyAttestationHash` (SHA-384) and
-//      `verifyAttestationSignature` (ECDSA against a cached leaf cert pubkey) — let callers split
-//      the COSE attestation verify across two transactions so each stays under the ~16.78M osaka
-//      per-tx limit.
-//   3. `validateAttestation` short-circuits past SHA-384 + COSE-ECDSA when the staged leaf hash
-//      equals `keccak256(embedded leaf cert)`. The equality binding is essential — without it
-//      anyone holding any AWS-chained leaf key could sign an arbitrary TBS (with attacker-chosen
-//      PCR0 / user_data but a different enclave's leaf embedded) and bypass the inline check.
-// Pair with the oxide-forked CertManager to keep all P-384 verifies on the Jacobian path.
-
 contract NitroValidator {
   using LibBytes for bytes;
   using CborDecode for bytes;
   using LibCborElement for CborElement;
 
-  bytes32 public constant ATTESTATION_TBS_PREFIX = 0x63ce814bd924c1ef12c43686e4cbf48ed1639a78387b0570c23ca921e8ce071c; // keccak256(hex"846a5369676e61747572653144a101382240")
-  bytes32 public constant ATTESTATION_DIGEST = 0x501a3a7a4e0cf54b03f2488098bdd59bc1c2e8d741a300d6b25926d531733fef; // keccak256("SHA384")
+  bytes32 public constant ATTESTATION_TBS_PREFIX = 0x63ce814bd924c1ef12c43686e4cbf48ed1639a78387b0570c23ca921e8ce071c;
+  bytes32 public constant ATTESTATION_DIGEST = 0x501a3a7a4e0cf54b03f2488098bdd59bc1c2e8d741a300d6b25926d531733fef;
 
-  bytes32 public constant CERTIFICATE_KEY = 0x925cec779426f44d8d555e01d2683a3a765ce2fa7562ca7352aeb09dfc57ea6a; // keccak256(bytes("certificate"))
-  bytes32 public constant PUBLIC_KEY_KEY = 0xc7b28019ccfdbd30ffc65951d94bb85c9e2b8434111a000b5afd533ce65f57a4; // keccak256(bytes("public_key"))
-  bytes32 public constant MODULE_ID_KEY = 0x8ce577cf664c36ba5130242bf5790c2675e9f4e6986a842b607821bee25372ee; // keccak256(bytes("module_id"))
-  bytes32 public constant TIMESTAMP_KEY = 0x4ebf727c48eac2c66272456b06a885c5cc03e54d140f63b63b6fd10c1227958e; // keccak256(bytes("timestamp"))
-  bytes32 public constant USER_DATA_KEY = 0x5e4ea5393e4327b3014bc32f2264336b0d1ee84a4cfd197c8ad7e1e16829a16a; // keccak256(bytes("user_data"))
-  bytes32 public constant CABUNDLE_KEY = 0x8a8cb7aa1da17ada103546ae6b4e13ccc2fafa17adf5f93925e0a0a4e5681a6a; // keccak256(bytes("cabundle"))
-  bytes32 public constant DIGEST_KEY = 0x682a7e258d80bd2421d3103cbe71e3e3b82138116756b97b8256f061dc2f11fb; // keccak256(bytes("digest"))
-  bytes32 public constant NONCE_KEY = 0x7ab1577440dd7bedf920cb6de2f9fc6bf7ba98c78c85a3fa1f8311aac95e1759; // keccak256(bytes("nonce"))
-  bytes32 public constant PCRS_KEY = 0x61585f8bc67a4b6d5891a4639a074964ac66fc2241dc0b36c157dc101325367a; // keccak256(bytes("pcrs"))
+  bytes32 public constant CERTIFICATE_KEY = 0x925cec779426f44d8d555e01d2683a3a765ce2fa7562ca7352aeb09dfc57ea6a;
+  bytes32 public constant PUBLIC_KEY_KEY = 0xc7b28019ccfdbd30ffc65951d94bb85c9e2b8434111a000b5afd533ce65f57a4;
+  bytes32 public constant MODULE_ID_KEY = 0x8ce577cf664c36ba5130242bf5790c2675e9f4e6986a842b607821bee25372ee;
+  bytes32 public constant TIMESTAMP_KEY = 0x4ebf727c48eac2c66272456b06a885c5cc03e54d140f63b63b6fd10c1227958e;
+  bytes32 public constant USER_DATA_KEY = 0x5e4ea5393e4327b3014bc32f2264336b0d1ee84a4cfd197c8ad7e1e16829a16a;
+  bytes32 public constant CABUNDLE_KEY = 0x8a8cb7aa1da17ada103546ae6b4e13ccc2fafa17adf5f93925e0a0a4e5681a6a;
+  bytes32 public constant DIGEST_KEY = 0x682a7e258d80bd2421d3103cbe71e3e3b82138116756b97b8256f061dc2f11fb;
+  bytes32 public constant NONCE_KEY = 0x7ab1577440dd7bedf920cb6de2f9fc6bf7ba98c78c85a3fa1f8311aac95e1759;
+  bytes32 public constant PCRS_KEY = 0x61585f8bc67a4b6d5891a4639a074964ac66fc2241dc0b36c157dc101325367a;
 
   struct Ptrs {
     CborElement moduleID;
@@ -54,18 +43,6 @@ contract NitroValidator {
 
   ICertManager public immutable certManager;
 
-  /// @notice Caches set by the staging entry points. Keyed by `keccak256(attestationTbs)`.
-  ///         `validateAttestation` short-circuits past SHA-384 + COSE-ECDSA when both are set.
-  /// @dev Split into two stages because under EIP-7883 (osaka) a single tx can't hold both:
-  ///      ECDSA-P384 (Jacobian) is ~11.5M, SHA-384 over a ~3-5KB TBS is another ~6-10M. The
-  ///      ~16.78M osaka per-tx limit forces them apart.
-  ///
-  ///      `verifiedAttestationLeaf` stores WHICH leaf cert hash signed the TBS, not just a
-  ///      bool. `validateAttestation` requires it to equal `keccak256(embedded leaf cert)` so
-  ///      the staged signature is bound to the leaf actually present in the TBS — otherwise an
-  ///      attacker holding any AWS-issued leaf key could sign an arbitrary TBS (with PCR0 +
-  ///      user_data of their choosing, but embedded cert from a different enclave) and bypass
-  ///      the COSE signature check on `registerTee`.
   mapping(bytes32 attestationTbsKeccak => bytes sha384Hash) public attestationSha384;
   mapping(bytes32 attestationTbsKeccak => bytes32 leafCertHash) public verifiedAttestationLeaf;
 
@@ -76,13 +53,6 @@ contract NitroValidator {
     certManager = _certManager;
   }
 
-  /**
-   * @notice Stage 1 of the staged attestation verify: compute and cache SHA-384(attestationTbs).
-   *
-   * @dev SHA-384 in Solidity costs ~2K gas per 128-byte block; over a typical AWS Nitro
-   *      attestation TBS (~3-5KB) that's ~6-10M gas alone, so we isolate it from the ECDSA verify
-   *      to keep each staging tx under the ~16.78M osaka limit.
-   */
   function verifyAttestationHash(bytes calldata attestationTbs) external returns (bytes32 attestationTbsKeccak) {
     bytes memory hash = Sha2Ext.sha384(attestationTbs, 0, attestationTbs.length);
     attestationTbsKeccak = keccak256(attestationTbs);
@@ -90,25 +60,6 @@ contract NitroValidator {
     emit AttestationHashStaged(attestationTbsKeccak);
   }
 
-  /**
-   * @notice Stage 2: verify the COSE-Sign1 ECDSA signature against the SHA-384 hash that was
-   *         staged in `verifyAttestationHash`, using the leaf cert's cached pubkey.
-   *
-   * @dev `attestationTbsKeccak` is whatever `verifyAttestationHash` returned (`keccak256(tbs)`).
-   *      Trusting it as a plain `bytes32` is safe — it only lets the caller select a previously
-   *      staged hash. The hash itself was bound to a specific TBS by `verifyAttestationHash`.
-   *      `validateAttestation` later re-derives the same key from the actual TBS bytes via
-   *      `keccak256(tbs)` to confirm the same TBS is being used.
-   *
-   *      `leafCertHash` is recorded in `verifiedAttestationLeaf` so `validateAttestation` can
-   *      check it against the leaf cert embedded in the TBS — without that binding, a holder of
-   *      any AWS-chained leaf key could sign an arbitrary TBS whose embedded cert is a
-   *      different (also-chained) leaf, then bypass the inline COSE verify.
-   *
-   *      Reject CA certs explicitly — Nitro COSE-Sign1 is always signed by the enclave leaf
-   *      (client cert). Catching this here makes it impossible to stage a binding with a CA's
-   *      cached pubkey.
-   */
   function verifyAttestationSignature(bytes32 attestationTbsKeccak, bytes calldata signature, bytes32 leafCertHash)
     external
   {
@@ -176,11 +127,6 @@ contract NitroValidator {
 
     ICertManager.VerifiedCert memory parent = verifyCertBundle(cert, cabundle);
 
-    // Short-circuit if the COSE signature was already staged via `verifyAttestationSignature`
-    // AND the staged-leaf hash matches the leaf cert embedded in this TBS — without that
-    // equality check, an attacker holding any AWS-chained leaf key could sign an arbitrary
-    // TBS (with attacker-chosen user_data / PCR0 but a different enclave's leaf embedded) and
-    // bypass the inline COSE verify below.
     if (verifiedAttestationLeaf[keccak256(attestationTbs)] != keccak256(cert)) {
       bytes memory hash = Sha2Ext.sha384(attestationTbs, 0, attestationTbs.length);
       _verifySignature(parent.pubKey, hash, signature);
@@ -207,9 +153,9 @@ contract NitroValidator {
     uint256 rawPayloadLength
   ) internal pure returns (bytes memory attestationTbs) {
     attestationTbs = new bytes(13 + rawProtectedLength + rawPayloadLength);
-    attestationTbs[0] = bytes1(uint8(4 << 5 | 4)); // Outer: 4-length array
-    attestationTbs[1] = bytes1(uint8(3 << 5 | 10)); // Context: 10-length string
-    attestationTbs[12 + rawProtectedLength] = bytes1(uint8(2 << 5)); // ExternalAAD: 0-length bytes
+    attestationTbs[0] = bytes1(uint8(4 << 5 | 4));
+    attestationTbs[1] = bytes1(uint8(3 << 5 | 10));
+    attestationTbs[12 + rawProtectedLength] = bytes1(uint8(2 << 5));
 
     string memory sig = "Signature1";
     uint256 dest;
@@ -237,7 +183,6 @@ contract NitroValidator {
     Ptrs memory ptrs;
     uint256 end = payload.end();
     while (current.end() < end) {
-      // Break marker (0xFF) terminates indefinite-length maps
       if (uint8(attestationTbs[current.end()]) == 0xff) break;
       current = attestationTbs.nextTextString(current);
       bytes32 keyHash = attestationTbs.keccak(current);
@@ -288,7 +233,6 @@ contract NitroValidator {
     return ptrs;
   }
 
-  // The single divergence from upstream: Jacobian-coords verify, ~4.5× cheaper under osaka.
   function _verifySignature(bytes memory pubKey, bytes memory hash, bytes memory sig) internal view {
     ECDSA384Jacobian.Parameters memory params = ECDSA384Jacobian.Parameters({
       a: ECDSA384Curve.CURVE_A,

@@ -55,7 +55,7 @@ OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT  # default 100000
 OXIDE_ACCOUNT_PAYMASTER_POSTOP_GAS_LIMIT        # default 50000
 
 # domain gatekeeper
-OXIDE_ACCOUNT_REGISTRY                          # name registry contract
+OXIDE_ACCOUNT_NAME_REGISTRY                     # NameRegistry contract
 OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY          # 32-byte hex — domain owner
 OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS    # default 3600
 ```

@@ -32,17 +32,15 @@ import {
   MockVerifierAbi,
   MockVerifierBytecode,
   OxidePortalContract,
-  PoolContract,
-  deployAccountRegistryStack,
   deployContract,
   deployFirstProverProofSubmitter,
-  deployPool,
 } from '@oxide/l1-contracts';
 
 import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { deployNameRegistryStack } from './name_registry_stack.js';
 import { installPriceFeedStub } from './price_feed_stub.js';
 
 /** How the suite mines L2 blocks and settles epochs. */
@@ -58,7 +56,7 @@ export type SequencerMode =
    */
   | 'pipelined'
   /**
-   * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the
+   * `pipelined` plus a real prover node, its proofs routed through a `FirstProverProofSubmitter` bound to the suite's
    * Portal so every proof records first-prover status.
    */
   | 'prover';
@@ -85,11 +83,9 @@ export class RollupSetup {
     public readonly context: EndToEndContext,
     /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
     public readonly fundedAccounts: InitialAccountData[],
-    /** The suite's Pool; `PortalFactory` registers every portal on it. */
-    public readonly pool: PoolContract,
-    /** The AccountRegistry backing the suite's SIPA records. */
-    public readonly accountRegistry: EthAddress,
-    /** The SIPAFactory every Pool deployed here binds to as the sole issuer of depositing SIPAs. */
+    /** The NameRegistry the suite's deposit gateways and record reads pin. */
+    public readonly nameRegistry: EthAddress,
+    /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
@@ -175,54 +171,27 @@ export class RollupSetup {
       180,
       5,
     );
-    const { accountRegistry, sipaFactory } = await RollupSetup.deployAccountRegistryStackFor(ctx);
-    const pool = await RollupSetup.deployPoolFor(ctx, accountRegistry);
+    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(
-      ctx,
-      fundedAccounts,
-      pool,
-      accountRegistry,
-      sipaFactory,
-      priceFeed,
-      mode === 'prover',
-    );
+    const rollupSetup = new RollupSetup(ctx, fundedAccounts, nameRegistry, sipaFactory, priceFeed, mode === 'prover');
     return rollupSetup;
   }
 
-  private static async deployAccountRegistryStackFor(
+  private static async deployNameRegistryStackFor(
     ctx: EndToEndContext,
-  ): Promise<{ accountRegistry: EthAddress; sipaFactory: EthAddress }> {
+  ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({ chain: l1Client.chain, transport: custom(l1Client.transport) });
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
-    const { accountRegistry, sipaFactory } = await deployAccountRegistryStack(
+    const { nameRegistry, sipaFactory } = await deployNameRegistryStack(
       l1Client,
       publicClient,
       verifier,
       l1Client.account.address,
     );
-    return { accountRegistry: EthAddress.fromString(accountRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
-  }
-
-  private static async deployPoolFor(ctx: EndToEndContext, accountRegistry: EthAddress): Promise<PoolContract> {
-    const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const address = await deployPool(
-      l1Client,
-      EthAddress.fromString(ctx.deployL1ContractsValues.l1ContractAddresses.rollupAddress.toString()),
-      EthAddress.fromString(l1Client.account.address),
-      accountRegistry,
-    );
-    return new PoolContract(l1Client, address);
-  }
-
-  /**
-   * Deploy a fresh Pool bound to this rollup (owner = the direct-write account) and to the suite's AccountRegistry.
-   */
-  deployPool(): Promise<PoolContract> {
-    return RollupSetup.deployPoolFor(this.context, this.accountRegistry);
+    return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
   }
 
   /**
@@ -408,10 +377,6 @@ export class RollupSetup {
     );
   }
 
-  /**
-   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Portal
-   * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
-   */
   async portalAsProver(portal: OxidePortalContract, prover: EthAddress): Promise<OxidePortalContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
     await cheatCodes.eth.startImpersonating(prover);

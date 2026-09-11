@@ -1,6 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import type { Logger } from '@aztec/foundation/log';
 import { BlockHash } from '@aztec/stdlib/block';
 import { TxHash } from '@aztec/stdlib/tx';
 import type { Tx } from '@aztec/stdlib/tx';
@@ -14,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { keccak256 } from 'viem';
 
+import { LogRecorder, OPERATOR_LEVELS } from '../log_recorder.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
@@ -26,8 +28,7 @@ const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const RECOVERY = EthAddress.random();
-const POOL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
+const PORTAL = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 const TX_HASH = TxHash.random();
@@ -46,8 +47,7 @@ async function fakeTx(): Promise<Tx> {
     selector.toField(),
     IMPLEMENTATION.toField(),
     RECOVERY.toField(),
-    POOL.toField(),
-    FEE_STORE.toField(),
+    PORTAL.toField(),
     new Fr(1n),
     new Fr(bytesLen),
     ...fields,
@@ -78,7 +78,7 @@ function fakePublicClient() {
 
 function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   return {
-    inScopePools: () =>
+    inScopePortals: () =>
       Promise.resolve({
         match: () => (inScope ? { inScope: true, resolver: RESOLVER.toString() } : { inScope: false }),
       }),
@@ -91,6 +91,7 @@ function buildSyncer(
   inScope = true,
   publicClient = fakePublicClient(),
   blessedSIPAImplementations: EthAddress[] = [IMPLEMENTATION],
+  logger?: Logger,
 ): SIPASyncer {
   return new SIPASyncer({
     node,
@@ -103,6 +104,7 @@ function buildSyncer(
     blessedSIPAImplementations,
     rollupVersion: 4n,
     networkName: 'rollup-4',
+    logger,
   });
 }
 
@@ -122,8 +124,7 @@ describe('SIPASyncer', () => {
       expect(known).toMatchObject({
         sipa: SIPA,
         implementation: IMPLEMENTATION,
-        depositPool: POOL,
-        depositFeeStore: FEE_STORE,
+        portal: PORTAL,
         rollupVersion: 4n,
         resolver: RESOLVER,
         resweepable: true,
@@ -172,8 +173,8 @@ describe('SIPASyncer', () => {
         networkName: 'rollup-4',
       });
       await syncer.runOnce();
-      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositPool,
-      // depositFeeStore, resweepable].
+      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, portal,
+      // resweepable].
       const call = (publicClient.readContract as jest.Mock).mock.calls[0][0] as { args: unknown[] };
       expect((call.args[0] as string).toLowerCase()).toBe(IMPLEMENTATION.toString().toLowerCase());
       expect(call.args[1]).toBe(INTENT_HASH);
@@ -183,8 +184,22 @@ describe('SIPASyncer', () => {
   it('re-scans the unproven window and is idempotent on the SIPA', async () => {
     await withStore(async store => {
       await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toBe(1);
-      await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toBe(1);
+      await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toBe(0);
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('logs a discovery at info on the first sight and at debug on a re-sight', async () => {
+    await withStore(async store => {
+      const recorder = new LogRecorder();
+      const logger = recorder.logger('sipa-syncer');
+
+      await buildSyncer(store, fakeNode(10, 4), true, fakePublicClient(), [IMPLEMENTATION], logger).runOnce();
+      await buildSyncer(store, fakeNode(10, 4), true, fakePublicClient(), [IMPLEMENTATION], logger).runOnce();
+
+      const discoveries = recorder.lines.filter(line => line.event === 'sipa_discovered');
+      expect(discoveries.map(line => line.level)).toEqual(['info', 'debug']);
+      expect(recorder.countByEvent(OPERATOR_LEVELS)['sipa_discovered']).toBe(1);
     });
   });
 

@@ -1,65 +1,127 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { describe, expect, it, jest } from '@jest/globals';
+import { type Hex, encodeAbiParameters, encodeFunctionResult, multicall3Abi } from 'viem';
 
-import { computeProfitAwareMaxFeePerGas, estimateDepositReward, evaluateProfit } from './profitability.js';
+import {
+  computeProfitAwareMaxFeePerGas,
+  decodeSweepSubsidy,
+  estimateDepositReward,
+  evaluateProfit,
+} from './profitability.js';
+import type { SweepCall } from './sweep_calldata.js';
 
-const PORTAL_TOKEN = EthAddress.random();
-const SENT_TOKEN = EthAddress.random();
-const PORTAL = EthAddress.random();
-const FEE_STORE = EthAddress.random();
-const SUBSIDY_MANAGER = EthAddress.random();
+const SENDER = EthAddress.random();
+const SIPA = EthAddress.random();
+const IMPLEMENTATION = EthAddress.random();
 
-const TOKENS = { sentToken: SENT_TOKEN, portalToken: PORTAL_TOKEN };
+const DIRECT_SWEEP: SweepCall = { to: SIPA.toString(), data: '0xdeadbeef', batched: false };
+const GAS_PRICE = 3_000_000_000n;
 
-function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
-  const reads: { functionName: string; args: unknown[] }[] = [];
-  const client = {
-    reads,
-    readContract: jest.fn((call: { functionName: string; args: unknown[] }) => {
-      reads.push(call);
+function subsidyWord(subsidy: bigint): Hex {
+  return encodeAbiParameters([{ type: 'uint256' }], [subsidy]);
+}
+
+function batchedResult(results: { success: boolean; returnData: Hex }[]): Hex {
+  return encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: results });
+}
+
+function fakeClient(opts: { fee?: bigint; simulated?: Hex } = {}) {
+  const calls: { to: string; account: string; gasPrice: bigint }[] = [];
+  const feeReads: string[] = [];
+  return {
+    calls,
+    feeReads,
+    readContract: jest.fn((call: { functionName: string; args: unknown[]; address: string }) => {
       if (call.functionName === 'depositFee') {
+        feeReads.push(call.address);
         return Promise.resolve(opts.fee ?? 0n);
-      }
-      if (call.functionName === 'depositSubsidy') {
-        return Promise.resolve(opts.subsidy ?? 0n);
       }
       throw new Error(`unexpected readContract ${call.functionName}`);
     }),
-  };
-  return client as any;
-}
-
-/** Arguments the client was called with for `functionName`. */
-function callArgs(client: any, functionName: string): unknown[] {
-  const read = (client.reads as { functionName: string; args: unknown[] }[]).find(r => r.functionName === functionName);
-  expect(read).toBeDefined();
-  return read!.args;
+    call: jest.fn((req: { to: string; account: string; gasPrice: bigint }) => {
+      calls.push(req);
+      return Promise.resolve({ data: opts.simulated ?? subsidyWord(0n) });
+    }),
+  } as any;
 }
 
 describe('estimateDepositReward', () => {
-  it('adds the granted subsidy to the store fee', async () => {
-    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+  it('adds the subsidy the simulated sweep draws to the store fee', async () => {
+    const client = fakeClient({ fee: 100_000n, simulated: subsidyWord(400_000n) });
+
     const reward = await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
-      TOKENS,
-      FEE_STORE,
+      { publicClient: client },
+      {
+        sipa: SIPA,
+        implementation: IMPLEMENTATION,
+        sweep: DIRECT_SWEEP,
+        sender: SENDER,
+        gasPriceWei: GAS_PRICE,
+      },
     );
+
     expect(reward).toBe(500_000n);
   });
 
-  // The Pool charges the fee on the post-swap amount but prices the subsidy on the route the sent token carries, so
-  // quoting both on the same token misprices every swapped deposit.
-  it('quotes the fee on the portal token and the subsidy on the sent token', async () => {
-    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+  // The subsidy is priced on the gas the sweep burns and paid at the transaction's price less a floor, so the
+  // simulation has to be the call that will be sent, run as the account that will send it, at the price it pays.
+  it('simulates the exact sweep call as the sender, at the price it will pay', async () => {
+    const client = fakeClient({ fee: 100_000n, simulated: subsidyWord(1n) });
+
     await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
-      TOKENS,
-      FEE_STORE,
+      { publicClient: client },
+      {
+        sipa: SIPA,
+        implementation: IMPLEMENTATION,
+        sweep: DIRECT_SWEEP,
+        sender: SENDER,
+        gasPriceWei: GAS_PRICE,
+      },
     );
 
-    expect(callArgs(client, 'depositFee')).toEqual([PORTAL_TOKEN.toString()]);
-    expect(callArgs(client, 'depositSubsidy')).toEqual([PORTAL.toString(), SENT_TOKEN.toString(), 100_000n]);
+    expect(client.calls).toEqual([
+      expect.objectContaining({ to: SIPA.toString(), account: SENDER.toString(), gasPrice: GAS_PRICE }),
+    ]);
+  });
+
+  it("quotes the fee off the SIPA's own implementation", async () => {
+    const client = fakeClient({ fee: 100_000n });
+
+    await estimateDepositReward(
+      { publicClient: client },
+      {
+        sipa: SIPA,
+        implementation: IMPLEMENTATION,
+        sweep: DIRECT_SWEEP,
+        sender: SENDER,
+        gasPriceWei: GAS_PRICE,
+      },
+    );
+
+    expect(client.readContract.mock.calls[0][0].address).toEqual(IMPLEMENTATION.toString());
+  });
+});
+
+describe('decodeSweepSubsidy', () => {
+  it('reads the word a direct sweep returns', () => {
+    expect(decodeSweepSubsidy(subsidyWord(7n), false)).toBe(7n);
+  });
+
+  it('reads the sweep leg out of a deploy+sweep batch', () => {
+    const data = batchedResult([
+      { success: true, returnData: '0x' },
+      { success: true, returnData: subsidyWord(9n) },
+    ]);
+    expect(decodeSweepSubsidy(data, true)).toBe(9n);
+  });
+
+  it('rejects a batch whose sweep leg did not succeed', () => {
+    const data = batchedResult([
+      { success: true, returnData: '0x' },
+      { success: false, returnData: '0x' },
+    ]);
+    expect(() => decodeSweepSubsidy(data, true)).toThrow('sweep leg');
   });
 });
 

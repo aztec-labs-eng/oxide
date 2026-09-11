@@ -1,8 +1,8 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
-
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { l1PriorityFeeWei } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -19,6 +19,7 @@ import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 import { readPricingConfigEnv } from './config.js';
+import { type VerifyManifest, assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
@@ -42,7 +43,7 @@ import { readPricingConfigEnv } from './config.js';
  * counterfactual, derived here from the deployment env's seeded `claim-fpc/*` inputs (class id, password hash,
  * salt) and written back as the version's `fpc-beneficiary` + `fpc-beneficiary-salt` so the manifest carries
  * the pair zkmoney deploys against. A salt whose address was already baked against a since-replaced
- * AccountRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
+ * NameRegistry (or domain owner) is refused, because that ClaimFPC's one-shot configure is dead: seed a new
  * salt. The portal's funding cut comes from the deployment env profile. The funder's swap route is fixed in code per chain and no route env vars are read:
  * FPCFunderDAI hardcodes the mainnet router and the ETH/AZTEC pool key; FPCFunderTestnet hardcodes the
  * Sepolia router and the fee-asset v4 pool key (2500/25/no hooks) — only the token differs per environment.
@@ -56,12 +57,13 @@ const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
+/** Where forge records the DeployOxide broadcast, including the libraries it linked (relative to L1_DIR). */
+const BROADCAST_RECORD_REL = 'broadcast/DeployOxide.s.sol';
 /** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
-  pool: string;
   /** The DepositSubsidyManager DeployOxide deploys alongside the portal. */
   depositSubsidyManager: string;
   frozenNotes: string;
@@ -69,14 +71,15 @@ interface DeployManifest {
   unprocessedDeposit: string;
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
-  /** The submitter prover nodes target so a proof captures first-prover status in the Pool. */
+  /** The submitter prover nodes target so a proof captures first-prover status in the Portal. */
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
   fpcFunder: string;
+  /** This version's deposit-intent SIPA implementation, blessed on the env-level factory by the same broadcast. */
+  depositSIPAImplementation: string;
+  /** This version's registration-intent SIPA implementation, blessed alongside it. */
+  registrationSIPAImplementation: string;
 }
-
-/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed withdrawal subsidy manager. */
-type VerifyManifest = Partial<DeployManifest> & { withdrawalSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -91,6 +94,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   const profile = profileFor(deploymentEnv);
+  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+
+  if (process.argv.includes('--verify')) {
+    ensureBuilt();
+    await verifyRecorded(state, version);
+    return;
+  }
+
   if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
     throw new Error(
       `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
@@ -100,13 +111,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     process.argv,
     profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
   );
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
-
-  if (process.argv.includes('--verify')) {
-    ensureBuilt();
-    await verifyRecorded(state, version);
-    return;
-  }
 
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
@@ -122,9 +126,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     certManager,
     nitroValidator,
     priceFeed,
-    accountRegistry,
+    nameRegistry,
+    sipaFactory,
     chainId,
     aztecNodeUrl,
+    aztecNodeApiKey,
     pin,
     l1RpcUrl,
     etherscanKey,
@@ -135,9 +141,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.certManager(),
     state.nitroValidator(),
     state.priceFeed(),
-    state.accountRegistry(),
+    state.nameRegistry(),
+    state.sipaFactory(),
     state.chainId(),
     state.aztecNodeUrl(),
+    state.aztecNodeApiKey(),
     state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
@@ -146,7 +154,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
-  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
+  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined, aztecNodeApiKey);
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
@@ -155,12 +163,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   // beneficiary whose ClaimFPC binds retired constants can be caught.
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
   const fpcSalt = claimFpc.salt;
-  const eligibility = await readClaimFpcEligibility(l1RpcUrl, accountRegistry);
+  const eligibility = await readClaimFpcEligibility(l1RpcUrl, nameRegistry);
   assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, { deploymentEnv, eligibility });
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
-      `validator=${nitroValidator} priceFeed=${priceFeed} rollupVer=${aztecDeployment.rollupVersion}` +
+      `validator=${nitroValidator} priceFeed=${priceFeed} sipaFactory=${sipaFactory} ` +
+      `rollupVer=${aztecDeployment.rollupVersion}` +
       `${pin ? ' (pinned)' : ''}`,
   );
 
@@ -173,7 +182,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_PRICE_FEED: priceFeed,
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
-    OXIDE_ACCOUNT_REGISTRY: accountRegistry,
+    OXIDE_NAME_REGISTRY: nameRegistry,
+    // The environment's permanent factory. The script deploys this version's intent implementations against the
+    // Portal it just created, then blesses them on this factory — which is owner-gated, and the owner is this same
+    // deployer key.
+    OXIDE_SIPA_FACTORY: sipaFactory,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
     OXIDE_FPC_FUNDING_CUT: profile.fpcFundingCut,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
@@ -232,6 +245,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     // --sender pins the script-frame msg.sender to the keystore signer: the deploy scripts read
     // msg.sender inside startBroadcast for deploy-time owners, and without the flag forge leaves it
     // at its default sender while the broadcast txs sign as the keystore — owner-only config reverts.
+    // forge sizes its max fee from the RPC's tip estimate, which can be 0 on a quiet mainnet; hand it both so the
+    // priority floor never exceeds the max fee.
+    const priorityFee = l1PriorityFeeWei();
+    const maxFee = (await client.getBlock()).baseFeePerGas! * 2n + priorityFee;
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
@@ -246,6 +263,10 @@ export async function run(opts?: StepOpts): Promise<void> {
           ks.keystoreFile,
           '--password-file',
           ks.passwordFile,
+          '--priority-gas-price',
+          priorityFee.toString(),
+          '--with-gas-price',
+          maxFee.toString(),
           '--broadcast',
         ],
         { cwd: L1_DIR, env, stdio: 'inherit' },
@@ -254,6 +275,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('== Broadcast: portal ==');
     broadcastArgs(FORGE_SCRIPT, forgeEnv);
     const manifest = readManifest();
+    const libraries = readBroadcastLibraries(chainId);
 
     console.error('== Broadcast: withdrawal subsidy manager ==');
     broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
@@ -265,11 +287,12 @@ export async function run(opts?: StepOpts): Promise<void> {
     const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
 
     await state.setPortal(manifest.portal);
-    await state.setPool(manifest.pool);
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
+    await state.setDepositSIPAImplementation(manifest.depositSIPAImplementation);
+    await state.setRegistrationSIPAImplementation(manifest.registrationSIPAImplementation);
     await state.setFpcFunder(manifest.fpcFunder);
     await state.writeFpcBeneficiary(fpcBeneficiary, fpcSalt);
     await state.recordFpcBeneficiaryBurn({
@@ -278,13 +301,14 @@ export async function run(opts?: StepOpts): Promise<void> {
       portal: manifest.portal,
       fpcFunder: manifest.fpcFunder,
       version,
-      accountRegistry: eligibility.accountRegistry,
+      nameRegistry: eligibility.nameRegistry,
       domainOwner: eligibility.domainOwner,
     });
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
       unprocessedDeposit: manifest.unprocessedDeposit,
+      libraries,
     });
     // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
     // from here rather than re-resolving and risking mid-deploy drift.
@@ -292,7 +316,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
     // Skip while nothing is proven.
-    const provenCheckpoint = Number(await createAztecNodeClient(aztecNodeUrl).getCheckpointNumber('proven'));
+    const provenCheckpoint = Number(
+      await createNodeClient({ url: aztecNodeUrl, apiKey: aztecNodeApiKey }).getCheckpointNumber('proven'),
+    );
     if (provenCheckpoint >= 1) {
       await state.setDeploymentStartCheckpoint(provenCheckpoint);
     }
@@ -302,11 +328,24 @@ export async function run(opts?: StepOpts): Promise<void> {
         `depositSubsidyManager=${manifest.depositSubsidyManager} ` +
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
-        `operationExecutor=${manifest.operationExecutor}`,
+        `operationExecutor=${manifest.operationExecutor} ` +
+        `depositSIPAImplementation=${manifest.depositSIPAImplementation} ` +
+        `registrationSIPAImplementation=${manifest.registrationSIPAImplementation}`,
     );
 
+    // The blessing is the half of the broadcast no address can show: an unblessed implementation still clones, and
+    // the clones simply never sweep. Read it back before the operator moves on.
+    await assertImplementationsBlessed(client, {
+      sipaFactory: sipaFactory as `0x${string}`,
+      portal: manifest.portal as `0x${string}`,
+      depositSIPAImplementation: manifest.depositSIPAImplementation as `0x${string}`,
+      registrationSIPAImplementation: manifest.registrationSIPAImplementation as `0x${string}`,
+      nameRegistry: nameRegistry as `0x${string}`,
+    });
+    console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${manifest.portal}.`);
+
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager });
+      verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -335,19 +374,34 @@ function readManifest(): DeployManifest {
   }
   for (const field of [
     'portal',
-    'pool',
     'depositSubsidyManager',
     'frozenNotes',
     'frozenDeposit',
     'unprocessedDeposit',
     'operationExecutor',
     'fpcFunder',
+    'depositSIPAImplementation',
+    'registrationSIPAImplementation',
   ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
     }
   }
   return parsed as DeployManifest;
+}
+
+/** The libraries forge linked during the DeployOxide broadcast, from its run record; empty when the record is absent. */
+function readBroadcastLibraries(chainId: string): string[] {
+  const recordPath = path.join(L1_DIR, BROADCAST_RECORD_REL, chainId, 'run-latest.json');
+  if (!existsSync(recordPath)) {
+    return [];
+  }
+  try {
+    return linkedLibraries(JSON.parse(readFileSync(recordPath, 'utf8')));
+  } catch (err: unknown) {
+    console.error(`  WARNING: could not read ${recordPath}: ${(err as Error).message}`);
+    return [];
+  }
 }
 
 /** Read the withdrawal subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
@@ -375,29 +429,39 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     l1RpcUrl,
     etherscanKey,
     portal,
-    pool,
     depositSubsidyManager,
     withdrawalSubsidyManager,
     operationExecutor,
     firstProverProofSubmitter,
     fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
     verifiers,
   ] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.getPortal(),
-    state.getPool(),
     state.getDepositSubsidyManager(),
     state.getWithdrawalSubsidyManager(),
     state.getOperationExecutor(),
     state.getFirstProverProofSubmitter(),
     state.getFpcFunder(),
+    state.getDepositSIPAImplementation(),
+    state.getRegistrationSIPAImplementation(),
     state.getVerifiers(),
   ]);
   if (!portal) {
     throw new Error(`no portal recorded for '${version}' — deploy first.`);
   }
+
+  // Chain state, not the explorer: re-checkable on any chain, including the local dev one the explorer skips.
+  await verifyRecordedBlessing(state, l1RpcUrl, {
+    portal,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+  });
+
   if (chainId === '31337') {
     console.error('Local dev chain — nothing to verify.');
     return;
@@ -406,43 +470,75 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     throw new Error('no Etherscan API key (secret oxide/<deployment-env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  verifyContracts(forgeEnv, chainId, {
-    portal,
-    pool,
-    depositSubsidyManager,
-    withdrawalSubsidyManager,
-    operationExecutor,
-    firstProverProofSubmitter,
-    fpcFunder,
-    ...verifiers,
+  const recordedLibraries = verifiers?.libraries ?? [];
+  const broadcastLibraries = recordedLibraries.length ? [] : readBroadcastLibraries(chainId);
+  const libraries = recordedLibraries.length ? recordedLibraries : broadcastLibraries;
+  console.error(
+    recordedLibraries.length
+      ? `Linked libraries: ${recordedLibraries.length} from version SSM (verifiers.libraries).`
+      : broadcastLibraries.length
+        ? `Linked libraries: ${broadcastLibraries.length} from ${path.join(L1_DIR, BROADCAST_RECORD_REL, chainId, 'run-latest.json')} (this machine's last DeployOxide broadcast on chain ${chainId}).`
+        : 'Linked libraries: none recorded in version SSM and no broadcast record on this machine; the refund verifiers are skipped.',
+  );
+  verifyContracts(
+    forgeEnv,
+    chainId,
+    {
+      portal,
+      depositSubsidyManager,
+      withdrawalSubsidyManager,
+      operationExecutor,
+      firstProverProofSubmitter,
+      fpcFunder,
+      depositSIPAImplementation,
+      registrationSIPAImplementation,
+      frozenNotes: verifiers?.frozenNotes,
+      frozenDeposit: verifiers?.frozenDeposit,
+      unprocessedDeposit: verifiers?.unprocessedDeposit,
+    },
+    libraries,
+  );
+}
+
+/**
+ * Re-run the blessed-set check against the recorded addresses. Skipped, with a note, on a version deployed before
+ * the implementations were recorded per portal — there is nothing to check, and the operator should redeploy rather
+ * than see a spurious failure.
+ */
+async function verifyRecordedBlessing(
+  state: VersionState,
+  l1RpcUrl: string,
+  recorded: { portal?: string; depositSIPAImplementation?: string; registrationSIPAImplementation?: string },
+): Promise<void> {
+  if (!recorded.depositSIPAImplementation || !recorded.registrationSIPAImplementation || !recorded.portal) {
+    console.error(
+      '  NOTE: no SIPA implementations recorded for this version — it predates the portal-scoped implementations; ' +
+        're-deploy to record and bless them.',
+    );
+    return;
+  }
+  const [sipaFactory, nameRegistry] = await Promise.all([state.sipaFactory(), state.nameRegistry()]);
+  await assertImplementationsBlessed(createPublicClient({ transport: http(l1RpcUrl) }), {
+    sipaFactory: sipaFactory as `0x${string}`,
+    portal: recorded.portal as `0x${string}`,
+    depositSIPAImplementation: recorded.depositSIPAImplementation as `0x${string}`,
+    registrationSIPAImplementation: recorded.registrationSIPAImplementation as `0x${string}`,
+    nameRegistry: nameRegistry as `0x${string}`,
   });
+  console.error(`Blessed on SIPAFactory ${sipaFactory} for Portal ${recorded.portal}.`);
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
-function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: VerifyManifest): void {
+function verifyContracts(
+  forgeEnv: NodeJS.ProcessEnv,
+  chainId: string,
+  manifest: VerifyManifest,
+  libraries: readonly string[],
+): void {
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
-  const targets: Array<[keyof VerifyManifest, string]> = [
-    ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
-    ['pool', 'src/periphery/Pool.sol:Pool'],
-    ['depositSubsidyManager', 'src/periphery/DepositSubsidyManager.sol:DepositSubsidyManager'],
-    ['withdrawalSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
-    ['operationExecutor', 'src/periphery/OperationExecutor.sol:OperationExecutor'],
-    ['firstProverProofSubmitter', 'src/periphery/FirstProverProofSubmitter.sol:FirstProverProofSubmitter'],
-    // The deploy script picks the funder variant by chain: mainnet gets the code-fixed DAI route.
-    [
-      'fpcFunder',
-      chainId === '1'
-        ? 'src/periphery/fpc_funder/FPCFunderDAI.sol:FPCFunderDAI'
-        : 'test/mocks/FPCFunderTestnet.sol:FPCFunderTestnet',
-    ],
-    ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
-    ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
-    ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
-  ];
-  for (const [field, contract] of targets) {
-    const address = manifest[field];
-    if (!address) {
-      console.error(`  NOTE: no ${field} recorded — skipping.`);
+  for (const target of verifyTargets(chainId, manifest, libraries)) {
+    if (target.skip) {
+      console.error(`  NOTE: ${target.field} @ ${target.address} skipped: ${target.skip}`);
       continue;
     }
     try {
@@ -450,19 +546,19 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
         'forge',
         [
           'verify-contract',
-          address,
-          contract,
+          target.address,
+          target.contract,
           '--chain',
           chainId,
           '--rpc-url',
           'l1',
-          '--guess-constructor-args',
+          ...target.flags,
           '--watch',
         ],
         { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' },
       );
     } catch {
-      console.error(`  WARNING: verification of ${contract} @ ${address} did not complete.`);
+      console.error(`  WARNING: verification of ${target.contract} @ ${target.address} did not complete.`);
     }
   }
 }

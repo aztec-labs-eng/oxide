@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
-import {RegistrationTestBase} from "@test/periphery/account_registry/RegistrationTestBase.sol";
+import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
-import {AccountRegistry} from "@periphery/AccountRegistry.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice The permissionless one-transaction registration helper: it pulls the caller's tokens, deploys the
-///         registration SIPA through the registry, and sweeps it with the caller as relayer. It holds no authority —
-///         the controller re-verifies the SIPA and payment policy and the registry re-verifies consent and claim
-/// —
-///         so these tests confirm the one-tx flow and the caller-as-relayer fee return, and that it adds no bypass.
 contract RegistrationRouterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
 
@@ -20,7 +15,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
   function setUp() public override {
     super.setUp();
-    router = new RegistrationRouter();
+    router = new RegistrationRouter(INameRegistry(address(nameRegistry)));
     underlying.mint(caller, DEPOSIT * 10);
     vm.prank(caller);
     underlying.approve(address(router), type(uint256).max);
@@ -31,13 +26,10 @@ contract RegistrationRouterTest is RegistrationTestBase {
     returns (RegistrationRouter.RegisterParams memory p)
   {
     p.recoveryAddress = makeAddr("recovery");
-    p.rollupVersion = ROLLUP_VERSION;
-    p.depositPool = address(pool);
-    p.depositFeeStore = address(feeStore);
+    p.portal = address(portal);
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;
-    p.subsidyManager = address(depositSubsidyManager);
     p.registrationData = registrationData;
     p.consentSig = _consentSig(bootstrapKey, registrationData);
     p.domainAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
@@ -48,19 +40,16 @@ contract RegistrationRouterTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
 
-    uint256 depositFee = feeStore.depositFee(underlying);
     uint256 callerBefore = underlying.balanceOf(caller);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(caller);
     address sipa = router.register(p);
 
-    // Name registered to the owner from the signed record.
-    assertEq(accountRegistry.userByNameHash(NAME_HASH), defaultOwner);
-    // The fee reached the beneficiary; the caller, as relayer, got the deposit fee back; the remainder bridged.
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE);
-    assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + depositFee);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE - depositFee);
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
+    assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + REGISTRATION_SWEEP_FEE);
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
     assertEq(underlying.balanceOf(sipa), 0);
   }
 
@@ -84,7 +73,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
   }
 
   function test_routerDoesNotBypassConsent() external {
-    // A forged consent still fails inside register, even though the router deployed the SIPA.
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
     (, uint256 attackerKey) = makeAddrAndKey("attacker");
@@ -96,8 +84,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
   }
 
   function test_routerCommitsSIPAToRegistrationData() external {
-    // The router derives the intent commitment from the registrationData itself, so the deployed SIPA is bound to the
-    // exact record it sweeps — the controller authenticates it on that basis.
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
 

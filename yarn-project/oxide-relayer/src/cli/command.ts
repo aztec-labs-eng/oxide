@@ -57,6 +57,11 @@ function createRunCommand(): Command {
  * This is where cross-field rules live: state backend support, resolver allowlist requirements,
  * signer defaulting, and submission disable flag.
  */
+// Environment only: a command-line option would put the key in argv, readable by any process.
+function aztecNodeApiKeyFromEnv(): string | undefined {
+  return process.env.AZTEC_NODE_API_KEY?.trim() || process.env.OXIDE_AZTEC_NODE_API_KEY?.trim() || undefined;
+}
+
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const disableSubmission = opts.disableSubmission ?? false;
   const privateKeyEnvVar = opts.privateKeyEnv!;
@@ -78,9 +83,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     );
   }
 
-  const withdrawalSubsidyManager =
-    opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
-
   const depositSubmission =
     modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
 
@@ -90,10 +92,12 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   return {
     deploymentEnvManifestUrl:
       opts.deploymentEnvManifest ?? missing('--deployment-env-manifest or OXIDE_DEPLOYMENT_ENV_MANIFEST_URL'),
-    version: opts.version ?? missing('--version or OXIDE_VERSION'),
+    portal: opts.portal ? EthAddress.fromString(opts.portal) : missing('--portal or OXIDE_PORTAL'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
     flashbotsBlockRange: opts.flashbotsBlockRange!,
+    l1MinPriorityFeeGwei: opts.l1MinPriorityFeeGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
+    aztecNodeApiKey: aztecNodeApiKeyFromEnv(),
     proverNodeUrl: opts.proverNodeUrl,
     earlyProofPolicy: toEarlyProofPolicy(opts),
     modes,
@@ -122,7 +126,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
-    withdrawalSubsidyManager,
     withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
     withdrawalMaxRetries: opts.withdrawalMaxRetries,
     withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
@@ -167,11 +170,10 @@ function toPredicateConfig(opts: CommanderRunOptions): PredicateScreenerConfig |
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `depositSubsidyManager`/`rewardReceiver` are unset when the corresponding CLI flags are omitted.
+ * `rewardReceiver` is unset when its CLI flag is omitted.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
-    depositSubsidyManager: opts.depositSubsidyManager ? EthAddress.fromString(opts.depositSubsidyManager) : undefined,
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,

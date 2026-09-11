@@ -2,7 +2,7 @@ import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js
 import { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
-import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
+import { waitForNode } from '@aztec/aztec.js/node';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
@@ -11,12 +11,14 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import oxideTokenJson from '../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
+import { withL1PriorityFee } from './l1_fees.js';
 import { withResilientReads } from './resilient_node.js';
 import { loadTeeSigner } from './tee.js';
 
@@ -51,7 +53,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   console.log(`Aztec node: ${nodeUrl}`);
   // Wrap the node so every downstream wait (the wallet's internal waitForTx,
   // waitForL1ToL2MessageReady) tolerates transient RPC blips against the public testnet.
-  const node = withResilientReads(createAztecNodeClient(nodeUrl));
+  const node = withResilientReads(createNodeClient({ url: nodeUrl, apiKey: env.nodeApiKey() }));
   await waitForNode(node);
   const info = await node.getNodeInfo();
   console.log(`  version=${info.nodeVersion} l1ChainId=${info.l1ChainId} rollupVersion=${info.rollupVersion}`);
@@ -91,7 +93,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   if (opts.l1 || opts.portal || opts.tee) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
-    l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), chain.chainInfo);
+    l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), withL1PriorityFee(chain.chainInfo));
     console.log(`L1 sender: ${l1Client.account.address}`);
   }
 

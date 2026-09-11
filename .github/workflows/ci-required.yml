@@ -15,7 +15,7 @@ name: ci-required
 
 on:
   pull_request:
-    # Label changes can flip the deployment-env guard or opt a draft into CI.
+    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main, next]
@@ -52,6 +52,7 @@ jobs:
             // the GitHub API.
             const REQUIRED = [
               { name: 'forge fmt --check' },
+              { name: 'solhint (l1-contracts)' },
               { name: 'prettier --check (yarn-project)' },
               { name: 'nargo fmt --check (noir-projects)' },
               { name: 'lint @oxide/* workspaces' },
@@ -67,6 +68,7 @@ jobs:
               { name: 'e2e: e2e_deposit_relayer_submission' },
               { name: 'e2e: e2e_deposit_to_withdrawal_relayer' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
+              { name: 'e2e: e2e_registration_relayer_submission' },
               { name: 'e2e: e2e_fpc_funding' },
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
@@ -84,6 +86,7 @@ jobs:
               { name: 'e2e: e2e_tipped_withdrawal/frozen_notes_refund' },
               { name: 'e2e: e2e_tipped_withdrawal/frozen_deposit_refund' },
               { name: 'e2e: e2e_tipped_withdrawal/unprocessed_deposit_refund' },
+              { name: 'e2e: e2e_swap_on_withdraw' },
               { name: 'e2e: e2e_atlatl_oxide_processor' },
               { name: 'e2e: e2e_prover_early_submit' },
               { name: 'e2e: e2e_proof_validation/frozen_notes_refund' },
@@ -112,6 +115,10 @@ jobs:
             // Conclusions we accept as "passed".
             const OK_CONCLUSIONS = new Set(['success', 'skipped', 'neutral']);
 
+            // Conclusions that record no verdict for this SHA, so a run carrying one never decides an entry
+            // while a run with a real conclusion is available.
+            const VERDICTLESS = new Set(['skipped', 'cancelled']);
+
             while (true) {
               const checks = await github.paginate(
                 github.rest.checks.listForRef,
@@ -131,13 +138,20 @@ jobs:
                   return { ...req, present: false };
                 }
                 matches.sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-                const latest = matches[0];
-                return {
-                  ...req,
-                  present: true,
-                  status: latest.status,
-                  conclusion: latest.conclusion,
-                };
+                // A workflow re-fired by an unrelated event skips its job, and the concurrency group
+                // cancels a run superseded by a newer one on the same SHA. Neither outcome is a verdict,
+                // so neither may overwrite a real conclusion already recorded here.
+                const decisive = matches.find((c) => !VERDICTLESS.has(c.conclusion));
+                if (decisive) {
+                  return { ...req, present: true, status: decisive.status, conclusion: decisive.conclusion };
+                }
+                // No verdict yet. A cancelled run means the run that superseded it has not registered its
+                // own check run yet, so hold the entry pending: the next poll picks the replacement up, and
+                // a cancellation that never gets replaced times the umbrella out instead of passing it.
+                if (matches.some((c) => c.conclusion === 'cancelled')) {
+                  return { ...req, present: true, status: 'awaiting_replacement', conclusion: null };
+                }
+                return { ...req, present: true, status: matches[0].status, conclusion: matches[0].conclusion };
               });
 
               const failed = states.filter(

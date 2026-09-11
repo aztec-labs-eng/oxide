@@ -6,10 +6,10 @@ import type { Logger } from '@aztec/foundation/log';
 
 import {
   OxidePortalContract,
-  PoolContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
+  deployDepositSubsidyManager,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -122,8 +122,7 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
-  /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
-  pool: PoolContract;
+  depositSubsidyManagerAddress: EthAddress;
   withdrawalSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
@@ -133,8 +132,7 @@ export interface DeployedPortalL1Contracts {
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
- * and its own TEE signer; portals share the rollup, accounts, wallet, aztecNode, and Pool owned by the
- * `RollupSetup`, unless `deployPortal` is given its own `pool`.
+ * and its own TEE signer; portals share the rollup, accounts, wallet, and aztecNode.
  *
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
@@ -178,7 +176,6 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
-    pool: existingPool,
     subsidyPricing,
     subsidyBudget = 0n,
     fpcFundingCut = 0n,
@@ -202,12 +199,6 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: TeeSigner;
-    /**
-     * Pool to register the portal on instead of the suite's shared `rollupSetup.pool`. Required when the
-     * portal reuses another portal's token — the Pool binds one portal per token; get a fresh one from
-     * `rollupSetup.deployPool()`.
-     */
-    pool?: PoolContract;
     /**
      * Pricing to write onto the withdrawal subsidy manager. Omitted, the manager is deployed but left
      * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
@@ -268,7 +259,6 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const pool = existingPool ?? this.rollupSetup.pool;
     // A plain EOA stands in for the FPCFunder contract; tests only observe its underlying balance.
     const fpcFunderAddress = EthAddress.random();
     const portal = await deployOxidePortal(l1Client, {
@@ -290,6 +280,13 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
+    const depositSubsidyManagerAddress = await deployDepositSubsidyManager(
+      l1Client,
+      owner,
+      portal.address,
+      this.rollupSetup.priceFeed,
+      this.rollupSetup.sipaFactory,
+    );
     const withdrawalSubsidyManagerAddress = await deployWithdrawalSubsidyManager(
       l1Client,
       owner,
@@ -307,11 +304,6 @@ export class PortalFactory {
         logger,
       );
     }
-
-    await pool.registerPortal(portal.address, { waitForReceipt: true });
-    logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
-
-    await this.rollupSetup.startProverForPortal(portal);
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
     const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({
@@ -341,6 +333,8 @@ export class PortalFactory {
       logger,
     });
 
+    await this.rollupSetup.startProverForPortal(portal);
+
     if (mintAmount > 0n) {
       logger.info(`Approving portal to spend ${mintAmount} TestERC20 from the L1 deployer`);
       await l1Client.waitForTransactionReceipt({
@@ -355,7 +349,7 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
-      pool,
+      depositSubsidyManagerAddress,
       withdrawalSubsidyManagerAddress,
       token,
       fpcFunderAddress,

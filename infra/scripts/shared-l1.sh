@@ -8,6 +8,7 @@
 #   /oxide/<deployment-env>/l1/cert-manager         CertManager     (AWS Nitro root)
 #   /oxide/<deployment-env>/l1/nitro-validator      NitroValidator
 #   /oxide/<deployment-env>/l1/price-feed           Chainlink ETH/USD feed (subsidy managers input)
+#   /oxide/<deployment-env>/l1/aztec-registry       Aztec Registry (NamePortal input; not deployed here)
 #
 # Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
 # broadcasts real L1 transactions from the funded deployer EOA and verifies the
@@ -23,9 +24,11 @@
 # from the keystore. Nothing sensitive lands in shell history or on durable disk.
 #
 # Usage:
-#   scripts/shared-l1.sh [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
+#   scripts/shared-l1.sh --aztec-registry 0x… [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
 #                        [--verify-only] [--no-verify] [--yes]
 #
+#     --aztec-registry the Aztec network's Registry contract, sanity-checked (getCanonicalRollup).
+#                      Required on deploy/plan.
 #     --price-feed     override the built-in Chainlink ETH/USD address (only needed on chains
 #                      without one, e.g. a mock aggregator on a fresh local anvil)
 #     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
@@ -75,6 +78,7 @@ build_all() {
 
 TOKEN_ADDRESS=""
 PRICE_FEED=""
+AZTEC_REGISTRY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan)          MODE=plan ;;
@@ -84,6 +88,7 @@ while [ $# -gt 0 ]; do
     --yes)           AUTO_YES=true ;;
     --token-address) TOKEN_ADDRESS="${2:-}"; shift ;;
     --price-feed)    PRICE_FEED="${2:-}"; shift ;;
+    --aztec-registry) AZTEC_REGISTRY="${2:-}"; shift ;;
     *)               die "unknown argument: $1 (see header for usage)" ;;
   esac
   shift
@@ -98,6 +103,8 @@ else
 fi
 [ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
 if [ "$MODE" != "verify-only" ]; then
+  [ -n "$AZTEC_REGISTRY" ] || die "--aztec-registry 0x… is required (the Aztec network's Registry contract)."
+  [[ "$AZTEC_REGISTRY" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--aztec-registry must be a 20-byte 0x address."
   if [ "$DEPLOY_TOKEN" = false ]; then
     [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. DAI)."
     [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
@@ -139,6 +146,7 @@ LEGACY_TOKEN_PARAM="$L1/test-token-address"
 CERT_PARAM="$L1/cert-manager"
 VALIDATOR_PARAM="$L1/nitro-validator"
 PRICE_FEED_PARAM="$L1/price-feed"
+AZTEC_REGISTRY_PARAM="$L1/aztec-registry"
 CHAINID_PARAM="$L1/chain-id"
 
 KEY_SECRET="oxide/${DEPLOYMENT_ENV_NAME}/portal-deployer-key"
@@ -173,9 +181,10 @@ T="$(ssm_get "$TOKEN_PARAM")"
 C="$(ssm_get "$CERT_PARAM")"
 V="$(ssm_get "$VALIDATOR_PARAM")"
 P="$(ssm_get "$PRICE_FEED_PARAM")"
+R="$(ssm_get "$AZTEC_REGISTRY_PARAM")"
 
 present=0
-for x in "$T" "$C" "$V" "$P"; do [ -n "$x" ] && present=$((present + 1)); done
+for x in "$T" "$C" "$V" "$P" "$R"; do [ -n "$x" ] && present=$((present + 1)); done
 
 cat <<EOF
 
@@ -184,7 +193,7 @@ oxide shared L1 deploy
   account  : ${ACTUAL_ACCOUNT}
   region   : ${REGION}
   mode     : ${MODE}$( [ "$FORCE" = true ] && echo "  (--force)" )
-  on-chain : ${present}/4 SSM handles already set
+  on-chain : ${present}/5 SSM handles already set
 
 EOF
 
@@ -218,20 +227,21 @@ fi
 #  Idempotency gate (deploy / plan)
 # =============================================================================
 
-if [ "$present" -eq 4 ] && [ "$FORCE" != true ]; then
+if [ "$present" -eq 5 ] && [ "$FORCE" != true ]; then
   cat <<EOF
-All four shared L1 handles are already set — nothing to do.
+All five shared L1 handles are already set — nothing to do.
   ${TOKEN_PARAM}       = ${T}
   ${CERT_PARAM}        = ${C}
   ${VALIDATOR_PARAM}   = ${V}
   ${PRICE_FEED_PARAM}  = ${P}
+  ${AZTEC_REGISTRY_PARAM} = ${R}
 
 Re-deploy with --force, or re-verify source with --verify-only.
 EOF
   exit 0
 fi
-if [ "$present" -ne 0 ] && [ "$present" -ne 4 ] && [ "$FORCE" != true ]; then
-  die "partial state: ${present}/4 ${L1}/* handles set. Resolve by hand (clear the stale ones or pass --force); refusing to half-deploy."
+if [ "$present" -ne 0 ] && [ "$present" -ne 5 ] && [ "$FORCE" != true ]; then
+  die "partial state: ${present}/5 ${L1}/* handles set. Resolve by hand (clear the stale ones or pass --force); refusing to half-deploy."
 fi
 
 # ---------- Build ----------
@@ -288,6 +298,15 @@ if [ -z "$RPC_OVERRIDE" ]; then
 fi
 echo "Price feed: ${PRICE_FEED}"
 
+# ---------- Aztec registry sanity check ----------
+
+# Catch a mistyped --aztec-registry: the address must answer as the Aztec Registry.
+if [ -z "$RPC_OVERRIDE" ]; then
+  (cd "$L1_DIR" && cast call "$AZTEC_REGISTRY" 'getCanonicalRollup()(address)' --rpc-url l1 >/dev/null) \
+    || die "aztec registry ${AZTEC_REGISTRY} does not answer getCanonicalRollup() on chain ${CHAIN_ID}."
+fi
+echo "Aztec registry: ${AZTEC_REGISTRY}"
+
 # ---------- Seeded-token sanity check (prod) ----------
 
 # Catch a mistyped --token-address before anything is published: the address must answer as an ERC20.
@@ -337,7 +356,7 @@ if [ "$MODE" = "plan" ]; then
   cat <<EOF
 
 --plan: would broadcast, write these SSM handles, then submit explorer verification:
-  ${TOKEN_PARAM}, ${CERT_PARAM}, ${VALIDATOR_PARAM}, ${PRICE_FEED_PARAM}
+  ${TOKEN_PARAM}, ${CERT_PARAM}, ${VALIDATOR_PARAM}, ${PRICE_FEED_PARAM}, ${AZTEC_REGISTRY_PARAM}
 No transactions sent, no SSM writes.
 EOF
   exit 0
@@ -396,6 +415,7 @@ fi
 ssm_put "$CERT_PARAM" "$C"
 ssm_put "$VALIDATOR_PARAM" "$V"
 ssm_put "$PRICE_FEED_PARAM" "$PRICE_FEED"
+ssm_put "$AZTEC_REGISTRY_PARAM" "$AZTEC_REGISTRY"
 
 # ---------- Verify (after publish: a flaky explorer must not lose the SSM record) ----------
 
@@ -414,6 +434,7 @@ Shared L1 deploy complete for '${DEPLOYMENT_ENV_NAME}'.
   ${CERT_PARAM}        = ${C}
   ${VALIDATOR_PARAM}   = ${V}
   ${PRICE_FEED_PARAM}  = ${PRICE_FEED}
+  ${AZTEC_REGISTRY_PARAM} = ${AZTEC_REGISTRY}
 
 The per-version deploy in oxide now resolves these from SSM. If a verify call
 flaked above, re-run with --verify-only. To seed TST for a smoke deposit, mint

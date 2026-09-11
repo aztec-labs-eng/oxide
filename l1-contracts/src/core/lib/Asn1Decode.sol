@@ -20,15 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-pragma solidity ^0.8.15;
-
 // adapted from https://github.com/JonahGroendal/asn1-decode/tree/master
+// vendored from
+// https://github.com/base/nitro-validator/blob/55860bc2f7b934fa0337ca057ac18f0a53760c21/src/Asn1Decode.sol
+// timestampFromDateTime: algorithm from https://aa.usno.navy.mil/faq/JD_formula.html
 
-// Vendored copy of nitro-validator's `Asn1Decode` (lib/nitro-validator/src/Asn1Decode.sol), imported
-// directly by the Jacobian `CertManager` so it is compiled into the build. Its `uint384At` right-aligns
-// a DER INTEGER shorter than 48 bytes — a P-384 r/s whose top byte is 0x00 (~1/256 per component) —
-// into the 48-byte field element, keeping the implied leading zeros in `hi` so the two halves stay
-// consistent and leaf-cert signature verification accepts those certificates.
+pragma solidity ^0.8.15;
 
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 
@@ -37,27 +34,22 @@ type Asn1Ptr is uint256;
 library LibAsn1Ptr {
   using LibAsn1Ptr for Asn1Ptr;
 
-  // First byte index of the header
   function header(Asn1Ptr self) internal pure returns (uint256) {
     return uint80(Asn1Ptr.unwrap(self));
   }
 
-  // First byte index of the content
   function content(Asn1Ptr self) internal pure returns (uint256) {
     return uint80(Asn1Ptr.unwrap(self) >> 80);
   }
 
-  // Content length
   function length(Asn1Ptr self) internal pure returns (uint256) {
     return uint80(Asn1Ptr.unwrap(self) >> 160);
   }
 
-  // Total length (header length + content length)
   function totalLength(Asn1Ptr self) internal pure returns (uint256) {
     return self.length() + self.content() - self.header();
   }
 
-  // Pack 3 uint80s into a uint256
   function toAsn1Ptr(uint256 _header, uint256 _content, uint256 _length) internal pure returns (Asn1Ptr) {
     return Asn1Ptr.wrap(_header | _content << 80 | _length << 160);
   }
@@ -67,88 +59,40 @@ library Asn1Decode {
   using LibAsn1Ptr for Asn1Ptr;
   using LibBytes for bytes;
 
-  /*
-   * @dev Get the root node. First step in traversing an ASN1 structure
-   * @param der The DER-encoded ASN1 structure
-   * @return A pointer to the outermost node
-   */
   function root(bytes memory der) internal pure returns (Asn1Ptr) {
     return readNodeLength(der, 0);
   }
 
-  /*
-   * @dev Get a child root of the current node
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Pointer to the current node
-   * @return A pointer to the child root node
-   */
   function rootOf(bytes memory der, Asn1Ptr ptr) internal pure returns (Asn1Ptr) {
     return readNodeLength(der, ptr.content());
   }
 
-  /*
-   * @dev Get the next sibling node
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return A pointer to the next sibling node
-   */
   function nextSiblingOf(bytes memory der, Asn1Ptr ptr) internal pure returns (Asn1Ptr) {
     return readNodeLength(der, ptr.content() + ptr.length());
   }
 
-  /*
-   * @dev Get the first child node of the current node
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return A pointer to the first child node
-   */
   function firstChildOf(bytes memory der, Asn1Ptr ptr) internal pure returns (Asn1Ptr) {
     require(der[ptr.header()] & 0x20 == 0x20, "Not a constructed type");
     return readNodeLength(der, ptr.content());
   }
 
-  /*
-   * @dev Extract pointer of bitstring node from DER-encoded structure
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return A pointer to a bitstring
-   */
   function bitstring(bytes memory der, Asn1Ptr ptr) internal pure returns (Asn1Ptr) {
     require(der[ptr.header()] == 0x03, "Not type BIT STRING");
-    // Only 00 padded bitstr can be converted to bytestr!
     require(der[ptr.content()] == 0x00, "Non-0-padded BIT STRING");
     return LibAsn1Ptr.toAsn1Ptr(ptr.header(), ptr.content() + 1, ptr.length() - 1);
   }
 
-  /*
-   * @dev Extract value of bitstring node from DER-encoded structure
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return A bitstring encoded in a uint256
-   */
   function bitstringUintAt(bytes memory der, Asn1Ptr ptr) internal pure returns (uint256) {
     require(der[ptr.header()] == 0x03, "Not type BIT STRING");
     uint256 len = ptr.length() - 1;
     return uint256(readBytesN(der, ptr.content() + 1, len) >> ((32 - len) * 8));
   }
 
-  /*
-   * @dev Extract value of octet string node from DER-encoded structure
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return A pointer to an octet string
-   */
   function octetString(bytes memory der, Asn1Ptr ptr) internal pure returns (Asn1Ptr) {
     require(der[ptr.header()] == 0x04, "Not type OCTET STRING");
     return readNodeLength(der, ptr.content());
   }
 
-  /*
-   * @dev Extract value of node from DER-encoded structure
-   * @param der The der-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return Uint value of node
-   */
   function uintAt(bytes memory der, Asn1Ptr ptr) internal pure returns (uint256) {
     require(der[ptr.header()] == 0x02, "Not type INTEGER");
     require(der[ptr.content()] & 0x80 == 0, "Not positive");
@@ -156,12 +100,6 @@ library Asn1Decode {
     return uint256(readBytesN(der, ptr.content(), len) >> (32 - len) * 8);
   }
 
-  /*
-   * @dev Extract value of a positive integer node from DER-encoded structure
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return 384-bit uint encoded in uint128 and uint256
-   */
   function uint384At(bytes memory der, Asn1Ptr ptr) internal pure returns (uint128, uint256) {
     require(der[ptr.header()] == 0x02, "Not type INTEGER");
     require(der[ptr.content()] & 0x80 == 0, "Not positive");
@@ -172,10 +110,6 @@ library Asn1Decode {
       valueLength--;
     }
     require(valueLength <= 48, "INTEGER exceeds 384 bits");
-    // Right-align the big-endian magnitude into a 48-byte field element: the low 32 bytes form
-    // `lo` and any remaining high bytes form `hi`. A magnitude shorter than 48 bytes (a P-384
-    // r/s whose top byte is 0x00) keeps its implied leading zeros in `hi`, so the two halves
-    // stay consistent. Reading a fixed 16 bytes into `hi` would instead shift such a value.
     uint256 loLen = valueLength < 32 ? valueLength : 32;
     uint256 hiLen = valueLength - loLen;
     uint128 hi = hiLen == 0 ? 0 : uint128(uint256(readBytesN(der, start, hiLen) >> ((32 - hiLen) * 8)));
@@ -183,22 +117,14 @@ library Asn1Decode {
     return (hi, lo);
   }
 
-  /*
-   * @dev Extract value of a timestamp from DER-encoded structure
-   * @param der The DER-encoded ASN1 structure
-   * @param ptr Points to the indices of the current node
-   * @return UNIX timestamp (seconds since 1970/01/01)
-   */
   function timestampAt(bytes memory der, Asn1Ptr ptr) internal pure returns (uint256) {
     uint8 _type = uint8(der[ptr.header()]);
     uint256 offset = ptr.content();
     uint256 length = ptr.length();
 
-    // content validation:
     require((_type == 0x17 && length == 13) || (_type == 0x18 && length == 15), "Invalid TIMESTAMP");
-    require(der[offset + length - 1] == 0x5A, "TIMESTAMP must be UTC"); // 0x5A == 'Z'
+    require(der[offset + length - 1] == 0x5A, "TIMESTAMP must be UTC");
     for (uint256 i = 0; i < length - 1; i++) {
-      // all other characters must be digits between 0 and 9
       uint8 v = uint8(der[offset + i]);
       require(48 <= v && v <= 57, "Invalid character in TIMESTAMP");
     }
@@ -235,7 +161,7 @@ library Asn1Decode {
         length = der.readUint16(ix + 2);
       } else {
         length = uint256(readBytesN(der, ix + 2, lengthbytesLength) >> (32 - lengthbytesLength) * 8);
-        require(length <= 2 ** 64 - 1); // bound to max uint64 to be safe
+        require(length <= 2 ** 64 - 1);
       }
       ixFirstContentByte = ix + 2 + lengthbytesLength;
     }
@@ -251,10 +177,6 @@ library Asn1Decode {
     }
   }
 
-  // Calculate the number of seconds from 1970/01/01 to
-  // year/month/day/hour/minute/second using the date conversion
-  // algorithm from https://aa.usno.navy.mil/faq/JD_formula.html
-  // and subtracting the offset 2440588 so that 1970/01/01 is day 0
   function timestampFromDateTime(
     uint256 year,
     uint256 month,

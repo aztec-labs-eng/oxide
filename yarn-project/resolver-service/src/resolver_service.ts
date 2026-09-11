@@ -1,8 +1,8 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
-import { readDepositSIPAImplementation } from '@oxide/l1-contracts';
+import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { SqliteTransferEventStore, type TransferEventStore } from '@oxide/watcher-lib/event-store';
 import { TransferIngester } from '@oxide/watcher-lib/ingester';
@@ -14,7 +14,7 @@ import {
 } from '@oxide/watcher-lib/sanctions';
 
 import path from 'node:path';
-import { createPublicClient, http } from 'viem';
+import { type Address, type PublicClient, createPublicClient, http } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
@@ -52,13 +52,12 @@ export class ResolverService {
     }
     const sdn = await OfacSdnList.start(config.sdnUrl);
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
-    const depositSIPAImplementation = EthAddress.fromString(
-      await readDepositSIPAImplementation(publicClient, config.sipaFactoryAddress.toString()),
-    );
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
-    const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositSIPAImplementation);
-    const node = createAztecNodeClient(sipaBroadcaster.aztecNodeUrl);
+    const broadcaster = new SipaBroadcaster(sipaBroadcaster, portal =>
+      depositImplementation(publicClient, config.sipaFactoryAddress.toString(), portal),
+    );
+    const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
     const cursorStore: CursorStore = {
       get: () => store.getLastScannedBlock(),
@@ -141,4 +140,29 @@ export class ResolverService {
   get gatewayPort(): number {
     return this.listener.port;
   }
+}
+
+/** The deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
+ *  so the cache can never go stale against it. A portal with none blessed yet has no address a sweep can reach, so
+ *  this refuses rather than broadcasting against the zero address. */
+const depositImplementations = new Map<string, EthAddress>();
+async function depositImplementation(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  portal: EthAddress,
+): Promise<EthAddress> {
+  const portalKey = portal.toString().toLowerCase() as Address;
+  const key = `${sipaFactory}:${portalKey}`;
+  const cached = depositImplementations.get(key);
+  if (cached) {
+    return cached;
+  }
+  const implementation = EthAddress.fromString(
+    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.Deposit),
+  );
+  if (implementation.isZero()) {
+    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for portal ${portalKey}`);
+  }
+  depositImplementations.set(key, implementation);
+  return implementation;
 }

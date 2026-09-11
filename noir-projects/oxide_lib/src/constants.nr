@@ -45,14 +45,6 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONS
 // internal ceiling, not a product limit, so it must never be surfaced as the UI deposit cap.
 pub global TX_AMOUNT_CAP: u128 = 2_583_000_000_000_000_000_000; // 2583 * 1e18
 
-// Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
-// slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
-// cheapest case is the reference.
-//
-// e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
-// a 6% band above this value. Update this value accordingly if the gas cost changes.
-pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 174_000;
-
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 8;
@@ -88,9 +80,9 @@ pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 
 // SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
 // [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
-// payload byte length: [implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable,
-// intent_payload_bytes_len]. The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with,
-// packed into 31-byte field chunks. The largest current intent is registration (~1.1KB: a 288-byte record plus
-// three signed proofs), so 40 fields (1240 bytes) leaves headroom.
-pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 6;
-pub global SIPA_INTENT_PAYLOAD_FIELDS: u32 = 40;
+// payload byte length: [implementation, recovery_address, portal, resweepable, intent_payload_bytes_len].
+// The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with.
+pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 5;
+pub global SIPA_INTENT_PAYLOAD_FIELDS_SMALL: u32 = 8;
+pub global SIPA_INTENT_PAYLOAD_FIELDS_LARGE: u32 = 80;
+pub global SIPA_INTENT_PAYLOAD_FIELDS_XLARGE: u32 = 800;

@@ -5,19 +5,18 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process.
-It reads the contract deployment addresses from the deployment env manifest (`--deployment-env-manifest`, `--version`) and keeps its cursors and pending work in SQLite (`--sqlite-path`).
+The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs all enabled modes for that deployment. The subsidy managers, the operation executor and the FPC funder come from the pinned entry. For withdrawals, it also runs for every other manifest entry with the same `rollupVersion`. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
 
 Run `oxide-relayer run --help` for the full option list.
 
 ## How to run it
 
-The relayer needs an L1 RPC, an Aztec node, the deployment env manifest with the version to serve, a funded L1 signer, and a writable path for its SQLite state:
+The relayer needs an L1 RPC, an Aztec node, the deployment env manifest and the portal to serve, a funded L1 signer, and a writable path for its SQLite state:
 
 ```bash
 oxide-relayer run \
-  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.json \
-  --version v4 \
+  --deployment-env-manifest https://<oxide-deployment-env-manifest>/prod.v4.json \
+  --portal 0x<portal-address> \
   --read-l1-rpc https://<ethereum-rpc> \
   --aztec-node https://<aztec-node> \
   --signer keystore \
@@ -46,8 +45,6 @@ The relayer keeps the deposit fee and the subsidy that the deposit subsidy manag
 
 Before each sweep the relayer reads every deposit-token `Transfer` into the SIPA and checks each sender, plus the SIPA's recovery address, against the OFAC SDN list it downloads from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export) at startup and refreshes daily. Those transfers are read from a window that starts `--funder-lookback-blocks` (`OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS`, default 50400, about 7 days) below the block where the SIPA was discovered and ends at the chain tip, in `--log-scan-window` (`OXIDE_RELAYER_LOG_SCAN_WINDOW`) block requests. The start of the window never moves, so delaying a sweep cannot age the funding out of it. The sender of each deposit is also screened when its `Transfer` is ingested, which blocks a listed sender before a sweep is queued. A match blocks the SIPA for good (the recipient's path is the recovery kit); a failed funder lookup defers the sweep, as does a SIPA with no recorded discovery block. When Predicate screening is on (`--predicate-*`), the SIPA and recovery addresses must also pass the Predicate policy. The deposits mode does not start while the list cannot be fetched; a failed refresh keeps the previous list and the `oxide.relayer.sdn_list.age` gauge keeps growing.
 
-See [SIPA design](../../engineering-design-docs/sipa.md).
-
 ### 2. Withdrawals (`--modes withdrawals`)
 
 A user burns their L2 balance and asks to be paid on L1. The withdrawal message carries a processor tip and a prover tip, and the enclave signs the withdrawal content.
@@ -55,10 +52,14 @@ A user burns their L2 balance and asks to be paid on L1. The withdrawal message 
 The relayer:
 
 1. Reads the withdrawal messages, gets the TEE signature for each one from the enclave,
-2. groups the profitable ones into a batch (at most 100 items by default),
-3. submits the batch through the `OperationExecutor`, which finalizes the withdrawals on the Portal and checks on-chain that the realized reward is not below the `minPayout` the relayer supplied.
+2. prices each withdrawal on its own against the gas it costs,
+3. submits each profitable withdrawal through the `OperationExecutor`, which finalizes it on the Portal and checks on-chain that the realized reward is not below the `minPayout` the relayer supplied.
 
-The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
+The relayer keeps the processor tip. A withdrawal that does not cover its gas is deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before submission.
+
+The selected deployment uses its configured withdrawal start checkpoint. A historical deployment uses its saved cursor, or scans from genesis if it has no saved state. If a historical processor cannot start, the current deployment continues to run. The relayer retries the historical processor after 15 seconds, 60 seconds, and 5 minutes. If all four attempts fail, the relayer logs that the deployment is not watched until restart.
+
+During a version cutover, keep the old relayer host active until the new host logs that its historical withdrawal processor started. Then stop the old host manually. The overlap is safe because the portal and outbox prevent a withdrawal from settling twice, but both hosts can do duplicate work during the overlap.
 
 ### 3. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 
@@ -88,7 +89,17 @@ See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
 
 All modes share one L1 signer and one application-wide submission batcher. A batch is a collection queued L1 operations. The relayer sends prioritizes retries first, SIPA sweeps second, and all other operations last. It broadcasts every transaction in the batch before it waits for the entire batch to settle.
 
-On a network with Flashbots Protect, no new batch can broadcast until the active batch is terminal or its configured block range has expired. The relayer then resets its cached nonce before the next batch. This bounds a nonce gap caused by a rejected private transaction without reducing a deposit batch to one transaction at a time.
+No new batch can broadcast while a transaction of the active batch can still land. On a network with Flashbots Protect a transaction is dead when the relay reports it terminal or the configured block range has passed. On a network without Protect nothing drops a transaction and a local expiry does not kill it, so the batch holds until the chain consumes every nonce the batch sent. A transaction the network never mines therefore holds the relayer's L1 work until an operator restarts the relayer. After a Protect window the relayer resets its cached nonce before the next batch, because a dropped transaction frees its nonce; after a public-mempool batch the cached nonce already points past the consumed ones. This bounds a nonce gap caused by a rejected transaction without reducing a deposit batch to one transaction at a time, and it stops a poll from re-queuing work whose transaction is still pending.
+
+Mainnet submits through Flashbots Protect. Sepolia submits through the read RPC: a scan of its blocks found only locally built blocks, so a private submission is not included there. The block window sets the local expiry on both chains.
+
+### Priority fee floor
+
+A quiet chain prices the priority fee near zero, and no builder includes a transaction that tips that little. The relayer therefore applies a floor to the tip it computes. A market tip above the floor still wins. Set the floor with `--l1-min-priority-fee-gwei` (`OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI`).
+
+The default floor is 0.1 gwei, which suits mainnet: mainnet blocks include a small tip, and a larger floor raises the payout every action must return for no gain in inclusion. Sepolia submits to its public mempool, where local builders order by tip, so a deploy to a Sepolia chain sets the floor to 1 gwei unless the environment already gives a value. A relayer you start by hand against Sepolia gets the 0.1 gwei default, so set the variable yourself.
+
+The floor raises `maxFeePerGas` by the same amount, and every mode prices its payout floor against `maxFeePerGas`, so a larger floor also raises the payout each action must return before the relayer submits it.
 
 ## Economic model
 
@@ -103,7 +114,7 @@ The gas limit is estimated using `eth_estimateGas`.
 Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
 Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
-This is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
+On mainnet this is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
 In the case of deposits we don't need to use `OperationExecutor` because we know the tip we will use ahead of time and in case someone frontruns us in relaying the deposit the tx will revert.
 In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.

@@ -5,21 +5,10 @@ import { createLogger } from '@aztec/foundation/log';
 import type { GetContractEventsReturnType, Hex, PublicClient } from 'viem';
 import { parseAbi } from 'viem';
 
+import { scanWindows } from './log_scan.js';
 import { type CursorStore, ReorgSafeCursor } from './reorg_cursor.js';
 
 const ERC20_TRANSFER_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
-
-/** Yields ascending `[fromBlock, toBlock]` windows of at most `window` blocks for RPC `eth_getLogs` limits. */
-function* l1BlockWindows(range: {
-  fromBlock: bigint;
-  toBlock: bigint;
-  window: bigint;
-}): Generator<{ fromBlock: bigint; toBlock: bigint }> {
-  const { fromBlock, toBlock, window } = range;
-  for (let lo = fromBlock; lo <= toBlock; lo += window) {
-    yield { fromBlock: lo, toBlock: lo + window - 1n > toBlock ? toBlock : lo + window - 1n };
-  }
-}
 
 export interface TransferEvent {
   token: EthAddress;
@@ -36,7 +25,7 @@ export interface TransferIngesterOptions {
   cursorStore: CursorStore;
   /** ERC20s whose Transfer events are ingested, unfiltered by recipient. */
   tokens: EthAddress[];
-  /** Max blocks per `eth_getLogs` call. */
+  /** Max blocks per `eth_getLogs` call; a window the provider caps is retried at half its span. */
   window: bigint;
   maxReorgDepth?: bigint;
   /** Fail on a missing cursor instead of starting near the tip; for cursors seeded explicitly before the first poll. */
@@ -75,22 +64,10 @@ export class TransferIngester {
     }
 
     if (from <= chainTip) {
-      for (const { fromBlock, toBlock } of l1BlockWindows({
-        fromBlock: from,
-        toBlock: chainTip,
-        window: this.options.window,
-      })) {
-        const events: TransferEvent[] = [];
-        for (const token of this.options.tokens) {
-          const logs = await this.options.publicClient.getContractEvents({
-            address: token.toString(),
-            abi: ERC20_TRANSFER_ABI,
-            eventName: 'Transfer',
-            fromBlock,
-            toBlock,
-          });
-          events.push(...this.#toTransferEvents(token, logs));
-        }
+      const range = { fromBlock: from, toBlock: chainTip, window: this.options.window };
+      for await (const { logs: events } of scanWindows(range, (fromBlock, toBlock) =>
+        this.#fetch(fromBlock, toBlock),
+      )) {
         if (events.length > 0) {
           events.sort((a, b) => (a.block !== b.block ? Number(a.block - b.block) : a.logIndex - b.logIndex));
           await this.options.onEvents(events);
@@ -99,6 +76,21 @@ export class TransferIngester {
     }
 
     await this.cursor.advance(chainTip, chainTipHash);
+  }
+
+  async #fetch(fromBlock: bigint, toBlock: bigint): Promise<TransferEvent[]> {
+    const events: TransferEvent[] = [];
+    for (const token of this.options.tokens) {
+      const logs = await this.options.publicClient.getContractEvents({
+        address: token.toString(),
+        abi: ERC20_TRANSFER_ABI,
+        eventName: 'Transfer',
+        fromBlock,
+        toBlock,
+      });
+      events.push(...this.#toTransferEvents(token, logs));
+    }
+    return events;
   }
 
   #toTransferEvents(

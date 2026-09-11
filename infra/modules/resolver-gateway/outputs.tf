@@ -13,6 +13,21 @@ output "api_execution_arn" {
   value       = aws_apigatewayv2_api.this.execution_arn
 }
 
+output "api_id" {
+  description = "HTTP API ID. CloudWatch API Gateway alarms use it as a metric dimension."
+  value       = aws_apigatewayv2_api.this.id
+}
+
+output "cloudfront_distribution_id" {
+  description = "CloudFront distribution ID for the public gateway edge."
+  value       = aws_cloudfront_distribution.this.id
+}
+
+output "cloudfront_domain_name" {
+  description = "CloudFront domain name for external health checks."
+  value       = aws_cloudfront_distribution.this.domain_name
+}
+
 output "function_name" {
   description = "Name the deploy stage script creates/updates the function under."
   value       = local.function_name

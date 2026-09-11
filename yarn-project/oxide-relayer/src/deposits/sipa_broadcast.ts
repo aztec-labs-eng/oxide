@@ -3,9 +3,18 @@ import { FunctionSelector } from '@aztec/stdlib/abi';
 import type { Tx } from '@aztec/stdlib/tx';
 
 import { decodeIntentPayload } from '@oxide/l1-contracts';
-import { SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS, unpackIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import {
+  SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS,
+  SIPA_INTENT_BROADCAST_TIERS,
+  unpackIntentPayload,
+} from '@oxide/oxide-lib/intent_payload.js';
 
 import type { Hex } from 'viem';
+
+/** One expected calldata length per broadcast payload tier. */
+const SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS = new Set(
+  SIPA_INTENT_BROADCAST_TIERS.map(tier => SIPA_INTENT_BROADCAST_EVENT_PREFIX_FIELDS + tier.fields),
+);
 
 /**
  * A SIPA broadcast recovered from a tx's public call arguments. The `SIPABroadcast` public log carries no payload; the
@@ -16,8 +25,7 @@ import type { Hex } from 'viem';
 export interface BroadcastSIPA {
   implementation: EthAddress;
   recoveryAddress: EthAddress;
-  depositPool: EthAddress;
-  depositFeeStore: EthAddress;
+  portal: EthAddress;
   resweepable: boolean;
   intentData: Hex;
   proofs: Hex;
@@ -32,19 +40,10 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
   const selectorField = selector.toField();
   const broadcasts: BroadcastSIPA[] = [];
   for (const { values } of tx.publicFunctionCalldata) {
-    if (values.length !== SIPA_INTENT_BROADCAST_EVENT_CALLDATA_FIELDS) {
+    if (!SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS.has(values.length)) {
       continue;
     }
-    const [
-      calldataSelector,
-      implementation,
-      recoveryAddress,
-      depositPool,
-      depositFeeStore,
-      resweepable,
-      bytesLen,
-      ...payloadFields
-    ] = values;
+    const [calldataSelector, implementation, recoveryAddress, portal, resweepable, bytesLen, ...payloadFields] = values;
     if (!calldataSelector.equals(selectorField)) {
       continue;
     }
@@ -54,8 +53,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
       broadcasts.push({
         implementation: EthAddress.fromField(implementation),
         recoveryAddress: EthAddress.fromField(recoveryAddress),
-        depositPool: EthAddress.fromField(depositPool),
-        depositFeeStore: EthAddress.fromField(depositFeeStore),
+        portal: EthAddress.fromField(portal),
         resweepable: resweepable.toBigInt() === 1n,
         intentData,
         proofs,

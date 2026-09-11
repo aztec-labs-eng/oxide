@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {RegistriesTestBase} from "@test/periphery/registries/RegistriesTestBase.sol";
+
+contract SIPAFactoryTest is RegistriesTestBase {
+  function testFuzz_deployMatchesPredictionAndWiresImmutables(
+    bytes32 intentHash,
+    address recoveryAddress,
+    uint256 rollupVersion,
+    bool resweepable
+  ) public {
+    address impl = address(depositSIPAImplementation);
+
+    address predicted = sipaFactory.predictSIPA(impl, intentHash, recoveryAddress, rollupVersion, resweepable);
+    address deployed = sipaFactory.deploySIPA(impl, intentHash, recoveryAddress, rollupVersion, resweepable);
+
+    assertEq(deployed, predicted);
+    assertGt(deployed.code.length, 0);
+
+    SIPABase sipa = SIPABase(deployed);
+    assertEq(sipa.intentHash(), intentHash);
+    assertEq(sipa.recoveryAddress(), recoveryAddress);
+    assertEq(sipa.rollupVersion(), rollupVersion);
+    assertEq(sipa.resweepable(), resweepable);
+    assertEq(address(sipa.portal()), address(mockPortal), "the portal is the implementation's, not an argument");
+    assertEq(sipa.depositFee(), DEPOSIT_FEE, "the fee is the implementation's, not an argument");
+  }
+
+  function test_deployTwiceWithSameParamsReverts() public {
+    address impl = address(depositSIPAImplementation);
+    bytes32 intentHash = keccak256("intent");
+    address recovery = makeAddr("recovery");
+
+    sipaFactory.deploySIPA(impl, intentHash, recovery, ROLLUP_VERSION, true);
+
+    vm.expectRevert();
+    sipaFactory.deploySIPA(impl, intentHash, recovery, ROLLUP_VERSION, true);
+  }
+
+  function test_unblessedImplementationCloneFailsIsSIPA() public {
+    address rogue = address(new DepositSIPA(IOxidePortal(address(mockPortal)), DEPOSIT_FEE));
+    address clone = sipaFactory.deploySIPA(rogue, keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true);
+    assertFalse(sipaFactory.isBlessed(clone));
+
+    address blessed = sipaFactory.deploySIPA(
+      address(depositSIPAImplementation), keccak256("intent"), makeAddr("recovery"), ROLLUP_VERSION, true
+    );
+    assertTrue(sipaFactory.isBlessed(blessed));
+  }
+
+  function test_eachParamChangesAddress() public {
+    address impl = address(depositSIPAImplementation);
+    bytes32 intentHash = keccak256("intent");
+    address recovery = makeAddr("recovery");
+    address base = sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, true);
+
+    assertNotEq(
+      sipaFactory.predictSIPA(address(registrationSIPAImplementation), intentHash, recovery, ROLLUP_VERSION, true), base
+    );
+    assertNotEq(sipaFactory.predictSIPA(impl, keccak256("other"), recovery, ROLLUP_VERSION, true), base);
+    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, address(1), ROLLUP_VERSION, true), base);
+    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION + 1, true), base);
+    assertNotEq(sipaFactory.predictSIPA(impl, intentHash, recovery, ROLLUP_VERSION, false), base);
+  }
+}
