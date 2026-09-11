@@ -84,12 +84,12 @@ repin() {
   cp target/keys/vk "$PINNED/"
   cp "$BUILT_VERIFIER" "$PINNED_VERIFIER"
   echo "Repinned $PKG from the built artifacts (noirc $(jq -r '.noir_version' "$PINNED/$PKG.json"))."
+  check
   if [ "$vk_changed" -eq 0 ]; then
     echo "vk unchanged: the deployed Resolver module keeps verifying. Roll out the resolver service to ship the new artifact."
   else
     echo "vk changed: the deployed Resolver module rejects new proofs until a new verifier + Resolver module ship."
   fi
-  check
 }
 
 check() {
