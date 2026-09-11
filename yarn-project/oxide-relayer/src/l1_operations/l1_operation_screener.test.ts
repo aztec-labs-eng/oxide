@@ -1,6 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 
-import { IMMEDIATE_CONDITION } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type Log, pad, toEventSelector } from 'viem';
@@ -27,7 +27,7 @@ const OPERATION: PendingL1Operation = {
   target: TARGET,
   payoutToken: PAYOUT_TOKEN,
   calldata: Buffer.from('deadbeef', 'hex'),
-  condition: IMMEDIATE_CONDITION,
+  condition: L1OperationCondition.immediate(),
   status: 'pending',
   attempts: 0,
 };

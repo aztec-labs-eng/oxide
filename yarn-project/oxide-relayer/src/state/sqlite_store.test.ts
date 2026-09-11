@@ -2,7 +2,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { IMMEDIATE_CONDITION, type L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -50,9 +50,9 @@ const PENDING_SWEEP: PendingSIPASweep = {
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
 
 const CONDITION_BY_ID: Array<[Hex, L1OperationCondition]> = [
-  [`0x${'01'.repeat(32)}`, IMMEDIATE_CONDITION],
-  [`0x${'02'.repeat(32)}`, { kind: 'balance', token: TOKEN, account: SIPA }],
-  [`0x${'03'.repeat(32)}`, { kind: 'broadcastBlockProven' }],
+  [`0x${'01'.repeat(32)}`, L1OperationCondition.immediate()],
+  [`0x${'02'.repeat(32)}`, L1OperationCondition.balance(TOKEN, SIPA)],
+  [`0x${'03'.repeat(32)}`, L1OperationCondition.broadcastBlockProven()],
 ];
 
 const PENDING_L1_OPERATION: PendingL1Operation = {
@@ -63,7 +63,7 @@ const PENDING_L1_OPERATION: PendingL1Operation = {
   target: EthAddress.fromString('0x0000000000000000000000000000000000000021'),
   payoutToken: TOKEN,
   calldata: Buffer.from('deadbeef', 'hex'),
-  condition: IMMEDIATE_CONDITION,
+  condition: L1OperationCondition.immediate(),
   status: 'pending',
   attempts: 0,
 };
@@ -71,7 +71,7 @@ const PENDING_L1_OPERATION: PendingL1Operation = {
 const WAITING_BALANCE_OPERATION: PendingL1Operation = {
   ...PENDING_L1_OPERATION,
   operationId: `0x${'ba'.repeat(32)}`,
-  condition: { kind: 'balance', token: TOKEN, account: SIPA },
+  condition: L1OperationCondition.balance(TOKEN, SIPA),
   status: 'waiting',
 };
 
@@ -603,7 +603,7 @@ describe('SqliteStateStore L1 operations', () => {
           ...PENDING_L1_OPERATION,
           operationId: id,
           condition,
-          status: condition.kind === 'immediate' ? 'pending' : 'waiting',
+          status: condition.kind === L1OperationConditionKind.Immediate ? 'pending' : 'waiting',
         });
       }
 
@@ -611,8 +611,10 @@ describe('SqliteStateStore L1 operations', () => {
       for (const [id, condition] of CONDITION_BY_ID) {
         await expect(store.getPendingL1Operation(id)).resolves.toMatchObject({ condition });
       }
-      await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(1);
-      await expect(store.listWaitingL1Operations('broadcastBlockProven')).resolves.toHaveLength(1);
+      await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(1);
+      await expect(store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven)).resolves.toHaveLength(
+        1,
+      );
     });
   });
 
@@ -748,14 +750,14 @@ describe('SqliteStateStore L1 operations', () => {
       const store = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
       try {
         await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
-          condition: IMMEDIATE_CONDITION,
+          condition: L1OperationCondition.immediate(),
           status: 'pending',
         });
         await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
 
         // The old CHECK constraint listed only the statuses of its vintage; `waiting` has to survive the migration.
         await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
-        await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(1);
+        await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(1);
         await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toHaveLength(1);
       } finally {
         await store.close();

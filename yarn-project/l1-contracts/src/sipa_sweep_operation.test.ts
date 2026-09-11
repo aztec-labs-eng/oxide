@@ -1,5 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+
 import { describe, expect, test } from '@jest/globals';
 import { type Address, type Hex, decodeFunctionData, multicall3Abi } from 'viem';
 
@@ -68,11 +70,9 @@ describe('buildSipaSweepOperation', () => {
 
   test.each([false, true])('waits on the swept token reaching the SIPA (deployed: %s)', deployed => {
     const operation = buildSipaSweepOperation({ ...BASE, deployed, depositSubsidyManager: SUBSIDY_MANAGER });
-    expect(operation.condition).toEqual({
-      kind: 'balance',
-      token: EthAddress.fromString(TOKEN),
-      account: EthAddress.fromString(SIPA),
-    });
+    expect(operation.condition).toEqual(
+      L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA)),
+    );
   });
 
   test('sweeps a deployed SIPA through the subsidy manager in one call', () => {

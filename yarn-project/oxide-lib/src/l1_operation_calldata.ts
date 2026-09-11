@@ -14,72 +14,65 @@ import {
   L1_OPERATION_CALLDATA_FIELDS_32K,
   L1_OPERATION_CALLDATA_FIELDS_64K,
   L1_OPERATION_CALLDATA_FIELDS_128K,
-  L1_OPERATION_CONDITION_BALANCE,
-  L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN,
-  L1_OPERATION_CONDITION_IMMEDIATE,
   L1_OPERATION_METADATA_FIELDS,
 } from './oxide_constants.gen.js';
 
-/**
- * The condition a broadcaster says must hold before its operation can execute. A relayer holds the operation
- * without simulating it until the condition fires, then runs it through the normal quote loop and retry budget.
- *
- * - `immediate`: executable at discovery. Refund proofs, fee-only operations, ops scripts.
- * - `balance`: executable once `token` reaches `account`. A SIPA sweep broadcast before the SIPA is funded.
- * - `broadcastBlockProven`: executable once the L2 block carrying the broadcast is proven on L1. An operation
- *   that acts on the output of its own L2 transaction, such as the escrow half of a swap on withdraw.
- *
- * The field is unauthenticated like the rest of the broadcast tuple. A wrong condition only delays or loses the
- * broadcaster's own operation, or lands it in the relayer's normal revert budget.
- */
-export type L1OperationCondition =
-  | { kind: 'immediate' }
-  | { kind: 'balance'; token: EthAddress; account: EthAddress }
-  | { kind: 'broadcastBlockProven' };
-
-/** Condition kind, as the low field of the three condition metadata fields. */
-export const L1_OPERATION_CONDITION_KINDS = {
-  immediate: L1_OPERATION_CONDITION_IMMEDIATE,
-  balance: L1_OPERATION_CONDITION_BALANCE,
-  broadcastBlockProven: L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN,
-} as const satisfies Record<L1OperationCondition['kind'], number>;
-
-/** Executable at discovery: the condition of every operation with nothing to wait on. */
-export const IMMEDIATE_CONDITION: L1OperationCondition = { kind: 'immediate' };
-
-/**
- * The `Condition` struct a broadcast carries, field for field: the three trailing metadata fields, zero where the
- * kind has no field. See `Condition` in `noir-projects/sipa_broadcaster_contract/src/condition.nr`.
- */
-export interface EncodedL1OperationCondition {
-  kind: number;
-  token: EthAddress;
-  account: EthAddress;
+/** Mirrors `Condition` in `noir-projects/sipa_broadcaster_contract/src/condition.nr`. */
+export enum L1OperationConditionKind {
+  Immediate = 0,
+  Balance = 1,
+  BroadcastBlockProven = 2,
 }
 
-export function encodeL1OperationCondition(condition: L1OperationCondition): EncodedL1OperationCondition {
-  const kind = L1_OPERATION_CONDITION_KINDS[condition.kind];
-  return condition.kind === 'balance'
-    ? { kind, token: condition.token, account: condition.account }
-    : { kind, token: EthAddress.ZERO, account: EthAddress.ZERO };
-}
+export class L1OperationCondition {
+  private constructor(
+    readonly kind: L1OperationConditionKind,
+    readonly token: EthAddress,
+    readonly account: EthAddress,
+  ) {}
 
-/** Inverse of {@link encodeL1OperationCondition}. Throws on a kind outside the table. */
-export function decodeL1OperationCondition(encoded: EncodedL1OperationCondition): L1OperationCondition {
-  switch (encoded.kind) {
-    case L1_OPERATION_CONDITION_IMMEDIATE:
-      return { kind: 'immediate' };
-    case L1_OPERATION_CONDITION_BALANCE:
-      return { kind: 'balance', token: encoded.token, account: encoded.account };
-    case L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN:
-      return { kind: 'broadcastBlockProven' };
-    default:
-      throw new Error(`Unknown L1 operation condition kind ${encoded.kind}.`);
+  static immediate(): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.Immediate, EthAddress.ZERO, EthAddress.ZERO);
+  }
+
+  static balance(token: EthAddress, account: EthAddress): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.Balance, token, account);
+  }
+
+  static broadcastBlockProven(): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.BroadcastBlockProven, EthAddress.ZERO, EthAddress.ZERO);
+  }
+
+  /**
+   * Reads a condition off the wire or out of a store row. The fields a kind does not use must be absent, which a
+   * zero address and an unset field both are; a kind that uses them must carry both. Anything else is a condition
+   * this decoder does not understand, so it throws rather than drop a field the broadcaster meant.
+   */
+  static decode(kind: number, token?: EthAddress, account?: EthAddress): L1OperationCondition {
+    const usedToken = token === undefined || token.isZero() ? undefined : token;
+    const usedAccount = account === undefined || account.isZero() ? undefined : account;
+    const rejectUnused = (name: string) => {
+      if (usedToken !== undefined || usedAccount !== undefined) {
+        throw new Error(`A ${name} condition carries no token or account.`);
+      }
+    };
+    switch (kind as L1OperationConditionKind) {
+      case L1OperationConditionKind.Immediate:
+        rejectUnused('Immediate');
+        return L1OperationCondition.immediate();
+      case L1OperationConditionKind.Balance:
+        if (usedToken === undefined || usedAccount === undefined) {
+          throw new Error('A Balance condition needs both a token and an account.');
+        }
+        return L1OperationCondition.balance(usedToken, usedAccount);
+      case L1OperationConditionKind.BroadcastBlockProven:
+        rejectUnused('BroadcastBlockProven');
+        return L1OperationCondition.broadcastBlockProven();
+      default:
+        throw new Error(`Unknown L1 operation condition kind ${kind}.`);
+    }
   }
 }
-
-/** Bytes packed per field; 31 keeps every chunk below the BN254 modulus. */
-export const L1_OPERATION_CALLDATA_BYTES_PER_FIELD = BYTES_PER_FIELD;
 
 /**
  * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
@@ -104,7 +97,7 @@ export interface L1OperationBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
-      condition: EncodedL1OperationCondition,
+      condition: L1OperationCondition,
     ) => ContractFunctionInteraction;
   };
 }
@@ -128,7 +121,7 @@ export interface SipaBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
-      condition: EncodedL1OperationCondition,
+      condition: L1OperationCondition,
     ) => ContractFunctionInteraction;
   };
 }
@@ -179,7 +172,6 @@ export interface BroadcastL1Operation {
   target: EthAddress;
   payoutToken: EthAddress;
   calldata: Buffer;
-  /** The condition the relayer holds the operation until; see {@link L1OperationCondition}. */
   condition: L1OperationCondition;
 }
 
@@ -213,11 +205,11 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
         target: EthAddress.fromField(target),
         payoutToken: EthAddress.fromField(payoutToken),
         calldata: decodeL1OperationCalldata(Number(bytesLen.toBigInt()), l1Calldata),
-        condition: decodeL1OperationCondition({
-          kind: Number(conditionKind.toBigInt()),
-          token: EthAddress.fromField(conditionToken),
-          account: EthAddress.fromField(conditionAccount),
-        }),
+        condition: L1OperationCondition.decode(
+          Number(conditionKind.toBigInt()),
+          EthAddress.fromField(conditionToken),
+          EthAddress.fromField(conditionAccount),
+        ),
       });
     } catch {
       continue;
@@ -232,13 +224,13 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
  * broadcasts of the same call that wait on different conditions are different work items.
  */
 export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
-  const condition = encodeL1OperationCondition(operation.condition);
+  const { kind, token, account } = operation.condition;
   const packed = Buffer.concat([
     operation.target.toBuffer(),
     operation.payoutToken.toBuffer(),
-    Buffer.of(condition.kind),
-    condition.token.toBuffer(),
-    condition.account.toBuffer(),
+    Buffer.of(kind),
+    token.toBuffer(),
+    account.toBuffer(),
     operation.calldata,
   ]);
   return `0x${keccak256(packed).toString('hex')}`;

@@ -3,11 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
-import {
-  IMMEDIATE_CONDITION,
-  type L1OperationCondition,
-  computeL1OperationId,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -68,19 +64,19 @@ async function main() {
 
 function parseCondition(file: string, condition: { kind?: string } | undefined): L1OperationCondition {
   if (!condition) {
-    return IMMEDIATE_CONDITION;
+    return L1OperationCondition.immediate();
   }
   switch (condition.kind) {
     case 'immediate':
-      return IMMEDIATE_CONDITION;
+      return L1OperationCondition.immediate();
     case 'broadcastBlockProven':
-      return { kind: 'broadcastBlockProven' };
+      return L1OperationCondition.broadcastBlockProven();
     case 'balance': {
       const { token, account } = condition as { token?: string; account?: string };
       if (!token || !account) {
         throw new Error(`${file}: balance condition needs both a token and an account`);
       }
-      return { kind: 'balance', token: EthAddress.fromString(token), account: EthAddress.fromString(account) };
+      return L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(account));
     }
     default:
       throw new Error(`${file}: unknown condition kind ${condition.kind}`);

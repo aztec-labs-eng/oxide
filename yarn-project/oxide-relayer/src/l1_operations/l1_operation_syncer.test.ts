@@ -6,10 +6,9 @@ import type { Tx } from '@aztec/stdlib/tx';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import {
-  IMMEDIATE_CONDITION,
-  type L1OperationCondition,
+  L1OperationCondition,
+  L1OperationConditionKind,
   encodeL1OperationCalldata,
-  encodeL1OperationCondition,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
@@ -36,20 +35,20 @@ const TX_HASH = TxHash.random();
 const BROADCAST_BLOCK = 5;
 const L1_TIP = 4_321n;
 
-const BALANCE_CONDITION: L1OperationCondition = { kind: 'balance', token: WATCHED_TOKEN, account: SIPA };
+const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(WATCHED_TOKEN, SIPA);
 
 async function fakeTx(condition: L1OperationCondition): Promise<Tx> {
   const selector = await l1OperationEventSelector();
   const { bytesLen, fields } = encodeL1OperationCalldata(CALLDATA);
-  const encoded = encodeL1OperationCondition(condition);
+  const { kind, token, account } = condition;
   const values = [
     selector.toField(),
     TARGET.toField(),
     PAYOUT_TOKEN.toField(),
     new Fr(bytesLen),
-    new Fr(encoded.kind),
-    encoded.token.toField(),
-    encoded.account.toField(),
+    new Fr(kind),
+    token.toField(),
+    account.toField(),
     ...fields,
   ];
   return { publicFunctionCalldata: [{ values }] } as unknown as Tx;
@@ -71,7 +70,9 @@ function fakeNode(
       return Promise.resolve([logs]);
     }),
     getTxByHash: jest.fn(() =>
-      opts.txAvailable === false ? Promise.resolve(undefined) : fakeTx(opts.condition ?? IMMEDIATE_CONDITION),
+      opts.txAvailable === false
+        ? Promise.resolve(undefined)
+        : fakeTx(opts.condition ?? L1OperationCondition.immediate()),
     ),
     getTxReceipt: jest.fn(() => Promise.resolve({ blockNumber: block, blockHash: BlockHash.random() })),
   } as unknown as AztecNode;
@@ -122,7 +123,7 @@ describe('L1OperationSyncer', () => {
         l2BlockNumber: 5n,
         target: TARGET,
         payoutToken: PAYOUT_TOKEN,
-        condition: IMMEDIATE_CONDITION,
+        condition: L1OperationCondition.immediate(),
         status: 'pending',
         attempts: 0,
       });
@@ -138,7 +139,7 @@ describe('L1OperationSyncer', () => {
       await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
 
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      const [waiting] = await store.listWaitingL1Operations('balance');
+      const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
       expect(waiting).toMatchObject({ status: 'waiting', condition: BALANCE_CONDITION });
       expect(waiting.lastBalanceCheckAt).toBeInstanceOf(Date);
     });
@@ -158,21 +159,23 @@ describe('L1OperationSyncer', () => {
 
   it('drops a Balance operation naming a token this relayer does not watch', async () => {
     await withStore(async store => {
-      const condition: L1OperationCondition = { kind: 'balance', token: UNWATCHED_TOKEN, account: SIPA };
+      const condition: L1OperationCondition = L1OperationCondition.balance(UNWATCHED_TOKEN, SIPA);
       await buildSyncer(store, fakeNode(10, 4, { condition })).runOnce();
 
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(0);
+      await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(0);
     });
   });
 
   it('holds a proven-kind operation until the proven tip reaches its broadcast block', async () => {
     await withStore(async store => {
-      const condition: L1OperationCondition = { kind: 'broadcastBlockProven' };
+      const condition: L1OperationCondition = L1OperationCondition.broadcastBlockProven();
       const unproven = fakeNode(10, 4, { condition });
       await expect(buildSyncer(store, unproven).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      await expect(store.listWaitingL1Operations('broadcastBlockProven')).resolves.toHaveLength(1);
+      await expect(store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven)).resolves.toHaveLength(
+        1,
+      );
 
       // The same broadcast, now below the proven tip.
       await expect(buildSyncer(store, fakeNode(10, 6, { condition })).runOnce()).resolves.toMatchObject({ woken: 1 });

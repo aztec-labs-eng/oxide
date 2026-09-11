@@ -1,7 +1,7 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { BroadcastL1Operation } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
 
@@ -49,10 +49,6 @@ export interface BuildSipaSweepOperationParams {
   multicall3?: Address;
 }
 
-/**
- * Build the L1 operation that deploys and sweeps a SIPA. The operation waits on the SIPA holding
- * `sweepArgs.token`, which is what makes it safe to broadcast a sweep before the SIPA is funded.
- */
 export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): BroadcastL1Operation {
   const sweep: Aggregate3Call = params.depositSubsidyManager
     ? {
@@ -61,11 +57,10 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
         callData: encodeSweepForSubsidy(params.sipa, params.sweepArgs),
       }
     : { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
-  const condition = {
-    kind: 'balance',
-    token: EthAddress.fromString(params.sweepArgs.token),
-    account: EthAddress.fromString(params.sipa),
-  } as const;
+  const condition = L1OperationCondition.balance(
+    EthAddress.fromString(params.sweepArgs.token),
+    EthAddress.fromString(params.sipa),
+  );
   const payoutToken = EthAddress.fromString(params.payoutToken);
   if (params.deployed) {
     return {

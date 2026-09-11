@@ -7,7 +7,7 @@ import type { Tx } from '@aztec/stdlib/tx';
 
 import { SipaIntent, encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
-import { IMMEDIATE_CONDITION } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -313,7 +313,7 @@ describe('idle-cycle logging', () => {
         target: EthAddress.random(),
         payoutToken: TOKEN,
         calldata: Buffer.from('00', 'hex'),
-        condition: IMMEDIATE_CONDITION,
+        condition: L1OperationCondition.immediate(),
         status: 'pending',
         attempts: 0,
       });

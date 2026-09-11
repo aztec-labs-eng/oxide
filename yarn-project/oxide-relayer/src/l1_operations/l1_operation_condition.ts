@@ -4,6 +4,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
+import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { addressKey } from '@oxide/watcher-lib/address-key';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
@@ -245,7 +246,7 @@ export class ProvenWatcher {
 
   /** Returns how many waiting operations this poll woke. */
   async runOnce(provenBlock: number): Promise<number> {
-    const waiting = await this.deps.store.listWaitingL1Operations('broadcastBlockProven');
+    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven);
     let woken = 0;
     // One receipt read per broadcast tx, however many operations it carried.
     const receipts = new Map<string, { block: bigint; hash?: string } | undefined>();

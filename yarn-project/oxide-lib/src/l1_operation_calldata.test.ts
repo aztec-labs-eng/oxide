@@ -5,17 +5,15 @@ import type { Tx } from '@aztec/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 
+import { BYTES_PER_FIELD } from './field_bytes.js';
 import {
-  IMMEDIATE_CONDITION,
-  type L1OperationCondition,
+  L1OperationCondition,
+  L1OperationConditionKind,
   L1_OPERATION_BROADCAST_TIERS,
-  L1_OPERATION_CALLDATA_BYTES_PER_FIELD,
   MAX_L1_OPERATION_CALLDATA_BYTES,
   computeL1OperationId,
   decodeL1OperationCalldata,
-  decodeL1OperationCondition,
   encodeL1OperationCalldata,
-  encodeL1OperationCondition,
   extractL1Operations,
   l1OperationEventSelector,
 } from './l1_operation_calldata.js';
@@ -43,7 +41,7 @@ describe('l1 operation calldata codec', () => {
   );
 
   it('dispatches to the smallest tier that fits', () => {
-    const capacity = (tier: { fields: number }) => tier.fields * L1_OPERATION_CALLDATA_BYTES_PER_FIELD;
+    const capacity = (tier: { fields: number }) => tier.fields * BYTES_PER_FIELD;
     expect(capacity(TIER_2K)).toBeGreaterThanOrEqual(2 * 1024);
     expect(capacity(TIER_4K)).toBeGreaterThanOrEqual(4 * 1024);
     expect(encodeL1OperationCalldata(Buffer.alloc(0)).tier).toBe(TIER_2K);
@@ -77,23 +75,38 @@ describe('l1 operation condition codec', () => {
   const account = EthAddress.random();
 
   it.each<L1OperationCondition>([
-    IMMEDIATE_CONDITION,
-    { kind: 'balance', token, account },
-    { kind: 'broadcastBlockProven' },
+    L1OperationCondition.immediate(),
+    L1OperationCondition.balance(token, account),
+    L1OperationCondition.broadcastBlockProven(),
   ])('round-trips %j', condition => {
-    expect(decodeL1OperationCondition(encodeL1OperationCondition(condition))).toEqual(condition);
+    expect(L1OperationCondition.decode(condition.kind, condition.token, condition.account)).toEqual(condition);
   });
 
-  it('zeroes the unused fields of a kind that has none', () => {
-    for (const condition of [IMMEDIATE_CONDITION, { kind: 'broadcastBlockProven' } as const]) {
-      const encoded = encodeL1OperationCondition(condition);
-      expect(encoded.token.isZero()).toBe(true);
-      expect(encoded.account.isZero()).toBe(true);
+  it('zeroes the fields a kind does not use', () => {
+    for (const condition of [L1OperationCondition.immediate(), L1OperationCondition.broadcastBlockProven()]) {
+      expect(condition.token.isZero()).toBe(true);
+      expect(condition.account.isZero()).toBe(true);
     }
   });
 
-  it('rejects a kind outside the table', () => {
-    expect(() => decodeL1OperationCondition({ kind: 7, token, account })).toThrow(/Unknown/);
+  it('rejects a Balance condition with no token or account', () => {
+    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance)).toThrow(/needs both/);
+    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token)).toThrow(/needs both/);
+    expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token, EthAddress.ZERO)).toThrow(
+      /needs both/,
+    );
+  });
+
+  it('rejects a kind that carries a field it does not use', () => {
+    for (const kind of [L1OperationConditionKind.Immediate, L1OperationConditionKind.BroadcastBlockProven]) {
+      expect(() => L1OperationCondition.decode(kind, token)).toThrow(/carries no token or account/);
+      expect(() => L1OperationCondition.decode(kind, undefined, account)).toThrow(/carries no token or account/);
+      expect(L1OperationCondition.decode(kind, EthAddress.ZERO, EthAddress.ZERO).kind).toBe(kind);
+    }
+  });
+
+  it('rejects a kind outside the enum', () => {
+    expect(() => L1OperationCondition.decode(7, token, account)).toThrow(/Unknown/);
   });
 });
 
@@ -101,18 +114,14 @@ describe('l1 operation broadcast decoder', () => {
   const target = EthAddress.random();
   const payoutToken = EthAddress.random();
   const calldata = Buffer.from('deadbeef00c0ffee', 'hex');
-  const balanceCondition: L1OperationCondition = {
-    kind: 'balance',
-    token: EthAddress.random(),
-    account: EthAddress.random(),
-  };
+  const balance = L1OperationCondition.balance(EthAddress.random(), EthAddress.random());
 
   function callValues(
     selector: FunctionSelector,
-    operation = { target, payoutToken, calldata, condition: IMMEDIATE_CONDITION },
+    operation = { target, payoutToken, calldata, condition: L1OperationCondition.immediate() },
   ): Fr[] {
     const { bytesLen, fields } = encodeL1OperationCalldata(operation.calldata);
-    const condition = encodeL1OperationCondition(operation.condition);
+    const condition = operation.condition;
     return [
       selector.toField(),
       operation.target.toField(),
@@ -131,15 +140,15 @@ describe('l1 operation broadcast decoder', () => {
 
   it('recovers every operation the tx enqueued, whichever tier carried it', async () => {
     const selector = await l1OperationEventSelector();
-    const large = { target, payoutToken, calldata: patterned(20_000), condition: balanceCondition };
+    const large = { target, payoutToken, calldata: patterned(20_000), condition: balance };
     const operations = extractL1Operations(txWith(callValues(selector), callValues(selector, large)), selector);
     expect(operations).toHaveLength(2);
     expect(operations[0].target.equals(target)).toBe(true);
     expect(operations[0].payoutToken.equals(payoutToken)).toBe(true);
     expect(operations[0].calldata.equals(calldata)).toBe(true);
-    expect(operations[0].condition).toEqual(IMMEDIATE_CONDITION);
+    expect(operations[0].condition).toEqual(L1OperationCondition.immediate());
     expect(operations[1].calldata.equals(large.calldata)).toBe(true);
-    expect(operations[1].condition).toEqual(balanceCondition);
+    expect(operations[1].condition).toEqual(balance);
   });
 
   it('skips calls of another selector, another length, or with a garbage byte length', async () => {
@@ -159,14 +168,14 @@ describe('l1 operation broadcast decoder', () => {
   });
 
   it('keys an operation by the packed content of its tuple, condition included', () => {
-    const operation = { target, payoutToken, calldata, condition: IMMEDIATE_CONDITION };
+    const operation = { target, payoutToken, calldata, condition: L1OperationCondition.immediate() };
     const id = computeL1OperationId(operation);
     expect(id).toMatch(/^0x[0-9a-f]{64}$/);
     expect(computeL1OperationId({ ...operation, calldata: Buffer.from(calldata) })).toBe(id);
     expect(computeL1OperationId({ ...operation, target: payoutToken, payoutToken: target })).not.toBe(id);
     expect(computeL1OperationId({ ...operation, calldata: Buffer.from('deadbeef', 'hex') })).not.toBe(id);
-    expect(computeL1OperationId({ ...operation, condition: balanceCondition })).not.toBe(id);
-    expect(computeL1OperationId({ ...operation, condition: { kind: 'broadcastBlockProven' } })).not.toBe(id);
+    expect(computeL1OperationId({ ...operation, condition: balance })).not.toBe(id);
+    expect(computeL1OperationId({ ...operation, condition: L1OperationCondition.broadcastBlockProven() })).not.toBe(id);
   });
 
   it('pins the id of a fixed tuple', () => {
@@ -175,11 +184,10 @@ describe('l1 operation broadcast decoder', () => {
         target: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
         payoutToken: EthAddress.fromString('0x2222222222222222222222222222222222222222'),
         calldata: Buffer.from('deadbeef', 'hex'),
-        condition: {
-          kind: 'balance',
-          token: EthAddress.fromString('0x3333333333333333333333333333333333333333'),
-          account: EthAddress.fromString('0x4444444444444444444444444444444444444444'),
-        },
+        condition: L1OperationCondition.balance(
+          EthAddress.fromString('0x3333333333333333333333333333333333333333'),
+          EthAddress.fromString('0x4444444444444444444444444444444444444444'),
+        ),
       }),
     ).toBe('0xa953d2a7fa10b520a3832622a0967f2f9a5f5d7844157146c23262eb4894ae82');
   });

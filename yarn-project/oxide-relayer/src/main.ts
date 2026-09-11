@@ -4,6 +4,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OFAC_SDN_LIST_URL, OfacSdnList, type SanctionsList } from '@oxide/watcher-lib/sanctions';
@@ -169,8 +170,8 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       telemetry.observeL1OperationBacklog(async () => (await state.listPendingL1Operations()).length);
       telemetry.observeL1OperationWaiting(async () => {
         const [balance, proven] = await Promise.all([
-          state.listWaitingL1Operations('balance'),
-          state.listWaitingL1Operations('broadcastBlockProven'),
+          state.listWaitingL1Operations(L1OperationConditionKind.Balance),
+          state.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven),
         ]);
         return balance.length + proven.length;
       });

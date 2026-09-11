@@ -4,7 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
-import type { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import type { L1OperationCondition, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 
@@ -288,7 +288,7 @@ export interface StateStore {
   /** Only `pending` rows; a `waiting` operation is never handed to the submitter. */
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   /** Waiting operations of one condition kind, oldest first. */
-  listWaitingL1Operations(kind: L1OperationCondition['kind'], limit?: number): Promise<PendingL1Operation[]>;
+  listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]>;
   /** Waiting Balance operations whose condition names `token` and one of `accounts`; one indexed lookup. */
   findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]>;
   /** Waiting Balance operations never balance-checked or checked before `before`, oldest first. */

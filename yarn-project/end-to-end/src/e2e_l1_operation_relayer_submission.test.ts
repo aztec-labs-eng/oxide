@@ -9,11 +9,7 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import {
-  IMMEDIATE_CONDITION,
-  type L1OperationCondition,
-  computeL1OperationId,
-} from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type RunConfig,
@@ -173,7 +169,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   async function broadcast(
     target: Address,
     calldata: Buffer,
-    condition: L1OperationCondition = IMMEDIATE_CONDITION,
+    condition: L1OperationCondition = L1OperationCondition.immediate(),
   ): Promise<Hex> {
     const { accounts } = rollupSetup.context;
     const operation = {
@@ -257,11 +253,11 @@ describe('e2e_l1_operation_relayer_submission', () => {
         encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
         'hex',
       );
-      const operationId = await broadcast(operation, runCalldata, {
-        kind: 'balance',
-        token: EthAddress.fromString(token),
-        account: EthAddress.fromString(operation),
-      });
+      const operationId = await broadcast(
+        operation,
+        runCalldata,
+        L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(operation)),
+      );
 
       const discovered = await retryUntil(
         async () => {
@@ -300,11 +296,11 @@ describe('e2e_l1_operation_relayer_submission', () => {
         encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
         'hex',
       );
-      const operationId = await broadcast(operation, runCalldata, {
-        kind: 'balance',
-        token: EthAddress.random(),
-        account: EthAddress.fromString(operation),
-      });
+      const operationId = await broadcast(
+        operation,
+        runCalldata,
+        L1OperationCondition.balance(EthAddress.random(), EthAddress.fromString(operation)),
+      );
 
       await waitForStatus(operationId, 'dropped');
       expect(await readExecuted(operation)).toBe(false);

@@ -9,7 +9,7 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
-import type { L1OperationBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type L1OperationBroadcaster, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 
@@ -94,7 +94,7 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
     target: swapEscrowFactory,
     payoutToken: dai,
     calldata: Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'),
-    condition: { kind: 'broadcastBlockProven' },
+    condition: L1OperationCondition.broadcastBlockProven(),
   });
 
   return { escrow, nonce, operation, broadcast };

@@ -3,7 +3,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockHash } from '@aztec/stdlib/block';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { type L1OperationCondition, encodeL1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -27,12 +27,11 @@ const TRANSFER = toEventSelector('Transfer(address,address,uint256)');
 const CHAIN_TIP = 4_321n;
 const CHAIN_TIP_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
-const BALANCE_CONDITION: L1OperationCondition = { kind: 'balance', token: TOKEN, account: SIPA };
+const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(TOKEN, SIPA);
 
 function operation(condition: L1OperationCondition, overrides: Partial<PendingL1Operation> = {}): PendingL1Operation {
-  const encoded = encodeL1OperationCondition(condition);
   return {
-    operationId: `0x${encoded.kind.toString(16).padStart(2, '0')}${'ab'.repeat(31)}`,
+    operationId: `0x${condition.kind.toString(16).padStart(2, '0')}${'ab'.repeat(31)}`,
     sipaBroadcaster: BROADCASTER,
     l2TxHash: L2_TX.toString(),
     l2BlockNumber: 5n,
@@ -202,7 +201,7 @@ function fakeNode(receipt: { blockNumber: number; blockHash?: BlockHash } | unde
 }
 
 describe('ProvenWatcher', () => {
-  const PROVEN: L1OperationCondition = { kind: 'broadcastBlockProven' };
+  const PROVEN: L1OperationCondition = L1OperationCondition.broadcastBlockProven();
 
   it('leaves an operation waiting while its block is above the proven tip', async () => {
     await withStore(async store => {

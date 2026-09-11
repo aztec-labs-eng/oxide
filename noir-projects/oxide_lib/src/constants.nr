@@ -70,9 +70,6 @@ pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
 pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
 pub global L1_OPERATION_METADATA_FIELDS: u32 = 6;
-pub global L1_OPERATION_CONDITION_IMMEDIATE: u8 = 0;
-pub global L1_OPERATION_CONDITION_BALANCE: u8 = 1;
-pub global L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN: u8 = 2;
 pub global L1_OPERATION_CALLDATA_FIELDS_2K: u32 = 67;
 pub global L1_OPERATION_CALLDATA_FIELDS_4K: u32 = 133;
 pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;

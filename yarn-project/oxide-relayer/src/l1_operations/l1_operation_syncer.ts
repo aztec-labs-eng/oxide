@@ -9,6 +9,7 @@ import type { TxHash } from '@aztec/stdlib/tx';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import {
   type BroadcastL1Operation,
+  L1OperationConditionKind,
   computeL1OperationId,
   extractL1Operations,
   l1OperationEventSelector,
@@ -168,7 +169,7 @@ export class L1OperationSyncer {
         event: 'l1_operation_discovered',
         operationId,
         status,
-        condition: operation.condition.kind,
+        condition: L1OperationConditionKind[operation.condition.kind],
         target: operation.target.toString().toLowerCase(),
         payoutToken: operation.payoutToken.toString().toLowerCase(),
         calldataBytes: operation.calldata.length,
@@ -191,10 +192,10 @@ export class L1OperationSyncer {
     operationId: `0x${string}`,
     operation: BroadcastL1Operation,
   ): Promise<{ status: L1OperationStatus; balance?: bigint }> {
-    if (operation.condition.kind === 'immediate') {
+    if (operation.condition.kind === L1OperationConditionKind.Immediate) {
       return { status: 'pending' };
     }
-    if (operation.condition.kind !== 'balance') {
+    if (operation.condition.kind !== L1OperationConditionKind.Balance) {
       return { status: 'waiting' };
     }
     const { token, account } = operation.condition;

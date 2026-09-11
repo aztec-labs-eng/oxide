@@ -12,7 +12,6 @@ import {
   SIPA_BROADCAST_CALLDATA_FIELDS,
   type SipaBroadcaster,
   encodeL1OperationCalldata,
-  encodeL1OperationCondition,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
@@ -36,7 +35,7 @@ export function broadcastL1Operation(
     operation.payoutToken,
     bytesLen,
     fields,
-    encodeL1OperationCondition(operation.condition),
+    operation.condition,
   );
 }
 
@@ -71,7 +70,7 @@ export function broadcastSipa(
     operation.payoutToken,
     operation.calldata.length,
     fields,
-    encodeL1OperationCondition(operation.condition),
+    operation.condition,
   );
 }
 

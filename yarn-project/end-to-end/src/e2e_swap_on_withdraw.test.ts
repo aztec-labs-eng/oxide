@@ -23,7 +23,7 @@ import {
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
-import { type L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -61,7 +61,7 @@ const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
  */
 const SWAP_TIP = 100n * 10n ** 18n;
 /** The escrow only holds anything once the block carrying the withdrawal is proven. */
-const SWAP_CONDITION: L1OperationCondition = { kind: 'broadcastBlockProven' };
+const SWAP_CONDITION: L1OperationCondition = L1OperationCondition.broadcastBlockProven();
 const USDT_RATE = 99n * 10n ** 16n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
