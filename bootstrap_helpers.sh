@@ -23,3 +23,12 @@ get_num_cpus_max() {
   [ "$jobs" -le "$num_cpus" ] || jobs="$num_cpus"
   echo "$jobs"
 }
+
+# Confirms GNU Parallel is on PATH (not the unrelated `moreutils` `parallel`).
+require_parallel() {
+  if command -v parallel >/dev/null && [[ "$(parallel --version 2>/dev/null)" == "GNU parallel "* ]]; then
+    return
+  fi
+  echo "GNU Parallel not found; install it with 'apt install parallel' or 'brew install parallel'." >&2
+  return 1
+}
