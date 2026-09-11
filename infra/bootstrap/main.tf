@@ -48,12 +48,6 @@ locals {
   resolver_cache_name   = "resolver-cache-${var.deployment_env_name}"
   resolver_gateway_name = "resolver-gateway-${var.deployment_env_name}"
 
-  # Typical is the warm p50 at the gateway's 6 vCPU memory setting (~4s, pending dev measurement). Worst is a
-  # cold-scale p99 bound (~8s, pending dev measurement): a burst scales out cold environments, and the throttle
-  # check bounds all admitted traffic, so it must be sized against cold-scale latency, not warm p99.
-  resolve_time_typical_s = 4
-  resolve_time_worst_s   = 8
-
   # Shared L1 chain id, set per env in deployment-envs/<deployment-env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
 
@@ -631,16 +625,17 @@ module "tee_host" {
 }
 
 # =============================================================================
-#  Off-chain service substrate (EIP + host)
+#  Off-chain service substrate (CloudFront + EIP + host)
 # =============================================================================
 #
 # Off-chain HTTP services run per env on one shared host, reached at the host's
 # stable EIP:
 #   - account-service: directly on its port. Testnet-only posture — it verifies
 #     nothing and its signatures cost nothing on Sepolia.
-#   - the resolver's deposit watcher/broadcaster: no public listener at all, just a
-#     loopback /health for the host staging's gate. The ENS CCIP gateway half is
-#     PUBLIC and served by the elastic Lambda fleet, not by this host.
+#   - resolver-service: the ENS CCIP gateway and the deposit watcher/broadcaster in
+#     one process. PUBLIC — CloudFront fronts the host's public DNS for trusted HTTPS
+#     on the default *.cloudfront.net cert. Single instance, so no load balancer; the
+#     host SG admits the resolver port only from CloudFront origin ranges.
 # The per-deployment-env service deploy (deploy/deployment-env-services-stage.sh) launches the host,
 # associates the EIP, and stages services over SSM. The relayer does NOT live here:
 # each version runs its own relayer host (see the relayer-host substrate below).
@@ -653,14 +648,21 @@ data "aws_vpc" "default" {
 }
 
 # Stable Elastic IP for the service host. account-service is reached directly on
-# its port; the resolver watcher and the relayer have no inbound listener.
-# Allocation only; the per-deployment-env service deploy associates it to the
-# launched instance at RunInstances time.
+# its port, resolver-service through CloudFront pointed at the EIP's public DNS,
+# and the relayer has no inbound listener. Allocation only; the per-deployment-env
+# service deploy associates it to the launched instance at RunInstances time.
 resource "aws_eip" "svc_host" {
   domain = "vpc"
   tags = {
     Name = "oxide-svc-${var.deployment_env_name}-host"
   }
+}
+
+locals {
+  # Public DNS of the EIP. The `public_dns` attribute is only populated once the EIP is associated to an
+  # instance (which the per-deployment-env deploy does later), so derive the stable name from the public IP,
+  # which is known at allocation time. Region is us-east-1, hence the `compute-1` suffix.
+  svc_host_public_dns = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.compute-1.amazonaws.com"
 }
 
 # Service host substrate: launch template + SG + host role/instance profile. No
@@ -929,29 +931,18 @@ resource "aws_budgets_budget" "resolver" {
 }
 
 module "resolver_gateway" {
-  source     = "../modules/resolver-gateway"
-  name       = local.resolver_gateway_name
-  account_id = var.account_id
-  region     = var.region
+  source = "../modules/resolver-gateway"
+  name   = local.resolver_gateway_name
+  region = var.region
 
   deployment_env_name = var.deployment_env_name
 
-  vpc_id      = module.resolver_vpc.vpc_id
-  kms_key_arn = module.app_kms.arn
-
-  # The circuit key slot the EC2 service already reads — one source of truth for the key whose public half is
-  # registered on-chain.
-  runtime_secret_arns = [
-    module.l1_rpc_url.arn,
-    module.resolver_bn254_key.arn,
-    module.resolver_nonce_master_key.arn,
-    aws_secretsmanager_secret.resolver_db_url.arn,
-    aws_secretsmanager_secret.resolver_redis_url.arn,
-  ]
+  # CloudFront forwards to the service host over plain HTTP on the resolver's port; the host SG admits nothing
+  # else there. Both values must track the port resolver-service listens on.
+  origin_domain    = local.svc_host_public_dns
+  origin_http_port = local.resolver_service_port
 
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
-  throttle_rate       = var.resolver_api_throttle_rate
-  throttle_burst      = var.resolver_api_throttle_burst
 
   failed_request_threshold                 = var.alert_thresholds.resolver_failure_count
   failed_request_window_minutes            = var.alert_thresholds.resolver_failure_window_minutes
@@ -971,8 +962,7 @@ module "resolver_db" {
   vpc_id             = module.resolver_vpc.vpc_id
   private_subnet_ids = module.resolver_vpc.private_subnet_ids
 
-  gateway_security_group_id = module.resolver_gateway.security_group_id
-  peer_cidr_block           = data.aws_vpc.default.cidr_block
+  peer_cidr_block = data.aws_vpc.default.cidr_block
 
   kms_key_arn            = module.app_kms.arn
   credential_secret_name = "${local.secrets_prefix}/resolver-db-master"
@@ -985,18 +975,7 @@ module "resolver_cache" {
   vpc_id             = module.resolver_vpc.vpc_id
   private_subnet_ids = module.resolver_vpc.private_subnet_ids
 
-  gateway_security_group_id = module.resolver_gateway.security_group_id
-}
-
-# Admitted load must not exceed what the concurrency cap can actually serve (Little's law): if it does, the overflow
-# gets Lambda-throttle 5xx from inside the system instead of a clean 429 at the edge, and the operator loses the signal
-# that the knobs are mis-set.
-check "resolver_throttle_fits_concurrency" {
-  assert {
-    condition = (var.resolver_api_throttle_rate * local.resolve_time_worst_s
-    + var.resolver_api_throttle_burst) <= var.resolver_gateway_reserved_concurrency
-    error_message = "resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s) + burst (${var.resolver_api_throttle_burst}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle."
-  }
+  peer_cidr_block = data.aws_vpc.default.cidr_block
 }
 
 # =============================================================================
@@ -1087,9 +1066,7 @@ module "deploy_role" {
 
   # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
   # create/update it and PassRole its bootstrap-minted execution role.
-  resolver_gateway_execution_role_arn    = module.resolver_gateway.execution_role_arn
-  generation_gateway_execution_role_arns = [for gateway in module.generation_gateway : gateway.execution_role_arn]
-  l1_observer_execution_role_arn         = module.l1_observer.execution_role_arn
+  l1_observer_execution_role_arn = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
   cloudfront_distribution_arns = [
@@ -1329,38 +1306,10 @@ module "shared_config" {
       value       = module.tee_fleet.host_ami_id
     }
     "shared/resolver-service-url" = {
-      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the API Gateway, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
+      description = "Public HTTPS base URL for the ENS CCIP gateway, and so the URL the on-chain resolver record points at. The CloudFront domain that fronts the service host, so viewers hit the WAF-protected edge. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
       value       = module.resolver_gateway.api_endpoint
     }
 
-    "shared/resolver-gateway/api-endpoint-url" = {
-      description = "Internal API Gateway HTTPS base URL. The deploy's smoke check hits <this>/health directly rather than going through CloudFront, so it does not have to wait for CDN propagation."
-      value       = module.resolver_gateway.api_origin_endpoint
-    }
-    "shared/resolver-gateway/api-execution-arn" = {
-      description = "API execution ARN. The deploy scopes the gateway's invoke permission to <this>/*/*."
-      value       = module.resolver_gateway.api_execution_arn
-    }
-    "shared/resolver-gateway/function-name" = {
-      description = "Name the deploy creates/updates the gateway Lambda function under."
-      value       = module.resolver_gateway.function_name
-    }
-    "shared/resolver-gateway/execution-role-arn" = {
-      description = "Gateway execution role ARN. The deploy passes this at CreateFunction time."
-      value       = module.resolver_gateway.execution_role_arn
-    }
-    "shared/resolver-gateway/security-group-id" = {
-      description = "Security group the gateway's ENIs attach to. Admitted by the resolver store and cache."
-      value       = module.resolver_gateway.security_group_id
-    }
-    "shared/resolver-gateway/subnet-ids" = {
-      description = "Private subnets the gateway's ENIs attach to (comma-separated)."
-      value       = join(",", module.resolver_vpc.private_subnet_ids)
-    }
-    "shared/resolver-gateway/reserved-concurrency" = {
-      description = "Reserved concurrency the deploy puts on the gateway function. The primary spend cap."
-      value       = tostring(var.resolver_gateway_reserved_concurrency)
-    }
     "shared/l1-observer/function-name" = {
       description = "Name of the scheduled L1 observer Lambda."
       value       = module.l1_observer.function_name
@@ -1376,10 +1325,6 @@ module "shared_config" {
     "shared/l1-observer/subnet-ids" = {
       description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
       value       = join(",", module.tee_fleet.private_subnet_ids)
-    }
-    "shared/resolver-gateway/provisioned-concurrency" = {
-      description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."
-      value       = tostring(var.resolver_gateway_provisioned_concurrency)
     }
     "shared/resolver-db/proxy-endpoint" = {
       description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."

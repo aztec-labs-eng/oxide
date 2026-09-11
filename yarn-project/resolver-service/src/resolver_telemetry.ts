@@ -4,8 +4,6 @@ export type ResolveOutcome = NonNullable<(typeof Attributes.RESOLVER_OUTCOME)['_
 export type BroadcastOutcome = NonNullable<(typeof Attributes.RESOLVER_BROADCAST_OUTCOME)['_value']>;
 export type SipaStateAttribute = NonNullable<(typeof Attributes.RESOLVER_SIPA_STATE)['_value']>;
 
-const FLUSH_TIMEOUT_MS = 500;
-
 export class ResolverTelemetry {
   private readonly meter: Meter;
   private readonly resolveCount: Counter<typeof Metrics.RESOLVER_RESOLVE_COUNT>;
@@ -42,13 +40,6 @@ export class ResolverTelemetry {
 
   proofGenerated(durationSeconds: number): void {
     this.proofDurationHistogram.record(durationSeconds);
-  }
-
-  async flushBounded(): Promise<void> {
-    await Promise.race([
-      this.client.flush(),
-      new Promise<void>(resolve => setTimeout(resolve, FLUSH_TIMEOUT_MS).unref()),
-    ]);
   }
 
   // ── Watcher ─────────────────────────────────────────────────────────────────

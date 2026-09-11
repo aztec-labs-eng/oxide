@@ -49,7 +49,7 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
 }
 
 /**
- * Postgres-backed {@link ResolverStore}: one shared store for the auto-scaling gateway fleet and the singleton
+ * Postgres-backed {@link ResolverStore}: one shared store for every resolver process and the singleton
  * watcher. Every mutation is a single guarded statement so concurrent instances can't hand out duplicate nonces or
  * race a state flip.
  *
@@ -72,7 +72,7 @@ export class PgResolverStore implements ResolverStore {
     }
     const ssl = options.caPath ? { ca: await readFile(options.caPath, 'utf8') } : undefined;
     // Bounded well under the gateway's 30 s ceiling: a stalled store must fail a resolve fast instead of pinning a
-    // concurrency slot until the Lambda timeout, and the singleton watcher must error and retry rather than wedge on a
+    // request slot until the client gives up, and the singleton watcher must error and retry rather than wedge on a
     // half-open connection (which keepalive detects; the pg default waits forever on a dead peer).
     const pool = new pg.Pool({
       connectionString: url,

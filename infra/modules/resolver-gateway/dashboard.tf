@@ -55,7 +55,7 @@ resource "aws_cloudwatch_dashboard" "resolver" {
         properties = {
           markdown = join(" ", [
             "## Resolver (${var.deployment_env_name})",
-            "Gateway (CCIP resolves + proofs, Lambda) and deposit watcher.",
+            "Gateway (CCIP resolves + proofs) and deposit watcher, one service.",
           ])
         }
       },
@@ -107,43 +107,6 @@ resource "aws_cloudwatch_dashboard" "resolver" {
           metrics = [
             ["Oxide/ResolverGateway", "RateLimiterUnavailable"],
           ]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 8
-        y      = 8
-        width  = 8
-        height = 6
-        properties = {
-          title  = "Gateway Lambda: invocations / errors / throttles"
-          region = var.region
-          stat   = "Sum"
-          period = 60
-          view   = "timeSeries"
-          metrics = [
-            ["AWS/Lambda", "Invocations", "FunctionName", local.function_name],
-            ["AWS/Lambda", "Errors", "FunctionName", local.function_name],
-            ["AWS/Lambda", "Throttles", "FunctionName", local.function_name],
-          ]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 16
-        y      = 8
-        width  = 8
-        height = 6
-        properties = {
-          title  = "Gateway Lambda: concurrent executions (MAX)"
-          region = var.region
-          stat   = "Maximum"
-          period = 60
-          view   = "timeSeries"
-          metrics = [
-            ["AWS/Lambda", "ConcurrentExecutions", "FunctionName", local.function_name],
-          ]
-          yAxis = { left = { min = 0 } }
         }
       },
       {

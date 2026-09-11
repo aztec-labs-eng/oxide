@@ -126,16 +126,11 @@ output "account_service_url" {
   value       = "http://${aws_eip.svc_host.public_ip}:${local.account_service_port}"
 }
 
-# ---------- Resolver gateway substrate ----------
+# ---------- Resolver gateway edge ----------
 
 output "resolver_gateway_api_endpoint" {
-  description = "HTTP API base URL of the elastic resolver gateway."
+  description = "Public HTTPS base URL of the ENS CCIP gateway: the CloudFront domain fronting the service host."
   value       = module.resolver_gateway.api_endpoint
-}
-
-output "resolver_gateway_function_name" {
-  description = "Name the deploy stage script creates/updates the gateway function under."
-  value       = module.resolver_gateway.function_name
 }
 
 output "resolver_db_proxy_endpoint" {

@@ -238,67 +238,12 @@ export class DeploymentEnvState {
     return this.getOptional(this.sharedParam('account-service-url'));
   }
 
-  // ── elastic resolver gateway substrate (written by infra bootstrap) ───────────
-
-  /** The deployment env's app CMK. Encrypts the gateway's Lambda environment, which its execution role is
-   *  granted decrypt on. */
+  /** The deployment env's app CMK: the key the off-chain services' secrets and log groups are encrypted under. */
   kmsKeyArn(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('kms-key-arn'));
   }
 
-  /** Everything `deploy/resolver-gateway-stage.sh` needs to create or update the gateway function. */
-  async resolverGatewaySubstrate(): Promise<{
-    apiEndpoint: string;
-    apiExecutionArn: string;
-    functionName: string;
-    executionRoleArn: string;
-    securityGroupId: string;
-    subnetIds: string;
-    reservedConcurrency: string;
-    provisionedConcurrency: string;
-  }> {
-    const [
-      apiEndpoint,
-      apiExecutionArn,
-      functionName,
-      executionRoleArn,
-      securityGroupId,
-      subnetIds,
-      concurrency,
-      provisionedConcurrency,
-    ] = await Promise.all([
-      this.getRequiredShared(this.sharedParam('resolver-gateway/api-endpoint-url')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/api-execution-arn')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/function-name')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/execution-role-arn')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/security-group-id')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/subnet-ids')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/reserved-concurrency')),
-      this.getRequiredShared(this.sharedParam('resolver-gateway/provisioned-concurrency')),
-    ]);
-    return {
-      apiEndpoint,
-      apiExecutionArn,
-      functionName,
-      executionRoleArn,
-      securityGroupId,
-      subnetIds,
-      reservedConcurrency: concurrency,
-      provisionedConcurrency,
-    };
-  }
-
-  /** Names (not values) of the secrets the gateway resolves at cold start. */
-  resolverGatewaySecretIds(): { bn254Key: string; nonceMasterKey: string; dbUrl: string; redisUrl: string } {
-    return {
-      bn254Key: this.secretId('resolver-bn254-key'),
-      nonceMasterKey: this.secretId('resolver-nonce-master-key'),
-      dbUrl: this.secretId('resolver-db-url'),
-      redisUrl: this.secretId('resolver-redis-url'),
-    };
-  }
-
-  /** The shared SQL store URL. The watcher gets the value written into its host env; the gateway resolves it itself. */
+  /** The shared SQL store URL, written into the resolver's host env. */
   async resolverDbUrl(): Promise<string> {
     const id = this.secretId('resolver-db-url');
     const value = (await this.getSecret(id))?.trim();
@@ -308,8 +253,7 @@ export class DeploymentEnvState {
     return value;
   }
 
-  /** The rate-limiter Redis URL. The svc-host service gets the value written into its host env; the gateway
-   *  resolves it itself. */
+  /** The rate-limiter Redis URL, written into the resolver's host env. */
   async resolverRedisUrl(): Promise<string> {
     const id = this.secretId('resolver-redis-url');
     const value = (await this.getSecret(id))?.trim();

@@ -1,5 +1,5 @@
 [Unit]
-Description=Oxide resolver watcher (SIPA deposit watcher + L2 broadcaster)
+Description=Oxide resolver service (ENS CCIP gateway + SIPA deposit watcher)
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
@@ -11,17 +11,17 @@ Type=simple
 # DATA_DIR come from the run-config host_stage writes; the app env + signer keys
 # ride in via --env-file. The bind-mounted dir holds the re-derivable L1 transfer
 # cache (resolution state lives in the shared SQL store); the published port
-# serves /health only — this half runs no CCIP gateway.
-EnvironmentFile=/etc/default/oxide-resolver-watcher.run
-ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-watcher
-ExecStart=/usr/bin/docker run --rm --name oxide-resolver-watcher $LOG_OPTS \
+# serves the CCIP gateway and /health, reached only from CloudFront origin ranges.
+EnvironmentFile=/etc/default/oxide-resolver-service.run
+ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-service
+ExecStart=/usr/bin/docker run --rm --name oxide-resolver-service $LOG_OPTS \
   -p ${HTTP_PORT}:${HTTP_PORT} \
-  --env-file /etc/default/oxide-resolver-watcher \
+  --env-file /etc/default/oxide-resolver-service \
   -v ${DATA_DIR}:${DATA_DIR} \
   ${IMAGE_URI}
 # `docker stop` forwards SIGTERM so the service drains in-flight publishes before
 # the container is killed; -t 30 gives it room.
-ExecStop=/usr/bin/docker stop -t 30 oxide-resolver-watcher
+ExecStop=/usr/bin/docker stop -t 30 oxide-resolver-service
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=60

@@ -1,21 +1,21 @@
 # resolver-gateway
 
-Substrate for the elastic ENS CCIP gateway: the Lambda execution role, the fleet's egress-only security group, its log group plus rate-limiter-outage alarm, the HTTP API in front of it, and a CloudFront distribution in front of the API.
+The public front and the alarm set for `resolver-service`: a CloudFront distribution that terminates TLS for the ENS CCIP gateway, the log group the host ships container logs to, and the resolver's gateway and watcher alarms.
 
-**The Lambda function is not created here.** Terraform provisions substrate only, and the function needs a container image that does not exist at bootstrap time — `deploy/resolver-gateway-stage.sh` creates and updates it imperatively. The API's integration therefore targets a *constructed* `live` alias ARN; API Gateway does not validate that the target exists, which is what breaks the chicken-and-egg.
+**The service is not created here.** It runs as a systemd unit on the shared deployment-env service host, staged over SSM by `deploy/deployment-env-services-stage.sh`. One process serves both halves — the CCIP gateway and the deposit watcher — so this module owns no compute.
 
-Routes are explicit (`GET /{sender}/{data}`, `POST /`, `GET /health`) so a junk path 404s free at the edge instead of paying for an invoke. The stage's throttle is the outer cost cap: shed load 429s at the edge rather than burning invocations, and the rate/burst must satisfy Little's law against the function's reserved concurrency — the bootstrap asserts that.
+CloudFront gives trusted HTTPS on the default `*.cloudfront.net` certificate with no custom domain, no ACM and no Route 53. It forwards plain HTTP to the host's Elastic IP public DNS: the host holds no certificate, and its security group admits only CloudFront's origin-facing prefix list on the resolver port, so there is no direct-client bypass. The origin is a DNS name rather than an address because CloudFront custom origins require one; the name is derived from the EIP at allocation time, so it is stable before any instance exists.
 
-CORS lives on the API because browser wallets fetch the gateway cross-origin (MetaMask's CCIP-Read) and the app sends no CORS headers itself.
+The WAF Web ACL (`CLOUDFRONT` scope) carries the geo-block rule and attaches to the distribution. The origin-request policy whitelists `CloudFront-Viewer-Address`, which CloudFront sets itself and strips any client-supplied copy of — the gateway reads it as the unforgeable client IP for rate-limiter bucketing. Without it every viewer behind one POP would share a bucket. Caching is disabled (`CachingDisabled` managed policy): every resolve must reach the origin, since each one mints a fresh SIPA.
 
-CloudFront sits in front because HTTP APIs cannot associate a WAF Web ACL directly. The WAF Web ACL (`CLOUDFRONT` scope) carries the geo-block rule and is attached to the distribution. The distribution uses the AWS-managed `AllViewerAndCloudFrontHeaders-2022-06` origin-request policy so `CloudFront-Viewer-Address` reaches the origin — the gateway reads it as the unforgeable client IP for rate-limiter bucketing. Caching is disabled (`CachingDisabled` managed policy); the distribution is a WAF chassis, not a cache.
+CORS is stamped at the edge because browser wallets fetch the gateway cross-origin (MetaMask's CCIP-Read) and send `Origin: null` from sandboxed contexts, which an origin-side CORS implementation ignores.
 
-The alarm exists because failing closed makes a routine cache blip and a persistent misconfiguration (stale AUTH token, wrong endpoint) look identical from outside: in both, every resolve 503s.
+The rate-limiter alarm exists because failing closed makes a routine cache blip and a persistent misconfiguration (stale AUTH token, wrong endpoint) look identical from outside: in both, every resolve 503s.
 
 ## Inputs
 
-`name`, `account_id`, `region`, `vpc_id`, `kms_key_arn`, `runtime_secret_arns` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `throttle_rate`, `throttle_burst`, `integration_timeout_ms`, `geo_blocked_countries`, `tags`.
+`name`, `region`, `deployment_env_name`, `origin_domain`, `origin_http_port`, `failed_request_threshold`, `failed_request_window_minutes`, `watcher_telemetry_missing_minutes`, `watcher_broadcast_failure_threshold`, `watcher_broadcast_failure_window_minutes` (required); `log_retention_days`, `alarm_sns_topic_arn`, `rate_limiter_alarm_threshold`, `watcher_stall_threshold_seconds`, `fee_juice_low_threshold`, `geo_blocked_countries`, `tags`.
 
 ## Outputs
 
-`api_endpoint` (public CloudFront URL), `api_origin_endpoint` (internal API Gateway URL, used by the deploy smoke check), `api_execution_arn`, `function_name`, `execution_role_arn`, `security_group_id`.
+`api_endpoint` (public CloudFront URL), `cloudfront_distribution_id`, `cloudfront_domain_name`, `log_group_name`.

@@ -39,15 +39,6 @@ locals {
         dashboard_label    = "resolver dashboard"
         first_step         = "Check resolver outcomes and logs for the failing dependency."
       }
-      resolver_slow = {
-        alarm_name_pattern = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
-        title              = "Resolver requests near timeout"
-        impact             = "Resolver requests are close to the 30-second API timeout."
-        condition          = "Resolver p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period."
-        dashboard_url      = local.resolver_dashboard_url
-        dashboard_label    = "resolver dashboard"
-        first_step         = "Check proof duration, database latency, and Lambda concurrency."
-      }
       resolver_watcher = {
         alarm_name_pattern = "oxide-critical-resolver-watcher-stalled-${var.deployment_env_name}"
         title              = "Resolver watcher stopped"
@@ -425,90 +416,3 @@ resource "aws_cloudwatch_metric_alarm" "deployment_env_manifest_unavailable" {
   ok_actions          = [aws_sns_topic.resolver_budget.arn]
 }
 
-# These AWS-owned metrics remain available if the custom telemetry exporter is the failing component. The
-# external health check supplies steady low-volume traffic, so a hard outage cannot hide behind missing data.
-resource "aws_cloudwatch_metric_alarm" "resolver_gateway_lambda_errors" {
-  alarm_name        = "oxide-resolver-gateway-lambda-errors-${var.deployment_env_name}"
-  alarm_description = "The resolver Lambda returned an unhandled error. Read its CloudWatch log group and correlate the timestamp with the resolver dashboard."
-  namespace         = "AWS/Lambda"
-  metric_name       = "Errors"
-  dimensions        = { FunctionName = module.resolver_gateway.function_name }
-
-  statistic           = "Sum"
-  period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
-  evaluation_periods  = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = var.alert_thresholds.resolver_lambda_error_count
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
-}
-
-resource "aws_cloudwatch_metric_alarm" "resolver_gateway_throttled" {
-  alarm_name        = "oxide-resolver-gateway-throttled-${var.deployment_env_name}"
-  alarm_description = "The resolver Lambda exhausted its concurrency and throttled requests. Check traffic, reserved concurrency, API Gateway throttling, and resolver duration."
-  namespace         = "AWS/Lambda"
-  metric_name       = "Throttles"
-  dimensions        = { FunctionName = module.resolver_gateway.function_name }
-
-  statistic           = "Sum"
-  period              = var.alert_thresholds.resolver_lambda_diagnostic_window_minutes * 60
-  evaluation_periods  = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  threshold           = var.alert_thresholds.resolver_lambda_throttle_count
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
-}
-
-resource "aws_cloudwatch_metric_alarm" "resolver_gateway_slow" {
-  alarm_name        = "oxide-resolver-gateway-slow-${var.deployment_env_name}"
-  alarm_description = "Resolver API p95 latency has exceeded ${var.alert_thresholds.resolver_slow_latency_ms / 1000} seconds for ${var.alert_thresholds.resolver_slow_duration_minutes} minutes, with at least ${var.alert_thresholds.resolver_slow_min_requests} requests in each ${var.alert_thresholds.resolver_slow_window_minutes}-minute period. The API timeout is 30 seconds."
-
-  metric_query {
-    id          = "slow"
-    expression  = "IF(requests >= ${var.alert_thresholds.resolver_slow_min_requests}, latency, 0)"
-    label       = "p95 latency when request count is at least ${var.alert_thresholds.resolver_slow_min_requests}"
-    return_data = true
-  }
-
-  metric_query {
-    id          = "latency"
-    return_data = false
-
-    metric {
-      namespace   = "AWS/ApiGateway"
-      metric_name = "Latency"
-      dimensions = {
-        ApiId = module.resolver_gateway.api_id
-        Stage = "$default"
-      }
-      period = var.alert_thresholds.resolver_slow_window_minutes * 60
-      stat   = "p95"
-    }
-  }
-
-  metric_query {
-    id          = "requests"
-    return_data = false
-
-    metric {
-      namespace   = "AWS/ApiGateway"
-      metric_name = "Count"
-      dimensions = {
-        ApiId = module.resolver_gateway.api_id
-        Stage = "$default"
-      }
-      period = var.alert_thresholds.resolver_slow_window_minutes * 60
-      stat   = "Sum"
-    }
-  }
-
-  evaluation_periods  = var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
-  datapoints_to_alarm = var.alert_thresholds.resolver_slow_duration_minutes / var.alert_thresholds.resolver_slow_window_minutes
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = var.alert_thresholds.resolver_slow_latency_ms
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.resolver_budget.arn]
-  ok_actions          = [aws_sns_topic.resolver_budget.arn]
-}

@@ -117,7 +117,6 @@ function makeDeps(store: ResolverStore, config = testConfig()): GatewayDeps {
     log: createLogger('oxide:resolver:gateway:test'),
     resolve: computeResolveResponse,
     now: () => new Date(),
-    flushAfterEachRequest: false,
   };
 }
 

@@ -113,12 +113,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 ENV CRS_PATH=/repo/.bb-crs \
     OXIDE_RESOLVER_DB_CA_PATH=/repo/.rds-ca/store-ca-bundle.pem
 
-# Lambda Web Adapter: translates the Lambda invoke into an HTTP request against the app's own listener, so the same
-# image serves EC2 and Lambda with one HTTP layer. Inert outside Lambda (nothing runs /opt/extensions there).
-COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0@sha256:3a108c4ceee9e0346a61fc0fc7085017945c664be4eaa2925855b8dd2467227b /lambda-adapter /opt/extensions/lambda-adapter
-ENV AWS_LWA_PORT=8081 \
-    AWS_LWA_READINESS_CHECK_PATH=/health
-
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 

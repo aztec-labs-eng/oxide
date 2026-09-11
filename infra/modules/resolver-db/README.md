@@ -1,6 +1,6 @@
 # resolver-db
 
-The resolver's shared SQL store: a single-AZ Postgres instance in private subnets, fronted by RDS Proxy so a scaling gateway fleet multiplexes onto a handful of backend connections instead of one per instance. Reachable only from the gateway's security group and from `peer_cidr_block` (the peered VPC carrying the singleton watcher host — VPC peering gives no cross-VPC security-group references, so that side is admitted by CIDR).
+The resolver's shared SQL store: a single-AZ Postgres instance in private subnets, fronted by RDS Proxy so the service multiplexes onto a handful of backend connections. Reachable only from `peer_cidr_block` (the peered VPC carrying the resolver host — VPC peering gives no cross-VPC security-group references, so it is admitted by CIDR).
 
 Also mints the RDS Proxy IAM role: the deploy role can never create roles, so it has to be bootstrap-owned.
 

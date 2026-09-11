@@ -134,7 +134,7 @@ async function startStubbedGateway(opts: {
   } as unknown as ResolverStore;
   const config = {
     mode: opts.mode ?? 'gateway',
-    proxyKind: opts.proxyKind ?? ((opts.mode ?? 'gateway') === 'gateway' ? 'apigw' : 'none'),
+    proxyKind: opts.proxyKind ?? 'none',
     nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
     resolverAddress: EthAddress.fromString(SIPA_RESOLVER),
     httpHost: '127.0.0.1',
@@ -290,38 +290,6 @@ describe('gateway HTTP round-trip', () => {
       expect(stale.status).toBe(503);
       expect(await stale.json()).toEqual({ message: 'watcher unavailable' });
       expect(heartbeatReads.count).toBe(3);
-    } finally {
-      await t.gateway.close();
-    }
-  });
-
-  it('rate-limits by the proxy-appended (last) X-Forwarded-For entry when a proxy is trusted', async () => {
-    const t = await startStubbedGateway({ mode: 'gateway', heartbeat: HEARTBEAT });
-    try {
-      // A spoofer controls every entry but the last one, which the trusted proxy hop appended. Both requests must
-      // therefore land in the same bucket rather than minting a fresh allowance each time.
-      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
-        headers: { 'x-forwarded-for': '6.6.6.6, 9.9.9.9' },
-      });
-      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
-        headers: { 'x-forwarded-for': '7.7.7.7, 9.9.9.9' },
-      });
-      expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '9.9.9.9']);
-    } finally {
-      await t.gateway.close();
-    }
-  });
-
-  it('tolerates odd X-Forwarded-For shapes without falling back to a spoofable entry', async () => {
-    const t = await startStubbedGateway({ mode: 'gateway', heartbeat: HEARTBEAT });
-    try {
-      // Whitespace and a trailing empty entry must not shift which entry is authoritative...
-      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
-        headers: { 'x-forwarded-for': '6.6.6.6 ,  9.9.9.9 , ' },
-      });
-      // ...and an empty header falls back to the socket address, never to nothing.
-      await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, { headers: { 'x-forwarded-for': '' } });
-      expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '127.0.0.1']);
     } finally {
       await t.gateway.close();
     }

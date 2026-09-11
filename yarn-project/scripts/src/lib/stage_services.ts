@@ -12,7 +12,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
 /**
- * The version-specific half that flips the resolver watcher from staged-disabled to running. The deployment env
+ * The version-specific half that flips the resolver from staged-disabled to running. The deployment env
  * deploy stages without it (service disabled); the per-version cutover supplies it.
  */
 export interface ResolverBroadcasterBlock {
@@ -31,7 +31,7 @@ export interface ResolverBroadcasterBlock {
 
 /**
  * Resolve the addresses + secrets `deployment-env-services-stage.sh` needs from the deployment env state and
- * run it. With no `resolver` block the resolver watcher is staged disabled (the deployment env deploy); with one
+ * run it. With no `resolver` block the resolver is staged disabled (the deployment env deploy); with one
  * it starts against that version's Broadcaster config (the per-version cutover). account-service is
  * staged only on deployment envs that deploy the ERC-4337 stack. The relayer is not staged here — each
  * version runs its own relayer host (see steps/relayer.ts).
@@ -80,8 +80,8 @@ export async function stageServices(
     RESOLVER_SERVICE_URI: resolverUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,
     EIP_ALLOCATION_ID: eipAllocationId,
-    // resolver watcher env (version-independent half). Its resolution state lives in the shared SQL store, which
-    // the CCIP gateway fleet reads too — hence the store URL on both halves.
+    // resolver env (version-independent half): the CCIP gateway and the deposit watcher run in one process,
+    // sharing the SQL store for resolutions and Redis for the gateway's rate limiter.
     OXIDE_RESOLVER_BN254_KEY: resolverBn254Key,
     OXIDE_RESOLVER_NONCE_MASTER_KEY: resolverNonceMasterKey,
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: contracts.nameRegistry,
@@ -135,9 +135,9 @@ export async function stageServices(
       env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;
       env.OTEL_RESOURCE_ATTRIBUTES = `service.version=${opts.resolver.version}`;
     } else {
-      console.error(`WARNING: no shared otel/collector-endpoint param — the resolver watcher will export no metrics.`);
+      console.error(`WARNING: no shared otel/collector-endpoint param — the resolver will export no metrics.`);
     }
-    env.OXIDE_HOST_LOG_GROUP = `/oxide/${state.deploymentEnv}/resolver-watcher`;
+    env.OXIDE_HOST_LOG_GROUP = `/oxide/${state.deploymentEnv}/resolver-service`;
     env.OXIDE_HOST_LOG_STREAM = opts.resolver.version;
   }
 

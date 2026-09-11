@@ -47,7 +47,7 @@ export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: numb
 /**
  * Shared state of the resolution lifecycle: per-(user, day) nonce counters, resolution records, the watcher's scan
  * cursor, and the pinned deposit-token set. Backed by LMDB (single-process dev/e2e) or Postgres (prod, shared between
- * the gateway fleet and the watcher) — see {@link LmdbResolverStore} / {@link PgResolverStore}.
+ * the resolver host, and historically a separate gateway) — see {@link LmdbResolverStore} / {@link PgResolverStore}.
  */
 export interface ResolverStore {
   /**

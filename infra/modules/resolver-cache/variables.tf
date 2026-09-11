@@ -21,11 +21,6 @@ variable "private_subnet_ids" {
   }
 }
 
-variable "gateway_security_group_id" {
-  description = "Security group of the resolver gateway fleet — the only admitted client."
-  type        = string
-}
-
 variable "engine" {
   description = "Cache engine. Valkey is the cheaper drop-in; `redis` works on providers older than 5.72."
   type        = string
@@ -64,4 +59,9 @@ variable "tags" {
   description = "Tags to apply to every resource. Merged with provider-level default_tags."
   type        = map(string)
   default     = {}
+}
+
+variable "peer_cidr_block" {
+  description = "CIDR of the peered VPC carrying the resolver host. Admitted on the cache port; SG references do not cross a peering."
+  type        = string
 }

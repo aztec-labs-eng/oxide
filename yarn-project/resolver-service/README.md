@@ -79,11 +79,11 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no                | listener bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                                                                                                                   |
 | `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no                | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                                                                                                                              |
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                        |
-| `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `apigw` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `apigw` in gateway mode and `none` elsewhere. |
+| `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `none` — set `cloudfront` wherever CloudFront terminates TLS.       |
 
-`OXIDE_RESOLVER_{BN254_KEY,NONCE_MASTER_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
-AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda
-env config would be readable via `GetFunctionConfiguration`.
+Deployed environments run mode `all` on the shared service host, with every value written into the unit's env file by
+`deploy/deployment-env-services-stage.sh`. CloudFront terminates TLS in front of it and is the only source the host's
+security group admits on the listener port.
 
 ## Tests
 

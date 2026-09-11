@@ -81,46 +81,6 @@ variable "vpc_cidr" {
   default     = "10.20.0.0/16"
 }
 
-variable "resolver_gateway_reserved_concurrency" {
-  description = "Reserved concurrency on the resolver gateway function. The primary spend cap: at most this many resolves prove at once, whatever load arrives. The apply only publishes it to SSM — the gateway stage script sets it on the function, so re-run the stage after changing it (the throttle, by contrast, applies immediately)."
-  type        = number
-  default     = 70
-  validation {
-    condition     = var.resolver_gateway_reserved_concurrency >= 1 && var.resolver_gateway_reserved_concurrency <= 200
-    error_message = "resolver_gateway_reserved_concurrency must be between 1 and 200."
-  }
-}
-
-variable "resolver_gateway_provisioned_concurrency" {
-  description = "Provisioned concurrency (N) allocated on the resolver gateway's served Lambda version/alias, keeping N environments pre-initialized so almost all resolves skip the cold tail. Derived as ceil(rate × measured warm p50) + 2; default 14 at the pre-6-vCPU measurement, recompute after the 6 vCPU change lands. Published to SSM; the deploy stage applies it after alias cutover (see engineering-design-docs/resolver_gateway.md)."
-  type        = number
-  default     = 14
-  validation {
-    condition     = var.resolver_gateway_provisioned_concurrency >= 1 && floor(var.resolver_gateway_provisioned_concurrency) == var.resolver_gateway_provisioned_concurrency && var.resolver_gateway_provisioned_concurrency <= var.resolver_gateway_reserved_concurrency
-    error_message = "resolver_gateway_provisioned_concurrency must be an integer between 1 and reserved concurrency."
-  }
-}
-
-variable "resolver_api_throttle_rate" {
-  description = "Steady-state requests/sec the gateway's API admits. Excess sheds as 429s at the edge for free. Must satisfy Little's law against the reserved concurrency; a check block asserts it."
-  type        = number
-  default     = 2
-  validation {
-    condition     = var.resolver_api_throttle_rate > 0
-    error_message = "resolver_api_throttle_rate must be positive."
-  }
-}
-
-variable "resolver_api_throttle_burst" {
-  description = "Burst allowance on the gateway's API."
-  type        = number
-  default     = 50
-  validation {
-    condition     = var.resolver_api_throttle_burst >= 1
-    error_message = "resolver_api_throttle_burst must be at least 1."
-  }
-}
-
 variable "budget_limit_usd" {
   description = "Monthly account budget in USD. Notifies at 100% actual and 80% forecast. Alerting only — the resolver's spend caps are the concurrency and throttle knobs."
   type        = number
@@ -164,25 +124,18 @@ variable "slack_channel_id" {
 variable "alert_thresholds" {
   description = "Thresholds for operational alarms. Override only the values that must differ for an environment."
   type = object({
-    public_endpoint_unavailable_minutes       = optional(number, 15)
-    resolver_failure_count                    = optional(number, 15)
-    resolver_failure_window_minutes           = optional(number, 5)
-    resolver_slow_latency_ms                  = optional(number, 25000)
-    resolver_slow_duration_minutes            = optional(number, 15)
-    resolver_slow_window_minutes              = optional(number, 5)
-    resolver_slow_min_requests                = optional(number, 20)
-    watcher_stall_minutes                     = optional(number, 15)
-    watcher_missing_minutes                   = optional(number, 15)
-    watcher_broadcast_failure_count           = optional(number, 15)
-    watcher_broadcast_failure_window_minutes  = optional(number, 5)
-    collector_missing_minutes                 = optional(number, 15)
-    labs_relayer_missing_minutes              = optional(number, 15)
-    tee_unavailable_minutes                   = optional(number, 15)
-    tee_failure_count                         = optional(number, 15)
-    tee_failure_window_minutes                = optional(number, 5)
-    resolver_lambda_error_count               = optional(number, 1)
-    resolver_lambda_throttle_count            = optional(number, 1)
-    resolver_lambda_diagnostic_window_minutes = optional(number, 5)
+    public_endpoint_unavailable_minutes      = optional(number, 15)
+    resolver_failure_count                   = optional(number, 15)
+    resolver_failure_window_minutes          = optional(number, 5)
+    watcher_stall_minutes                    = optional(number, 15)
+    watcher_missing_minutes                  = optional(number, 15)
+    watcher_broadcast_failure_count          = optional(number, 15)
+    watcher_broadcast_failure_window_minutes = optional(number, 5)
+    collector_missing_minutes                = optional(number, 15)
+    labs_relayer_missing_minutes             = optional(number, 15)
+    tee_unavailable_minutes                  = optional(number, 15)
+    tee_failure_count                        = optional(number, 15)
+    tee_failure_window_minutes               = optional(number, 5)
   })
   default = {}
 
@@ -191,11 +144,6 @@ variable "alert_thresholds" {
       for value in values(var.alert_thresholds) : value > 0 && floor(value) == value
     ])
     error_message = "Every alert threshold must be a positive whole number."
-  }
-
-  validation {
-    condition     = var.alert_thresholds.resolver_slow_duration_minutes % var.alert_thresholds.resolver_slow_window_minutes == 0
-    error_message = "resolver_slow_duration_minutes must be a multiple of resolver_slow_window_minutes."
   }
 }
 
