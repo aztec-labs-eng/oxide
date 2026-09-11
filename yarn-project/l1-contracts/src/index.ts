@@ -192,6 +192,7 @@ export {
   type PackedUserOperation,
   type UserOpGas,
   type UserOpJson,
+  CANONICAL_ENTRY_POINT_V08,
   buildUserOp,
   getAccountNonce,
   getUserOpHash,
@@ -236,7 +237,14 @@ export {
   encodeRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+export {
+  R1_INSTALL_CALL_GAS_BASE,
+  R1_INSTALL_CALL_GAS_PER_WORD,
+  R1_INSTALL_VERIFICATION_GAS,
+  buildR1InstallUserOp,
+  r1InstallCallGas,
+} from './r1_install.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,

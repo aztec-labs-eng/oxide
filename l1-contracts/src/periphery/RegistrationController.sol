@@ -7,8 +7,11 @@ import {SIPAFactory} from "./SIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {INamePortal} from "./interfaces/INamePortal.sol";
-import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
+import {IRegistrationController, SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
+import {OxideAccount} from "./OxideAccount.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
+import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
+import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
@@ -18,6 +21,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
   bytes32 private constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
+
+  IEntryPoint public constant ENTRY_POINT = ERC4337Utils.ENTRYPOINT_V08;
+  uint256 public constant R1_INSTALL_VERIFICATION_GAS = 50_000;
+  uint256 public constant R1_INSTALL_CALL_GAS_BASE = 85_000;
+  uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 30_000;
 
   INameRegistry public immutable NAME_REGISTRY;
   address public immutable override SIPA_FACTORY;
@@ -110,8 +118,8 @@ contract RegistrationController is IRegistrationController, EIP712 {
   }
 
   function _register(RegisterArgs memory a, bytes calldata proofs) internal {
-    (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms) =
-      abi.decode(proofs, (bytes, DomainAuth, SignedTerms));
+    (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms, R1Install memory r1) =
+      abi.decode(proofs, (bytes, DomainAuth, SignedTerms, R1Install));
     (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
       abi.decode(a.recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
@@ -129,6 +137,30 @@ contract RegistrationController is IRegistrationController, EIP712 {
     if (owner.code.length == 0) {
       ACCOUNT_FACTORY.deploy(bootstrapKey);
     }
+    _installR1Key(owner, r1);
+  }
+
+  function _installR1Key(address owner, R1Install memory r1) internal {
+    OxideAccount account = OxideAccount(payable(owner));
+    if (account.getAuthKeys().length != 0) {
+      return;
+    }
+    PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+    ops[0] = _r1InstallUserOp(owner, r1);
+    ENTRY_POINT.handleOps(ops, payable(owner));
+    require(account.getAuthKeys().length != 0, Errors.RegistrationController__R1KeyNotInstalled());
+  }
+
+  function _r1InstallUserOp(address owner, R1Install memory r1) internal view returns (PackedUserOperation memory op) {
+    op.sender = owner;
+    op.nonce = ENTRY_POINT.getNonce(owner, 0);
+    op.callData = abi.encodeCall(OxideAccount.addAuthKey, (OxideAccount.R1Key({qx: r1.qx, qy: r1.qy}), r1.metadata));
+    op.accountGasLimits = bytes32((R1_INSTALL_VERIFICATION_GAS << 128) | _r1InstallCallGas(r1.metadata.length));
+    op.signature = r1.signature;
+  }
+
+  function _r1InstallCallGas(uint256 metadataLength) internal pure returns (uint256) {
+    return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * ((metadataLength + 31) / 32);
   }
 
   function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner, address sipa)

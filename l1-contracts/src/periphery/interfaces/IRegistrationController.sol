@@ -9,6 +9,13 @@ struct SignedTerms {
   bytes signature;
 }
 
+struct R1Install {
+  bytes32 qx;
+  bytes32 qy;
+  bytes metadata;
+  bytes signature;
+}
+
 interface IRegistrationController {
   function SIPA_FACTORY() external view returns (address);
 

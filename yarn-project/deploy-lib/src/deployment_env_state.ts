@@ -11,9 +11,6 @@ import { type DeploymentEnv, isParameterNotFound, isSecretNotFound } from './sta
  * here; the infra bootstrap owns the host/ECR/CloudFront handles it reads.
  */
 
-/** Canonical ERC-4337 v0.8 EntryPoint */
-export const CANONICAL_ENTRY_POINT_V08 = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
-
 /** Sentinel non-zero pool the resolver-operator record is signed up with before any version re-points it. */
 export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
 
