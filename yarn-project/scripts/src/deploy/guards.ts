@@ -5,7 +5,6 @@ import { type DeploymentEnv, VersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 
@@ -27,23 +26,29 @@ export async function withVersionState(
   return VersionState.forDeploymentEnv(deploymentEnv, opts.version);
 }
 
-/** Fail early and loudly if a required CLI tool is absent from PATH. */
+/**
+ * Fail early and loudly if a required CLI tool is absent from PATH. `aztec-*` names exist only in an aztec-up install,
+ * so those go through {@link requireAztecToolchain}, which also pins the release.
+ */
 export function requireTools(tools: readonly string[]): void {
-  const missing = tools.filter(t => spawnSync('which', [t], { stdio: 'ignore' }).status !== 0);
+  const aztec = tools.filter(isAztecTool);
+  if (aztec.length > 0) {
+    requireAztecToolchain(aztec);
+  }
+  const missing = tools
+    .filter(t => !isAztecTool(t))
+    .filter(t => spawnSync('which', [t], { stdio: 'ignore' }).status !== 0);
   if (missing.length > 0) {
     throw new Error(`missing required tool(s) on PATH: ${missing.join(', ')}.`);
   }
 }
 
+function isAztecTool(tool: string): boolean {
+  return tool.startsWith('aztec-');
+}
+
 /** `aztec-toolchain.sh` at the repo root: the pinned aztec-up release and its `require_aztec_toolchain` preflight. */
-const AZTEC_TOOLCHAIN_SH = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  '..',
-  '..',
-  '..',
-  'aztec-toolchain.sh',
-);
+const AZTEC_TOOLCHAIN_SH = fileURLToPath(new URL('../../../../aztec-toolchain.sh', import.meta.url));
 
 /**
  * Confirm the named `aztec-*` tools are on PATH and that `aztec --version` reports the release pinned in

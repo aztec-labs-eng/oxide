@@ -13,7 +13,7 @@ import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_
 import { run as deployL2Token } from './deploy_l2_token.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { CAST, FORGE } from './foundry.js';
-import { accountGuard, requireAztecToolchain, requireTools } from './guards.js';
+import { accountGuard, requireTools } from './guards.js';
 import { importDeploymentEnv } from './import_deployment_env.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
@@ -142,10 +142,6 @@ async function deploy(args: readonly string[]): Promise<void> {
   );
 
   requireTools(toolsFor(steps));
-  if (steps.includes('01-l1')) {
-    // The forge broadcast and keystore's cast must come from the pinned aztec-up release.
-    requireAztecToolchain([FORGE, CAST]);
-  }
   // The account guard needs AWS; a build-only run doesn't.
   if (steps.some(s => s !== 'build')) {
     const account = await accountGuard(deploymentEnv);

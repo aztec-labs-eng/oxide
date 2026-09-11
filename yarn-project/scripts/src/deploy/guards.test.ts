@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { assertCallerAccount, requireAztecToolchain } from './guards.js';
+import { assertCallerAccount, requireAztecToolchain, requireTools } from './guards.js';
 
 describe('assertCallerAccount', () => {
   it('accepts the account the deployment env profile names', () => {
@@ -18,6 +18,18 @@ describe('assertCallerAccount', () => {
 
   it('refuses a missing account id', () => {
     expect(() => assertCallerAccount('dev', undefined)).toThrow(/no account id/);
+  });
+});
+
+describe('requireTools', () => {
+  it('probes plain names on PATH', () => {
+    expect(() => requireTools(['oxide-no-such-tool'])).toThrow(
+      /missing required tool\(s\) on PATH: oxide-no-such-tool/,
+    );
+  });
+
+  it('routes aztec-* names through the toolchain helper', () => {
+    expect(() => requireTools(['aztec-no-such-tool'])).toThrow(/aztec toolchain check failed for aztec-no-such-tool/);
   });
 });
 
