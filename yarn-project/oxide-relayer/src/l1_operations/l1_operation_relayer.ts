@@ -28,12 +28,8 @@ export interface L1OperationRelayerConfig {
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
   chainId: bigint;
-  /**
-   * Tokens whose `Transfer` logs this relayer ingests to mark `Balance` operations pending. A broadcast naming anything
-   * else is dropped at discovery: the relayer would never see its condition fire.
-   */
+  /** Tokens whose `Transfer` logs this relayer ingests to mark `Balance` operations pending. */
   conditionTokens: EthAddress[];
-  /** Blocks per `eth_getLogs` call; shared with the deposit mode's log scan window. */
   logScanWindow?: bigint;
   /**
    * Submission policy; `executor`, `l1TxUtils`, and `sanctionsList` are required alongside it. Undefined runs
