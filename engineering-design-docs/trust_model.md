@@ -10,6 +10,7 @@
 - Nitro hardware and its root certificate are trusted.
 - Allow-listed PCR0 enclaves are trusted to run honestly.
 - Fund theft needs both private Aztec and TEE failure.
+- The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
 - Portal owners are trusted during PCR0 bootstrap.
 - The portal owner can force a permanent freeze.
