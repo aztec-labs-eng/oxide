@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Top-level bootstrap. Subcommands:
 #   ./bootstrap.sh             — full setup: submodule init + per-subdir bootstrap (incl. yarn install + TS build)
-#   ./bootstrap.sh format         — fan out format to noir-projects (`nargo fmt`), l1-contracts
+#   ./bootstrap.sh format         — fan out format to noir-projects (`aztec-nargo fmt`), l1-contracts
 #                                   (`forge fmt`), yarn-project (`prettier`). Writes in place.
 #   ./bootstrap.sh format --check — same fan-out, check-only (CI mode, exits non-zero on diffs).
 #   ./bootstrap.sh test        — fan out tests to noir-projects (`aztec-nargo test`), l1-contracts
@@ -24,10 +24,9 @@ build() {
     git submodule update --init --recursive l1-contracts/lib/nitro-validator
   fi
 
-  # `yarn install` first so noir-projects can call bb/aztec CLIs from yarn-project/node_modules/.bin.
-  # l1-contracts has its own package.json + node_modules (for @aztec/l1-artifacts and bb), so its
-  # bootstrap is self-contained. yarn-project's full bootstrap (codegen + workspace build) runs at
-  # the end once the contract JSON exists.
+  # `yarn install` first: yarn-project's bootstrap at the end (codegen + workspace build) needs node_modules
+  # once the contract JSON exists. l1-contracts has its own package.json + node_modules (for
+  # @aztec/l1-artifacts and @aztec/bb.js), so its bootstrap is self-contained.
   (cd yarn-project && corepack enable && yarn install)
   if [ "${NOIR_BUILD_CACHE_HIT:-false}" != "true" ]; then
     ./noir-projects/bootstrap.sh

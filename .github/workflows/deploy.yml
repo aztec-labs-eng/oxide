@@ -44,8 +44,6 @@ concurrency:
 
 env:
   AWS_REGION: us-east-1
-  # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
-  AZTEC_VERSION: "5.2.0"
 
 jobs:
   deploy:
@@ -58,37 +56,8 @@ jobs:
           ref: ${{ inputs.ref }}
           submodules: recursive
 
-      # Bare `forge`/`cast` for l1-contracts (the aztec bundle only ships prefixed names).
-      # Pinned to Foundry 1.4.1, the version bundled with the pinned Aztec toolchain
-      # and used by CI.
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
-
-      - name: Set up Node + yarn
-        uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - run: corepack enable
-
-      - name: Install aztec toolchain (aztec-nargo + bb)
-        run: curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
-        env:
-          NON_INTERACTIVE: "1"
-
-      - name: Add aztec to PATH
-        run: |
-          {
-            echo "$HOME/.aztec/current/bin"
-            echo "$HOME/.aztec/current/node_modules/.bin"
-            echo "$HOME/.aztec/bin"
-          } >> "$GITHUB_PATH"
-          # `aztec compile` shells out to a bare `nargo`; the installer only ships the
-          # `aztec-nargo` wrapper, so resolve a bare `nargo` symlink for it.
-          for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do
-            [ -x "$cand" ] && ln -sf "$cand" "$HOME/.aztec/bin/nargo" && break
-          done
+      - name: Set up toolchain (node + foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
 
       # OIDC -> the scoped, non-admin oxide-deploy role. Each GitHub Environment sets
       # the AWS_DEPLOY_ROLE_ARN variable to /oxide/<deployment-env>/shared/deploy-role-arn's value.
