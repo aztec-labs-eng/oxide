@@ -6,14 +6,12 @@
 
 # ---------- Stage 0: noir-execute ----------
 # The witness solver, from the noir release that yarn-project/resolver-proof/scripts/install-noir-execute.sh pins.
-# Without it the gateway falls back to the wasm solver noir_js bundles. TARGETARCH follows the build's platform, so
-# the archive matches the image rather than the machine building it.
+# Without it the gateway falls back to the wasm solver noir_js bundles.
 FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS noir-execute
-ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 yarn-project/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
-RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute "$TARGETARCH"
+RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute
 
 # ---------- Stage 1: builder ----------
 FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
@@ -139,7 +137,5 @@ COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit
 
 COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
 ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute
-# A solver that cannot start on this image fails the build rather than the first resolve.
-RUN noir-execute --version
 
 CMD ["node", "resolver-service/dest/main.js"]

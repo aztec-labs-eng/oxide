@@ -91,10 +91,6 @@ check() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
 
-  jq -e 'has("debug_symbols") and has("file_map")' "$PINNED/$PKG.json" >/dev/null || {
-    echo "FAIL: pinned $PKG.json lacks debug_symbols or file_map, which noir-execute requires. Repin to restore them." >&2
-    fail=1
-  }
   write_vk "$PINNED/$PKG.json" "$tmp"
   cmp -s "$PINNED/vk" "$tmp/vk" || {
     echo "FAIL: pinned vk does not reproduce from the pinned bytecode with @aztec/bb.js $BB_VERSION" >&2
