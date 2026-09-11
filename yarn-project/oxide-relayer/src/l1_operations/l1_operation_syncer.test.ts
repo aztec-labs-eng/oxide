@@ -152,8 +152,6 @@ describe('L1OperationSyncer', () => {
 
       const [operation] = await store.listPendingL1Operations();
       expect(operation).toMatchObject({ status: 'pending', condition: BALANCE_CONDITION });
-      const [trigger] = await store.listL1OperationBalanceTriggers(operation.operationId);
-      expect(trigger).toMatchObject({ source: 'balance', balance: 1_000n });
     });
   });
 

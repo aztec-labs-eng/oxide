@@ -157,14 +157,6 @@ export class L1OperationSyncer {
         attempts: 0,
         lastBalanceCheckAt: balance === undefined ? undefined : new Date(),
       });
-      if (balance !== undefined && balance > 0n) {
-        await this.deps.store.recordL1OperationBalanceTrigger({
-          triggerId: `balance:${operationId}`,
-          operationId,
-          source: 'balance',
-          balance,
-        });
-      }
       this.log.info('Discovered L1 operation from L2 broadcast', {
         event: 'l1_operation_discovered',
         operationId,

@@ -649,43 +649,14 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
-  it('wakes and returns a waiting operation, each only from the status it applies to', async () => {
+  it('wakes a waiting operation only once', async () => {
     await withStore(async store => {
       const { operationId } = WAITING_BALANCE_OPERATION;
       await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
 
-      await expect(store.returnL1OperationToWaiting(operationId)).resolves.toBe(false);
       await expect(store.wakeL1Operation(operationId)).resolves.toBe(true);
       await expect(store.wakeL1Operation(operationId)).resolves.toBe(false);
-
-      await store.updatePendingL1OperationRetry(operationId, { incrementAttempts: true, lastReason: 'unprofitable' });
-      await expect(store.returnL1OperationToWaiting(operationId)).resolves.toBe(true);
-      await expect(store.getPendingL1Operation(operationId)).resolves.toMatchObject({
-        status: 'waiting',
-        attempts: 0,
-        lastReason: undefined,
-      });
-    });
-  });
-
-  it('drops balance triggers from a reorged range and names the operations they woke', async () => {
-    await withStore(async store => {
-      const { operationId } = WAITING_BALANCE_OPERATION;
-      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
-      await store.recordL1OperationBalanceTrigger({ triggerId: 'low', operationId, source: 'transfer', block: 10n });
-      await store.recordL1OperationBalanceTrigger({ triggerId: 'high', operationId, source: 'transfer', block: 30n });
-      await store.recordL1OperationBalanceTrigger({ triggerId: 'balance', operationId, source: 'balance' });
-
-      await expect(store.deleteL1OperationBalanceTriggersFromBlock(20n)).resolves.toEqual([operationId]);
-      await expect(store.listL1OperationBalanceTriggers(operationId)).resolves.toMatchObject([
-        { triggerId: 'low' },
-        { triggerId: 'balance' },
-      ]);
-      // A trigger with no block never came from a reorgable range.
-      await expect(store.deleteL1OperationBalanceTriggersFromBlock(0n)).resolves.toEqual([operationId]);
-      await expect(store.listL1OperationBalanceTriggers(operationId)).resolves.toMatchObject([
-        { triggerId: 'balance' },
-      ]);
+      await expect(store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });
 

@@ -39,10 +39,6 @@ export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[num
 export const L1_OPERATION_STATUSES = ['waiting', 'pending', 'executed', 'dropped', 'blocked'] as const;
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
-/** Why a waiting Balance operation was woken; debug metadata, like {@link SIPASweepTrigger}. */
-export const L1_OPERATION_BALANCE_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
-export type L1OperationBalanceTriggerSource = (typeof L1_OPERATION_BALANCE_TRIGGER_SOURCES)[number];
-
 /**
  * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
  *
@@ -203,18 +199,6 @@ export interface PendingL1Operation {
   updatedAt?: Date;
 }
 
-/** Debug metadata for why a waiting Balance operation was woken. Reorg handling reads `block`. */
-export interface L1OperationBalanceTrigger {
-  triggerId: string;
-  operationId: Hex;
-  source: L1OperationBalanceTriggerSource;
-  block?: bigint;
-  txHash?: Hex;
-  logIndex?: number;
-  balance?: bigint;
-  observedAt?: Date;
-}
-
 /** One waiting Balance operation and the `(token, account)` pair its condition names. */
 export interface WaitingBalanceOperation {
   operationId: Hex;
@@ -296,12 +280,6 @@ export interface StateStore {
   markL1OperationBalanceChecked(operationId: Hex, at?: Date): Promise<void>;
   /** `waiting` → `pending`, due immediately. False when the operation is no longer waiting. */
   wakeL1Operation(operationId: Hex): Promise<boolean>;
-  /** Back to `waiting` with a fresh retry budget; for an operation woken by a trigger a reorg took away. */
-  returnL1OperationToWaiting(operationId: Hex): Promise<boolean>;
-  recordL1OperationBalanceTrigger(trigger: L1OperationBalanceTrigger): Promise<void>;
-  listL1OperationBalanceTriggers(operationId?: Hex): Promise<L1OperationBalanceTrigger[]>;
-  /** Drops triggers from reorged-out blocks and returns the operations that were woken by them. */
-  deleteL1OperationBalanceTriggersFromBlock(block: bigint): Promise<Hex[]>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.

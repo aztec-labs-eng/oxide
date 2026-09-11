@@ -9,7 +9,7 @@ import { addressKey } from '@oxide/watcher-lib/address-key';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
 import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
 
-import type { Hex, PublicClient } from 'viem';
+import type { PublicClient } from 'viem';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1LogCursor, LogCursorSources, type StateStore, type WaitingBalanceOperation } from '../state/types.js';
@@ -43,6 +43,10 @@ export interface BalanceWatcherDeps {
  *
  * The funder screen is not here. A listed funder's transfer shows up in the `eth_simulateV1` quote of the sweep, so
  * the L1 operation screener catches it at quote time; waking on a transfer commits to nothing.
+ *
+ * Nor is reorg handling. A wake whose transfer was reorged away only makes the sweep's quote revert, and the transfer
+ * is almost always re-included a block later; if not, the operation drops through the retry budget like any other,
+ * and the user can execute it themselves.
  */
 export class BalanceWatcher {
   private readonly log: Logger;
@@ -82,7 +86,6 @@ export class BalanceWatcher {
       onEvents: async events => {
         wokenByTransfer += await this.recordMatches(events);
       },
-      onReorg: block => this.returnOrphanedOperations(block),
     });
     const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
     await ingester.ingestUpTo(chainTip, chainTipHash);
@@ -110,13 +113,7 @@ export class BalanceWatcher {
           continue;
         }
         byAccount.delete(addressKey(event.recipient));
-        woken += await this.wake(operation, {
-          triggerId: `transfer:${event.txHash}:${event.logIndex}`,
-          source: 'transfer',
-          block: event.block,
-          txHash: event.txHash,
-          logIndex: event.logIndex,
-        });
+        woken += await this.wake(operation, 'transfer', event.block);
       }
     }
     return woken;
@@ -136,61 +133,27 @@ export class BalanceWatcher {
       if (balance === 0n) {
         continue;
       }
-      woken += await this.wake(operation, {
-        triggerId: `balance:${operation.operationId}`,
-        source: 'balance',
-        balance,
-      });
+      woken += await this.wake(operation, 'balance');
     }
     return woken;
   }
 
-  /**
-   * A rewound reorg range takes its transfer triggers with it. An operation woken only by a trigger in that range
-   * goes back to `waiting` with a fresh budget; the rescan of the same range wakes it again if the transfer holds.
-   */
-  private async returnOrphanedOperations(fromBlock: bigint): Promise<void> {
-    const orphaned = await this.deps.store.deleteL1OperationBalanceTriggersFromBlock(fromBlock);
-    for (const operationId of orphaned) {
-      const remaining = await this.deps.store.listL1OperationBalanceTriggers(operationId);
-      if (remaining.length > 0) {
-        continue;
-      }
-      if (await this.deps.store.returnL1OperationToWaiting(operationId)) {
-        this.log.warn('L1 reorg took away the transfer that woke an L1 operation; waiting again', {
-          event: 'l1_operation_returned_to_waiting',
-          cause: 'reorg',
-          operationId,
-          fromBlock: Number(fromBlock),
-        });
-      }
-    }
-  }
-
   private async wake(
     operation: WaitingBalanceOperation,
-    trigger: {
-      triggerId: string;
-      source: 'balance' | 'transfer';
-      block?: bigint;
-      txHash?: Hex;
-      logIndex?: number;
-      balance?: bigint;
-    },
+    source: 'balance' | 'transfer',
+    block?: bigint,
   ): Promise<number> {
-    // The trigger row is written first so a reorg that rewinds past it can always find the operation it woke.
-    await this.deps.store.recordL1OperationBalanceTrigger({ ...trigger, operationId: operation.operationId });
     if (!(await this.deps.store.wakeL1Operation(operation.operationId))) {
       return 0;
     }
     this.log.info('L1 operation condition fired; queueing for execution', {
       event: 'l1_operation_ready',
       condition: 'balance',
-      source: trigger.source,
+      source,
       operationId: operation.operationId,
       token: operation.token.toString().toLowerCase(),
       account: operation.account.toString().toLowerCase(),
-      ...(trigger.block === undefined ? {} : { l1Block: Number(trigger.block) }),
+      ...(block === undefined ? {} : { l1Block: Number(block) }),
     });
     return 1;
   }

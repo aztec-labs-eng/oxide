@@ -15,7 +15,6 @@ import type { Hex } from 'viem';
 import { type Row, bigintField, dateField, numberField, stringField } from './row_fields.js';
 import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
 import {
-  L1_OPERATION_BALANCE_TRIGGER_SOURCES,
   L1_OPERATION_STATUSES,
   PENDING_L1_OPERATION_REASONS,
   PENDING_SIPA_SWEEP_REASONS,
@@ -24,7 +23,6 @@ import {
 import type {
   KnownSIPA,
   L1LogCursor,
-  L1OperationBalanceTrigger,
   L1OperationStatus,
   L2LogCursor,
   LogCursorSource,
@@ -749,67 +747,6 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  async returnL1OperationToWaiting(operationId: Hex): Promise<boolean> {
-    const result = await this.db.run(
-      `
-        UPDATE pending_l1_operations
-        SET status = 'waiting', attempts = 0, next_check_at = NULL, last_reason = NULL, updated_at = ?
-        WHERE operation_id = ? AND status = 'pending'
-      `,
-      iso(new Date()),
-      operationId.toLowerCase(),
-    );
-    return (result.changes ?? 0) > 0;
-  }
-
-  async recordL1OperationBalanceTrigger(trigger: L1OperationBalanceTrigger): Promise<void> {
-    await this.db.run(
-      `
-        INSERT INTO l1_operation_balance_triggers
-          (trigger_id, operation_id, source, block, tx_hash, log_index, balance, observed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(trigger_id) DO NOTHING
-      `,
-      trigger.triggerId,
-      trigger.operationId.toLowerCase(),
-      trigger.source,
-      trigger.block?.toString() ?? null,
-      normalizeOptionalHash(trigger.txHash),
-      trigger.logIndex ?? null,
-      trigger.balance?.toString() ?? null,
-      iso(trigger.observedAt ?? new Date()),
-    );
-  }
-
-  async listL1OperationBalanceTriggers(operationId?: Hex): Promise<L1OperationBalanceTrigger[]> {
-    const rows = await this.db.all<Row[]>(
-      `
-        SELECT *
-        FROM l1_operation_balance_triggers
-        ${operationId ? 'WHERE operation_id = ?' : ''}
-        ORDER BY observed_at ASC, trigger_id ASC
-      `,
-      ...(operationId ? [operationId.toLowerCase()] : []),
-    );
-    return rows.map(l1OperationBalanceTriggerFromRow);
-  }
-
-  async deleteL1OperationBalanceTriggersFromBlock(block: bigint): Promise<Hex[]> {
-    const rows = await this.db.all<Row[]>(
-      `
-        SELECT DISTINCT operation_id
-        FROM l1_operation_balance_triggers
-        WHERE block IS NOT NULL AND CAST(block AS INTEGER) >= CAST(? AS INTEGER)
-      `,
-      block.toString(),
-    );
-    await this.db.run(
-      'DELETE FROM l1_operation_balance_triggers WHERE block IS NOT NULL AND CAST(block AS INTEGER) >= CAST(? AS INTEGER)',
-      block.toString(),
-    );
-    return rows.map(row => stringField(row, 'operation_id') as Hex);
-  }
-
   async listPendingL1Operations(filter: PendingL1OperationFilter = {}): Promise<PendingL1Operation[]> {
     if (filter.limit !== undefined && filter.limit <= 0) {
       return [];
@@ -959,21 +896,6 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
-
-      CREATE TABLE IF NOT EXISTS l1_operation_balance_triggers (
-        trigger_id TEXT PRIMARY KEY,
-        operation_id TEXT NOT NULL,
-        source TEXT NOT NULL CHECK (source IN (${l1OperationBalanceTriggerSourceSql()})),
-        block TEXT,
-        tx_hash TEXT,
-        log_index INTEGER,
-        balance TEXT,
-        observed_at TEXT NOT NULL,
-        FOREIGN KEY (operation_id) REFERENCES pending_l1_operations(operation_id) ON DELETE CASCADE
-      );
-
-      CREATE INDEX IF NOT EXISTS l1_operation_balance_triggers_operation_idx
-        ON l1_operation_balance_triggers(operation_id, observed_at);
     `);
     await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
     await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
@@ -1170,19 +1092,6 @@ function waitingBalanceOperationFromRow(row: Row): WaitingBalanceOperation {
   };
 }
 
-function l1OperationBalanceTriggerFromRow(row: Row): L1OperationBalanceTrigger {
-  return {
-    triggerId: stringField(row, 'trigger_id'),
-    operationId: stringField(row, 'operation_id') as Hex,
-    source: stringField(row, 'source') as L1OperationBalanceTrigger['source'],
-    block: bigintField(row, 'block', { optional: true }),
-    txHash: stringField(row, 'tx_hash', { optional: true }) as Hex | undefined,
-    logIndex: numberField(row, 'log_index', { optional: true }),
-    balance: bigintField(row, 'balance', { optional: true }),
-    observedAt: dateField(row, 'observed_at'),
-  };
-}
-
 /** A condition field the kind does not use is stored NULL; every kind reads back its unused fields as zero. */
 function optionalAddressField(row: Row, column: string): EthAddress | undefined {
   const value = stringField(row, column, { optional: true });
@@ -1199,10 +1108,6 @@ function pendingSweepReasonSql(): string {
 
 function sipaSweepTriggerSourceSql(): string {
   return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
-}
-
-function l1OperationBalanceTriggerSourceSql(): string {
-  return L1_OPERATION_BALANCE_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
 }
 
 function pendingL1OperationReasonSql(): string {

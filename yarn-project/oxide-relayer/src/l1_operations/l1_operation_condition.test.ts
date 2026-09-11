@@ -112,8 +112,6 @@ describe('BalanceWatcher', () => {
       await expect(watcher.runOnce()).resolves.toBe(1);
 
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
-      const [trigger] = await store.listL1OperationBalanceTriggers(waiting.operationId);
-      expect(trigger).toMatchObject({ source: 'transfer', block: 10n, logIndex: 0 });
     });
   });
 
@@ -149,8 +147,6 @@ describe('BalanceWatcher', () => {
       await expect(watcher.runOnce()).resolves.toBe(1);
 
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
-      const [trigger] = await store.listL1OperationBalanceTriggers(waiting.operationId);
-      expect(trigger).toMatchObject({ source: 'balance', balance: 7n });
     });
   });
 
@@ -176,7 +172,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('returns an operation to waiting when a reorg takes away the transfer that woke it', async () => {
+  it('leaves a woken operation alone when a reorg takes away the transfer that woke it', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -184,14 +180,9 @@ describe('BalanceWatcher', () => {
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
 
       // The chain now reports a different hash for the scanned block: a reorg, and the transfer is not in the
-      // rescanned range any more.
-      await balanceWatcher(store, { historicalHash: `0x${'ef'.repeat(32)}` }).runOnce();
-
-      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({
-        status: 'waiting',
-        attempts: 0,
-      });
-      await expect(store.listL1OperationBalanceTriggers(waiting.operationId)).resolves.toHaveLength(0);
+      // rescanned range any more. The submitter, not the watcher, finds out through the reverting quote.
+      await expect(balanceWatcher(store, { historicalHash: `0x${'ef'.repeat(32)}` }).runOnce()).resolves.toBe(0);
+      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });
 });
