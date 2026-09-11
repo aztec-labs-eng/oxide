@@ -1,3 +1,5 @@
+import { startAnvil } from '@aztec/ethereum/test';
+
 import {
   type Call,
   EntryPointAbi,
@@ -29,7 +31,7 @@ import {
   signK1UserOpHash,
 } from '@oxide/l1-contracts';
 
-import { beforeEach, describe, expect, test } from '@jest/globals';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import {
   type Address,
   type Hex,
@@ -46,7 +48,7 @@ import {
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { hashToScalar, privateR1KeyToPublicKey, rpcUrl, webAuthnSign } from './utils.js';
+import { hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from './utils.js';
 
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
@@ -63,13 +65,25 @@ describe('account e2e', () => {
   let sponsor: PrivateKeyAccount;
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
+  let rpcUrl: string;
+  let stopAnvil: () => Promise<void>;
+
+  beforeAll(async () => {
+    // WebAuthn assertions verify P256 signatures through the EIP-7951 precompile, which anvil provides from the osaka
+    // hardfork.
+    ({ rpcUrl, stop: stopAnvil } = await startAnvil({ port: 0, hardfork: 'osaka' }));
+  });
+
+  afterAll(async () => {
+    await stopAnvil?.();
+  });
 
   beforeEach(() => {
     deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
     bootstrap = privateKeyToAccount(BOOTSTRAP_PRIVATE_KEY);
     sponsor = privateKeyToAccount(SPONSOR_PRIVATE_KEY);
-    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl()), ccipRead: false });
-    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl()) });
+    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
+    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
   });
 
   function k1Sign(userOpHash: Hex): Promise<Hex> {

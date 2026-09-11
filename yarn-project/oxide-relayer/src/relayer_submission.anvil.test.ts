@@ -1,11 +1,10 @@
 import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
+import { startAnvil } from '@aztec/ethereum/test';
 import { sleep } from '@aztec/foundation/sleep';
 
 import type { L1SubmissionBatchSender, SentL1Tx } from '@atlatl/atlatl-js';
 import { L1SubmissionType, createRelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
-import type { ChildProcess } from 'node:child_process';
-import { spawn } from 'node:child_process';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -240,7 +239,7 @@ class TestProtectRelay {
 }
 
 describe('Relayer submission through Protect', () => {
-  let anvil: ChildProcess;
+  let stopAnvil: () => Promise<void>;
   let anvilUrl: string;
   let chain: TestClient & PublicClient;
   let relay: TestProtectRelay;
@@ -249,19 +248,12 @@ describe('Relayer submission through Protect', () => {
   let sent: SentL1Tx[] = [];
 
   beforeAll(async () => {
-    const port = await freePort();
-    anvilUrl = `http://127.0.0.1:${port}`;
-    anvil = spawn(
-      'aztec-anvil',
-      ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    await waitForListening(anvil);
+    ({ rpcUrl: anvilUrl, stop: stopAnvil } = await startAnvil({ port: 0 }));
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
     ) as unknown as TestClient & PublicClient;
+    // Mining off: a submitted tx stays pending until the test mines a block.
+    await chain.setAutomine(false);
     await chain.setCode({ address: REVERT_TARGET, bytecode: '0x60006000fd' });
 
     relay = new TestProtectRelay(anvilUrl);
@@ -295,9 +287,7 @@ describe('Relayer submission through Protect', () => {
 
   afterAll(async () => {
     await relay?.stop();
-    anvil?.kill('SIGKILL');
-    anvil?.stdout?.destroy();
-    anvil?.stderr?.destroy();
+    await stopAnvil?.();
   });
 
   it('does not let a rejected SIPA transaction time out later L1 actions', async () => {
@@ -394,26 +384,20 @@ describe('Relayer submission through Protect', () => {
 });
 
 describe('Relayer submission through the read RPC', () => {
-  let anvil: ChildProcess;
+  let stopAnvil: () => Promise<void>;
   let chain: TestClient & PublicClient;
   let l1TxUtils: ReturnType<typeof createRelayerL1TxUtils>;
   let batcher: RelayerL1SubmissionBatcher;
   let sent: SentL1Tx[] = [];
 
   beforeAll(async () => {
-    const port = await freePort();
-    const anvilUrl = `http://127.0.0.1:${port}`;
-    anvil = spawn(
-      'aztec-anvil',
-      ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    await waitForListening(anvil);
+    const { rpcUrl: anvilUrl, stop } = await startAnvil({ port: 0 });
+    stopAnvil = stop;
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
     ) as unknown as TestClient & PublicClient;
+    // Mining off: a submitted tx stays pending until the test mines a block.
+    await chain.setAutomine(false);
     l1TxUtils = createRelayerL1TxUtils(createRelayerL1Client(anvilUrl, undefined, ACCOUNT, foundry), {
       txTimeoutMs: TX_TIMEOUT_MS,
       stallTimeMs: TX_TIMEOUT_MS,
@@ -432,10 +416,8 @@ describe('Relayer submission through the read RPC', () => {
     sent = [];
   });
 
-  afterAll(() => {
-    anvil?.kill('SIGKILL');
-    anvil?.stdout?.destroy();
-    anvil?.stderr?.destroy();
+  afterAll(async () => {
+    await stopAnvil?.();
   });
 
   it('holds the next batch past the block window and the local expiry until the pending transaction lands', async () => {
@@ -487,33 +469,4 @@ function makeTargets(start: number, count: number): Address[] {
     { length: count },
     (_value, index) => `0x${(start + index).toString(16).padStart(40, '0')}` as Address,
   );
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-function waitForListening(child: ChildProcess): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let stderr = '';
-    const onStdout = (data: Buffer) => {
-      if (data.toString().includes('Listening on')) {
-        child.stdout!.off('data', onStdout);
-        child.stdout!.resume();
-        child.stderr!.resume();
-        resolve();
-      }
-    };
-    child.stdout!.on('data', onStdout);
-    child.stderr!.on('data', (data: Buffer) => (stderr += data.toString()));
-    child.on('error', reject);
-    child.on('exit', code => reject(new Error(`anvil exited with ${code}: ${stderr}`)));
-  });
 }

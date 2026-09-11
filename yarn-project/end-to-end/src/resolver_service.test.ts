@@ -65,11 +65,11 @@ const SDN_FIXTURE = readFileSync(new URL('../../watcher-lib/src/sanctions/fixtur
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
 describe('resolver service e2e', () => {
-  const rpcUrl = process.env.ANVIL_RPC_URL;
   const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
   const user = privateKeyToAccount(USER_PRIVATE_KEY);
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
 
+  let rpcUrl: string;
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
   let nameRegistryAddress: Address;
@@ -87,12 +87,6 @@ describe('resolver service e2e', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    if (!rpcUrl) {
-      throw new Error('ANVIL_RPC_URL was not set by global setup');
-    }
-    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
-    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
-
     // The resolver pays for every broadcast from its own L2 account, so that account needs fee juice before it can
     // send anything. On a real chain the deploy bridges it from L1; here genesis credits it directly, which needs its
     // address up front — hence the keys are derived (with the same `deriveSchnorrSigningKey` the service uses) before
@@ -106,8 +100,8 @@ describe('resolver service e2e', () => {
       broadcasterSecret,
     );
 
-    // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the broadcast leg and deploy
-    // the SIPABroadcaster.
+    // Boot an in-process L2 sandbox for the broadcast leg and deploy the SIPABroadcaster. The resolver stack and the
+    // deposit token below go on the sandbox's anvil, so the service watches the same L1 the broadcaster settles to.
     rollupSetup = await RollupSetup.create({
       setupOptions: {
         additionallyFundedAccounts: [
@@ -122,6 +116,9 @@ describe('resolver service e2e', () => {
       },
     });
     const ctx = rollupSetup.context;
+    rpcUrl = ctx.aztecNodeConfig.l1RpcUrls[0];
+    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
+    deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
     const { contract: broadcaster } = await SIPABroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
     broadcasterAddress = broadcaster.address;
 
