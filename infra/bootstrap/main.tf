@@ -77,11 +77,16 @@ locals {
   ]
 
   # Plan-only infra CI (.github/workflows/infra-bootstrap.yml): PR validation,
-  # plus dispatch-from-main for a manual plan. A dispatch from a feature branch
-  # presents a ref sub that won't match — open a PR for those.
+  # plus a manual or `ci-draft` dispatch, which presents a branch-ref sub instead
+  # of the pull_request one (see .github/workflows/ci-draft.yml). The branch-ref
+  # pattern is a wildcard because a draft PR's head branch has an arbitrary name.
+  # It does not widen who can assume the role: a branch in this repo needs push
+  # access, which is what the pull_request sub already needs, and the role only
+  # reads. The tail stays `refs/heads/*`, never a bare `:*` — that would also
+  # match `environment:` subs and the deploy role's grant.
   ci_subjects = [
     "repo:${local.oxide_repo_full}:pull_request",
-    "repo:${local.oxide_repo_full}:ref:refs/heads/main",
+    "repo:${local.oxide_repo_full}:ref:refs/heads/*",
   ]
 }
 

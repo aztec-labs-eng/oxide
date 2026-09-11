@@ -183,8 +183,11 @@ without a CI apply path.
 ## Plan-only CI
 
 `.github/workflows/infra-bootstrap.yml` runs `fmt` / `validate` / `plan` on PRs
-(and on manual dispatch from `main`). It assumes the read-only `oxide-ci-readonly`
-role — it can never apply. The target account id (for the role ARN and the state
+(and on a dispatch from any branch — a manual plan, or the `ci-draft` label on a
+draft PR). It assumes the read-only `oxide-ci-readonly` role — it can never
+apply. A dispatched run presents a `ref:refs/heads/<branch>` OIDC sub instead of
+the `pull_request` one, which is why `ci_subjects` admits `refs/heads/*`.
+The target account id (for the role ARN and the state
 bucket) is read from the selected `deployment-envs/<deployment-env>.tfvars`, so enabling a new deployment env in CI
 needs only the first local apply to have created that account's `oxide-ci-readonly`
 role and state backend.

@@ -15,6 +15,9 @@ on:
       - "infra/bootstrap/**"
       - "infra/modules/**"
       - ".github/workflows/infra-bootstrap.yml"
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml). A dispatched
+  # run presents a `ref:refs/heads/<branch>` OIDC sub, which `ci_subjects` in
+  # infra/bootstrap/main.tf must admit for the role assumption to work.
   workflow_dispatch:
     inputs:
       deployment_env:

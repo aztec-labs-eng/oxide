@@ -35,7 +35,7 @@ module "github_oidc" {
 
 ## Safety rails
 
-- A subject pattern ending in `:*` is refused at plan time. Forks-from-PRs already happen via `repo:OWNER/REPO:pull_request`; ref-scoped patterns require an exact branch/tag.
+- A subject pattern ending in `:*` is refused at plan time. Forks-from-PRs already happen via `repo:OWNER/REPO:pull_request`; a ref-scoped pattern names an exact branch/tag, or `refs/heads/*` when the branch name is not known in advance (a dispatch onto a PR head branch). `refs/heads/*` still keeps the claim shape and the repo fixed, which a bare `:*` does not.
 - Roles default to `managed_policy_arns = []`. An empty role is harmless but useless — supply a managed policy or inline policy explicitly.
 - `max_session_duration` defaults to 1h. Bump only with a reason.
 - Each role may carry an optional `permissions_boundary` ARN (default none, as the read-only CI roles are). The scoped per-version deploy role (`modules/deploy-role`) builds its role through this module and passes its boundary here.

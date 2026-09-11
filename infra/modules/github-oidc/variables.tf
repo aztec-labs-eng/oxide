@@ -44,7 +44,8 @@ variable "roles" {
 
     `subject_patterns` is a list of glob-style strings matched against the OIDC `sub` claim
     (StringLike). Use one of:
-      - "repo:OWNER/REPO:ref:refs/heads/BRANCH"
+      - "repo:OWNER/REPO:ref:refs/heads/BRANCH" (or "refs/heads/*" when the branch
+        name is not known in advance, such as a dispatch onto a PR head branch)
       - "repo:OWNER/REPO:ref:refs/tags/TAG"
       - "repo:OWNER/REPO:pull_request"
       - "repo:OWNER/REPO:environment:NAME"
