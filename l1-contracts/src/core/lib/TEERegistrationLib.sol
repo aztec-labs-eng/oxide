@@ -43,11 +43,6 @@ interface INitroValidator {
  * @notice The TEE registration pipeline its host contracts (`OxidePortal`, `TeeRegistry`) share — Nitro
  *         attestation parsing/verification and CA cert staging. `OxidePortal` also keeps its PCR0
  *         allow-list and its binding write here; `TeeRegistry` holds its own.
- *
- * @dev The host owns the storage (`$teeBindings`, `$approvedTeePcr0`) and the immutables
- *      (`INBOX`, `TEE_CERT_MANAGER`, `TEE_NITRO_VALIDATOR`); this lib walks them via storage refs
- *      and arg-passing. Events emitted from internal lib functions are emitted from the *calling*
- *      contract's address, so the host's address is what indexers see.
  */
 library TEERegistrationLib {
   /// @notice Domain prefix bound into the Nitro `user_data` SHA-256 preimage. Must match the
@@ -213,8 +208,7 @@ library TEERegistrationLib {
     (key, index) = _recordBinding(_bindings, _ctx, tee, _keys, pcr0Hash);
   }
 
-  /// @notice Verify a registration attestation end to end — keys on-curve, Nitro document valid and fresh,
-  ///         `user_data` committing to exactly these keys — and return the PCR0 it measures.
+  /// @notice Fully verify a registration attestation and return the PCR0 it measures.
   function validateAttestation(
     INitroValidator _validator,
     uint256 _maxAttestationAge,
@@ -224,7 +218,7 @@ library TEERegistrationLib {
   ) internal returns (bytes32 pcr0Hash) {
     require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
     INitroValidator.Ptrs memory ptrs = _validator.validateAttestation(_attestationTbs, _signature);
-    pcr0Hash = measuredPcr0(_attestationTbs, ptrs);
+    pcr0Hash = _getPcr0HashFromAttestation(_attestationTbs, ptrs);
     validateFreshness(ptrs, _maxAttestationAge);
     validateUserData(
       _attestationTbs,
@@ -291,9 +285,8 @@ library TEERegistrationLib {
     return lhs == rhs;
   }
 
-  /// @notice The PCR0 an attestation measures. Whether that measurement is trusted is the caller's decision.
-  function measuredPcr0(bytes calldata _attestationTbs, INitroValidator.Ptrs memory _ptrs)
-    internal
+  function _getPcr0HashFromAttestation(bytes calldata _attestationTbs, INitroValidator.Ptrs memory _ptrs)
+    private
     pure
     returns (bytes32 pcr0Hash)
   {

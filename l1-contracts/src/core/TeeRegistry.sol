@@ -138,8 +138,6 @@ contract TeeRegistry is ITeeRegistry {
     require(!isTeeRegistered(tee), Errors.TEERegistration__AlreadyRegistered());
     $teeKeys[tee] = _keys;
 
-    // L2 mirror message commits the secp256k1 pubkey (`pubKeyX/Y`) — same fields user_data binds.
-    // L2 doesn't need the eth address; it derives the same identity from the pubkey when needed.
     bytes32 contentHash =
       Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
 
