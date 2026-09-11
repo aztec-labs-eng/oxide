@@ -16,6 +16,12 @@ concurrency:
   group: gitleaks-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # One pin for both scan paths below. The action defaults to this same version
+  # when the variable is unset.
+  GITLEAKS_VERSION: '8.24.3'
+  GITLEAKS_CONFIG: .gitleaks.toml
+
 jobs:
   scan:
     name: gitleaks scan
@@ -29,9 +35,44 @@ jobs:
         with:
           fetch-depth: 0
 
+      # On `pull_request` and `push` the action reads the commit range out of the
+      # event payload and scans only those commits.
       - name: gitleaks
+        if: github.event_name != 'workflow_dispatch'
         uses: gitleaks/gitleaks-action@v2
         env:
-          GITLEAKS_CONFIG: .gitleaks.toml
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+      # A `workflow_dispatch` payload carries no commit range, so the action scans
+      # all history and reports every pre-existing finding in the repo — a red run
+      # on every dispatch. Scan the same commits the pull-request run scans instead:
+      # merge-base with the base branch, to the branch head.
+      - name: gitleaks (branch range)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A dispatch payload carries no PR context, so ask for the open PR on this
+          # branch. Not every branch has one, and not every PR targets `main`.
+          base_ref="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq '.[0].base.ref // empty')"
+          base_ref="${base_ref:-main}"
+          echo "base branch: ${base_ref}"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "${RUNNER_TEMP}" gitleaks
+          git fetch --no-tags --quiet origin "+refs/heads/${base_ref}:refs/remotes/origin/${base_ref}"
+          base="$(git merge-base "refs/remotes/origin/${base_ref}" HEAD)"
+          if [ "${base}" = "$(git rev-parse HEAD)" ]; then
+            # Dispatched on the base branch itself: scan the tip commit, as a push run does.
+            log_opts='-1'
+          else
+            log_opts="--no-merges --first-parent ${base}..HEAD"
+          fi
+          echo "scanning ${log_opts}"
+          "${RUNNER_TEMP}/gitleaks" detect \
+            --config="${GITLEAKS_CONFIG}" \
+            --redact \
+            --verbose \
+            --exit-code=1 \
+            --log-opts="${log_opts}"
