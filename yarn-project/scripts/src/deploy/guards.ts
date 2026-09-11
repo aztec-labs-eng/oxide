@@ -5,6 +5,8 @@ import { type DeploymentEnv, VersionState } from '@oxide/deploy-lib/state.js';
 
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 
 /**
@@ -30,6 +32,31 @@ export function requireTools(tools: readonly string[]): void {
   const missing = tools.filter(t => spawnSync('which', [t], { stdio: 'ignore' }).status !== 0);
   if (missing.length > 0) {
     throw new Error(`missing required tool(s) on PATH: ${missing.join(', ')}.`);
+  }
+}
+
+/** `aztec-toolchain.sh` at the repo root: the pinned aztec-up release and its `require_aztec_toolchain` preflight. */
+const AZTEC_TOOLCHAIN_SH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  '..',
+  '..',
+  'aztec-toolchain.sh',
+);
+
+/**
+ * Confirm the named `aztec-*` tools are on PATH and that `aztec --version` reports the release pinned in
+ * `aztec-toolchain.sh`. Runs the shell helper itself, so the pin and the diagnostics live in that one file; on failure
+ * the helper prints the mismatch and the fix on stderr before this throws.
+ */
+export function requireAztecToolchain(tools: readonly string[], helper = AZTEC_TOOLCHAIN_SH): void {
+  const result = spawnSync('bash', ['-c', 'source "$0" && require_aztec_toolchain "$@"', helper, ...tools], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  if (result.status !== 0) {
+    const cause = result.error ? `: ${result.error.message}` : ' (see the message above)';
+    throw new Error(`aztec toolchain check failed for ${tools.join(', ')}${cause}.`);
   }
 }
 

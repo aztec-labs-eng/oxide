@@ -11,6 +11,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."   # l1-contracts/
 
+# shellcheck source=../../../aztec-toolchain.sh
+source ../aztec-toolchain.sh
+require_aztec_toolchain aztec-forge
+
 : "${MAINNET_FORK_RPC_URL:?set MAINNET_FORK_RPC_URL to a mainnet archive endpoint that serves the pinned block}"
 
 FORK_BLOCK="$(grep -oP 'FORK_BLOCK\s*=\s*\K[0-9_]+' test/fork/MainnetForkFixture.sol | tr -d _)"
