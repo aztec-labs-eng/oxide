@@ -42,6 +42,7 @@
 ## Services and operations
 
 - Resolver operators are trusted only for broadcast liveness.
+- A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
 - Current CCIP deposit addresses are resweepable.
 - Owners are trusted to set subsidy fees safely.
