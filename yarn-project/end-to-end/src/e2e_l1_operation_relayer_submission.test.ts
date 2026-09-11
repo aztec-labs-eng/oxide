@@ -249,7 +249,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   );
 
   it(
-    'holds a balance-condition operation until its account is funded, then executes it',
+    'holds a balance-condition operation until its recipient is funded, then executes it',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       // An operation target that is not funded yet: its `run` pays out only once the reward reaches it.

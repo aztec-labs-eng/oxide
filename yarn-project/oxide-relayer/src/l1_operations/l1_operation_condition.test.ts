@@ -93,7 +93,7 @@ function balanceWatcher(store: StateStore, opts: ClientOpts = {}, overrides: Rec
 }
 
 describe('BalanceWatcher', () => {
-  it('marks a never-checked operation pending when its account was funded before its broadcast was seen', async () => {
+  it('marks a never-checked operation pending when its recipient was funded before its broadcast was seen', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -103,7 +103,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('marks a waiting operation pending on a transfer into its account', async () => {
+  it('marks a waiting operation pending on a transfer into its recipient', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -126,7 +126,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('ignores a transfer into an account no waiting operation names', async () => {
+  it('ignores a transfer into a recipient no waiting operation names', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);
@@ -137,7 +137,7 @@ describe('BalanceWatcher', () => {
     });
   });
 
-  it('marks a still-empty account checked so no later poll re-reads it', async () => {
+  it('marks a still-empty recipient checked so no later poll re-reads it', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);
       await store.upsertPendingL1Operation(waiting);

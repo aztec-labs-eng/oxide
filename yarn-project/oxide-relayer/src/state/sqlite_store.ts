@@ -63,7 +63,7 @@ const L1_OPERATIONS_TABLE_COLUMNS = `
         calldata BLOB NOT NULL,
         condition_kind INTEGER NOT NULL DEFAULT ${L1OperationConditionKind.Immediate},
         condition_token TEXT,
-        condition_account TEXT,
+        condition_recipient TEXT,
         status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
         attempts INTEGER NOT NULL DEFAULT 0,
         last_checked_at TEXT,
@@ -596,7 +596,7 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO pending_l1_operations
           (
             operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
-            calldata, condition_kind, condition_token, condition_account, status, attempts, last_checked_at,
+            calldata, condition_kind, condition_token, condition_recipient, status, attempts, last_checked_at,
             next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -612,7 +612,7 @@ export class SqliteStateStore implements StateStore {
       operation.calldata,
       operation.condition.kind,
       normalizeAddress(operation.condition.token),
-      normalizeAddress(operation.condition.account),
+      normalizeAddress(operation.condition.recipient),
       operation.status,
       operation.attempts,
       iso(operation.lastCheckedAt),
@@ -678,22 +678,22 @@ export class SqliteStateStore implements StateStore {
     return rows.map(pendingL1OperationFromRow);
   }
 
-  async findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]> {
-    if (accounts.length === 0) {
+  async findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]> {
+    if (recipients.length === 0) {
       return [];
     }
     const matched: WaitingBalanceOperation[] = [];
-    for (let i = 0; i < accounts.length; i += MAX_SIPA_CANDIDATES_PER_QUERY) {
-      const chunk = accounts.slice(i, i + MAX_SIPA_CANDIDATES_PER_QUERY);
+    for (let i = 0; i < recipients.length; i += MAX_SIPA_CANDIDATES_PER_QUERY) {
+      const chunk = recipients.slice(i, i + MAX_SIPA_CANDIDATES_PER_QUERY);
       const placeholders = chunk.map(() => '?').join(', ');
       const rows = await this.db.all<Row[]>(
         `
-          SELECT operation_id, condition_token, condition_account
+          SELECT operation_id, condition_token, condition_recipient
           FROM pending_l1_operations
           WHERE status = 'waiting'
             AND condition_kind = ?
             AND condition_token = ?
-            AND condition_account IN (${placeholders})
+            AND condition_recipient IN (${placeholders})
         `,
         L1OperationConditionKind.Balance,
         normalizeAddress(token),
@@ -710,7 +710,7 @@ export class SqliteStateStore implements StateStore {
     }
     const rows = await this.db.all<Row[]>(
       `
-        SELECT operation_id, condition_token, condition_account
+        SELECT operation_id, condition_token, condition_recipient
         FROM pending_l1_operations
         WHERE status = 'waiting'
           AND condition_kind = ?
@@ -906,13 +906,13 @@ export class SqliteStateStore implements StateStore {
       `INTEGER NOT NULL DEFAULT ${L1OperationConditionKind.Immediate}`,
     );
     await this.addColumnIfMissing('pending_l1_operations', 'condition_token', 'TEXT');
-    await this.addColumnIfMissing('pending_l1_operations', 'condition_account', 'TEXT');
+    await this.addColumnIfMissing('pending_l1_operations', 'condition_recipient', 'TEXT');
     await this.addColumnIfMissing('pending_l1_operations', 'last_balance_check_at', 'TEXT');
     await this.widenL1OperationStatusCheck();
     // Indexed after the columns exist, so an old database gets the index too.
     await this.db.exec(`
       CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
-        ON pending_l1_operations(status, condition_kind, condition_token, condition_account);
+        ON pending_l1_operations(status, condition_kind, condition_token, condition_recipient);
     `);
   }
 
@@ -1079,7 +1079,7 @@ function conditionFromRow(row: Row): L1OperationCondition {
   return L1OperationCondition.decode(
     numberField(row, 'condition_kind'),
     optionalAddressField(row, 'condition_token'),
-    optionalAddressField(row, 'condition_account'),
+    optionalAddressField(row, 'condition_recipient'),
   );
 }
 
@@ -1087,7 +1087,7 @@ function waitingBalanceOperationFromRow(row: Row): WaitingBalanceOperation {
   return {
     operationId: stringField(row, 'operation_id') as Hex,
     token: addressField(row, 'condition_token'),
-    account: addressField(row, 'condition_account'),
+    recipient: addressField(row, 'condition_recipient'),
   };
 }
 

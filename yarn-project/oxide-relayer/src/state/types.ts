@@ -199,11 +199,11 @@ export interface PendingL1Operation {
   updatedAt?: Date;
 }
 
-/** One waiting Balance operation and the `(token, account)` pair its condition names. */
+/** One waiting Balance operation and the `(token, recipient)` pair its condition names. */
 export interface WaitingBalanceOperation {
   operationId: Hex;
   token: EthAddress;
-  account: EthAddress;
+  recipient: EthAddress;
 }
 
 export interface PendingL1OperationRetry {
@@ -273,8 +273,8 @@ export interface StateStore {
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   /** Waiting operations of one condition kind, oldest first. */
   listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]>;
-  /** Waiting Balance operations whose condition names `token` and one of `accounts`; one indexed lookup. */
-  findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]>;
+  /** Waiting Balance operations whose condition names `token` and one of `recipients`; one indexed lookup. */
+  findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]>;
   /** Waiting Balance operations whose one-time `balanceOf` read has not run yet, oldest first. */
   listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]>;
   markL1OperationBalanceChecked(operationId: Hex): Promise<void>;

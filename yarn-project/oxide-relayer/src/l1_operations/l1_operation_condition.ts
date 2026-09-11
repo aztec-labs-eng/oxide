@@ -74,13 +74,13 @@ export class BalanceWatcher {
       if (matched.length === 0) {
         continue;
       }
-      const byAccount = new Map(matched.map(operation => [addressKey(operation.account), operation]));
+      const byRecipient = new Map(matched.map(operation => [addressKey(operation.recipient), operation]));
       for (const event of funding) {
-        const operation = byAccount.get(addressKey(event.recipient));
+        const operation = byRecipient.get(addressKey(event.recipient));
         if (!operation) {
           continue;
         }
-        byAccount.delete(addressKey(event.recipient));
+        byRecipient.delete(addressKey(event.recipient));
         markedPending += await this.#markPending(operation, 'transfer', event.block);
       }
     }
@@ -88,7 +88,7 @@ export class BalanceWatcher {
   }
 
   /**
-   * Reads `balanceOf` once per waiting operation. An account funded before its broadcast was discovered has its
+   * Reads `balanceOf` once per waiting operation. A recipient funded before its broadcast was discovered has its
    * `Transfer` log behind the ingester cursor, so only this read can see it. Funding that arrives afterwards is a
    * log the ingester scans, so no operation needs a second read.
    */
@@ -96,8 +96,8 @@ export class BalanceWatcher {
     const limit = this.deps.maxBalanceChecksPerPoll ?? DEFAULT_MAX_BALANCE_CHECKS_PER_POLL;
     let markedPending = 0;
     for (const operation of await this.deps.store.listUncheckedBalanceOperations(limit)) {
-      const balance = await this.#readBalance(operation.token, operation.account);
-      // Mark checked either way: an empty account is not read again, it waits for its transfer log.
+      const balance = await this.#readBalance(operation.token, operation.recipient);
+      // Mark checked either way: an empty recipient is not read again, it waits for its transfer log.
       await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
       if (balance === 0n) {
         continue;
@@ -121,18 +121,18 @@ export class BalanceWatcher {
       source,
       operationId: operation.operationId,
       token: operation.token.toString().toLowerCase(),
-      account: operation.account.toString().toLowerCase(),
+      recipient: operation.recipient.toString().toLowerCase(),
       ...(block === undefined ? {} : { l1Block: Number(block) }),
     });
     return 1;
   }
 
-  #readBalance(token: EthAddress, account: EthAddress): Promise<bigint> {
+  #readBalance(token: EthAddress, recipient: EthAddress): Promise<bigint> {
     return this.deps.publicClient.readContract({
       address: token.toString(),
       abi: TestERC20Abi,
       functionName: 'balanceOf',
-      args: [account.toString()],
+      args: [recipient.toString()],
     }) as Promise<bigint>;
   }
 

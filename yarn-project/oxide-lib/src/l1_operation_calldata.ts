@@ -28,27 +28,27 @@ export class L1OperationCondition {
   private constructor(
     readonly kind: L1OperationConditionKind,
     readonly token: EthAddress,
-    readonly account: EthAddress,
+    readonly recipient: EthAddress,
   ) {}
 
   static immediate(): L1OperationCondition {
     return new L1OperationCondition(L1OperationConditionKind.Immediate, EthAddress.ZERO, EthAddress.ZERO);
   }
 
-  static balance(token: EthAddress, account: EthAddress): L1OperationCondition {
-    return new L1OperationCondition(L1OperationConditionKind.Balance, token, account);
+  static balance(token: EthAddress, recipient: EthAddress): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.Balance, token, recipient);
   }
 
   static broadcastBlockProven(): L1OperationCondition {
     return new L1OperationCondition(L1OperationConditionKind.BroadcastBlockProven, EthAddress.ZERO, EthAddress.ZERO);
   }
 
-  static decode(kind: number, token?: EthAddress, account?: EthAddress): L1OperationCondition {
+  static decode(kind: number, token?: EthAddress, recipient?: EthAddress): L1OperationCondition {
     const usedToken = token === undefined || token.isZero() ? undefined : token;
-    const usedAccount = account === undefined || account.isZero() ? undefined : account;
+    const usedRecipient = recipient === undefined || recipient.isZero() ? undefined : recipient;
     const rejectUnused = (name: string) => {
-      if (usedToken !== undefined || usedAccount !== undefined) {
-        throw new Error(`A ${name} condition carries no token or account.`);
+      if (usedToken !== undefined || usedRecipient !== undefined) {
+        throw new Error(`A ${name} condition carries no token or recipient.`);
       }
     };
     switch (kind as L1OperationConditionKind) {
@@ -56,10 +56,10 @@ export class L1OperationCondition {
         rejectUnused('Immediate');
         return L1OperationCondition.immediate();
       case L1OperationConditionKind.Balance:
-        if (usedToken === undefined || usedAccount === undefined) {
-          throw new Error('A Balance condition needs both a token and an account.');
+        if (usedToken === undefined || usedRecipient === undefined) {
+          throw new Error('A Balance condition needs both a token and a recipient.');
         }
-        return L1OperationCondition.balance(usedToken, usedAccount);
+        return L1OperationCondition.balance(usedToken, usedRecipient);
       case L1OperationConditionKind.BroadcastBlockProven:
         rejectUnused('BroadcastBlockProven');
         return L1OperationCondition.broadcastBlockProven();
@@ -189,7 +189,7 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
       bytesLen,
       conditionKind,
       conditionToken,
-      conditionAccount,
+      conditionRecipient,
       ...l1Calldata
     ] = values;
     if (!calldataSelector.equals(selectorField)) {
@@ -203,7 +203,7 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
         condition: L1OperationCondition.decode(
           Number(conditionKind.toBigInt()),
           EthAddress.fromField(conditionToken),
-          EthAddress.fromField(conditionAccount),
+          EthAddress.fromField(conditionRecipient),
         ),
       });
     } catch {
@@ -214,13 +214,13 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
 }
 
 export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
-  const { kind, token, account } = operation.condition;
+  const { kind, token, recipient } = operation.condition;
   const packed = Buffer.concat([
     operation.target.toBuffer(),
     operation.payoutToken.toBuffer(),
     Buffer.of(kind),
     token.toBuffer(),
-    account.toBuffer(),
+    recipient.toBuffer(),
     operation.calldata,
   ]);
   return `0x${keccak256(packed).toString('hex')}`;

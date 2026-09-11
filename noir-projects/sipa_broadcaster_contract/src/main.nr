@@ -289,7 +289,7 @@ pub contract SIPABroadcaster {
             l1_calldata_bytes_len as Field,
             condition.kind as Field,
             condition.token.to_field(),
-            condition.account.to_field(),
+            condition.recipient.to_field(),
         ];
         context.call_public_function(
             context.this_address(),

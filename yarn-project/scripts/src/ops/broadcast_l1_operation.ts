@@ -18,7 +18,7 @@ import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
  *
  * The payload may carry an optional `condition`, which a relayer holds the operation until. It defaults to
  * `{"kind":"immediate"}`, which is what a refund proof wants: executable as soon as it is seen. The other kinds
- * are `{"kind":"balance","token":"0x…","account":"0x…"}` and `{"kind":"broadcastBlockProven"}`.
+ * are `{"kind":"balance","token":"0x…","recipient":"0x…"}` and `{"kind":"broadcastBlockProven"}`.
  *
  * Usage: ops:broadcast-l1-operation <payload-file> <sender-alias>
  */
@@ -33,7 +33,7 @@ async function main() {
     target: string;
     payoutToken: string;
     calldata: string;
-    condition?: { kind: string; token?: string; account?: string };
+    condition?: { kind: string; token?: string; recipient?: string };
   };
   const target = EthAddress.fromString(payload.target);
   const payoutToken = EthAddress.fromString(payload.payoutToken);
@@ -72,11 +72,11 @@ function parseCondition(file: string, condition: { kind?: string } | undefined):
     case 'broadcastBlockProven':
       return L1OperationCondition.broadcastBlockProven();
     case 'balance': {
-      const { token, account } = condition as { token?: string; account?: string };
-      if (!token || !account) {
-        throw new Error(`${file}: balance condition needs both a token and an account`);
+      const { token, recipient } = condition as { token?: string; recipient?: string };
+      if (!token || !recipient) {
+        throw new Error(`${file}: balance condition needs both a token and a recipient`);
       }
-      return L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(account));
+      return L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(recipient));
     }
     default:
       throw new Error(`${file}: unknown condition kind ${condition.kind}`);

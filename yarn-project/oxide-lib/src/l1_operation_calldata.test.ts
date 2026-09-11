@@ -72,24 +72,24 @@ describe('l1 operation calldata codec', () => {
 
 describe('l1 operation condition codec', () => {
   const token = EthAddress.random();
-  const account = EthAddress.random();
+  const recipient = EthAddress.random();
 
   it.each<L1OperationCondition>([
     L1OperationCondition.immediate(),
-    L1OperationCondition.balance(token, account),
+    L1OperationCondition.balance(token, recipient),
     L1OperationCondition.broadcastBlockProven(),
   ])('round-trips %j', condition => {
-    expect(L1OperationCondition.decode(condition.kind, condition.token, condition.account)).toEqual(condition);
+    expect(L1OperationCondition.decode(condition.kind, condition.token, condition.recipient)).toEqual(condition);
   });
 
   it('zeroes the fields a kind does not use', () => {
     for (const condition of [L1OperationCondition.immediate(), L1OperationCondition.broadcastBlockProven()]) {
       expect(condition.token.isZero()).toBe(true);
-      expect(condition.account.isZero()).toBe(true);
+      expect(condition.recipient.isZero()).toBe(true);
     }
   });
 
-  it('rejects a Balance condition with no token or account', () => {
+  it('rejects a Balance condition with no token or recipient', () => {
     expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance)).toThrow(/needs both/);
     expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token)).toThrow(/needs both/);
     expect(() => L1OperationCondition.decode(L1OperationConditionKind.Balance, token, EthAddress.ZERO)).toThrow(
@@ -99,14 +99,14 @@ describe('l1 operation condition codec', () => {
 
   it('rejects a kind that carries a field it does not use', () => {
     for (const kind of [L1OperationConditionKind.Immediate, L1OperationConditionKind.BroadcastBlockProven]) {
-      expect(() => L1OperationCondition.decode(kind, token)).toThrow(/carries no token or account/);
-      expect(() => L1OperationCondition.decode(kind, undefined, account)).toThrow(/carries no token or account/);
+      expect(() => L1OperationCondition.decode(kind, token)).toThrow(/carries no token or recipient/);
+      expect(() => L1OperationCondition.decode(kind, undefined, recipient)).toThrow(/carries no token or recipient/);
       expect(L1OperationCondition.decode(kind, EthAddress.ZERO, EthAddress.ZERO).kind).toBe(kind);
     }
   });
 
   it('rejects a kind outside the enum', () => {
-    expect(() => L1OperationCondition.decode(7, token, account)).toThrow(/Unknown/);
+    expect(() => L1OperationCondition.decode(7, token, recipient)).toThrow(/Unknown/);
   });
 });
 
@@ -129,7 +129,7 @@ describe('l1 operation broadcast decoder', () => {
       new Fr(bytesLen),
       new Fr(condition.kind),
       condition.token.toField(),
-      condition.account.toField(),
+      condition.recipient.toField(),
       ...fields,
     ];
   }

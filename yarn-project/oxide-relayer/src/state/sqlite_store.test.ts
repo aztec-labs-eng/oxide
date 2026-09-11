@@ -618,12 +618,12 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
-  it('finds a waiting Balance operation by its (token, account) pair only', async () => {
+  it('finds a waiting Balance operation by its (token, recipient) pair only', async () => {
     await withStore(async store => {
       await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
 
       await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toEqual([
-        { operationId: WAITING_BALANCE_OPERATION.operationId, token: TOKEN, account: SIPA },
+        { operationId: WAITING_BALANCE_OPERATION.operationId, token: TOKEN, recipient: SIPA },
       ]);
       await expect(store.findWaitingBalanceOperations(TOKEN_ALT, [SIPA])).resolves.toHaveLength(0);
       await expect(store.findWaitingBalanceOperations(TOKEN, [EthAddress.random()])).resolves.toHaveLength(0);

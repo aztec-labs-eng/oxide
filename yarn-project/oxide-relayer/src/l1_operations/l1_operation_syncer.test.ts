@@ -40,7 +40,7 @@ const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(WAT
 async function fakeTx(condition: L1OperationCondition): Promise<Tx> {
   const selector = await l1OperationEventSelector();
   const { bytesLen, fields } = encodeL1OperationCalldata(CALLDATA);
-  const { kind, token, account } = condition;
+  const { kind, token, recipient } = condition;
   const values = [
     selector.toField(),
     TARGET.toField(),
@@ -48,7 +48,7 @@ async function fakeTx(condition: L1OperationCondition): Promise<Tx> {
     new Fr(bytesLen),
     new Fr(kind),
     token.toField(),
-    account.toField(),
+    recipient.toField(),
     ...fields,
   ];
   return { publicFunctionCalldata: [{ values }] } as unknown as Tx;
@@ -78,7 +78,7 @@ function fakeNode(
   } as unknown as AztecNode;
 }
 
-/** A client whose `balanceOf` answers `balance` for every account, and whose transfer scan finds nothing. */
+/** A client whose `balanceOf` answers `balance` for every recipient, and whose transfer scan finds nothing. */
 function fakePublicClient(balance = 0n) {
   return {
     readContract: jest.fn(() => Promise.resolve(balance)),
@@ -134,7 +134,7 @@ describe('L1OperationSyncer', () => {
     });
   });
 
-  it('holds a Balance operation on an empty account, and the submitter never sees it', async () => {
+  it('holds a Balance operation on an empty recipient, and the submitter never sees it', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
       await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
@@ -147,7 +147,7 @@ describe('L1OperationSyncer', () => {
     });
   });
 
-  it('marks a Balance operation pending whose account is already funded on the poll that discovers it', async () => {
+  it('marks a Balance operation pending whose recipient is already funded on the poll that discovers it', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
       await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({
