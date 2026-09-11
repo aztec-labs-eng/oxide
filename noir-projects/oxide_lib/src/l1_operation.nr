@@ -1,19 +1,12 @@
 use crate::constants::L1_OPERATION_METADATA_FIELDS;
 use aztec::protocol::{address::EthAddress, traits::{Deserialize, Serialize, ToField}};
 
-/// The condition a broadcaster says must hold before its L1 operation can execute. A relayer holds the operation
-/// and does not simulate it until the condition fires, then runs it through the normal quote loop and retry
-/// budget. An operation still executes once: a condition only delays that one execution.
+/// The condition that must hold before its L1 operation can execute.
 ///
 /// `kind` selects which of the other fields apply, and the fields a kind does not use are zero:
-/// - `L1_OPERATION_CONDITION_IMMEDIATE`: executable at discovery. Refund proofs and fee-only operations.
-/// - `L1_OPERATION_CONDITION_BALANCE`: executable once `token` reaches `account`. A SIPA sweep broadcast before
-///   the SIPA is funded.
-/// - `L1_OPERATION_CONDITION_BROADCAST_BLOCK_PROVEN`: executable once the L2 block that carries the broadcast is
-///   proven on L1. An operation that acts on the output of its own L2 transaction.
-///
-/// The condition is unauthenticated like the rest of the broadcast tuple. A wrong condition only delays or loses
-/// the broadcaster's own operation, or lands it in the relayer's normal revert budget.
+/// - `IMMEDIATE` (0): immediately executable.
+/// - `BALANCE` (1): executable once arbitrary `token` amount reaches `account`.
+/// - `BROADCAST_BLOCK_PROVEN` (2): executable once the L2 block that carries the broadcast is proven on L1.
 #[derive(Deserialize, Eq, Serialize)]
 pub struct Condition {
     pub kind: u8,
