@@ -74,8 +74,8 @@ export type ResolverConfig = {
   redisUrl?: string;
   /** Explicit proving thread count; absent → the bb default (min(16, cores)). */
   proverThreads?: number;
-  /** Native acvm binary solving the circuit witness; absent → the wasm solver bundled with noir_js. */
-  acvmBinaryPath?: string;
+  /** Native `noir-execute` binary solving the circuit witness; absent → the wasm solver bundled with noir_js. */
+  noirExecuteBinaryPath?: string;
   /** Absent in gateway mode — only the watcher broadcasts. */
   sipaBroadcaster?: SipaBroadcasterConfig;
 };
@@ -167,6 +167,12 @@ export function loadConfig(): ResolverConfig {
 
   const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
 
+  // A deployment that still sets the former name of the solver variable would prove with the slower wasm solver and
+  // nothing would report it: health checks do not exercise proving.
+  if (optionalEnv('OXIDE_RESOLVER_ACVM_BINARY_PATH')) {
+    throw new Error('OXIDE_RESOLVER_ACVM_BINARY_PATH is renamed to OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH');
+  }
+
   return {
     mode,
     resolverPrivateKey,
@@ -191,7 +197,7 @@ export function loadConfig(): ResolverConfig {
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
     redisUrl,
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
-    acvmBinaryPath: optionalEnv('OXIDE_RESOLVER_ACVM_BINARY_PATH'),
+    noirExecuteBinaryPath: optionalEnv('OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH'),
     sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
   };
 }

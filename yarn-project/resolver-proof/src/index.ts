@@ -28,7 +28,7 @@ export async function generateResolutionProof(
   options: ResolutionProofOptions = {},
 ): Promise<ResolutionProof> {
   const inputMap = buildResolutionNoirInput(input) as InputMap;
-  const witness = await generateWitness(inputMap, options.acvmBinaryPath);
+  const witness = await generateWitness(inputMap, options.noirExecuteBinaryPath);
 
   // Supplying the prebuilt vk skips bb's per-prove vk recomputation.
   const api = await Barretenberg.initSingleton({ logger: options.logger, threads: options.threads });

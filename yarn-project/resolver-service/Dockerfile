@@ -4,22 +4,16 @@
 #
 # Base Debian trixie, for native bb backend.
 
-# The revision named by `noir_version` in the pinned resolver circuit. The acvm stage builds the witness solver from
-# it, and the solver deserializes that artifact's bytecode — the ACIR format is not stable across revisions.
-ARG NOIR_REV=c57152f91260ecdb9faad4efc20abb14b6d2ece7
-
-# ---------- Stage 0: acvm ----------
-# The witness solver. Noir ships no acvm binary in any release, so it is built here; without it the gateway falls
-# back to the wasm solver noir_js bundles, which costs ~0.4 s more per resolve.
-FROM rust:1.89-trixie@sha256:57407b378b2b6e07b48a6135a20c87cc22ea6e249c0acf6cb1833ead3cf116e9 AS acvm
-ARG NOIR_REV
-WORKDIR /noir
-# Noir stamps its build with the checked-out commit; a source tarball has no .git, so the revision is handed over
-# explicitly and the build script skips looking for one.
-ENV GIT_COMMIT=${NOIR_REV} GIT_DIRTY=false
-RUN curl -sfL "https://github.com/noir-lang/noir/archive/${NOIR_REV}.tar.gz" | tar xz --strip-components=1 \
-    && cargo build --release -p acvm_cli \
-    && strip target/release/acvm
+# ---------- Stage 0: noir-execute ----------
+# The witness solver, from the noir release that yarn-project/resolver-proof/scripts/install-noir-execute.sh pins.
+# Without it the gateway falls back to the wasm solver noir_js bundles. TARGETARCH follows the build's platform, so
+# the archive matches the image rather than the machine building it.
+FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS noir-execute
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 yarn-project/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
+RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute "$TARGETARCH"
 
 # ---------- Stage 1: builder ----------
 FROM node:24-trixie-slim@sha256:366fdef91728b1b7fa18c84fba63b6e79ed77b7e10cc206878e9705da4d7b169 AS builder
@@ -140,15 +134,12 @@ ENV AWS_LWA_PORT=8081 \
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 
-# resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/...
+# resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/... and points noir-execute at it.
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
-COPY --from=acvm /noir/target/release/acvm /usr/local/bin/acvm
-ENV OXIDE_RESOLVER_ACVM_BINARY_PATH=/usr/local/bin/acvm
-# A solver built from the wrong revision fails on the first resolve, long after the deploy's health check passed.
-ARG NOIR_REV
-RUN node -e "const c = require('/repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json'); \
-      if (!c.noir_version.endsWith(process.env.NOIR_REV)) \
-        throw new Error('circuit built by ' + c.noir_version + ', acvm from ' + process.env.NOIR_REV);"
+COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
+ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute
+# A solver that cannot start on this image fails the build rather than the first resolve.
+RUN noir-execute --version
 
 CMD ["node", "resolver-service/dest/main.js"]

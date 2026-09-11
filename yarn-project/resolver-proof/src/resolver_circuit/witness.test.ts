@@ -9,31 +9,50 @@ import { describe, expect, it } from '@jest/globals';
 import { buildResolutionNoirInput } from './noir_input.js';
 import { generateWitness } from './witness.js';
 
-const acvmBinaryPath = process.env.OXIDE_TEST_ACVM_BINARY_PATH;
+// The native solver is the `noir-execute` binary from a noir release: ci-jest.yml installs it with
+// scripts/install-noir-execute.sh and the resolver-service image bakes it. Without this variable the native leg skips.
+// On a Mac: `noirup -v <version>` with NARGO_HOME pointing at a scratch directory, so it does not replace your nargo.
+const noirExecuteBinaryPath = process.env.OXIDE_TEST_NOIR_EXECUTE_BINARY_PATH;
 
-function inputMap(): InputMap {
-  const resolverPrivateKey = Buffer.alloc(32, 7);
+const RESOLVER_PRIVATE_KEY = Buffer.alloc(32, 7);
+
+function inputMap(resolverPrivateKey = RESOLVER_PRIVATE_KEY): InputMap {
   const userPrivateKey = Buffer.alloc(32, 9);
   return buildResolutionNoirInput({
     day: 20_000,
     nonce: 3,
     userPublicKey: Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(userPrivateKey, false)),
-    resolverPublicKey: Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false)),
+    resolverPublicKey: Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(RESOLVER_PRIVATE_KEY, false)),
     userL2Address: AztecAddress.fromStringUnsafe(`0x${'11'.repeat(32)}`),
     resolverPrivateKey,
   }) as InputMap;
 }
 
 describe('witness generation', () => {
-  it('reports an unusable acvm binary rather than falling back to wasm', async () => {
-    await expect(generateWitness(inputMap(), '/nonexistent/acvm')).rejects.toThrow('could not run acvm');
+  it('reports an unusable noir-execute binary rather than falling back to wasm', async () => {
+    await expect(generateWitness(inputMap(), '/nonexistent/noir-execute')).rejects.toThrow(
+      'could not run noir-execute',
+    );
   });
 
-  // No Noir release ships an acvm binary; the resolver-service image builds one, and CI caches that build.
-  const itNative = acvmBinaryPath ? it : it.skip;
+  // /usr/bin/false exists on Linux and macOS, the platforms this suite runs on.
+  it('reports a solver that exits without a witness rather than falling back to wasm', async () => {
+    await expect(generateWitness(inputMap(), '/usr/bin/false')).rejects.toThrow('noir-execute exited with 1');
+  });
+
+  const itNative = noirExecuteBinaryPath ? it : it.skip;
   itNative('solves natively to the same witness as wasm, byte for byte', async () => {
     const inputs = inputMap();
-    const [wasm, native] = await Promise.all([generateWitness(inputs), generateWitness(inputs, acvmBinaryPath)]);
+    const [wasm, native] = await Promise.all([generateWitness(inputs), generateWitness(inputs, noirExecuteBinaryPath)]);
     expect(native.equals(wasm)).toBe(true);
+  });
+
+  // The pinned artifact carries a debug stub in place of the compiler's debug metadata (see repin.sh). With a stub
+  // the solver cannot decode, a failed assertion ends in a panic (exit 101) instead of this report.
+  itNative('reports a failed circuit assertion', async () => {
+    const wrongResolverKey = Buffer.alloc(32, 8);
+    await expect(generateWitness(inputMap(wrongResolverKey), noirExecuteBinaryPath)).rejects.toThrow(
+      /noir-execute exited with 1: [\s\S]*Failed assertion/,
+    );
   });
 });
