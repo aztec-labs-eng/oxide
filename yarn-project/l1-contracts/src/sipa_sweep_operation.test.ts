@@ -36,7 +36,7 @@ function decodeAggregate3(calldata: Hex) {
 }
 
 describe('buildSipaSweepOperation', () => {
-  test('deploys and sweeps an undeployed SIPA through Multicall3, all-or-nothing', () => {
+  test('deploys and sweeps an undeployed SIPA through Multicall3', () => {
     const operation = buildSipaSweepOperation({
       deployed: false,
       sipa: SIPA,
@@ -50,7 +50,7 @@ describe('buildSipaSweepOperation', () => {
     expect(operation.payoutToken).toBe(TOKEN);
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
     expect(deploy.target).toBe(SIPA_FACTORY);
-    expect(deploy.allowFailure).toBe(false);
+    expect(deploy.allowFailure).toBe(true);
     expect(decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData })).toEqual({
       functionName: 'deploySIPA',
       args: [IMPLEMENTATION, INTENT_HASH, RECOVERY, 4n, true],
