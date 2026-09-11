@@ -70,11 +70,20 @@ pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
 pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
 // L1 operation broadcast (SIPABroadcaster). The enqueued `l1_operation_event()` calldata is
-// [fn selector, metadata (target, payout_token, l1_calldata_bytes_len), l1_calldata]. Tier field
-// counts are ceil(bytes / 31); the 128k tier covers an Ethereum tx's maximum calldata. The 2k tier
-// carries a SIPA deploy-and-sweep bundle (about 900 bytes) and the 4k tier a registration bundle
-// (the record plus its signatures); `broadcast_sipa` rides the 2k tier.
-pub global L1_OPERATION_METADATA_FIELDS: u32 = 3;
+// [fn selector, metadata (target, payout_token, l1_calldata_bytes_len, readiness), l1_calldata].
+// Tier field counts are ceil(bytes / 31); the 128k tier covers an Ethereum tx's maximum calldata.
+// The 2k tier carries a SIPA deploy-and-sweep bundle (about 900 bytes) and the 4k tier a
+// registration bundle (the record plus its signatures); `broadcast_sipa` rides the 2k tier.
+//
+// The readiness is the three trailing metadata fields (kind, token, account): the condition the
+// broadcaster says must hold before the operation can execute. The relayer holds the operation and
+// does not simulate it until the condition fires. Unused fields of a kind are zero.
+// `IMMEDIATE` is executable at discovery, `BALANCE` once `token.balanceOf(account)` is non-zero,
+// and `BROADCAST_BLOCK_PROVEN` once the L2 block carrying the broadcast is proven on L1.
+pub global L1_OPERATION_METADATA_FIELDS: u32 = 6;
+pub global L1_OPERATION_READINESS_IMMEDIATE: u8 = 0;
+pub global L1_OPERATION_READINESS_BALANCE: u8 = 1;
+pub global L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN: u8 = 2;
 pub global L1_OPERATION_CALLDATA_FIELDS_2K: u32 = 67;
 pub global L1_OPERATION_CALLDATA_FIELDS_4K: u32 = 133;
 pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;

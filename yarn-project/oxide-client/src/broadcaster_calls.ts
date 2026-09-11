@@ -4,7 +4,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
 import {
@@ -13,6 +12,7 @@ import {
   SIPA_BROADCAST_CALLDATA_FIELDS,
   type SipaBroadcaster,
   encodeL1OperationCalldata,
+  encodeL1OperationReadiness,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
@@ -22,18 +22,25 @@ const MAX_NOTES_PER_PAGE = 10;
 
 /**
  * Publish an L1 operation for relayers to execute through the OperationExecutor: `target` is called with
- * `calldata` and the execution must pay out in `payoutToken`. Dispatches to the smallest broadcast size
- * tier the calldata fits (up to 128 KiB). The payload rides as public call arguments, so it is only
- * recoverable while the node holds the tx (until finalization).
+ * `calldata` and the execution must pay out in `payoutToken`, once the operation's readiness condition
+ * fires. Dispatches to the smallest broadcast size tier the calldata fits (up to 128 KiB). The payload
+ * rides as public call arguments, so it is only recoverable while the node holds the tx (until finalization).
  */
 export function broadcastL1Operation(
   broadcaster: L1OperationBroadcaster,
-  target: EthAddress,
-  payoutToken: EthAddress,
-  calldata: Buffer,
+  operation: BroadcastL1Operation,
 ): ContractFunctionInteraction {
-  const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata);
-  return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
+  const { tier, bytesLen, fields } = encodeL1OperationCalldata(operation.calldata);
+  const readiness = encodeL1OperationReadiness(operation.readiness);
+  return broadcaster.methods[tier.method](
+    operation.target,
+    operation.payoutToken,
+    bytesLen,
+    fields,
+    readiness.kind,
+    readiness.token,
+    readiness.account,
+  );
 }
 
 /** The `SIPANote` a `broadcast_sipa` delivers: what the recipient re-derives the SIPA address from. */
@@ -57,6 +64,7 @@ export function broadcastSipa(
 ): ContractFunctionInteraction {
   const fields = packBytesToFields(operation.calldata, SIPA_BROADCAST_CALLDATA_FIELDS);
   const intentHash = BigInt(note.intentHash);
+  const readiness = encodeL1OperationReadiness(operation.readiness);
   return broadcaster.methods.broadcast_sipa(
     note.recipient,
     note.sharedSecretSalt,
@@ -67,6 +75,9 @@ export function broadcastSipa(
     operation.payoutToken,
     operation.calldata.length,
     fields,
+    readiness.kind,
+    readiness.token,
+    readiness.account,
   );
 }
 

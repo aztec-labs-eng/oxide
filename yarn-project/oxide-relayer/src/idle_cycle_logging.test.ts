@@ -7,6 +7,7 @@ import type { Tx } from '@aztec/stdlib/tx';
 
 import { SipaIntent, encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { IMMEDIATE_READINESS } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -312,6 +313,7 @@ describe('idle-cycle logging', () => {
         target: EthAddress.random(),
         payoutToken: TOKEN,
         calldata: Buffer.from('00', 'hex'),
+        readiness: IMMEDIATE_READINESS,
         status: 'pending',
         attempts: 0,
       });
@@ -319,9 +321,12 @@ describe('idle-cycle logging', () => {
       const recorder = new LogRecorder();
       const relayer = L1OperationRelayer.create({
         node: emptyNode(),
+        publicClient: fakePublicClient(),
         store,
         sipaBroadcaster: BROADCASTER,
         rollupVersion: ROLLUP_VERSION,
+        chainId: CHAIN_ID,
+        readinessTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,
         l1TxUtils: unprofitableOperationTxUtils(),

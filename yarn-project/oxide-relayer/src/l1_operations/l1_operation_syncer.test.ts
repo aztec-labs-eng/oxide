@@ -5,48 +5,103 @@ import { BlockHash } from '@aztec/stdlib/block';
 import type { Tx } from '@aztec/stdlib/tx';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { encodeL1OperationCalldata, l1OperationEventSelector } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import {
+  IMMEDIATE_READINESS,
+  type L1OperationReadiness,
+  encodeL1OperationCalldata,
+  encodeL1OperationReadiness,
+  l1OperationEventSelector,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { PublicClient } from 'viem';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
+import { BalanceWatcher, ProvenWatcher } from './l1_operation_readiness.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TARGET = EthAddress.random();
 const PAYOUT_TOKEN = EthAddress.random();
+const WATCHED_TOKEN = EthAddress.random();
+const UNWATCHED_TOKEN = EthAddress.random();
+const SIPA = EthAddress.random();
 const CALLDATA = Buffer.from('deadbeef00c0ffee', 'hex');
 const TX_HASH = TxHash.random();
 const BROADCAST_BLOCK = 5;
+const L1_TIP = 4_321n;
 
-async function fakeTx(): Promise<Tx> {
+const BALANCE_READINESS: L1OperationReadiness = { kind: 'balance', token: WATCHED_TOKEN, account: SIPA };
+
+async function fakeTx(readiness: L1OperationReadiness): Promise<Tx> {
   const selector = await l1OperationEventSelector();
   const { bytesLen, fields } = encodeL1OperationCalldata(CALLDATA);
-  const values = [selector.toField(), TARGET.toField(), PAYOUT_TOKEN.toField(), new Fr(bytesLen), ...fields];
+  const encoded = encodeL1OperationReadiness(readiness);
+  const values = [
+    selector.toField(),
+    TARGET.toField(),
+    PAYOUT_TOKEN.toField(),
+    new Fr(bytesLen),
+    new Fr(encoded.kind),
+    encoded.token.toField(),
+    encoded.account.toField(),
+    ...fields,
+  ];
   return { publicFunctionCalldata: [{ values }] } as unknown as Tx;
 }
 
-function fakeNode(head: number, proven: number, opts: { txAvailable?: boolean } = {}) {
+function fakeNode(
+  head: number,
+  proven: number,
+  opts: { txAvailable?: boolean; readiness?: L1OperationReadiness; broadcastBlock?: number } = {},
+) {
+  const block = opts.broadcastBlock ?? BROADCAST_BLOCK;
   return {
     getBlockNumber: jest.fn((status?: string) => Promise.resolve(status === 'proven' ? proven : head)),
     getPublicLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
       const logs =
-        query.fromBlock <= BROADCAST_BLOCK && query.toBlock > BROADCAST_BLOCK
-          ? [{ logData: [Fr.random()], txHash: TX_HASH, blockNumber: BROADCAST_BLOCK, blockHash: BlockHash.random() }]
+        query.fromBlock <= block && query.toBlock > block
+          ? [{ logData: [Fr.random()], txHash: TX_HASH, blockNumber: block, blockHash: BlockHash.random() }]
           : [];
       return Promise.resolve([logs]);
     }),
-    getTxByHash: jest.fn(() => Promise.resolve(opts.txAvailable === false ? undefined : fakeTx())),
+    getTxByHash: jest.fn(() =>
+      opts.txAvailable === false ? Promise.resolve(undefined) : fakeTx(opts.readiness ?? IMMEDIATE_READINESS),
+    ),
+    getTxReceipt: jest.fn(() => Promise.resolve({ blockNumber: block, blockHash: BlockHash.random() })),
   } as unknown as AztecNode;
 }
 
-function buildSyncer(store: StateStore, node: AztecNode): L1OperationSyncer {
-  return new L1OperationSyncer({ node, store, sipaBroadcaster: BROADCASTER, networkName: 'rollup-4' });
+/** A client whose `balanceOf` answers `balance` for every account, and whose transfer scan finds nothing. */
+function fakePublicClient(balance = 0n) {
+  return {
+    readContract: jest.fn(() => Promise.resolve(balance)),
+    getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
+    getContractEvents: jest.fn(() => Promise.resolve([])),
+    getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
+  } as unknown as PublicClient;
+}
+
+function buildSyncer(store: StateStore, node: AztecNode, balance = 0n): L1OperationSyncer {
+  return new L1OperationSyncer({
+    node,
+    store,
+    sipaBroadcaster: BROADCASTER,
+    networkName: 'rollup-4',
+    balanceWatcher: new BalanceWatcher({
+      publicClient: fakePublicClient(balance),
+      store,
+      tokens: [WATCHED_TOKEN],
+      networkName: 'sepolia',
+      logWindow: 1_000n,
+    }),
+    provenWatcher: new ProvenWatcher({ node, store }),
+  });
 }
 
 const CURSOR_KEY = {
@@ -58,8 +113,7 @@ const CURSOR_KEY = {
 describe('L1OperationSyncer', () => {
   it('recovers the operation from the broadcast tx and commits only the proven cursor', async () => {
     await withStore(async store => {
-      const discovered = await buildSyncer(store, fakeNode(10, 4)).runOnce();
-      expect(discovered).toBe(1);
+      await expect(buildSyncer(store, fakeNode(10, 4)).runOnce()).resolves.toMatchObject({ discovered: 1 });
 
       const [operation] = await store.listPendingL1Operations();
       expect(operation).toMatchObject({
@@ -68,6 +122,7 @@ describe('L1OperationSyncer', () => {
         l2BlockNumber: 5n,
         target: TARGET,
         payoutToken: PAYOUT_TOKEN,
+        readiness: IMMEDIATE_READINESS,
         status: 'pending',
         attempts: 0,
       });
@@ -77,14 +132,72 @@ describe('L1OperationSyncer', () => {
     });
   });
 
+  it('holds a Balance operation on an empty account, and the submitter never sees it', async () => {
+    await withStore(async store => {
+      const node = fakeNode(10, 4, { readiness: BALANCE_READINESS });
+      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
+
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+      const [waiting] = await store.listWaitingL1Operations('balance');
+      expect(waiting).toMatchObject({ status: 'waiting', readiness: BALANCE_READINESS });
+      expect(waiting.lastBalanceCheckAt).toBeInstanceOf(Date);
+    });
+  });
+
+  it('queues a Balance operation whose account is already funded at discovery', async () => {
+    await withStore(async store => {
+      const node = fakeNode(10, 4, { readiness: BALANCE_READINESS });
+      await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({ discovered: 1 });
+
+      const [operation] = await store.listPendingL1Operations();
+      expect(operation).toMatchObject({ status: 'pending', readiness: BALANCE_READINESS });
+      const [trigger] = await store.listL1OperationBalanceTriggers(operation.operationId);
+      expect(trigger).toMatchObject({ source: 'balance', balance: 1_000n });
+    });
+  });
+
+  it('drops a Balance operation naming a token this relayer does not watch', async () => {
+    await withStore(async store => {
+      const readiness: L1OperationReadiness = { kind: 'balance', token: UNWATCHED_TOKEN, account: SIPA };
+      await buildSyncer(store, fakeNode(10, 4, { readiness })).runOnce();
+
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+      await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(0);
+    });
+  });
+
+  it('holds a proven-kind operation until the proven tip reaches its broadcast block', async () => {
+    await withStore(async store => {
+      const readiness: L1OperationReadiness = { kind: 'broadcastBlockProven' };
+      const unproven = fakeNode(10, 4, { readiness });
+      await expect(buildSyncer(store, unproven).runOnce()).resolves.toMatchObject({ discovered: 1, woken: 0 });
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+      await expect(store.listWaitingL1Operations('broadcastBlockProven')).resolves.toHaveLength(1);
+
+      // The same broadcast, now below the proven tip.
+      await expect(buildSyncer(store, fakeNode(10, 6, { readiness })).runOnce()).resolves.toMatchObject({ woken: 1 });
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
+    });
+  });
+
   it('re-scans the unproven window without re-fetching known broadcast txs', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4);
       const syncer = buildSyncer(store, node);
-      await expect(syncer.runOnce()).resolves.toBe(1);
-      await expect(syncer.runOnce()).resolves.toBe(0);
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 0 });
       expect((node.getTxByHash as jest.Mock).mock.calls).toHaveLength(1);
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('re-anchors a known broadcast that came back in another block', async () => {
+    await withStore(async store => {
+      await buildSyncer(store, fakeNode(10, 4)).runOnce();
+      await buildSyncer(store, fakeNode(10, 4, { broadcastBlock: 8 })).runOnce();
+
+      const [operation] = await store.listPendingL1Operations();
+      expect(operation.l2BlockNumber).toBe(8n);
     });
   });
 
@@ -95,7 +208,7 @@ describe('L1OperationSyncer', () => {
       const [operation] = await store.listPendingL1Operations();
       await store.setL1OperationStatus(operation.operationId, 'executed');
 
-      await expect(syncer.runOnce()).resolves.toBe(0);
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 0 });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       await expect(store.getPendingL1Operation(operation.operationId)).resolves.toMatchObject({ status: 'executed' });
     });
@@ -103,8 +216,8 @@ describe('L1OperationSyncer', () => {
 
   it('loses the payload gracefully when the node no longer holds the tx', async () => {
     await withStore(async store => {
-      const discovered = await buildSyncer(store, fakeNode(10, 4, { txAvailable: false })).runOnce();
-      expect(discovered).toBe(0);
+      const syncer = buildSyncer(store, fakeNode(10, 4, { txAvailable: false }));
+      await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 0 });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
     });
@@ -114,8 +227,7 @@ describe('L1OperationSyncer', () => {
     await withStore(async store => {
       // The broadcast (block 5) is below the proven tip (6): its payload is pruned, so a fresh store skips it.
       const node = fakeNode(10, 6);
-      const discovered = await buildSyncer(store, node).runOnce();
-      expect(discovered).toBe(0);
+      await expect(buildSyncer(store, node).runOnce()).resolves.toMatchObject({ discovered: 0 });
       expect((node.getTxByHash as jest.Mock).mock.calls).toHaveLength(0);
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 6n });

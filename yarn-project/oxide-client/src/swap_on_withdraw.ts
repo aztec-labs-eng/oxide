@@ -87,12 +87,15 @@ export function buildSwapOnWithdraw(args: SwapOnWithdrawArgs): SwapOnWithdraw {
   const escrow = EthAddress.fromString(predictSwapEscrowAddressLocally(swapEscrowFactory.toString(), escrowArgs));
 
   const operation: Operation = { kind: 'withdraw', from, l1Recipient: escrow, amount, processorTip, proverTip };
-  const broadcast = broadcastL1Operation(
-    broadcaster,
-    swapEscrowFactory,
-    dai,
-    Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'),
-  );
+  // The escrow only holds anything once the withdrawal lands on L1, which happens when the block carrying this
+  // very tx is proven. Until then `deployAndExecute` returns early with a zero payout, which a relayer would
+  // otherwise re-simulate every poll forever.
+  const broadcast = broadcastL1Operation(broadcaster, {
+    target: swapEscrowFactory,
+    payoutToken: dai,
+    calldata: Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex'),
+    readiness: { kind: 'broadcastBlockProven' },
+  });
 
   return { escrow, nonce, operation, broadcast };
 }

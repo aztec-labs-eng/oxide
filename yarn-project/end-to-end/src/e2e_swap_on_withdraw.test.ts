@@ -5,6 +5,7 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { sleep } from '@aztec/foundation/sleep';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
@@ -22,13 +23,14 @@ import {
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
+import { type L1OperationReadiness, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, encodePacked, getContract, http, keccak256 } from 'viem';
+import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -58,6 +60,8 @@ const ESCROW_FUNDING = DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP;
  * the withdrawal also runs the swap in the same tx.
  */
 const SWAP_TIP = 100n * 10n ** 18n;
+/** The escrow only holds anything once the block carrying the withdrawal is proven. */
+const SWAP_READINESS: L1OperationReadiness = { kind: 'broadcastBlockProven' };
 const USDT_RATE = 99n * 10n ** 16n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 18n;
 
@@ -237,12 +241,12 @@ describe('e2e_swap_on_withdraw', () => {
         );
 
         const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
-        const operationId = keccak256(
-          encodePacked(
-            ['address', 'address', 'bytes'],
-            [swapEscrowFactory, dai.toString(), `0x${deployCalldata.toString('hex')}` as Hex],
-          ),
-        );
+        const operationId = computeL1OperationId({
+          target: EthAddress.fromString(swapEscrowFactory),
+          payoutToken: dai,
+          calldata: deployCalldata,
+          readiness: SWAP_READINESS,
+        });
         const discovered = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -256,40 +260,36 @@ describe('e2e_swap_on_withdraw', () => {
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
 
-        // The waiting mechanism, end-to-end with the stock relayer: while the withdrawal is in flight the factory's
-        // balance gate makes the quote return payout 0, and the operation stays `pending`/`unprofitable` across
-        // re-quotes with `attempts` untouched (deferrals must not consume the retry budget).
-        const firstDefer = await retryUntil(
-          async () => {
-            assertRelayerHealthy(relayerError);
-            const row = await store.getPendingL1Operation(operationId);
-            return row?.lastReason === 'unprofitable' ? row : undefined;
-          },
-          'first unprofitable defer of the unfunded swap operation',
-          120,
-          1,
-        );
-        expect(firstDefer.status).toBe('pending');
-        expect(firstDefer.attempts).toBe(0);
-        const requoted = await retryUntil(
-          async () => {
-            assertRelayerHealthy(relayerError);
-            const row = await store.getPendingL1Operation(operationId);
-            return row?.lastCheckedAt && row.lastCheckedAt > firstDefer.lastCheckedAt! ? row : undefined;
-          },
-          'a re-quote of the still-unfunded swap operation',
-          120,
-          1,
-        );
-        expect(requoted.status).toBe('pending');
-        expect(requoted.lastReason).toBe('unprofitable');
-        expect(requoted.attempts).toBe(0);
-        // Quoting is simulation-only: nothing was deployed and nothing moved.
+        // The readiness mechanism, end-to-end with the stock relayer. The escrow can only hold anything once the
+        // block carrying this tx is proven, so the operation is held `waiting` and is never simulated: no quote, no
+        // retry budget spent, no RPC cost per poll.
+        expect(discovered.readiness).toEqual(SWAP_READINESS);
+        expect(discovered.status).toBe('waiting');
+        await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+        await sleep(2 * relayerConfig.l1OperationsPollIntervalMs!);
+        const stillWaiting = (await store.getPendingL1Operation(operationId))!;
+        expect(stillWaiting.status).toBe('waiting');
+        expect(stillWaiting.lastCheckedAt).toBeUndefined();
+        expect(stillWaiting.lastReason).toBeUndefined();
+        expect(stillWaiting.attempts).toBe(0);
+        // Nothing was deployed and nothing moved: a waiting operation is a database row and no more.
         await expectNoContractCode(l1Client, escrow);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
 
         logger.info('Finalising the withdrawal on L1 through Pool.processWithdrawals');
         await rollupSetup.waitForReceiptProven(receipt);
+
+        // The broadcast block is proven: the readiness fires and the operation joins the quote loop.
+        await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const row = await store.getPendingL1Operation(operationId);
+            return row?.status === 'pending' ? true : undefined;
+          },
+          'the proven broadcast block waking the swap operation',
+          120,
+          1,
+        );
         const archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
         const request = await buildProcessWithdrawalRequest(
           {

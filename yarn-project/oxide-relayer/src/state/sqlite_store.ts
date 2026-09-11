@@ -4,6 +4,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
+import {
+  type L1OperationReadiness,
+  L1_OPERATION_READINESS_KINDS,
+  decodeL1OperationReadiness,
+  encodeL1OperationReadiness,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,6 +20,7 @@ import type { Hex } from 'viem';
 import { type Row, bigintField, dateField, numberField, stringField } from './row_fields.js';
 import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
 import {
+  L1_OPERATION_BALANCE_TRIGGER_SOURCES,
   L1_OPERATION_STATUSES,
   PENDING_L1_OPERATION_REASONS,
   PENDING_SIPA_SWEEP_REASONS,
@@ -22,6 +29,7 @@ import {
 import type {
   KnownSIPA,
   L1LogCursor,
+  L1OperationBalanceTrigger,
   L1OperationStatus,
   L2LogCursor,
   LogCursorSource,
@@ -36,6 +44,7 @@ import type {
   SIPASweepTrigger,
   StateStore,
   UpsertPendingSIPASweepOptions,
+  WaitingBalanceOperation,
 } from './types.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
@@ -48,6 +57,31 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
 export const SCHEMA_VERSION = 1;
+
+/** The persisted `readiness_kind` of a Balance operation; the only kind with `(token, account)` to match on. */
+const BALANCE_READINESS_KIND = L1_OPERATION_READINESS_KINDS.balance;
+
+/** Shared by `migrate` and the status-CHECK rebuild, so the two cannot define different tables. */
+const L1_OPERATIONS_TABLE_COLUMNS = `
+        operation_id TEXT PRIMARY KEY,
+        sipa_broadcaster TEXT NOT NULL,
+        l2_tx_hash TEXT NOT NULL,
+        l2_block_number TEXT NOT NULL,
+        l2_block_hash TEXT,
+        target TEXT NOT NULL,
+        payout_token TEXT NOT NULL,
+        calldata BLOB NOT NULL,
+        readiness_kind INTEGER NOT NULL DEFAULT ${L1_OPERATION_READINESS_KINDS.immediate},
+        readiness_token TEXT,
+        readiness_account TEXT,
+        status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_checked_at TEXT,
+        next_check_at TEXT,
+        last_balance_check_at TEXT,
+        last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL`;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -566,27 +600,34 @@ export class SqliteStateStore implements StateStore {
 
   async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
     const now = iso(operation.updatedAt ?? new Date());
+    const readiness = encodeL1OperationReadiness(operation.readiness);
     await this.db.run(
       `
         INSERT INTO pending_l1_operations
           (
-            operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, target, payout_token, calldata,
-            status, attempts, last_checked_at, next_check_at, last_reason, created_at, updated_at
+            operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
+            calldata, readiness_kind, readiness_token, readiness_account, status, attempts, last_checked_at,
+            next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(operation_id) DO NOTHING
       `,
       operation.operationId.toLowerCase(),
       normalizeL2Address(operation.sipaBroadcaster),
       operation.l2TxHash,
       operation.l2BlockNumber.toString(),
+      operation.l2BlockHash ?? null,
       normalizeAddress(operation.target),
       normalizeAddress(operation.payoutToken),
       operation.calldata,
+      readiness.kind,
+      normalizeAddress(readiness.token),
+      normalizeAddress(readiness.account),
       operation.status,
       operation.attempts,
       iso(operation.lastCheckedAt),
       iso(operation.nextCheckAt),
+      iso(operation.lastBalanceCheckAt),
       operation.lastReason ?? null,
       iso(operation.createdAt ?? new Date()),
       now,
@@ -601,13 +642,180 @@ export class SqliteStateStore implements StateStore {
     return row ? pendingL1OperationFromRow(row) : undefined;
   }
 
-  async hasL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<boolean> {
+  async l2BlockForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined> {
     const row = await this.db.get<Row>(
-      'SELECT 1 AS present FROM pending_l1_operations WHERE sipa_broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
+      'SELECT l2_block_number FROM pending_l1_operations WHERE sipa_broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
       normalizeL2Address(sipaBroadcaster),
       l2TxHash,
     );
-    return row !== undefined;
+    return row === undefined ? undefined : BigInt(stringField(row, 'l2_block_number'));
+  }
+
+  async setL1OperationL2Block(
+    sipaBroadcaster: AztecAddress,
+    l2TxHash: string,
+    block: bigint,
+    hash?: string,
+  ): Promise<void> {
+    await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET l2_block_number = ?, l2_block_hash = ?, updated_at = ?
+        WHERE sipa_broadcaster = ? AND l2_tx_hash = ?
+      `,
+      block.toString(),
+      hash ?? null,
+      iso(new Date()),
+      normalizeL2Address(sipaBroadcaster),
+      l2TxHash,
+    );
+  }
+
+  async listWaitingL1Operations(kind: L1OperationReadiness['kind'], limit?: number): Promise<PendingL1Operation[]> {
+    if (limit !== undefined && limit <= 0) {
+      return [];
+    }
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT *
+        FROM pending_l1_operations
+        WHERE status = 'waiting' AND readiness_kind = ?
+        ORDER BY created_at ASC, operation_id ASC
+        ${limit === undefined ? '' : 'LIMIT ?'}
+      `,
+      ...[L1_OPERATION_READINESS_KINDS[kind], ...(limit === undefined ? [] : [limit])],
+    );
+    return rows.map(pendingL1OperationFromRow);
+  }
+
+  async findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]> {
+    if (accounts.length === 0) {
+      return [];
+    }
+    const matched: WaitingBalanceOperation[] = [];
+    for (let i = 0; i < accounts.length; i += MAX_SIPA_CANDIDATES_PER_QUERY) {
+      const chunk = accounts.slice(i, i + MAX_SIPA_CANDIDATES_PER_QUERY);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = await this.db.all<Row[]>(
+        `
+          SELECT operation_id, readiness_token, readiness_account
+          FROM pending_l1_operations
+          WHERE status = 'waiting'
+            AND readiness_kind = ?
+            AND readiness_token = ?
+            AND readiness_account IN (${placeholders})
+        `,
+        BALANCE_READINESS_KIND,
+        normalizeAddress(token),
+        ...chunk.map(a => normalizeAddress(a)!),
+      );
+      matched.push(...rows.map(waitingBalanceOperationFromRow));
+    }
+    return matched;
+  }
+
+  async listBalanceOperationsDueForCheck(before: Date, limit: number): Promise<WaitingBalanceOperation[]> {
+    if (limit <= 0) {
+      return [];
+    }
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT operation_id, readiness_token, readiness_account
+        FROM pending_l1_operations
+        WHERE status = 'waiting'
+          AND readiness_kind = ?
+          AND (last_balance_check_at IS NULL OR last_balance_check_at <= ?)
+        ORDER BY COALESCE(last_balance_check_at, created_at) ASC, operation_id ASC
+        LIMIT ?
+      `,
+      BALANCE_READINESS_KIND,
+      before.toISOString(),
+      limit,
+    );
+    return rows.map(waitingBalanceOperationFromRow);
+  }
+
+  async markL1OperationBalanceChecked(operationId: Hex, at?: Date): Promise<void> {
+    await this.db.run(
+      'UPDATE pending_l1_operations SET last_balance_check_at = ?, updated_at = ? WHERE operation_id = ?',
+      iso(at ?? new Date()),
+      iso(new Date()),
+      operationId.toLowerCase(),
+    );
+  }
+
+  async wakeL1Operation(operationId: Hex): Promise<boolean> {
+    const result = await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET status = 'pending', next_check_at = NULL, updated_at = ?
+        WHERE operation_id = ? AND status = 'waiting'
+      `,
+      iso(new Date()),
+      operationId.toLowerCase(),
+    );
+    return (result.changes ?? 0) > 0;
+  }
+
+  async returnL1OperationToWaiting(operationId: Hex): Promise<boolean> {
+    const result = await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET status = 'waiting', attempts = 0, next_check_at = NULL, last_reason = NULL, updated_at = ?
+        WHERE operation_id = ? AND status = 'pending'
+      `,
+      iso(new Date()),
+      operationId.toLowerCase(),
+    );
+    return (result.changes ?? 0) > 0;
+  }
+
+  async recordL1OperationBalanceTrigger(trigger: L1OperationBalanceTrigger): Promise<void> {
+    await this.db.run(
+      `
+        INSERT INTO l1_operation_balance_triggers
+          (trigger_id, operation_id, source, block, tx_hash, log_index, balance, observed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(trigger_id) DO NOTHING
+      `,
+      trigger.triggerId,
+      trigger.operationId.toLowerCase(),
+      trigger.source,
+      trigger.block?.toString() ?? null,
+      normalizeOptionalHash(trigger.txHash),
+      trigger.logIndex ?? null,
+      trigger.balance?.toString() ?? null,
+      iso(trigger.observedAt ?? new Date()),
+    );
+  }
+
+  async listL1OperationBalanceTriggers(operationId?: Hex): Promise<L1OperationBalanceTrigger[]> {
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT *
+        FROM l1_operation_balance_triggers
+        ${operationId ? 'WHERE operation_id = ?' : ''}
+        ORDER BY observed_at ASC, trigger_id ASC
+      `,
+      ...(operationId ? [operationId.toLowerCase()] : []),
+    );
+    return rows.map(l1OperationBalanceTriggerFromRow);
+  }
+
+  async deleteL1OperationBalanceTriggersFromBlock(block: bigint): Promise<Hex[]> {
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT DISTINCT operation_id
+        FROM l1_operation_balance_triggers
+        WHERE block IS NOT NULL AND CAST(block AS INTEGER) >= CAST(? AS INTEGER)
+      `,
+      block.toString(),
+    );
+    await this.db.run(
+      'DELETE FROM l1_operation_balance_triggers WHERE block IS NOT NULL AND CAST(block AS INTEGER) >= CAST(? AS INTEGER)',
+      block.toString(),
+    );
+    return rows.map(row => stringField(row, 'operation_id') as Hex);
   }
 
   async listPendingL1Operations(filter: PendingL1OperationFilter = {}): Promise<PendingL1Operation[]> {
@@ -755,27 +963,43 @@ export class SqliteStateStore implements StateStore {
         created_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS pending_l1_operations (
-        operation_id TEXT PRIMARY KEY,
-        sipa_broadcaster TEXT NOT NULL,
-        l2_tx_hash TEXT NOT NULL,
-        l2_block_number TEXT NOT NULL,
-        target TEXT NOT NULL,
-        payout_token TEXT NOT NULL,
-        calldata BLOB NOT NULL,
-        status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
-        attempts INTEGER NOT NULL DEFAULT 0,
-        last_checked_at TEXT,
-        next_check_at TEXT,
-        last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS pending_l1_operations (${L1_OPERATIONS_TABLE_COLUMNS});
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
 
-      PRAGMA user_version = ${SCHEMA_VERSION};
+      CREATE TABLE IF NOT EXISTS l1_operation_balance_triggers (
+        trigger_id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN (${l1OperationBalanceTriggerSourceSql()})),
+        block TEXT,
+        tx_hash TEXT,
+        log_index INTEGER,
+        balance TEXT,
+        observed_at TEXT NOT NULL,
+        FOREIGN KEY (operation_id) REFERENCES pending_l1_operations(operation_id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS l1_operation_balance_triggers_operation_idx
+        ON l1_operation_balance_triggers(operation_id, observed_at);
+    `);
+    await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
+    await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
+    // A database written before readiness holds only immediate operations, which is what the default records.
+    await this.addColumnIfMissing('pending_l1_operations', 'l2_block_hash', 'TEXT');
+    await this.addColumnIfMissing(
+      'pending_l1_operations',
+      'readiness_kind',
+      `INTEGER NOT NULL DEFAULT ${L1_OPERATION_READINESS_KINDS.immediate}`,
+    );
+    await this.addColumnIfMissing('pending_l1_operations', 'readiness_token', 'TEXT');
+    await this.addColumnIfMissing('pending_l1_operations', 'readiness_account', 'TEXT');
+    await this.addColumnIfMissing('pending_l1_operations', 'last_balance_check_at', 'TEXT');
+    await this.widenL1OperationStatusCheck();
+    // Indexed after the columns exist, so an old database gets the index too.
+    await this.db.exec(`
+      CREATE INDEX IF NOT EXISTS pending_l1_operations_readiness_idx
+        ON pending_l1_operations(status, readiness_kind, readiness_token, readiness_account);
     `);
   }
 
@@ -790,6 +1014,45 @@ export class SqliteStateStore implements StateStore {
     );
     for (const table of tables) {
       await this.db.exec(`DROP TABLE "${stringField(table, 'name')}"`);
+    }
+  }
+
+  /**
+   * SQLite cannot alter a CHECK constraint, and the one on `pending_l1_operations.status` was written with the
+   * statuses of the database's own vintage: a `waiting` row would be rejected outright. Rebuilding the table is the
+   * only way to widen it, so a database whose constraint predates a status is copied into the current schema.
+   */
+  private async widenL1OperationStatusCheck(): Promise<void> {
+    const row = await this.db.get<Row>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pending_l1_operations'",
+    );
+    const ddl = row === undefined ? '' : stringField(row, 'sql');
+    if (L1_OPERATION_STATUSES.every(status => ddl.includes(`'${status}'`))) {
+      return;
+    }
+    const columns = (await this.db.all<Row[]>('PRAGMA table_info(pending_l1_operations)'))
+      .map(column => stringField(column, 'name'))
+      .join(', ');
+    // Foreign keys are disabled around the swap so the drop cannot cascade the trigger rows away with it.
+    await this.db.exec('PRAGMA foreign_keys = OFF');
+    let committed = false;
+    await this.db.exec('BEGIN IMMEDIATE');
+    try {
+      await this.db.exec(`
+        CREATE TABLE pending_l1_operations_migrated (${L1_OPERATIONS_TABLE_COLUMNS});
+        INSERT INTO pending_l1_operations_migrated (${columns}) SELECT ${columns} FROM pending_l1_operations;
+        DROP TABLE pending_l1_operations;
+        ALTER TABLE pending_l1_operations_migrated RENAME TO pending_l1_operations;
+        CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
+          ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
+      `);
+      await this.db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await this.db.exec('ROLLBACK').catch(() => undefined);
+      }
+      await this.db.exec('PRAGMA foreign_keys = ON');
     }
   }
 }
@@ -883,17 +1146,55 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
     l2TxHash: stringField(row, 'l2_tx_hash'),
     l2BlockNumber: BigInt(stringField(row, 'l2_block_number')),
+    l2BlockHash: stringField(row, 'l2_block_hash', { optional: true }),
     target: EthAddress.fromString(stringField(row, 'target')),
     payoutToken: EthAddress.fromString(stringField(row, 'payout_token')),
     calldata,
+    readiness: readinessFromRow(row),
     status: stringField(row, 'status') as PendingL1Operation['status'],
     attempts: numberField(row, 'attempts'),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
+    lastBalanceCheckAt: dateField(row, 'last_balance_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingL1Operation['lastReason'],
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
+}
+
+function readinessFromRow(row: Row): L1OperationReadiness {
+  return decodeL1OperationReadiness({
+    kind: numberField(row, 'readiness_kind'),
+    token: optionalAddressField(row, 'readiness_token'),
+    account: optionalAddressField(row, 'readiness_account'),
+  });
+}
+
+function waitingBalanceOperationFromRow(row: Row): WaitingBalanceOperation {
+  return {
+    operationId: stringField(row, 'operation_id') as Hex,
+    token: optionalAddressField(row, 'readiness_token'),
+    account: optionalAddressField(row, 'readiness_account'),
+  };
+}
+
+function l1OperationBalanceTriggerFromRow(row: Row): L1OperationBalanceTrigger {
+  return {
+    triggerId: stringField(row, 'trigger_id'),
+    operationId: stringField(row, 'operation_id') as Hex,
+    source: stringField(row, 'source') as L1OperationBalanceTrigger['source'],
+    block: bigintField(row, 'block', { optional: true }),
+    txHash: stringField(row, 'tx_hash', { optional: true }) as Hex | undefined,
+    logIndex: numberField(row, 'log_index', { optional: true }),
+    balance: bigintField(row, 'balance', { optional: true }),
+    observedAt: dateField(row, 'observed_at'),
+  };
+}
+
+/** A readiness field the kind does not use is stored NULL; every kind reads back its unused fields as zero. */
+function optionalAddressField(row: Row, column: string): EthAddress {
+  const value = stringField(row, column, { optional: true });
+  return value === undefined ? EthAddress.ZERO : EthAddress.fromString(value);
 }
 
 function pendingSweepReasonSql(): string {
@@ -902,6 +1203,10 @@ function pendingSweepReasonSql(): string {
 
 function sipaSweepTriggerSourceSql(): string {
   return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
+}
+
+function l1OperationBalanceTriggerSourceSql(): string {
+  return L1_OPERATION_BALANCE_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
 }
 
 function pendingL1OperationReasonSql(): string {

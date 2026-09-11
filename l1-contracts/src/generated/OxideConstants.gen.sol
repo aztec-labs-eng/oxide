@@ -39,7 +39,10 @@ library OxideConstants {
   uint128 internal constant K1_N_LO = 0xbaaedce6af48a03bbfd25e8cd0364141;
   uint128 internal constant K1_P_HI = 0xffffffffffffffffffffffffffffffff;
   uint128 internal constant K1_P_LO = 0xfffffffffffffffffffffffefffffc2f;
-  uint32 internal constant L1_OPERATION_METADATA_FIELDS = 3;
+  uint32 internal constant L1_OPERATION_METADATA_FIELDS = 6;
+  uint8 internal constant L1_OPERATION_READINESS_IMMEDIATE = 0;
+  uint8 internal constant L1_OPERATION_READINESS_BALANCE = 1;
+  uint8 internal constant L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN = 2;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_2K = 67;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_4K = 133;
   uint32 internal constant L1_OPERATION_CALLDATA_FIELDS_16K = 529;

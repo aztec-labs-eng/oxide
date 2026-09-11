@@ -1,5 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 
+import { IMMEDIATE_READINESS } from '@oxide/oxide-lib/l1_operation_calldata.js';
+
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Hex, type Log, pad, toEventSelector } from 'viem';
 
@@ -25,6 +27,7 @@ const OPERATION: PendingL1Operation = {
   target: TARGET,
   payoutToken: PAYOUT_TOKEN,
   calldata: Buffer.from('deadbeef', 'hex'),
+  readiness: IMMEDIATE_READINESS,
   status: 'pending',
   attempts: 0,
 };

@@ -177,6 +177,16 @@ export const RELAYER_L1_OPERATION_PENDING = defineMetric({
   optionalAttributes: [],
 });
 
+export const RELAYER_L1_OPERATION_WAITING = defineMetric({
+  kind: 'observable-gauge',
+  name: 'oxide.relayer.l1_operation.waiting',
+  description: 'L1 operations held until their readiness condition fires; never simulated while waiting.',
+  unit: '{operation}',
+  valueType: 'int',
+  requiredAttributes: [],
+  optionalAttributes: [],
+});
+
 export const RELAYER_WITHDRAWAL_JOBS = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.relayer.withdrawal.jobs',
@@ -556,6 +566,7 @@ export const METRIC_DEFINITIONS = [
   RELAYER_SWEEP_PENDING,
   RELAYER_KNOWN_SIPAS,
   RELAYER_L1_OPERATION_PENDING,
+  RELAYER_L1_OPERATION_WAITING,
   RELAYER_WITHDRAWAL_JOBS,
   RELAYER_WATCHER_AGE,
   RELAYER_TX_STUCK,

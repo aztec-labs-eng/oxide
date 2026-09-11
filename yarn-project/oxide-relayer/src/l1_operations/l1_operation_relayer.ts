@@ -1,5 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import type { ViemPublicClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
@@ -10,9 +11,11 @@ import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import { l2NetworkName } from '../deposits/l1_utils.js';
+import { DEFAULT_LOG_SCAN_WINDOW } from '../deposits/deposit_relayer.js';
+import { l1ChainIdToName, l2NetworkName } from '../deposits/l1_utils.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
+import { BalanceWatcher, ProvenWatcher } from './l1_operation_readiness.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import { L1OperationSubmitter } from './submitter.js';
@@ -21,9 +24,18 @@ export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
 
 export interface L1OperationRelayerConfig {
   node: AztecNode;
+  publicClient: ViemPublicClient;
   store: StateStore;
   sipaBroadcaster: AztecAddress;
   rollupVersion: bigint;
+  chainId: bigint;
+  /**
+   * Tokens whose `Transfer` logs this relayer ingests to wake `Balance` operations. A broadcast naming anything
+   * else is dropped at discovery: the relayer would never see its condition fire.
+   */
+  readinessTokens: EthAddress[];
+  /** Blocks per `eth_getLogs` call; shared with the deposit mode's log scan window. */
+  logScanWindow?: bigint;
   /**
    * Submission policy; `executor`, `l1TxUtils`, and `sanctionsList` are required alongside it. Undefined runs
    * sync-only: operations are still discovered and persisted (the payload window is short-lived) but never executed.
@@ -59,6 +71,7 @@ export class L1OperationRelayer {
   ) {
     this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
     this.telemetry?.watcherStarted('l1_operation_broadcaster');
+    this.telemetry?.watcherStarted('l1_operation_transfer_discovery');
   }
 
   static create(config: L1OperationRelayerConfig): L1OperationRelayer {
@@ -69,6 +82,21 @@ export class L1OperationRelayer {
       store: config.store,
       sipaBroadcaster: config.sipaBroadcaster,
       networkName: l2NetworkName(config.rollupVersion),
+      balanceWatcher: new BalanceWatcher({
+        publicClient: config.publicClient,
+        store: config.store,
+        tokens: config.readinessTokens,
+        networkName: l1ChainIdToName(config.chainId),
+        logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
+        logger: log.createChild('l1-operation-balance-watcher'),
+      }),
+      provenWatcher: new ProvenWatcher({
+        node: config.node,
+        store: config.store,
+        telemetry: config.telemetry,
+        logger: log.createChild('l1-operation-proven-watcher'),
+      }),
+      telemetry: config.telemetry,
       logger: log.createChild('l1-operation-syncer'),
     });
 
@@ -121,11 +149,13 @@ export class L1OperationRelayer {
 
   /** Run one full poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
-    const discovered = await this.syncer.runOnce();
+    const { discovered, woken } = await this.syncer.runOnce();
     this.telemetry?.watcherPolled('l1_operation_broadcaster');
+    this.telemetry?.watcherPolled('l1_operation_transfer_discovery');
     const summary = await this.submitter?.runOnce();
     const activity =
       discovered > 0 ||
+      woken > 0 ||
       (summary !== undefined &&
         (summary.submitted > 0 ||
           summary.confirmed > 0 ||
@@ -136,6 +166,7 @@ export class L1OperationRelayer {
       this.log.info('L1 operation poll cycle finished', {
         event: 'l1_operation_poll_cycle',
         discovered,
+        woken,
         readOnly: summary === undefined,
         submitted: summary?.submitted ?? 0,
         confirmed: summary?.confirmed ?? 0,

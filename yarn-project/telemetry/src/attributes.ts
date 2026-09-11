@@ -77,7 +77,7 @@ export const RELAYER_OUTCOME = defineAttribute({
   name: 'oxide.relayer.outcome',
   description: 'Normalized outcome of one relayer work item check.',
   valueType: 'string',
-  allowedValues: ['submitted', 'confirmed', 'settled', 'deferred', 'failed', 'dropped', 'blocked'] as const,
+  allowedValues: ['waiting', 'submitted', 'confirmed', 'settled', 'deferred', 'failed', 'dropped', 'blocked'] as const,
   privacy: 'A fixed operational enum; SIPA, operation, and withdrawal identifiers are excluded.',
 });
 
@@ -105,7 +105,12 @@ export const RELAYER_STREAM = defineAttribute({
   name: 'oxide.relayer.stream',
   description: 'Watched log stream behind a relayer cursor heartbeat.',
   valueType: 'string',
-  allowedValues: ['sipa_broadcaster', 'l1_transfer_discovery', 'l1_operation_broadcaster'] as const,
+  allowedValues: [
+    'sipa_broadcaster',
+    'l1_transfer_discovery',
+    'l1_operation_broadcaster',
+    'l1_operation_transfer_discovery',
+  ] as const,
   privacy: 'A fixed stream enum matching the persisted cursor sources; addresses are excluded.',
 });
 

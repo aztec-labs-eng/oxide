@@ -65,6 +65,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
+  'OXIDE_RELAYER_L1_OPERATIONS_READINESS_TOKENS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
@@ -281,6 +282,12 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'minimum withdrawal batch profit margin in basis points of the reward value (0-9999)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
     parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
+  },
+  {
+    flags: '--l1-operations-readiness-tokens <list>',
+    description:
+      'comma-separated tokens whose transfers wake a balance-readiness L1 operation (default: the portal deposit tokens)',
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_READINESS_TOKENS',
   },
   {
     flags: '--l1-operations-poll-interval-ms <ms>',

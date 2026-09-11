@@ -92,6 +92,12 @@ export interface RunConfig {
   depositSubmission?: DepositSubmissionConfig;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
+  /**
+   * Tokens whose `Transfer` logs wake an operation with a `Balance` readiness. Defaults to the deposit token list
+   * of the portal's underlying, which is what a SIPA can be funded with. Set it to run the l1-operations mode
+   * against a deployment with no readable portal.
+   */
+  l1OperationsReadinessTokens?: EthAddress[];
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
@@ -163,6 +169,7 @@ export interface CommanderRunOptions {
   withdrawalMinBatchProfit?: string;
   withdrawalMinBatchProfitMarginBps?: number;
   l1OperationsPollIntervalMs?: number;
+  l1OperationsReadinessTokens?: string;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;

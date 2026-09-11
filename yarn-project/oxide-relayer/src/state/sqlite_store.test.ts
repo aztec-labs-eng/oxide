@@ -2,12 +2,15 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { IMMEDIATE_READINESS, type L1OperationReadiness } from '@oxide/oxide-lib/l1_operation_calldata.js';
+
 import { describe, expect, it } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { open } from 'sqlite';
 import sqlite3Driver from 'sqlite3';
+import type { Hex } from 'viem';
 
 import { SCHEMA_VERSION, openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
@@ -46,6 +49,12 @@ const PENDING_SWEEP: PendingSIPASweep = {
 
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
 
+const READINESS_BY_ID: Array<[Hex, L1OperationReadiness]> = [
+  [`0x${'01'.repeat(32)}`, IMMEDIATE_READINESS],
+  [`0x${'02'.repeat(32)}`, { kind: 'balance', token: TOKEN, account: SIPA }],
+  [`0x${'03'.repeat(32)}`, { kind: 'broadcastBlockProven' }],
+];
+
 const PENDING_L1_OPERATION: PendingL1Operation = {
   operationId: `0x${'cd'.repeat(32)}`,
   sipaBroadcaster: SIPA_BROADCASTER,
@@ -54,8 +63,16 @@ const PENDING_L1_OPERATION: PendingL1Operation = {
   target: EthAddress.fromString('0x0000000000000000000000000000000000000021'),
   payoutToken: TOKEN,
   calldata: Buffer.from('deadbeef', 'hex'),
+  readiness: IMMEDIATE_READINESS,
   status: 'pending',
   attempts: 0,
+};
+
+const WAITING_BALANCE_OPERATION: PendingL1Operation = {
+  ...PENDING_L1_OPERATION,
+  operationId: `0x${'ba'.repeat(32)}`,
+  readiness: { kind: 'balance', token: TOKEN, account: SIPA },
+  status: 'waiting',
 };
 
 describe('SqliteStateStore', () => {
@@ -577,6 +594,175 @@ describe('SqliteStateStore L1 operations', () => {
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
       });
     });
+  });
+
+  it('round-trips every readiness kind and keeps a waiting row out of the pending list', async () => {
+    await withStore(async store => {
+      for (const [id, readiness] of READINESS_BY_ID) {
+        await store.upsertPendingL1Operation({
+          ...PENDING_L1_OPERATION,
+          operationId: id,
+          readiness,
+          status: readiness.kind === 'immediate' ? 'pending' : 'waiting',
+        });
+      }
+
+      await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
+      for (const [id, readiness] of READINESS_BY_ID) {
+        await expect(store.getPendingL1Operation(id)).resolves.toMatchObject({ readiness });
+      }
+      await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(1);
+      await expect(store.listWaitingL1Operations('broadcastBlockProven')).resolves.toHaveLength(1);
+    });
+  });
+
+  it('finds a waiting Balance operation by its (token, account) pair only', async () => {
+    await withStore(async store => {
+      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
+
+      await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toEqual([
+        { operationId: WAITING_BALANCE_OPERATION.operationId, token: TOKEN, account: SIPA },
+      ]);
+      await expect(store.findWaitingBalanceOperations(TOKEN_ALT, [SIPA])).resolves.toHaveLength(0);
+      await expect(store.findWaitingBalanceOperations(TOKEN, [EthAddress.random()])).resolves.toHaveLength(0);
+      await expect(store.findWaitingBalanceOperations(TOKEN, [])).resolves.toHaveLength(0);
+
+      // A woken operation is no longer a match: it is already queued.
+      await store.wakeL1Operation(WAITING_BALANCE_OPERATION.operationId);
+      await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toHaveLength(0);
+    });
+  });
+
+  it('lists a waiting Balance operation as due for a check until one is recorded', async () => {
+    await withStore(async store => {
+      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
+      const cutoff = new Date(Date.now() + 60_000);
+
+      await expect(store.listBalanceOperationsDueForCheck(cutoff, 10)).resolves.toHaveLength(1);
+      await expect(store.listBalanceOperationsDueForCheck(cutoff, 0)).resolves.toHaveLength(0);
+
+      await store.markL1OperationBalanceChecked(WAITING_BALANCE_OPERATION.operationId);
+      await expect(store.listBalanceOperationsDueForCheck(new Date(Date.now() - 60_000), 10)).resolves.toHaveLength(0);
+      await expect(store.listBalanceOperationsDueForCheck(cutoff, 10)).resolves.toHaveLength(1);
+    });
+  });
+
+  it('wakes and returns a waiting operation, each only from the status it applies to', async () => {
+    await withStore(async store => {
+      const { operationId } = WAITING_BALANCE_OPERATION;
+      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
+
+      await expect(store.returnL1OperationToWaiting(operationId)).resolves.toBe(false);
+      await expect(store.wakeL1Operation(operationId)).resolves.toBe(true);
+      await expect(store.wakeL1Operation(operationId)).resolves.toBe(false);
+
+      await store.updatePendingL1OperationRetry(operationId, { incrementAttempts: true, lastReason: 'unprofitable' });
+      await expect(store.returnL1OperationToWaiting(operationId)).resolves.toBe(true);
+      await expect(store.getPendingL1Operation(operationId)).resolves.toMatchObject({
+        status: 'waiting',
+        attempts: 0,
+        lastReason: undefined,
+      });
+    });
+  });
+
+  it('drops balance triggers from a reorged range and names the operations they woke', async () => {
+    await withStore(async store => {
+      const { operationId } = WAITING_BALANCE_OPERATION;
+      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
+      await store.recordL1OperationBalanceTrigger({ triggerId: 'low', operationId, source: 'transfer', block: 10n });
+      await store.recordL1OperationBalanceTrigger({ triggerId: 'high', operationId, source: 'transfer', block: 30n });
+      await store.recordL1OperationBalanceTrigger({ triggerId: 'balance', operationId, source: 'balance' });
+
+      await expect(store.deleteL1OperationBalanceTriggersFromBlock(20n)).resolves.toEqual([operationId]);
+      await expect(store.listL1OperationBalanceTriggers(operationId)).resolves.toMatchObject([
+        { triggerId: 'low' },
+        { triggerId: 'balance' },
+      ]);
+      // A trigger with no block never came from a reorgable range.
+      await expect(store.deleteL1OperationBalanceTriggersFromBlock(0n)).resolves.toEqual([operationId]);
+      await expect(store.listL1OperationBalanceTriggers(operationId)).resolves.toMatchObject([
+        { triggerId: 'balance' },
+      ]);
+    });
+  });
+
+  it('re-anchors every operation of a broadcast tx that came back in another block', async () => {
+    await withStore(async store => {
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION);
+      await store.upsertPendingL1Operation({ ...PENDING_L1_OPERATION, operationId: `0x${'ef'.repeat(32)}` });
+
+      await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).resolves.toBe(5n);
+      await store.setL1OperationL2Block(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash, 9n, '0xblock');
+
+      await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).resolves.toBe(9n);
+      for (const operation of await store.listPendingL1Operations()) {
+        expect(operation).toMatchObject({ l2BlockNumber: 9n, l2BlockHash: '0xblock' });
+      }
+      await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, '0xunknown')).resolves.toBeUndefined();
+    });
+  });
+
+  it('reads an operation written before readiness existed as immediate, and can then write a waiting one', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-legacy-'));
+    const filename = path.join(dir, 'state.sqlite3');
+    try {
+      // The pre-readiness schema, as a relayer that has been running since before this change left it.
+      // eslint-disable-next-line import-x/no-named-as-default-member
+      const legacy = await open({ filename, driver: sqlite3Driver.Database });
+      await legacy.exec(`
+        CREATE TABLE pending_l1_operations (
+          operation_id TEXT PRIMARY KEY,
+          sipa_broadcaster TEXT NOT NULL,
+          l2_tx_hash TEXT NOT NULL,
+          l2_block_number TEXT NOT NULL,
+          target TEXT NOT NULL,
+          payout_token TEXT NOT NULL,
+          calldata BLOB NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('pending', 'executed', 'dropped', 'blocked')),
+          attempts INTEGER NOT NULL DEFAULT 0,
+          last_checked_at TEXT,
+          next_check_at TEXT,
+          last_reason TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+      await legacy.run(
+        `INSERT INTO pending_l1_operations
+           (operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, target, payout_token, calldata,
+            status, attempts, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+        PENDING_L1_OPERATION.operationId,
+        SIPA_BROADCASTER.toString(),
+        PENDING_L1_OPERATION.l2TxHash,
+        '5',
+        PENDING_L1_OPERATION.target.toString(),
+        TOKEN.toString(),
+        PENDING_L1_OPERATION.calldata,
+        new Date().toISOString(),
+        new Date().toISOString(),
+      );
+      await legacy.close();
+
+      const store = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      try {
+        await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
+          readiness: IMMEDIATE_READINESS,
+          status: 'pending',
+        });
+        await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
+
+        // The old CHECK constraint listed only the statuses of its vintage; `waiting` has to survive the migration.
+        await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
+        await expect(store.listWaitingL1Operations('balance')).resolves.toHaveLength(1);
+        await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toHaveLength(1);
+      } finally {
+        await store.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

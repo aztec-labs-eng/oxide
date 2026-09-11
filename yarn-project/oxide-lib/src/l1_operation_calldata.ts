@@ -15,7 +15,65 @@ import {
   L1_OPERATION_CALLDATA_FIELDS_64K,
   L1_OPERATION_CALLDATA_FIELDS_128K,
   L1_OPERATION_METADATA_FIELDS,
+  L1_OPERATION_READINESS_BALANCE,
+  L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN,
+  L1_OPERATION_READINESS_IMMEDIATE,
 } from './oxide_constants.gen.js';
+
+/**
+ * The condition a broadcaster says must hold before its operation can execute. A relayer holds the operation
+ * without simulating it until the condition fires, then runs it through the normal quote loop and retry budget.
+ *
+ * - `immediate`: executable at discovery. Refund proofs, fee-only operations, ops scripts.
+ * - `balance`: executable once `token` reaches `account`. A SIPA sweep broadcast before the SIPA is funded.
+ * - `broadcastBlockProven`: executable once the L2 block carrying the broadcast is proven on L1. An operation
+ *   that acts on the output of its own L2 transaction, such as the escrow half of a swap on withdraw.
+ *
+ * The field is unauthenticated like the rest of the broadcast tuple. A wrong readiness only delays or loses the
+ * broadcaster's own operation, or lands it in the relayer's normal revert budget.
+ */
+export type L1OperationReadiness =
+  | { kind: 'immediate' }
+  | { kind: 'balance'; token: EthAddress; account: EthAddress }
+  | { kind: 'broadcastBlockProven' };
+
+/** Readiness kind, as the low field of the three readiness metadata fields. */
+export const L1_OPERATION_READINESS_KINDS = {
+  immediate: L1_OPERATION_READINESS_IMMEDIATE,
+  balance: L1_OPERATION_READINESS_BALANCE,
+  broadcastBlockProven: L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN,
+} as const satisfies Record<L1OperationReadiness['kind'], number>;
+
+/** Executable at discovery: the readiness of every operation with no condition to wait on. */
+export const IMMEDIATE_READINESS: L1OperationReadiness = { kind: 'immediate' };
+
+/** The three metadata fields a readiness rides in: `[kind, token, account]`, zero where the kind has no field. */
+export interface EncodedL1OperationReadiness {
+  kind: number;
+  token: EthAddress;
+  account: EthAddress;
+}
+
+export function encodeL1OperationReadiness(readiness: L1OperationReadiness): EncodedL1OperationReadiness {
+  const kind = L1_OPERATION_READINESS_KINDS[readiness.kind];
+  return readiness.kind === 'balance'
+    ? { kind, token: readiness.token, account: readiness.account }
+    : { kind, token: EthAddress.ZERO, account: EthAddress.ZERO };
+}
+
+/** Inverse of {@link encodeL1OperationReadiness}. Throws on a kind outside the table. */
+export function decodeL1OperationReadiness(encoded: EncodedL1OperationReadiness): L1OperationReadiness {
+  switch (encoded.kind) {
+    case L1_OPERATION_READINESS_IMMEDIATE:
+      return { kind: 'immediate' };
+    case L1_OPERATION_READINESS_BALANCE:
+      return { kind: 'balance', token: encoded.token, account: encoded.account };
+    case L1_OPERATION_READINESS_BROADCAST_BLOCK_PROVEN:
+      return { kind: 'broadcastBlockProven' };
+    default:
+      throw new Error(`Unknown L1 operation readiness kind ${encoded.kind}.`);
+  }
+}
 
 /** Bytes packed per field; 31 keeps every chunk below the BN254 modulus. */
 export const L1_OPERATION_CALLDATA_BYTES_PER_FIELD = BYTES_PER_FIELD;
@@ -43,6 +101,9 @@ export interface L1OperationBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
+      readinessKind: number,
+      readinessToken: EthAddress,
+      readinessAccount: EthAddress,
     ) => ContractFunctionInteraction;
   };
 }
@@ -66,6 +127,9 @@ export interface SipaBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
+      readinessKind: number,
+      readinessToken: EthAddress,
+      readinessAccount: EthAddress,
     ) => ContractFunctionInteraction;
   };
 }
@@ -116,6 +180,8 @@ export interface BroadcastL1Operation {
   target: EthAddress;
   payoutToken: EthAddress;
   calldata: Buffer;
+  /** The condition the relayer holds the operation until; see {@link L1OperationReadiness}. */
+  readiness: L1OperationReadiness;
 }
 
 export function l1OperationEventSelector(): Promise<FunctionSelector> {
@@ -130,7 +196,16 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
     if (!L1_OPERATION_EVENT_CALLDATA_LENS.has(values.length)) {
       continue;
     }
-    const [calldataSelector, target, payoutToken, bytesLen, ...l1Calldata] = values;
+    const [
+      calldataSelector,
+      target,
+      payoutToken,
+      bytesLen,
+      readinessKind,
+      readinessToken,
+      readinessAccount,
+      ...l1Calldata
+    ] = values;
     if (!calldataSelector.equals(selectorField)) {
       continue;
     }
@@ -139,6 +214,11 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
         target: EthAddress.fromField(target),
         payoutToken: EthAddress.fromField(payoutToken),
         calldata: decodeL1OperationCalldata(Number(bytesLen.toBigInt()), l1Calldata),
+        readiness: decodeL1OperationReadiness({
+          kind: Number(readinessKind.toBigInt()),
+          token: EthAddress.fromField(readinessToken),
+          account: EthAddress.fromField(readinessAccount),
+        }),
       });
     } catch {
       continue;
@@ -148,10 +228,19 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
 }
 
 /**
- * Content hash keying the work item, `keccak256(target ++ payoutToken ++ calldata)` over the packed bytes, so
- * rebroadcasts of the same operation collapse into one row.
+ * Content hash keying the work item, `keccak256(target ++ payoutToken ++ readiness ++ calldata)` over the packed
+ * bytes, so rebroadcasts of the same operation collapse into one row. The readiness is part of the content: two
+ * broadcasts of the same call that wait on different conditions are different work items.
  */
 export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
-  const packed = Buffer.concat([operation.target.toBuffer(), operation.payoutToken.toBuffer(), operation.calldata]);
+  const readiness = encodeL1OperationReadiness(operation.readiness);
+  const packed = Buffer.concat([
+    operation.target.toBuffer(),
+    operation.payoutToken.toBuffer(),
+    Buffer.of(readiness.kind),
+    readiness.token.toBuffer(),
+    readiness.account.toBuffer(),
+    operation.calldata,
+  ]);
   return `0x${keccak256(packed).toString('hex')}`;
 }

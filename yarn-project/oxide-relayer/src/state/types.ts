@@ -4,6 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
+import type { L1OperationReadiness } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 
@@ -20,6 +21,7 @@ export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
   l1OperationBroadcaster: 'l1OperationBroadcaster',
+  l1OperationTransferDiscovery: 'l1OperationTransferDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
@@ -28,11 +30,18 @@ export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverte
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
 /**
+ * `waiting` costs nothing but a row: the operation's readiness condition has not fired, so the submitter never
+ * sees it and never simulates it. The syncer owns the move to `pending`.
+ *
  * Terminal statuses (`executed`, `dropped`, `blocked`) stay in the table so a re-scan of the L2 broadcast log cannot
  * resurrect an operation that was already executed, given up on, or refused by the sanctions screen.
  */
-export const L1_OPERATION_STATUSES = ['pending', 'executed', 'dropped', 'blocked'] as const;
+export const L1_OPERATION_STATUSES = ['waiting', 'pending', 'executed', 'dropped', 'blocked'] as const;
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
+
+/** Why a waiting Balance operation was woken; debug metadata, like {@link SIPASweepTrigger}. */
+export const L1_OPERATION_BALANCE_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
+export type L1OperationBalanceTriggerSource = (typeof L1_OPERATION_BALANCE_TRIGGER_SOURCES)[number];
 
 /**
  * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
@@ -175,17 +184,42 @@ export interface PendingL1Operation {
   sipaBroadcaster: AztecAddress;
   l2TxHash: string;
   l2BlockNumber: bigint;
+  /** Hash of the L2 block the broadcast tx was last seen in; re-read when the proven tip passes the block. */
+  l2BlockHash?: string;
   target: EthAddress;
   payoutToken: EthAddress;
   calldata: Buffer;
+  /** The broadcaster-chosen condition that must fire before the operation leaves `waiting`. */
+  readiness: L1OperationReadiness;
   status: L1OperationStatus;
   /** Consecutive failed executor simulations; the submitter drops the operation past its retry budget. */
   attempts: number;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
+  /** When a waiting Balance operation's `balanceOf` was last read; drives the periodic revalidation. */
+  lastBalanceCheckAt?: Date;
   lastReason?: PendingL1OperationReason;
   createdAt?: Date;
   updatedAt?: Date;
+}
+
+/** Debug metadata for why a waiting Balance operation was woken. Reorg handling reads `block`. */
+export interface L1OperationBalanceTrigger {
+  triggerId: string;
+  operationId: Hex;
+  source: L1OperationBalanceTriggerSource;
+  block?: bigint;
+  txHash?: Hex;
+  logIndex?: number;
+  balance?: bigint;
+  observedAt?: Date;
+}
+
+/** One waiting Balance operation and the `(token, account)` pair its readiness names. */
+export interface WaitingBalanceOperation {
+  operationId: Hex;
+  token: EthAddress;
+  account: EthAddress;
 }
 
 export interface PendingL1OperationRetry {
@@ -247,8 +281,27 @@ export interface StateStore {
   /** Insert-if-absent: terminal rows are never resurrected by a re-scan. */
   upsertPendingL1Operation(operation: PendingL1Operation): Promise<void>;
   getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined>;
-  hasL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<boolean>;
+  /** The L2 block the operations of this broadcast tx are recorded at, or undefined if the tx is unknown. */
+  l2BlockForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined>;
+  /** Re-anchors every operation of a broadcast tx that was pruned and re-included in a different block. */
+  setL1OperationL2Block(sipaBroadcaster: AztecAddress, l2TxHash: string, block: bigint, hash?: string): Promise<void>;
+  /** Only `pending` rows; a `waiting` operation is never handed to the submitter. */
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
+  /** Waiting operations of one readiness kind, oldest first. */
+  listWaitingL1Operations(kind: L1OperationReadiness['kind'], limit?: number): Promise<PendingL1Operation[]>;
+  /** Waiting Balance operations whose readiness names `token` and one of `accounts`; one indexed lookup. */
+  findWaitingBalanceOperations(token: EthAddress, accounts: EthAddress[]): Promise<WaitingBalanceOperation[]>;
+  /** Waiting Balance operations never balance-checked or checked before `before`, oldest first. */
+  listBalanceOperationsDueForCheck(before: Date, limit: number): Promise<WaitingBalanceOperation[]>;
+  markL1OperationBalanceChecked(operationId: Hex, at?: Date): Promise<void>;
+  /** `waiting` → `pending`, due immediately. False when the operation is no longer waiting. */
+  wakeL1Operation(operationId: Hex): Promise<boolean>;
+  /** Back to `waiting` with a fresh retry budget; for an operation woken by a trigger a reorg took away. */
+  returnL1OperationToWaiting(operationId: Hex): Promise<boolean>;
+  recordL1OperationBalanceTrigger(trigger: L1OperationBalanceTrigger): Promise<void>;
+  listL1OperationBalanceTriggers(operationId?: Hex): Promise<L1OperationBalanceTrigger[]>;
+  /** Drops triggers from reorged-out blocks and returns the operations that were woken by them. */
+  deleteL1OperationBalanceTriggersFromBlock(block: bigint): Promise<Hex[]>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.

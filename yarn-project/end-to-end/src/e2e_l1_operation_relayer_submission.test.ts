@@ -2,13 +2,18 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { sleep } from '@aztec/foundation/sleep';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import {
+  IMMEDIATE_READINESS,
+  type L1OperationReadiness,
+  computeL1OperationId,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type RunConfig,
@@ -39,6 +44,7 @@ import {
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
+const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 const REWARD = 10n ** 18n;
 /** The l1-operations mode never touches the portal; the deployment env manifest just needs a syntactically valid address. */
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
@@ -120,7 +126,9 @@ describe('e2e_l1_operation_relayer_submission', () => {
       disableSubmission: false,
       // Profit policy is not this test's subject; allowUnprofitable does not affect L1-operation minPayout.
       allowUnprofitable: true,
-      l1OperationsPollIntervalMs: 5_000,
+      l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
+      // The dummy portal has no code to read an underlying off; this suite's only deposit token is the payout token.
+      l1OperationsReadinessTokens: [EthAddress.fromString(token)],
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
       l1OperationsSubmission: {
         retryBackoffMs: 0,
@@ -161,16 +169,20 @@ describe('e2e_l1_operation_relayer_submission', () => {
     return operation;
   }
 
-  /** Broadcasts `(target, token, calldata)` on L2 and returns the operation's content hash. */
-  async function broadcast(target: Address, calldata: Buffer): Promise<Hex> {
+  /** Broadcasts `(target, token, calldata, readiness)` on L2 and returns the operation's content hash. */
+  async function broadcast(
+    target: Address,
+    calldata: Buffer,
+    readiness: L1OperationReadiness = IMMEDIATE_READINESS,
+  ): Promise<Hex> {
     const { accounts } = rollupSetup.context;
-    const operation = { target: EthAddress.fromString(target), payoutToken: EthAddress.fromString(token), calldata };
-    const { receipt } = await broadcastL1Operation(
-      broadcaster,
-      operation.target,
-      operation.payoutToken,
-      operation.calldata,
-    ).send({ from: accounts[0] });
+    const operation = {
+      target: EthAddress.fromString(target),
+      payoutToken: EthAddress.fromString(token),
+      calldata,
+      readiness,
+    };
+    const { receipt } = await broadcastL1Operation(broadcaster, operation).send({ from: accounts[0] });
     logger.info(`L1 operation broadcast mined in L2 block ${receipt.blockNumber} (${receipt.txHash})`);
     return computeL1OperationId(operation);
   }
@@ -231,6 +243,71 @@ describe('e2e_l1_operation_relayer_submission', () => {
       expect(await tokenContract.read.balanceOf([operation])).toBe(0n);
       expect(await readExecuted(operation)).toBe(true);
       logger.info(`L1 operation executed; relayer ${relayerAddress} earned ${REWARD}`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'holds a balance-readiness operation until its account is funded, then executes it',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      // An operation target that is not funded yet: its `run` pays out only once the reward reaches it.
+      const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [token, REWARD]);
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const operationId = await broadcast(operation, runCalldata, {
+        kind: 'balance',
+        token: EthAddress.fromString(token),
+        account: EthAddress.fromString(operation),
+      });
+
+      const discovered = await retryUntil(
+        async () => {
+          assertRelayerHealthy(relayerError);
+          return await store.getPendingL1Operation(operationId);
+        },
+        'balance-readiness L1 operation discovery',
+        120,
+        1,
+      );
+      // Held without a quote: no simulation, no retry budget spent, however many polls go by.
+      expect(discovered.status).toBe('waiting');
+      await sleep(2 * L1_OPERATIONS_POLL_INTERVAL_MS);
+      const stillWaiting = (await store.getPendingL1Operation(operationId))!;
+      expect(stillWaiting.status).toBe('waiting');
+      expect(stillWaiting.lastCheckedAt).toBeUndefined();
+      expect(stillWaiting.attempts).toBe(0);
+      expect(await readExecuted(operation)).toBe(false);
+
+      // The transfer the readiness names: the relayer ingests it and the operation joins the quote loop.
+      const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
+      await waitForL1(l1Client, await tokenContract.write.mint([operation, REWARD]));
+
+      await waitForStatus(operationId, 'executed');
+      expect(await readExecuted(operation)).toBe(true);
+      expect(await tokenContract.read.balanceOf([operation])).toBe(0n);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'drops an operation waiting on a token the relayer does not watch',
+    async () => {
+      const operation = await deployOperation();
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const operationId = await broadcast(operation, runCalldata, {
+        kind: 'balance',
+        token: EthAddress.random(),
+        account: EthAddress.fromString(operation),
+      });
+
+      await waitForStatus(operationId, 'dropped');
+      expect(await readExecuted(operation)).toBe(false);
     },
     TIMEOUT,
   );

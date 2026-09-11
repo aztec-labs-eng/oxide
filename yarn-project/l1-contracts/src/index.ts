@@ -222,7 +222,7 @@ export {
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
-export type { Aggregate3Call, BuildSipaSweepOperationParams, SipaSweepOperation } from './sipa_sweep_operation.js';
+export type { Aggregate3Call, BuildSipaSweepOperationParams } from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,

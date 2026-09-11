@@ -2,7 +2,7 @@ import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { OxidePortalContract } from '@oxide/l1-contracts';
+import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
@@ -167,6 +167,13 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
     if (config.modes.includes('l1-operations')) {
       telemetry.observeL1OperationBacklog(async () => (await state.listPendingL1Operations()).length);
+      telemetry.observeL1OperationWaiting(async () => {
+        const [balance, proven] = await Promise.all([
+          state.listWaitingL1Operations('balance'),
+          state.listWaitingL1Operations('broadcastBlockProven'),
+        ]);
+        return balance.length + proven.length;
+      });
     }
 
     const deposits =
@@ -196,6 +203,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           state,
           node,
           publicClient,
+          chainId,
           l1TxUtils,
           l1SubmissionBatcher,
           priceOracle,
@@ -482,6 +490,7 @@ async function startL1OperationRelayer(
   state: StateStore,
   node: AztecNode,
   publicClient: ViemPublicClient,
+  chainId: bigint,
   l1TxUtils: RelayerL1TxUtils | undefined,
   l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
@@ -491,11 +500,20 @@ async function startL1OperationRelayer(
   if (config.l1OperationsSubmission) {
     await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
   }
+  // The same token list the deposit mode scans: what a SIPA can be funded with, and so the only tokens a Balance
+  // readiness can name and be woken by. Read off the portal unless the operator named the list outright.
+  const readinessTokens = config.l1OperationsReadinessTokens?.length
+    ? config.l1OperationsReadinessTokens
+    : depositTokensFor(chainId, await new OxidePortalContract(publicClient, publicConfig.portal).getUnderlying());
   const relayer = L1OperationRelayer.create({
     node,
+    publicClient,
     store: state,
     sipaBroadcaster: publicConfig.sipaBroadcaster,
     rollupVersion: publicConfig.rollupVersion,
+    chainId,
+    readinessTokens,
+    logScanWindow: config.logScanWindow,
     l1OperationsSubmission: config.l1OperationsSubmission,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
