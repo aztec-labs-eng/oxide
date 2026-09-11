@@ -11,7 +11,6 @@ import { generateWitness } from './witness.js';
 
 // The native solver is the `noir-execute` binary from a noir release: ci-jest.yml installs it with
 // scripts/install-noir-execute.sh and the resolver-service image bakes it. Without this variable the native leg skips.
-// On a Mac: `noirup -v <version>` with NARGO_HOME pointing at a scratch directory, so it does not replace your nargo.
 const noirExecuteBinaryPath = process.env.OXIDE_TEST_NOIR_EXECUTE_BINARY_PATH;
 
 const RESOLVER_PRIVATE_KEY = Buffer.alloc(32, 7);

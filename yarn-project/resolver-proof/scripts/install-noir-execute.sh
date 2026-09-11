@@ -8,9 +8,7 @@
 # executor solves that artifact to the same witness as the wasm solver, so ci-jest validates a bump. The
 # resolver-service image and .github/workflows/ci-jest.yml both run this script.
 #
-# Linux only: the checksums cover the x86_64 and aarch64 linux-gnu archives. On a Mac use `noirup -v <version>` with
-# NARGO_HOME set to a scratch directory, so it does not replace your nargo.
-# Needs bash, curl, CA certificates, tar, gzip, coreutils and findutils.
+# Linux only. The sha256 values are the asset digests GitHub publishes on the release page.
 set -euo pipefail
 
 NOIR_EXECUTE_VERSION=1.0.0-rc.1
@@ -26,7 +24,7 @@ if [ -z "$arch" ]; then
   # A direct run must match this machine. Docker builds pass TARGETARCH instead, so a cross-platform build downloads
   # the archive for the image's platform rather than the builder's.
   [ "$(uname -s)" = Linux ] || {
-    echo "$0 installs the linux release only. On a Mac: noirup -v $NOIR_EXECUTE_VERSION (with NARGO_HOME set to a scratch directory)." >&2
+    echo "$0 installs the linux release only" >&2
     exit 1
   }
   arch=$(uname -m)
