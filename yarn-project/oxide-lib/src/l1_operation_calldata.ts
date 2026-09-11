@@ -49,7 +49,7 @@ export const IMMEDIATE_CONDITION: L1OperationCondition = { kind: 'immediate' };
 
 /**
  * The `Condition` struct a broadcast carries, field for field: the three trailing metadata fields, zero where the
- * kind has no field. See `Condition` in `noir-projects/oxide_lib/src/l1_operation.nr`.
+ * kind has no field. See `Condition` in `noir-projects/sipa_broadcaster_contract/src/l1_operation.nr`.
  */
 export interface EncodedL1OperationCondition {
   kind: number;

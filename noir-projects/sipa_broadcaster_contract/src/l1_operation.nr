@@ -1,5 +1,5 @@
-use crate::constants::L1_OPERATION_METADATA_FIELDS;
 use aztec::protocol::{address::EthAddress, traits::{Deserialize, Serialize, ToField}};
+use oxide_lib::constants::L1_OPERATION_METADATA_FIELDS;
 
 /// The condition that must hold before its L1 operation can execute.
 ///
@@ -34,9 +34,9 @@ pub fn build_metadata(
 }
 
 mod test {
-    use crate::constants::L1_OPERATION_CONDITION_BALANCE;
     use super::{build_metadata, Condition};
     use aztec::protocol::address::EthAddress;
+    use oxide_lib::constants::L1_OPERATION_CONDITION_BALANCE;
 
     // Pins the metadata wire format the relayer decodes from the broadcast tx's public call arguments. A reorder
     // or a resized field count must land here and in `l1_operation_calldata.ts` together.

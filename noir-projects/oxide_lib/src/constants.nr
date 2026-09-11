@@ -75,7 +75,7 @@ pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 // The 2k tier carries a SIPA deploy-and-sweep bundle (about 900 bytes) and the 4k tier a
 // registration bundle (the record plus its signatures); `broadcast_sipa` rides the 2k tier.
 //
-// The condition is the three trailing metadata fields; see `Condition` in `l1_operation.nr` for
+// The condition is the three trailing metadata fields; see `Condition` in `sipa_broadcaster_contract/src/l1_operation.nr` for
 // what the kinds mean.
 pub global L1_OPERATION_METADATA_FIELDS: u32 = 6;
 pub global L1_OPERATION_CONDITION_IMMEDIATE: u8 = 0;

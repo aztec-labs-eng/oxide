@@ -1,10 +1,12 @@
 use aztec::macros::aztec;
 
+pub mod l1_operation;
 pub mod sipa_broadcast;
 pub mod sipa_note;
 
 #[aztec]
 pub contract SIPABroadcaster {
+    use crate::l1_operation::Condition;
     use crate::sipa_note::SIPANote;
     use aztec::{
         context::PrivateContext,
@@ -19,7 +21,6 @@ pub contract SIPABroadcaster {
         L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_4K, L1_OPERATION_CALLDATA_FIELDS_64K,
         SIPA_INTENT_PAYLOAD_FIELDS_LARGE, SIPA_INTENT_PAYLOAD_FIELDS_SMALL, SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
     };
-    use oxide_lib::l1_operation::Condition;
 
     #[event]
     struct L1Operation {}
@@ -278,7 +279,7 @@ pub contract SIPABroadcaster {
         l1_calldata: [Field; N],
         condition: Condition,
     ) {
-        let metadata = oxide_lib::l1_operation::build_metadata(target, payout_token, l1_calldata_bytes_len, condition);
+        let metadata = crate::l1_operation::build_metadata(target, payout_token, l1_calldata_bytes_len, condition);
         context.call_public_function(
             context.this_address(),
             comptime { FunctionSelector::from_signature("l1_operation_event()") },
