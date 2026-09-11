@@ -43,11 +43,6 @@ export class L1OperationCondition {
     return new L1OperationCondition(L1OperationConditionKind.BroadcastBlockProven, EthAddress.ZERO, EthAddress.ZERO);
   }
 
-  /**
-   * Reads a condition off the wire or out of a store row. The fields a kind does not use must be absent, which a
-   * zero address and an unset field both are; a kind that uses them must carry both. Anything else is a condition
-   * this decoder does not understand, so it throws rather than drop a field the broadcaster meant.
-   */
   static decode(kind: number, token?: EthAddress, account?: EthAddress): L1OperationCondition {
     const usedToken = token === undefined || token.isZero() ? undefined : token;
     const usedAccount = account === undefined || account.isZero() ? undefined : account;
@@ -218,11 +213,6 @@ export function extractL1Operations(tx: Tx, selector: FunctionSelector): Broadca
   return operations;
 }
 
-/**
- * Content hash keying the work item, `keccak256(target ++ payoutToken ++ condition ++ calldata)` over the packed
- * bytes, so rebroadcasts of the same operation collapse into one row. The condition is part of the content: two
- * broadcasts of the same call that wait on different conditions are different work items.
- */
 export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
   const { kind, token, account } = operation.condition;
   const packed = Buffer.concat([

@@ -6,7 +6,13 @@ import { sleep } from '@aztec/foundation/sleep';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
-import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from '@oxide/l1-contracts';
+import {
+  MockOperationAbi,
+  MockOperationBytecode,
+  MockPortalAbi,
+  MockPortalBytecode,
+  deployOperationExecutor,
+} from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -42,8 +48,6 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 const REWARD = 10n ** 18n;
-/** The l1-operations mode never touches the portal; the deployment env manifest just needs a syntactically valid address. */
-const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 /** Listed in the SDN fixture the relayer downloads at startup. */
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
@@ -51,6 +55,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   let rollupSetup: RollupSetup;
   let broadcaster: SIPABroadcasterContract;
   let token: Address;
+  let portal: Address;
   let executor: Address;
   let relayerAddress: Address;
   let store: SqliteStateStore;
@@ -82,6 +87,8 @@ describe('e2e_l1_operation_relayer_submission', () => {
       l1Client.account.address,
     ]);
     executor = (await deployOperationExecutor(l1Client)).toString() as Address;
+    // The relayer reads its condition token list off the portal's underlying, the same way it does in production.
+    portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token]);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
     dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-e2e-'));
@@ -89,7 +96,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
     store = await openSqliteStateStore(statePath, {
       chainId,
-      portal: DUMMY_PORTAL,
+      portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion: BigInt(rollupVersion),
       sipaBroadcaster: broadcaster.address.toString(),
@@ -98,7 +105,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     sdnServer = await startSdnFixtureServer();
     process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-      portal: DUMMY_PORTAL,
+      portal,
       rollupVersion: BigInt(rollupVersion),
       sipaBroadcaster: broadcaster.address.toString(),
       operationExecutor: executor,
@@ -106,7 +113,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
     const relayerConfig: RunConfig = {
       deploymentEnvManifestUrl: deploymentEnvManifestPath,
-      portal: EthAddress.fromString(DUMMY_PORTAL),
+      portal: EthAddress.fromString(portal),
       readL1RpcUrl: getL1RpcUrl(rollupSetup),
       flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
       aztecNodeUrl: nodeHttpServer.url,
@@ -123,8 +130,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       // Profit policy is not this test's subject; allowUnprofitable does not affect L1-operation minPayout.
       allowUnprofitable: true,
       l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
-      // The dummy portal has no code to read an underlying off; this suite's only deposit token is the payout token.
-      l1OperationsConditionTokens: [EthAddress.fromString(token)],
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
       l1OperationsSubmission: {
         retryBackoffMs: 0,

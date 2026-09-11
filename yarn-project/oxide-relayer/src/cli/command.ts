@@ -114,7 +114,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     },
     resolverScope,
     resolverAllowlist,
-    l1OperationsConditionTokens: parseCsv(opts.l1OperationsConditionTokens).map(addr => EthAddress.fromString(addr)),
     workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
     leaseTtlMs: opts.leaseTtlMs!,
     depositPollIntervalMs: opts.depositPollIntervalMs!,

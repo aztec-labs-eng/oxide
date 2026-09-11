@@ -94,6 +94,8 @@ export {
   OperationExecutorBytecode,
   MockOperationAbi,
   MockOperationBytecode,
+  MockPortalAbi,
+  MockPortalBytecode,
   FPCFunderTestnetAbi,
   FPCFunderTestnetBytecode,
   MockSwapRouterAbi,
