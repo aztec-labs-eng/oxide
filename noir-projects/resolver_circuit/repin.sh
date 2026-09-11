@@ -50,9 +50,9 @@ write_verifier() { bb write_solidity_verifier --scheme ultra_honk -k "$1" -o "$2
 
 # noir-execute (the resolver's native witness solver) reads a full program artifact, so the pin needs `debug_symbols`
 # and `file_map`. The compiler's own are dropped: proving does not need them and the file map embeds
-# environment-specific paths. This stub is a deflate-compressed, base64-encoded ProgramDebugInfo with one DebugInfo
-# per ACIR function (the circuit has one; `noir-inspector info` on the pin shows the count) whose location tree holds
-# only a root entry, so a failed assertion reports `Failed assertion` without a source location.
+# environment-specific paths. The resolver circuit is a nargo `bin` program with a single ACIR circuit, so the stub
+# holds the debug metadata of one circuit. Its location tree holds only a root entry, so a failed assertion reports
+# `Failed assertion` without a source location.
 debug_stub() {
   node -e "
     const stub = { debug_infos: [{

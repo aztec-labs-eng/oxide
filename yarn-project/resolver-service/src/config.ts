@@ -167,12 +167,6 @@ export function loadConfig(): ResolverConfig {
 
   const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
 
-  // A deployment that still sets the former name of the solver variable would prove with the slower wasm solver and
-  // nothing would report it: health checks do not exercise proving.
-  if (optionalEnv('OXIDE_RESOLVER_ACVM_BINARY_PATH')) {
-    throw new Error('OXIDE_RESOLVER_ACVM_BINARY_PATH is renamed to OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH');
-  }
-
   return {
     mode,
     resolverPrivateKey,
