@@ -512,8 +512,6 @@ async function startL1OperationRelayer(
     publicClient,
     store: state,
     sipaBroadcaster: publicConfig.sipaBroadcaster,
-    rollupVersion: publicConfig.rollupVersion,
-    chainId,
     conditionTokens,
     logScanWindow: config.logScanWindow,
     l1OperationsSubmission: config.l1OperationsSubmission,

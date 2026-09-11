@@ -324,8 +324,6 @@ describe('idle-cycle logging', () => {
         publicClient: fakePublicClient(),
         store,
         sipaBroadcaster: BROADCASTER,
-        rollupVersion: ROLLUP_VERSION,
-        chainId: CHAIN_ID,
         conditionTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,

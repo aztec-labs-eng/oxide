@@ -26,8 +26,6 @@ export interface L1OperationRelayerConfig {
   publicClient: ViemPublicClient;
   store: StateStore;
   sipaBroadcaster: AztecAddress;
-  rollupVersion: bigint;
-  chainId: bigint;
   /** Tokens whose `Transfer` logs this relayer ingests to mark `Balance` operations pending. */
   conditionTokens: EthAddress[];
   logScanWindow?: bigint;
