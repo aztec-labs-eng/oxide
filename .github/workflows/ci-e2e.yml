@@ -1,14 +1,15 @@
 name: ci-e2e
 
-# Boots a local anvil + an in-process Aztec node (via `@aztec/end-to-end`'s
-# `setup()` taking the external-L1 branch).
+# Each suite boots its own anvil + in-process Aztec node through
+# `@aztec/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
+# rollup).
 #
 # Shape: one `build` job bootstraps the repo once and publishes the resulting
 # working tree (node_modules + compiled noir/forge/codegen/tsc outputs) as a
 # single artifact. A `e2e` matrix then fans the suite out one test file per
 # runner, each downloading that artifact instead of re-running the ~3.5m
-# bootstrap. The three e2e files are independent (each boots its own
-# node+prover in `beforeAll`), so this is wall-clock parallelism without
+# bootstrap. The e2e files are independent (each boots its own
+# anvil+node in `beforeAll`), so this is wall-clock parallelism without
 # paying bootstrap N times.
 
 on:
