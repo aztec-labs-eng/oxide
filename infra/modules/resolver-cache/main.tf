@@ -37,8 +37,10 @@ resource "aws_elasticache_subnet_group" "this" {
 }
 
 resource "aws_security_group" "this" {
-  name        = "oxide-${var.name}"
-  description = "oxide-${var.name}: rate-limiter store, reachable from the resolver host only."
+  name = "oxide-${var.name}"
+  # Wording frozen: a security group description is immutable, so editing it replaces the group, which
+  # ElastiCache is attached to. The reachable set is the resolver host, via the from_peer rule below.
+  description = "oxide-${var.name}: rate-limiter store, reachable from the resolver gateway fleet only."
   vpc_id      = var.vpc_id
   tags = merge(var.tags, {
     Name = "oxide-${var.name}"
