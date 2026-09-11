@@ -7,9 +7,13 @@ import type { FunctionSelector } from '@aztec/stdlib/abi';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import {
+  computeL1OperationId,
+  extractL1Operations,
+  l1OperationEventSelector,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import { computeL1OperationId, extractL1Operations, l1OperationEventSelector } from './l1_operation_broadcast.js';
 
 export interface L1OperationSyncerDeps {
   node: AztecNode;

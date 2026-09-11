@@ -19,9 +19,10 @@ pub contract SIPABroadcaster {
         state_vars::{Owned, PrivateSet},
     };
     use oxide_lib::constants::{
-        L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_32K,
-        L1_OPERATION_CALLDATA_FIELDS_64K, L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE,
-        SIPA_INTENT_PAYLOAD_FIELDS_SMALL, SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
+        L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_2K,
+        L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_4K, L1_OPERATION_CALLDATA_FIELDS_64K,
+        L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE, SIPA_INTENT_PAYLOAD_FIELDS_SMALL,
+        SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
     };
 
     #[event]
@@ -34,6 +35,30 @@ pub contract SIPABroadcaster {
     #[storage]
     struct Storage<Context> {
         notes: Owned<PrivateSet<SIPANote, Context>, Context>,
+    }
+
+    #[external("private")]
+    fn broadcast_sipa(
+        recipient: AztecAddress,
+        shared_secret_salt: Field,
+        resweepable: bool,
+        intent_hash_hi: u128,
+        intent_hash_lo: u128,
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
+    ) {
+        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
+        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
+
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
     }
 
     // Broadcasts a SIPA to its recipient and to relayers. The recipient gets a private `SIPANote` it re-derives the
@@ -137,6 +162,38 @@ pub contract SIPABroadcaster {
 
     // L1 operation broadcasts come in size tiers so a broadcast only proves the capacity it needs;
     // tier sizes live in oxide_lib::constants and are mirrored to TS for the relayer decoder.
+
+    #[external("private")]
+    fn broadcast_l1_operation_2k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_4k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_4K],
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+        );
+    }
 
     #[external("private")]
     fn broadcast_l1_operation_16k(

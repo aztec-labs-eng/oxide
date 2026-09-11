@@ -8,6 +8,7 @@ import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type RunConfig,
@@ -21,7 +22,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, encodeFunctionData, encodePacked, getContract, keccak256 } from 'viem';
+import { type Address, type Hex, encodeFunctionData, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -163,16 +164,15 @@ describe('e2e_l1_operation_relayer_submission', () => {
   /** Broadcasts `(target, token, calldata)` on L2 and returns the operation's content hash. */
   async function broadcast(target: Address, calldata: Buffer): Promise<Hex> {
     const { accounts } = rollupSetup.context;
+    const operation = { target: EthAddress.fromString(target), payoutToken: EthAddress.fromString(token), calldata };
     const { receipt } = await broadcastL1Operation(
       broadcaster,
-      EthAddress.fromString(target),
-      EthAddress.fromString(token),
-      calldata,
+      operation.target,
+      operation.payoutToken,
+      operation.calldata,
     ).send({ from: accounts[0] });
     logger.info(`L1 operation broadcast mined in L2 block ${receipt.blockNumber} (${receipt.txHash})`);
-    return keccak256(
-      encodePacked(['address', 'address', 'bytes'], [target, token, `0x${calldata.toString('hex')}` as Hex]),
-    );
+    return computeL1OperationId(operation);
   }
 
   /**

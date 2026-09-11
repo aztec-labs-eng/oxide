@@ -3,9 +3,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { readFileSync } from 'node:fs';
-import { type Address, type Hex, encodePacked, keccak256 } from 'viem';
 
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
@@ -37,12 +37,7 @@ async function main() {
   const sender = accounts[senderAlias];
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
 
-  const operationId = keccak256(
-    encodePacked(
-      ['address', 'address', 'bytes'],
-      [target.toString() as Address, payoutToken.toString() as Address, payload.calldata as Hex],
-    ),
-  );
+  const operationId = computeL1OperationId({ target, payoutToken, calldata });
   console.log(
     `Broadcasting L1 operation ${operationId}: target ${target.toString()}, payout token ${payoutToken.toString()}, ` +
       `${calldata.length} calldata bytes`,
