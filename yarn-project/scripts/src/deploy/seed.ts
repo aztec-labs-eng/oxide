@@ -121,8 +121,8 @@ export async function seed(args: readonly string[]): Promise<void> {
   }
   let claimFpc = validateClaimFpcInputs(a);
   let swapEscrowFactory = validateSwapEscrowFactory(a);
-  const [existing, existingRelayerAddress, existingClaimFpc, existingSwapEscrowFactory] = await Promise.all([
-    state.seedInputs(),
+  const [seededNodeUrl, existingRelayerAddress, existingClaimFpc, existingSwapEscrowFactory] = await Promise.all([
+    state.getSeededAztecNodeUrl(),
     state.getRelayerAddress(),
     state.getClaimFpcInputs(),
     state.getSwapEscrowFactory(),
@@ -157,12 +157,13 @@ export async function seed(args: readonly string[]): Promise<void> {
     }
   }
 
-  // Base inputs already seeded: leave them untouched, but still allow adding the relayer key, the
-  // ClaimFPC inputs and the SwapEscrowFactory.
-  const updatesBase = a.aztecNodeUrl !== undefined || a.rollupVersion !== undefined || a.feeJuiceAmount !== undefined;
-  if (existing.aztecNodeUrl && (!a.force || !updatesBase)) {
+  const baseInputsGiven =
+    a.aztecNodeUrl !== undefined || a.rollupVersion !== undefined || a.feeJuiceAmount !== undefined;
+  const writesBaseInputs = seededNodeUrl === undefined || (a.force && baseInputsGiven);
+
+  if (!writesBaseInputs) {
     console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
-    console.log(`  ${nodeParam} = ${existing.aztecNodeUrl}`);
+    console.log(`  ${nodeParam} = ${seededNodeUrl}`);
     if (!relayer && !claimFpc && !swapEscrowFactory) {
       reportRelayerStatus(relayerAddressParam, existingRelayerAddress, profile);
       reportClaimFpcStatus(claimFpcParams, existingClaimFpc);
