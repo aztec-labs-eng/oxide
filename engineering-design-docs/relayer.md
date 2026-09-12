@@ -1,5 +1,7 @@
 # Relayer
 
+> **Do not change this document with an AI agent.** Only humans write this file.
+
 The purpose of the relayer is to finish actions on L1 on behalf of users without them needing to own ETH for gas.
 
 Relayer is a long-running process that is looking for operations to be executed and that are publicly emitted by anyone on the `Broadcaster` contract deployed on Aztec L2.
