@@ -49,38 +49,12 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
  */
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
-export const SCHEMA_VERSION = 1;
-
-/** Shared by `migrate` and the status-CHECK rebuild, so the two cannot define different tables. */
-const L1_OPERATIONS_TABLE_COLUMNS = `
-        operation_id TEXT PRIMARY KEY,
-        sipa_broadcaster TEXT NOT NULL,
-        l2_tx_hash TEXT NOT NULL,
-        l2_block_number TEXT NOT NULL,
-        l2_block_hash TEXT,
-        target TEXT NOT NULL,
-        payout_token TEXT NOT NULL,
-        calldata BLOB NOT NULL,
-        condition_kind INTEGER NOT NULL DEFAULT ${L1OperationConditionKind.Immediate},
-        condition_token TEXT,
-        condition_recipient TEXT,
-        status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
-        attempts INTEGER NOT NULL DEFAULT 0,
-        last_checked_at TEXT,
-        next_check_at TEXT,
-        last_balance_check_at TEXT,
-        last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL`;
-
-const LOG_CURSORS_TABLE_COLUMNS = `
-        source TEXT NOT NULL,
-        address TEXT NOT NULL,
-        block_number TEXT NOT NULL,
-        block_hash TEXT,
-        updated_at TEXT NOT NULL,
-        last_polled_at TEXT NOT NULL,
-        PRIMARY KEY (source, address)`;
+/**
+ * Relayer state is disposable: a competing relayer relays what this one loses, and a fresh store starts at the proven
+ * tip anyway. So a schema change is never migrated. A database at another version is emptied and rebuilt from the
+ * current DDL, which drops every operation that still waits on its condition. Bump this with any change to a table.
+ */
+export const SCHEMA_VERSION = 2;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -818,7 +792,15 @@ export class SqliteStateStore implements StateStore {
         value TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS log_cursors (${LOG_CURSORS_TABLE_COLUMNS});
+      CREATE TABLE IF NOT EXISTS log_cursors (
+        source TEXT NOT NULL,
+        address TEXT NOT NULL,
+        block_number TEXT NOT NULL,
+        block_hash TEXT,
+        updated_at TEXT NOT NULL,
+        last_polled_at TEXT NOT NULL,
+        PRIMARY KEY (source, address)
+      );
 
       CREATE TABLE IF NOT EXISTS known_sipas (
         sipa TEXT PRIMARY KEY,
@@ -885,29 +867,35 @@ export class SqliteStateStore implements StateStore {
         created_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS pending_l1_operations (${L1_OPERATIONS_TABLE_COLUMNS});
+      CREATE TABLE IF NOT EXISTS pending_l1_operations (
+        operation_id TEXT PRIMARY KEY,
+        sipa_broadcaster TEXT NOT NULL,
+        l2_tx_hash TEXT NOT NULL,
+        l2_block_number TEXT NOT NULL,
+        l2_block_hash TEXT,
+        target TEXT NOT NULL,
+        payout_token TEXT NOT NULL,
+        calldata BLOB NOT NULL,
+        condition_kind INTEGER NOT NULL DEFAULT ${L1OperationConditionKind.Immediate},
+        condition_token TEXT,
+        condition_recipient TEXT,
+        status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_checked_at TEXT,
+        next_check_at TEXT,
+        last_balance_check_at TEXT,
+        last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
-    `);
-    await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
-    await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
-    // A database written before conditions existed holds only immediate operations, which the default records.
-    await this.addColumnIfMissing('pending_l1_operations', 'l2_block_hash', 'TEXT');
-    await this.addColumnIfMissing(
-      'pending_l1_operations',
-      'condition_kind',
-      `INTEGER NOT NULL DEFAULT ${L1OperationConditionKind.Immediate}`,
-    );
-    await this.addColumnIfMissing('pending_l1_operations', 'condition_token', 'TEXT');
-    await this.addColumnIfMissing('pending_l1_operations', 'condition_recipient', 'TEXT');
-    await this.addColumnIfMissing('pending_l1_operations', 'last_balance_check_at', 'TEXT');
-    await this.widenL1OperationStatusCheck();
-    await this.dropLogCursorNetworkName();
-    // Indexed after the columns exist, so an old database gets the index too.
-    await this.db.exec(`
+
       CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
         ON pending_l1_operations(status, condition_kind, condition_token, condition_recipient);
+
+      PRAGMA user_version = ${SCHEMA_VERSION};
     `);
   }
 
@@ -922,76 +910,6 @@ export class SqliteStateStore implements StateStore {
     );
     for (const table of tables) {
       await this.db.exec(`DROP TABLE "${stringField(table, 'name')}"`);
-    }
-  }
-
-  /**
-   * SQLite cannot alter a CHECK constraint, and the one on `pending_l1_operations.status` was written with the
-   * statuses of the database's own vintage: a `waiting` row would be rejected outright. Rebuilding the table is the
-   * only way to widen it, so a database whose constraint predates a status is copied into the current schema.
-   */
-  private async widenL1OperationStatusCheck(): Promise<void> {
-    const row = await this.db.get<Row>(
-      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pending_l1_operations'",
-    );
-    const ddl = row === undefined ? '' : stringField(row, 'sql');
-    if (L1_OPERATION_STATUSES.every(status => ddl.includes(`'${status}'`))) {
-      return;
-    }
-    const columns = (await this.db.all<Row[]>('PRAGMA table_info(pending_l1_operations)'))
-      .map(column => stringField(column, 'name'))
-      .join(', ');
-    // Foreign keys are disabled around the swap so the drop cannot cascade the trigger rows away with it.
-    await this.db.exec('PRAGMA foreign_keys = OFF');
-    let committed = false;
-    await this.db.exec('BEGIN IMMEDIATE');
-    try {
-      await this.db.exec(`
-        CREATE TABLE pending_l1_operations_migrated (${L1_OPERATIONS_TABLE_COLUMNS});
-        INSERT INTO pending_l1_operations_migrated (${columns}) SELECT ${columns} FROM pending_l1_operations;
-        DROP TABLE pending_l1_operations;
-        ALTER TABLE pending_l1_operations_migrated RENAME TO pending_l1_operations;
-        CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
-          ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
-      `);
-      await this.db.exec('COMMIT');
-      committed = true;
-    } finally {
-      if (!committed) {
-        await this.db.exec('ROLLBACK').catch(() => undefined);
-      }
-      await this.db.exec('PRAGMA foreign_keys = ON');
-    }
-  }
-
-  /**
-   * `log_cursors` used to carry a `network_name` key column, redundant with the chain id and rollup version the
-   * store pins at open. SQLite cannot drop a primary-key column, so a database of that vintage is copied into the
-   * current schema. One deployment only ever wrote one network name per `(source, address)`, so no rows collide.
-   */
-  private async dropLogCursorNetworkName(): Promise<void> {
-    const columns = (await this.db.all<Row[]>('PRAGMA table_info(log_cursors)')).map(column =>
-      stringField(column, 'name'),
-    );
-    if (!columns.includes('network_name')) {
-      return;
-    }
-    const kept = columns.filter(column => column !== 'network_name').join(', ');
-    let committed = false;
-    await this.db.exec('BEGIN IMMEDIATE');
-    try {
-      await this.db.exec(`
-        CREATE TABLE log_cursors_migrated (${LOG_CURSORS_TABLE_COLUMNS});
-        INSERT INTO log_cursors_migrated (${kept}) SELECT ${kept} FROM log_cursors;
-        DROP TABLE log_cursors;
-        ALTER TABLE log_cursors_migrated RENAME TO log_cursors;
-      `);
-      await this.db.exec('COMMIT');
-      committed = true;
-    } finally {
-      if (!committed) {
-        await this.db.exec('ROLLBACK').catch(() => undefined);
-      }
     }
   }
 }

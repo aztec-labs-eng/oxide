@@ -202,47 +202,7 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('drops the network name from the cursor key of a database created with one', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
-    const filename = path.join(dir, 'state.sqlite3');
-    const address = EthAddress.fromString(PORTAL_ADDRESS);
-    const key = { source: LogCursorSources.l1TransferDiscovery, address };
-    try {
-      const first = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
-      await first.close();
-      // eslint-disable-next-line import-x/no-named-as-default-member
-      const legacy = await open({ filename, driver: sqlite3Driver.Database });
-      await legacy.exec(`
-        DROP TABLE log_cursors;
-        CREATE TABLE log_cursors (
-          source TEXT NOT NULL,
-          network_name TEXT NOT NULL,
-          address TEXT NOT NULL,
-          block_number TEXT NOT NULL,
-          block_hash TEXT,
-          updated_at TEXT NOT NULL,
-          last_polled_at TEXT NOT NULL,
-          PRIMARY KEY (source, network_name, address)
-        );
-        INSERT INTO log_cursors VALUES
-          ('${key.source}', 'sepolia', '${address}', '42', NULL, '2026-06-16T00:00:00.000Z', '2026-06-16T00:00:00.000Z');
-      `);
-      await legacy.close();
-
-      const migrated = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
-      try {
-        await expect(migrated.getL1Cursor(key)).resolves.toMatchObject({ blockNumber: 42n });
-        await migrated.upsertL1Cursor({ ...key, blockNumber: 43n });
-        await expect(migrated.getL1Cursor(key)).resolves.toMatchObject({ blockNumber: 43n });
-      } finally {
-        await migrated.close();
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('adds the discovery block column to a database created before it existed', async () => {
+  it('keeps a database at the current schema version and empties one at another', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
     const filename = path.join(dir, 'state.sqlite3');
     try {
@@ -726,68 +686,6 @@ describe('SqliteStateStore L1 operations', () => {
       }
       await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, '0xunknown')).resolves.toBeUndefined();
     });
-  });
-
-  it('reads an operation written before conditions existed as immediate, and can then write a waiting one', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-legacy-'));
-    const filename = path.join(dir, 'state.sqlite3');
-    try {
-      // The pre-condition schema, as a relayer that has been running since before this change left it.
-      // eslint-disable-next-line import-x/no-named-as-default-member
-      const legacy = await open({ filename, driver: sqlite3Driver.Database });
-      await legacy.exec(`
-        CREATE TABLE pending_l1_operations (
-          operation_id TEXT PRIMARY KEY,
-          sipa_broadcaster TEXT NOT NULL,
-          l2_tx_hash TEXT NOT NULL,
-          l2_block_number TEXT NOT NULL,
-          target TEXT NOT NULL,
-          payout_token TEXT NOT NULL,
-          calldata BLOB NOT NULL,
-          status TEXT NOT NULL CHECK (status IN ('pending', 'executed', 'dropped', 'blocked')),
-          attempts INTEGER NOT NULL DEFAULT 0,
-          last_checked_at TEXT,
-          next_check_at TEXT,
-          last_reason TEXT,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-      `);
-      await legacy.run(
-        `INSERT INTO pending_l1_operations
-           (operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, target, payout_token, calldata,
-            status, attempts, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
-        PENDING_L1_OPERATION.operationId,
-        SIPA_BROADCASTER.toString(),
-        PENDING_L1_OPERATION.l2TxHash,
-        '5',
-        PENDING_L1_OPERATION.target.toString(),
-        TOKEN.toString(),
-        PENDING_L1_OPERATION.calldata,
-        new Date().toISOString(),
-        new Date().toISOString(),
-      );
-      await legacy.close();
-
-      const store = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
-      try {
-        await expect(store.getPendingL1Operation(PENDING_L1_OPERATION.operationId)).resolves.toMatchObject({
-          condition: L1OperationCondition.immediate(),
-          status: 'pending',
-        });
-        await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);
-
-        // The old CHECK constraint listed only the statuses of its vintage; `waiting` has to survive the migration.
-        await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
-        await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(1);
-        await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toHaveLength(1);
-      } finally {
-        await store.close();
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
   });
 });
 
