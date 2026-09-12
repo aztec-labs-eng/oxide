@@ -85,7 +85,7 @@ The `OperationExecutor` transfers the whole resulting `payoutToken` balance to t
 
 The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
-See [L1 operation broadcast](../../engineering-design-docs/l1_operations.md).
+See [Relayer](../../engineering-design-docs/relayer.md).
 
 ## L1 submission batches
 
