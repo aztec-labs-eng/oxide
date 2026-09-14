@@ -20,7 +20,7 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type Address, type PublicClient, keccak256 } from 'viem';
 
@@ -51,7 +51,7 @@ export class SipaBroadcaster {
     private readonly deps: SipaBroadcasterDeps,
   ) {}
 
-  private async init(): Promise<void> {
+  async #init(): Promise<void> {
     const node = createNodeClient({ url: this.config.aztecNodeUrl, apiKey: this.config.aztecNodeApiKey });
     await waitForNode(node);
     const info = await node.getNodeInfo();
@@ -82,13 +82,13 @@ export class SipaBroadcaster {
     this.node = node;
   }
 
-  private ensureInit(): Promise<void> {
-    return (this.initPromise ??= this.init());
+  #ensureInit(): Promise<void> {
+    return (this.initPromise ??= this.#init());
   }
 
   /** Fee-juice balance of the broadcast account, in base units. Initializes the wallet on first call. */
   async feeJuiceBalance(): Promise<bigint> {
-    await this.ensureInit();
+    await this.#ensureInit();
     return getFeeJuiceBalance(this.account!.address, this.node!);
   }
 
@@ -97,26 +97,13 @@ export class SipaBroadcaster {
    * watcher can later prune the record once the tx finalizes.
    */
   async broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
-    await this.ensureInit();
-    const [first, ...rest] = await this.buildOperations(record, tokens);
-    const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
-    const intentHash = keccak256(encodeDepositIntentData(record.recipientCommitment));
-    const note = {
-      recipient: AztecAddress.fromStringUnsafe(record.recipientL2Address),
-      sharedSecretSalt: Fr.fromString(record.sharedSecretSalt),
-      // CCIP resolutions always produce resweepable SIPAs.
-      resweepable: true,
-      intentHash,
-    };
-    const txHash = await this.send([
-      broadcastSipa(broadcaster, note, first),
-      ...rest.map(operation => broadcastL1Operation(broadcaster, operation)),
-    ]);
+    await this.#ensureInit();
+    const txHash = await this.#send(await this.#buildInteractions(record, tokens));
     this.log.info(`broadcast sipa ${record.sipa} (${tokens.length} token${tokens.length === 1 ? '' : 's'})`);
     return txHash;
   }
 
-  private async send(interactions: ContractFunctionInteraction[]): Promise<TxHash> {
+  async #send(interactions: ContractFunctionInteraction[]): Promise<TxHash> {
     const from = this.account!.address;
     const interaction = interactions.length === 1 ? interactions[0] : new BatchCall(this.wallet!, interactions);
     const { receipt } = await interaction.send({ from });
@@ -124,11 +111,13 @@ export class SipaBroadcaster {
   }
 
   /**
-   * One sweep operation per funded token. A deposit's intent is the recipient commitment alone, with no proofs;
-   * the SIPA address commits to its keccak. An undeployed SIPA is deployed and swept through Multicall3, a
-   * deployed one swept in place, because a second `deploySIPA` reverts on the create2 collision.
+   * The calls that make up the broadcast: one sweep operation per funded token, the first of them carried by
+   * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A deposit's intent is
+   * the recipient commitment alone, with no proofs; the SIPA address commits to its keccak. An undeployed SIPA
+   * is deployed and swept through Multicall3, a deployed one swept in place, because a second `deploySIPA`
+   * reverts on the create2 collision.
    */
-  private async buildOperations(record: ResolutionRecord, tokens: EthAddress[]): Promise<BroadcastL1Operation[]> {
+  async #buildInteractions(record: ResolutionRecord, tokens: EthAddress[]): Promise<ContractFunctionInteraction[]> {
     if (tokens.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
     }
@@ -136,10 +125,10 @@ export class SipaBroadcaster {
     const [implementation, deployed, chainId, depositSubsidyManager] = await Promise.all([
       this.deps.depositSIPAImplementationFor(record.depositPool),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
-      this.chainId(),
-      this.subsidyManagerFor(record.depositPool),
+      this.#chainId(),
+      this.#subsidyManagerFor(record.depositPool),
     ]);
-    return tokens.map(token =>
+    const sweepOperation = (token: EthAddress) =>
       buildSipaSweepOperation({
         deployed,
         sipa: record.sipa.toString() as Address,
@@ -162,11 +151,24 @@ export class SipaBroadcaster {
         // The resolver broadcasts a SIPA only after it sees the deposit land, so the sweep is ready the moment
         // the relayer discovers the operation.
         condition: L1OperationCondition.immediate(),
-      }),
-    );
+      });
+
+    const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
+    const note = {
+      recipient: AztecAddress.fromStringUnsafe(record.recipientL2Address),
+      sharedSecretSalt: Fr.fromString(record.sharedSecretSalt),
+      // CCIP resolutions always produce resweepable SIPAs.
+      resweepable: true,
+      intentHash: keccak256(intentData),
+    };
+    const [first, ...rest] = tokens;
+    return [
+      broadcastSipa(broadcaster, note, sweepOperation(first)),
+      ...rest.map(token => broadcastL1Operation(broadcaster, sweepOperation(token))),
+    ];
   }
 
-  private chainId(): Promise<bigint> {
+  #chainId(): Promise<bigint> {
     return (this.chainIdPromise ??= this.deps.publicClient.getChainId().then(BigInt));
   }
 
@@ -175,7 +177,7 @@ export class SipaBroadcaster {
    * another pool, so a mismatch would broadcast a sweep no relayer can execute; refusing here keeps the record
    * funded and visible until the resolver is cut over to the pool's own manager.
    */
-  private async subsidyManagerFor(depositPool: EthAddress): Promise<EthAddress | undefined> {
+  async #subsidyManagerFor(depositPool: EthAddress): Promise<EthAddress | undefined> {
     const manager = this.config.depositSubsidyManager;
     if (!manager) {
       return undefined;
