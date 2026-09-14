@@ -63,8 +63,11 @@ export interface ResolverStore {
   /** Moves the given SIPAs to FUNDED. Skips any that are unknown or already past UNFUNDED. */
   flipToFunded(sipas: EthAddress[]): Promise<void>;
 
-  /** Moves the given SIPA to BROADCASTED, recording the L2 broadcast tx hash. */
-  flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void>;
+  /**
+   * Moves the given SIPA from FUNDED to BROADCASTED, recording the L2 broadcast tx hash. Returns false when the
+   * record has already left FUNDED, so a second writer cannot overwrite the first one's tx hash.
+   */
+  flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<boolean>;
 
   /** Reverts a BROADCASTED resolution whose broadcast L2 tx dropped back to FUNDED. */
   revertToFunded(sipa: EthAddress): Promise<void>;

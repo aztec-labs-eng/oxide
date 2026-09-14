@@ -97,6 +97,18 @@ sudo chmod 0644 "$RUN_ENV"
 
 # Install the checked-in unit verbatim.
 sudo install -m 0644 "${UNIT_DIR}/${SVC}.service" /etc/systemd/system/
+
+# oxide-resolver-service supersedes oxide-resolver-watcher. A reused host keeps the old unit enabled, and it
+# clashes over nothing the new one takes (its own container name, port and data dir), so both watcher loops
+# would broadcast the same funded SIPAs against the shared store. Runs before the START gate below, because
+# that gate exits early and the old unit must not outlive this stage on either path.
+if [ "$SVC" = oxide-resolver-service ]; then
+  sudo systemctl disable --now oxide-resolver-watcher 2>/dev/null || true
+  sudo docker rm -f oxide-resolver-watcher 2>/dev/null || true
+  sudo rm -f /etc/systemd/system/oxide-resolver-watcher.service \
+    /etc/default/oxide-resolver-watcher /etc/default/oxide-resolver-watcher.run
+fi
+
 sudo systemctl daemon-reload
 
 # resolver-service and relayer must NOT start until a version supplies their

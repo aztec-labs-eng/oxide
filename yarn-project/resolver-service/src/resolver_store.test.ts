@@ -211,6 +211,19 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCounte
       await store.flipToFunded([SIPA_A]); // already past UNFUNDED: skipped
       expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
     });
+
+    it('flipToBroadcasted claims a funded record once, so a second writer cannot overwrite the tx hash', async () => {
+      const winner = TxHash.fromString('0xaaaa');
+      const loser = TxHash.fromString('0xbbbb');
+      await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+
+      expect(await store.flipToBroadcasted(SIPA_A, winner)).toBe(true);
+      expect(await store.flipToBroadcasted(SIPA_A, loser)).toBe(false);
+
+      const stored = (await store.getResolution(SIPA_A))!;
+      expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
+      expect(stored.broadcastTxHash).toBe(winner.toString());
+    });
   });
 
   describe(`${name} scan cursor`, () => {

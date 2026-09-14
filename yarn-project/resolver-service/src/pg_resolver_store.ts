@@ -235,15 +235,26 @@ export class PgResolverStore implements ResolverStore {
     });
   }
 
-  async flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void> {
+  async flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<boolean> {
+    // The FUNDED guard makes the claim atomic: a concurrent writer that already broadcast this record keeps its
+    // own tx hash, which is the one #reconcileBroadcast follows.
     const res = await this.pool.query({
-      text: `UPDATE ${this.#table('resolutions')} SET sipa_state = 'broadcasted', broadcast_tx_hash = $2 WHERE sipa = $1`,
+      text: `UPDATE ${this.#table('resolutions')} SET sipa_state = 'broadcasted', broadcast_tx_hash = $2
+             WHERE sipa = $1 AND sipa_state = 'funded'`,
       values: [sipa.toString(), broadcastTxHash.toString()],
     });
-    if (res.rowCount === 0) {
+    if (res.rowCount !== 0) {
+      return true;
+    }
+    const present = await this.pool.query({
+      text: `SELECT 1 FROM ${this.#table('resolutions')} WHERE sipa = $1`,
+      values: [sipa.toString()],
+    });
+    if (present.rowCount === 0) {
       // Only funded SIPAs are broadcast and funded SIPAs are never deleted, so a missing record here is a bug.
       throw new Error(`flipToBroadcasted: no resolution for sipa ${sipa}`);
     }
+    return false;
   }
 
   async revertToFunded(sipa: EthAddress): Promise<void> {

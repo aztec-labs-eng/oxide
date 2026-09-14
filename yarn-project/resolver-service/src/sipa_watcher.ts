@@ -166,8 +166,12 @@ export class SIPAWatcher {
           continue;
         }
         const broadcastTxHash = await broadcaster.broadcast(record, tokens);
-        await store.flipToBroadcasted(record.sipa, broadcastTxHash);
         telemetry?.broadcastOutcome('sent');
+        if (!(await store.flipToBroadcasted(record.sipa, broadcastTxHash))) {
+          // Another writer holds this record. Two watchers against one store means a superseded unit is still
+          // running on the host; both have now broadcast the same SIPA and both have paid for it.
+          log.warn(`sipa ${record.sipa} left funded by another writer; a second broadcaster is running`);
+        }
       } catch (err) {
         // An unscreenable SIPA means the index has no funder for it: an operator must refill the index (see the
         // README), so it gets its own outcome for an alarm rather than blending into transient failures.
