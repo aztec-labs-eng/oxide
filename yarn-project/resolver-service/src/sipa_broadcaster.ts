@@ -29,19 +29,13 @@ import type { ResolutionRecord } from './resolver_store.js';
 
 export interface SipaBroadcasterDeps {
   publicClient: PublicClient;
-  /** SIPAFactory the deploy-and-sweep bundle deploys an undeployed SIPA through. */
   sipaFactory: EthAddress;
   /** The deposit implementation serving a deposit pool. Per pool, because the implementation is what fixes the
    *  pool a clone settles into, so a record must be broadcast against its own pool's. */
   depositSIPAImplementationFor: (depositPool: EthAddress) => Promise<EthAddress>;
 }
 
-/**
- * Broadcasts a funded SIPA to L2 as an L1 operation relayers execute through the `OperationExecutor`: the
- * recipient gets its `SIPANote`, relayers get `(target, payoutToken, calldata)` that deploys (when needed) and
- * sweeps the SIPA with the executor as the paid relayer, one operation per funded token. Every broadcast is paid
- * from the resolver account's own fee-juice balance, bridged by the cutover.
- */
+/** Broadcasts a funded SIPA to L2 such that both the relayers and the recipient are able to find it. */
 export class SipaBroadcaster {
   private readonly log = createLogger('oxide:resolver:sipa-broadcaster');
   private wallet?: EmbeddedWallet;

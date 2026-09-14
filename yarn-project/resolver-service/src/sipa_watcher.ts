@@ -39,10 +39,7 @@ export type WatcherDeps = {
   log: ReturnType<typeof createLogger>;
 };
 
-/**
- * Polls L1 for deposit-token transfers into unfunded SIPAs, flips them to funded, then broadcasts them to L2 as
- * L1 operations relayers execute.
- */
+/** Polls L1 for deposit-token transfers into unfunded SIPAs, flips them to funded, then broadcasts them to L2. */
 export class SIPAWatcher {
   private runner?: RunningPromise;
   private pollCount = 0;

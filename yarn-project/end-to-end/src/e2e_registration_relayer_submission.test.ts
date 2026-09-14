@@ -117,15 +117,10 @@ interface RegistrationFixture {
   proofs: Hex;
   sipa: Address;
   sharedSecretSalt: Fr;
-  /** The deploy-and-sweep bundle broadcast as an L1 operation, with the executor as the paid relayer. */
   operation: BroadcastL1Operation;
 }
 
-/**
- * The registration-by-deposit flow end to end over the real relayer: the registration sweep is broadcast on L2 as
- * an L1 operation, the relayer discovers it from the broadcast's public call arguments and executes it through the
- * operation executor, and the sweep claims the name, writes the metadata record and deploys the owner's 4337 account.
- */
+/** The registration-by-deposit flow end to end over the real relayer. */
 describe('e2e_registration_relayer_submission', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
@@ -356,8 +351,6 @@ describe('e2e_registration_relayer_submission', () => {
 
     const proofs = encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS, r1Install });
 
-    // The operation a registration broadcaster hands relayers: deploy the SIPA and sweep it through the subsidy
-    // manager, paying the executor, which forwards the payout to whichever relayer executed it.
     const sweep = buildSipaSweepOperation({
       deployed: false,
       sipa,
@@ -389,7 +382,6 @@ describe('e2e_registration_relayer_submission', () => {
     };
   };
 
-  /** Broadcasts the registration sweep on L2 as an L1 operation and waits for the relayer to see it. */
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
     const { accounts } = rollupSetup.context;
     await broadcastL1Operation(broadcaster, fixture.operation).send({ from: accounts[1] });

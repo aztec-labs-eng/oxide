@@ -14,16 +14,7 @@ export type SipaBroadcasterConfig = {
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
-  /**
-   * The `OperationExecutor` relayers execute L1 operations through, and so the address the broadcast sweep names
-   * as its paid relayer: the executor forwards the payout to whichever relayer ran it.
-   */
   operationExecutor: EthAddress;
-  /**
-   * The `DepositSubsidyManager` the broadcast sweep runs through, so the sweep earns the subsidy on top of the
-   * fee. Absent, the SIPA is swept directly and relayers earn the fee alone. It must serve the pool the SIPAs
-   * settle into; the broadcaster checks that before it uses it.
-   */
   depositSubsidyManager?: EthAddress;
 };
 
