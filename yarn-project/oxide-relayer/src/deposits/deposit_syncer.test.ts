@@ -104,7 +104,6 @@ function buildSyncer(deps: SyncerOverrides): DepositSyncer {
   return new DepositSyncer({
     tokens: [TOKEN],
     chainId: 1n,
-    networkName: 'anvil',
     logWindow: 1_000n,
     sanctionsList: sdnList,
     ...deps,
@@ -112,7 +111,7 @@ function buildSyncer(deps: SyncerOverrides): DepositSyncer {
 }
 
 /** The discovery cursor spans every watched token, keyed by the zero address. */
-const cursorKey = { source: LogCursorSources.l1TransferDiscovery, networkName: 'anvil', address: EthAddress.ZERO };
+const cursorKey = { source: LogCursorSources.l1TransferDiscovery, address: EthAddress.ZERO };
 
 describe('DepositSyncer', () => {
   it('advances the discovery cursor to head when no SIPAs are known', async () => {

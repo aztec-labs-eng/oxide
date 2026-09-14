@@ -3,6 +3,7 @@ import { type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/
 import { TimeoutError } from '@aztec/foundation/error';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type ChainlinkPriceOracle, EXECUTOR_MIN_PAYOUT_CALLDATA_GAS, type RelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -47,6 +48,7 @@ const OPERATION: PendingL1Operation = {
   target: TARGET,
   payoutToken: PAYOUT_TOKEN,
   calldata: CALLDATA,
+  condition: L1OperationCondition.immediate(),
   status: 'pending',
   attempts: 0,
 };

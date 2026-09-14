@@ -47,6 +47,8 @@ export class TransferIngester {
     this.cursor = new ReorgSafeCursor({
       store: options.cursorStore,
       publicClient: options.publicClient,
+      // TODO(benesjan): there will be a lot of relayers. Does it really make sense to bother with reorgs given that
+      // txs tend to be quickly reincluded?
       maxReorgDepth: options.maxReorgDepth,
       requireCursor: options.requireCursor,
       log: options.log ?? createLogger('watcher-lib:transfer-ingester'),

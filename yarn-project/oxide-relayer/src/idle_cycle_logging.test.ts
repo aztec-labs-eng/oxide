@@ -7,6 +7,7 @@ import type { Tx } from '@aztec/stdlib/tx';
 
 import { SipaIntent, encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -53,7 +54,6 @@ const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const REGISTRY = EthAddress.random();
 const METADATA_REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
-const PORTAL = EthAddress.random();
 const TOKEN = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const REGISTRATION_IMPLEMENTATION = EthAddress.random();
@@ -254,7 +254,8 @@ async function buildRelayer(store: StateStore, recorder: LogRecorder): Promise<D
     sipaFactory: SIPA_FACTORY,
     pool: POOL,
     sipaBroadcaster: BROADCASTER,
-    portal: PORTAL,
+    portalToken: TOKEN,
+    supportedTokens: [TOKEN],
     rollupVersion: ROLLUP_VERSION,
     chainId: CHAIN_ID,
     resolverScope: 'allowlist',
@@ -312,6 +313,7 @@ describe('idle-cycle logging', () => {
         target: EthAddress.random(),
         payoutToken: TOKEN,
         calldata: Buffer.from('00', 'hex'),
+        condition: L1OperationCondition.immediate(),
         status: 'pending',
         attempts: 0,
       });
@@ -319,9 +321,10 @@ describe('idle-cycle logging', () => {
       const recorder = new LogRecorder();
       const relayer = L1OperationRelayer.create({
         node: emptyNode(),
+        publicClient: fakePublicClient(),
         store,
         sipaBroadcaster: BROADCASTER,
-        rollupVersion: ROLLUP_VERSION,
+        supportedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,
         l1TxUtils: unprofitableOperationTxUtils(),

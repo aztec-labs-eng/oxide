@@ -30,8 +30,6 @@ export interface SIPASyncerDeps {
   blessedSIPAImplementations: EthAddress[];
   /** Configured rollup version of the SIPABroadcaster deployment; the broadcast itself does not carry it. */
   rollupVersion: bigint;
-  /** L2 network name keying the SIPABroadcaster cursor. */
-  networkName: string;
   logger?: Logger;
 }
 
@@ -221,10 +219,9 @@ export class SIPASyncer {
     return this.selector;
   }
 
-  private cursorKey(): Pick<L2LogCursor, 'source' | 'networkName' | 'address'> {
+  private cursorKey(): Pick<L2LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.sipaBroadcaster,
-      networkName: this.deps.networkName,
       address: this.deps.sipaBroadcaster,
     };
   }

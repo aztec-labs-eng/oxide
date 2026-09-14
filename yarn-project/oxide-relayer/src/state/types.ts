@@ -4,6 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
+import type { L1OperationCondition, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 
@@ -20,6 +21,7 @@ export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
   l1OperationBroadcaster: 'l1OperationBroadcaster',
+  l1OperationTransferDiscovery: 'l1OperationTransferDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
@@ -27,28 +29,11 @@ export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSo
 export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverted', 'screening_error'] as const;
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
-/**
- * Terminal statuses (`executed`, `dropped`, `blocked`) stay in the table so a re-scan of the L2 broadcast log cannot
- * resurrect an operation that was already executed, given up on, or refused by the sanctions screen.
- */
-export const L1_OPERATION_STATUSES = ['pending', 'executed', 'dropped', 'blocked'] as const;
+export const L1_OPERATION_STATUSES = ['waiting', 'pending', 'executed', 'dropped', 'blocked'] as const;
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
-/**
- * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
- *
- * The cursor records the last fully-processed block for a stream; intra-block precision is unnecessary because
- * discovered work is upserted idempotently, so re-scanning a block on restart only re-applies work that already exists.
- * `address` is domain-typed: an `EthAddress` for L1 streams, an `AztecAddress` for L2 streams.
- *
- * Two timestamps with distinct meanings:
- * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
- * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
- *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
- */
 export interface BaseLogCursor {
   source: LogCursorSource;
-  networkName: string;
   blockNumber: bigint;
   updatedAt?: Date;
   lastPolledAt?: Date;
@@ -175,17 +160,30 @@ export interface PendingL1Operation {
   sipaBroadcaster: AztecAddress;
   l2TxHash: string;
   l2BlockNumber: bigint;
+  /** Hash of the L2 block the broadcast tx was last seen in; re-read when the proven tip passes the block. */
+  l2BlockHash?: string;
   target: EthAddress;
   payoutToken: EthAddress;
   calldata: Buffer;
+  /** The broadcaster-chosen condition that must fire before the operation leaves `waiting`. */
+  condition: L1OperationCondition;
   status: L1OperationStatus;
   /** Consecutive failed executor simulations; the submitter drops the operation past its retry budget. */
   attempts: number;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
+  /** When a waiting Balance operation's one-time `balanceOf` read ran; a set value stops it being read again. */
+  lastBalanceCheckAt?: Date;
   lastReason?: PendingL1OperationReason;
   createdAt?: Date;
   updatedAt?: Date;
+}
+
+/** One waiting Balance operation and the `(token, recipient)` pair its condition names. */
+export interface WaitingBalanceOperation {
+  operationId: Hex;
+  token: EthAddress;
+  recipient: EthAddress;
 }
 
 export interface PendingL1OperationRetry {
@@ -215,9 +213,9 @@ export interface RelayerDeployment {
  */
 export interface StateStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
-  getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
+  getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
-  getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
+  getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
   getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
@@ -247,8 +245,21 @@ export interface StateStore {
   /** Insert-if-absent: terminal rows are never resurrected by a re-scan. */
   upsertPendingL1Operation(operation: PendingL1Operation): Promise<void>;
   getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined>;
-  hasL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<boolean>;
+  /** The L2 block the operations of this broadcast tx are recorded at, or undefined if the tx is unknown. */
+  l2BlockForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined>;
+  /** Re-anchors every operation of a broadcast tx that was pruned and re-included in a different block. */
+  setL1OperationL2Block(sipaBroadcaster: AztecAddress, l2TxHash: string, block: bigint, hash?: string): Promise<void>;
+  /** Only `pending` rows; a `waiting` operation is never handed to the submitter. */
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
+  /** Waiting operations of one condition kind, oldest first. */
+  listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]>;
+  /** Waiting Balance operations whose condition names `token` and one of `recipients`; one indexed lookup. */
+  findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]>;
+  /** Waiting Balance operations whose one-time `balanceOf` read has not run yet, oldest first. */
+  listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]>;
+  markL1OperationBalanceChecked(operationId: Hex): Promise<void>;
+  /** `waiting` → `pending`, due immediately. False when the operation is not waiting. */
+  markL1OperationPending(operationId: Hex): Promise<boolean>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
