@@ -29,11 +29,7 @@ export interface L1OperationSyncerDeps {
   node: AztecNode;
   store: StateStore;
   sipaBroadcaster: AztecAddress;
-  /**
-   * Tokens a `Balance` condition may name. This relayer only ingests `Transfer` logs of these, so it would never see
-   * a condition on any other token fire; such an operation is skipped at discovery and never stored.
-   */
-  conditionTokens: EthAddress[];
+  supportedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
   /** Marks waiting `BroadcastBlockProven` operations pending. */
@@ -196,7 +192,7 @@ export class L1OperationSyncer {
 
   private watchesToken(token: EthAddress): boolean {
     const key = addressKey(token);
-    return this.deps.conditionTokens.some(watched => addressKey(watched) === key);
+    return this.deps.supportedTokens.some(watched => addressKey(watched) === key);
   }
 
   private async eventSelector(): Promise<FunctionSelector> {

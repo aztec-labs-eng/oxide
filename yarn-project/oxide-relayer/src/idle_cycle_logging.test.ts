@@ -54,7 +54,6 @@ const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const REGISTRY = EthAddress.random();
 const METADATA_REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
-const PORTAL = EthAddress.random();
 const TOKEN = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
 const REGISTRATION_IMPLEMENTATION = EthAddress.random();
@@ -255,7 +254,8 @@ async function buildRelayer(store: StateStore, recorder: LogRecorder): Promise<D
     sipaFactory: SIPA_FACTORY,
     pool: POOL,
     sipaBroadcaster: BROADCASTER,
-    portal: PORTAL,
+    portalToken: TOKEN,
+    supportedTokens: [TOKEN],
     rollupVersion: ROLLUP_VERSION,
     chainId: CHAIN_ID,
     resolverScope: 'allowlist',
@@ -324,7 +324,7 @@ describe('idle-cycle logging', () => {
         publicClient: fakePublicClient(),
         store,
         sipaBroadcaster: BROADCASTER,
-        conditionTokens: [TOKEN],
+        supportedTokens: [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 100 },
         executor: EXECUTOR,
         l1TxUtils: unprofitableOperationTxUtils(),

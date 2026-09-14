@@ -93,7 +93,7 @@ function buildSyncer(store: StateStore, node: AztecNode, balance = 0n): L1Operat
     node,
     store,
     sipaBroadcaster: BROADCASTER,
-    conditionTokens: [WATCHED_TOKEN],
+    supportedTokens: [WATCHED_TOKEN],
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(balance),
       store,
@@ -176,7 +176,7 @@ describe('L1OperationSyncer', () => {
         node,
         store,
         sipaBroadcaster: BROADCASTER,
-        conditionTokens: [WATCHED_TOKEN],
+        supportedTokens: [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 

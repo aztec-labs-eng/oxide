@@ -26,8 +26,7 @@ export interface L1OperationRelayerConfig {
   publicClient: ViemPublicClient;
   store: StateStore;
   sipaBroadcaster: AztecAddress;
-  /** Tokens whose `Transfer` logs this relayer ingests to mark `Balance` operations pending. */
-  conditionTokens: EthAddress[];
+  supportedTokens: EthAddress[];
   logScanWindow?: bigint;
   /**
    * Submission policy; `executor`, `l1TxUtils`, and `sanctionsList` are required alongside it. Undefined runs
@@ -74,11 +73,11 @@ export class L1OperationRelayer {
       node: config.node,
       store: config.store,
       sipaBroadcaster: config.sipaBroadcaster,
-      conditionTokens: config.conditionTokens,
+      supportedTokens: config.supportedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
-        tokens: config.conditionTokens,
+        tokens: config.supportedTokens,
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         logger: log.createChild('l1-operation-balance-watcher'),
       }),

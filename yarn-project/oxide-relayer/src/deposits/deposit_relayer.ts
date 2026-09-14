@@ -5,7 +5,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
-import { OxidePortalContract, SipaIntent, depositTokensFor, readSIPAImplementation } from '@oxide/l1-contracts';
+import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
 import type { SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
@@ -43,7 +43,10 @@ export interface DepositRelayerConfig {
   /** The deposit Pool this deployment serves; the key its intent implementations are filed under. */
   pool: EthAddress;
   sipaBroadcaster: AztecAddress;
-  portal: EthAddress;
+  /** The Portal underlying; the token a sweep pays out in. */
+  portalToken: EthAddress;
+  /** Tokens a SIPA may be funded with, and so the tokens this relayer scans `Transfer` logs of. */
+  supportedTokens: EthAddress[];
   rollupVersion: bigint;
   chainId: bigint;
   resolverScope: ResolverScope;
@@ -93,11 +96,6 @@ export class DepositRelayer {
   static async create(config: DepositRelayerConfig): Promise<DepositRelayer> {
     const log = config.logger ?? createLogger('oxide-relayer:deposit-relayer');
 
-    const portal = new OxidePortalContract(config.publicClient, config.portal);
-    const portalToken = await portal.getUnderlying();
-    const tokens = depositTokensFor(config.chainId, portalToken);
-    log.info(`Watching deposit tokens ${tokens.join(', ')} (portal underlying ${portalToken})`);
-
     const logScanWindow = config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW;
     let resolverReader: ResolverRegistryReader;
     if (config.resolverScope === 'allowlist') {
@@ -145,7 +143,7 @@ export class DepositRelayer {
     const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
-      tokens,
+      tokens: config.supportedTokens,
       chainId: config.chainId,
       logWindow: logScanWindow,
       sanctionsList: config.sanctionsList,
@@ -165,7 +163,7 @@ export class DepositRelayer {
         store: config.store,
         resolverReader,
         sipaFactory: config.sipaFactory,
-        portalToken,
+        portalToken: config.portalToken,
         depositSubsidyManager: config.depositSubsidyManager,
         priceOracle: config.priceOracle,
         chainId: config.chainId,
@@ -175,7 +173,7 @@ export class DepositRelayer {
           sanctionsList: config.sanctionsList,
           publicClient: config.publicClient,
           store: config.store,
-          tokens,
+          tokens: config.supportedTokens,
           lookbackBlocks: config.funderLookbackBlocks ?? DEFAULT_FUNDER_LOOKBACK_BLOCKS,
           logScanWindow,
           predicate: config.predicate,
