@@ -337,7 +337,7 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deploy();
 
     vm.expectEmit(address(account));
-    emit OxideAccount.AuthKeyAdded(r1Key1);
+    emit OxideAccount.AuthKeyAdded(0, r1Key1, "passkey:alice");
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
 
@@ -355,7 +355,7 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deployWithR1Key();
 
     vm.expectEmit(address(account));
-    emit OxideAccount.AuthKeyAdded(r1Key2);
+    emit OxideAccount.AuthKeyAdded(1, r1Key2, "passkey:backup");
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key2, "passkey:backup");
 
@@ -393,7 +393,7 @@ contract OxideAccountTest is Test {
     account.addAuthKey(r1Key2, "passkey:backup");
 
     vm.expectEmit(address(account));
-    emit OxideAccount.AuthKeyRemoved(r1Key2);
+    emit OxideAccount.AuthKeyRemoved(1, r1Key2);
     vm.prank(ENTRY_POINT);
     account.removeAuthKey(1, r1Key2);
 
@@ -419,6 +419,40 @@ contract OxideAccountTest is Test {
     vm.prank(ENTRY_POINT);
     vm.expectRevert(Errors.OxideAccount__AuthKeyMismatch.selector);
     account.removeAuthKey(0, r1Key2);
+  }
+
+  function test_authKeyCount_tracksAddsAndRemoves() public {
+    OxideAccount account = _deploy();
+    assertEq(account.authKeyCount(), 0);
+
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key1, "passkey:alice");
+    assertEq(account.authKeyCount(), 1);
+
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key2, "passkey:backup");
+    assertEq(account.authKeyCount(), 2);
+
+    vm.prank(ENTRY_POINT);
+    account.removeAuthKey(0, r1Key1);
+    assertEq(account.authKeyCount(), 1);
+  }
+
+  function test_getAuthKey_returnsTheEntryAtIndex() public {
+    OxideAccount account = _deployWithR1Key();
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key2, "passkey:backup");
+
+    OxideAccount.AuthKeyEntry memory entry = account.getAuthKey(1);
+    assertEq(entry.key.qx, r1Key2.qx);
+    assertEq(entry.key.qy, r1Key2.qy);
+    assertEq(entry.metadata, "passkey:backup");
+  }
+
+  function test_getAuthKey_revertsOnIndexOutOfBounds() public {
+    OxideAccount account = _deployWithR1Key();
+    vm.expectRevert(Errors.OxideAccount__AuthKeyIndexOutOfBounds.selector);
+    account.getAuthKey(1);
   }
 
   function test_setData_storesAndEmits() public {

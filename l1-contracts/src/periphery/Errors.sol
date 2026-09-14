@@ -99,6 +99,7 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+  error RegistrationController__R1KeyNotInstalled();
 
   error NamePortal__ZeroNameRegistry();
   error NamePortal__ZeroAztecRegistry();

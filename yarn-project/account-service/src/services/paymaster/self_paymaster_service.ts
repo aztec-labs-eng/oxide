@@ -1,4 +1,5 @@
 import {
+  CANONICAL_ENTRY_POINT_V08,
   type PackedUserOperation,
   encodeOxidePaymasterData,
   getPaymasterHash,
@@ -9,7 +10,6 @@ import type { Router } from 'express';
 import type { Address, LocalAccount, PublicClient } from 'viem';
 
 import { makePublicClient } from '../../clients.js';
-import { ENTRY_POINT } from '../../entrypoint.js';
 import type { PaymasterService, Sponsorship } from './paymaster_service.js';
 import { paymasterRouter } from './router.js';
 
@@ -46,7 +46,7 @@ export class SelfPaymasterService implements PaymasterService {
 
   getInfo(): Record<string, unknown> {
     return {
-      entryPoint: ENTRY_POINT,
+      entryPoint: CANONICAL_ENTRY_POINT_V08,
       mode: 'self',
       paymaster: this.config.paymaster,
       signer: this.config.signer.address,

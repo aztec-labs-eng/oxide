@@ -35,6 +35,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     p.consentSig = _consentSig(bootstrapKey, registrationData);
     p.domainAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
     p.signedTerms = _noTerms();
+    p.r1Install = _r1Install(bootstrapKey, defaultOwner);
   }
 
   function test_oneTxRegistrationRegistersAndReturnsRelayerFee() external {

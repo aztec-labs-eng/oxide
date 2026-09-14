@@ -9,10 +9,14 @@ import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
+import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
+import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
+import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 
 abstract contract RegistrationTestBase is OxidePortalBase {
   uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
@@ -25,6 +29,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   bytes32 internal constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
+
+  uint256 internal constant P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551;
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant L2_ADDRESS = bytes32(uint256(0xA11CE12));
@@ -44,6 +50,11 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   uint256 internal bootstrapKey;
   address internal defaultOwner;
 
+  EntryPoint internal entryPoint;
+  uint256 internal r1PrivateKey;
+  OxideAccount.R1Key internal r1Key;
+  R1Install internal defaultR1Install;
+
   uint256 internal nextNonce = 1;
 
   function setUp() public virtual override {
@@ -56,6 +67,49 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
     defaultOwner = accountFactory.predictAccountAddress(bootstrap);
+
+    entryPoint = EntryPoint(payable(address(ERC4337Utils.ENTRYPOINT_V08)));
+    vm.etch(address(entryPoint), address(new EntryPoint()).code);
+    r1PrivateKey = uint256(keccak256("r1")) % P256_N;
+    r1Key = _r1KeyOf(r1PrivateKey);
+    defaultR1Install = _r1Install(bootstrapKey, defaultOwner);
+  }
+
+  function _r1KeyOf(uint256 _privateKey) internal pure returns (OxideAccount.R1Key memory key) {
+    (uint256 x, uint256 y) = vm.publicKeyP256(_privateKey);
+    key.qx = bytes32(x);
+    key.qy = bytes32(y);
+  }
+
+  function _r1Install(uint256 _bootstrapKey, address owner) internal view returns (R1Install memory) {
+    return _r1InstallWith(_bootstrapKey, owner, r1Key, "");
+  }
+
+  function _r1InstallWith(uint256 _bootstrapKey, address owner, OxideAccount.R1Key memory key, bytes memory metadata)
+    internal
+    view
+    returns (R1Install memory r1)
+  {
+    r1.qx = key.qx;
+    r1.qy = key.qy;
+    r1.metadata = metadata;
+    uint256 callGas = _r1InstallCallGas(metadata.length);
+    PackedUserOperation memory op;
+    op.sender = owner;
+    op.nonce = entryPoint.getNonce(owner, 0);
+    op.callData = abi.encodeCall(OxideAccount.addAuthKey, (key, metadata));
+    op.accountGasLimits = bytes32((registrationController.R1_INSTALL_VERIFICATION_GAS() << 128) | callGas);
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, entryPoint.getUserOpHash(op));
+    r1.signature = abi.encodePacked(r, s, v);
+  }
+
+  function _r1InstallCallGas(uint256 metadataLength) internal view returns (uint256) {
+    uint256 words = (metadataLength + 31) / 32;
+    if (metadataLength >= 32) {
+      words += 1;
+    }
+    return
+      registrationController.R1_INSTALL_CALL_GAS_BASE() + registrationController.R1_INSTALL_CALL_GAS_PER_WORD() * words;
   }
 
   function _deployAccountFactory() internal virtual override returns (IOxideAccountFactory) {
@@ -265,10 +319,19 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   function _regProofs(bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory signedTerms)
     internal
-    pure
+    view
     returns (bytes memory)
   {
-    return abi.encode(consentSig, domainAuth, signedTerms);
+    return _regProofs(consentSig, domainAuth, signedTerms, defaultR1Install);
+  }
+
+  function _regProofs(
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    SignedTerms memory signedTerms,
+    R1Install memory r1Install
+  ) internal pure returns (bytes memory) {
+    return abi.encode(consentSig, domainAuth, signedTerms, r1Install);
   }
 
   function _sweepRegistration(
@@ -278,6 +341,19 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     DomainAuth memory domainAuth,
     SignedTerms memory signedTerms
   ) internal {
-    sipa.sweep(address(underlying), relayer, registrationData, _regProofs(consentSig, domainAuth, signedTerms));
+    _sweepRegistration(sipa, registrationData, consentSig, domainAuth, signedTerms, defaultR1Install);
+  }
+
+  function _sweepRegistration(
+    SIPABase sipa,
+    bytes memory registrationData,
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    SignedTerms memory signedTerms,
+    R1Install memory r1Install
+  ) internal {
+    sipa.sweep(
+      address(underlying), relayer, registrationData, _regProofs(consentSig, domainAuth, signedTerms, r1Install)
+    );
   }
 }

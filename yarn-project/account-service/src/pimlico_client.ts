@@ -1,10 +1,14 @@
 import { createLogger } from '@aztec/foundation/log';
 
-import { type PackedUserOperation, packPaymasterAndData, packU128LimbsToBytes32 } from '@oxide/l1-contracts';
+import {
+  CANONICAL_ENTRY_POINT_V08,
+  type PackedUserOperation,
+  packPaymasterAndData,
+  packU128LimbsToBytes32,
+} from '@oxide/l1-contracts';
 
 import { type Hex, hexToBigInt, size, slice, toHex } from 'viem';
 
-import { ENTRY_POINT } from './entrypoint.js';
 import { optionalEnv } from './env.js';
 
 export type PimlicoConfig = {
@@ -57,7 +61,7 @@ export class PimlicoClient {
       hexToBigInt(price.fast.maxFeePerGas),
     );
     const priced: PackedUserOperation = { ...op, gasFees };
-    const params: unknown[] = [toRpcUserOp(priced), ENTRY_POINT];
+    const params: unknown[] = [toRpcUserOp(priced), CANONICAL_ENTRY_POINT_V08];
     if (this.config.sponsorshipPolicyId) {
       params.push({ sponsorshipPolicyId: this.config.sponsorshipPolicyId });
     }
@@ -88,7 +92,7 @@ export class PimlicoClient {
 
   /** Submits the signed op to Pimlico's bundler. Returns its userOpHash. */
   async sendUserOperation(op: PackedUserOperation): Promise<Hex> {
-    const userOpHash = (await this.rpc('eth_sendUserOperation', [toRpcUserOp(op), ENTRY_POINT])) as Hex;
+    const userOpHash = (await this.rpc('eth_sendUserOperation', [toRpcUserOp(op), CANONICAL_ENTRY_POINT_V08])) as Hex;
     this.log.info(`sent UserOp ${userOpHash} for ${op.sender}`);
     return userOpHash;
   }

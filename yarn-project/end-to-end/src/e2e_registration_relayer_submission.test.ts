@@ -6,13 +6,20 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
+  CANONICAL_ENTRY_POINT_V08,
   EMPTY_SIGNED_TERMS,
   ErrorsAbi,
+  type R1PublicKeyArg,
+  R1_INSTALL_CALL_GAS_BASE,
+  R1_INSTALL_CALL_GAS_PER_WORD,
+  R1_INSTALL_VERIFICATION_GAS,
   REGISTRATION_SWEEP_FEE,
+  RegistrationControllerAbi,
   SIPAAbi,
   SIPAFactoryAbi,
   type UserRecordArg,
   buildNameClaimTypedData,
+  buildR1InstallUserOp,
   deployDepositSubsidyManager,
   deployNamePortal,
   deployOxideAccountFactory,
@@ -21,8 +28,11 @@ import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeRegistrationRecord,
+  getAccountNonce,
+  getAuthKeys,
   getBootstrapOwner,
   getSipaSweeps,
+  getUserOpHash,
   getUserRecord,
   predictAccountAddressLocally,
   predictSIPA,
@@ -54,11 +64,13 @@ import {
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
+import { deployCanonicalEntryPoint } from './test_utils/entry_point.js';
 import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RelayerHarness } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
+import { hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
@@ -80,6 +92,7 @@ const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
   y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
 };
+const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 /// `SIPA.sweep` plus the periphery's error library, so a reverting simulation names the error it reverted with.
 const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
@@ -88,6 +101,8 @@ interface RegistrationFixture {
   bootstrap: PrivateKeyAccount;
   /** The bootstrap key's 4337 account: the record's `owner` and the account the sweep deploys. */
   owner: Address;
+  /** The P-256 key the sweep installs on that account. */
+  r1Key: R1PublicKeyArg;
   nameHash: Hex;
   intentData: Hex;
   intentHash: Hex;
@@ -141,6 +156,8 @@ describe('e2e_registration_relayer_submission', () => {
 
     await deployMulticall3(l1Client, logger);
     await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
+    // The sweep installs the owner's r1 key through the EntryPoint `OxideAccount` pins.
+    await deployCanonicalEntryPoint(l1Client, publicClient);
 
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: TOKEN_MINT_AMOUNT });
     broadcaster = (await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
@@ -309,11 +326,28 @@ describe('e2e_registration_relayer_submission', () => {
       ),
     };
 
-    const proofs = encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS });
+    // The r1 install: the controller rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
+    const r1Key = privateR1KeyToPublicKey(hashToScalar(`r1:${args.name}`, P256_N));
+    const installOp = buildR1InstallUserOp(
+      owner,
+      await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
+      r1Key,
+      '0x',
+    );
+    const r1Install = {
+      ...r1Key,
+      metadata: '0x' as Hex,
+      signature: await bootstrap.sign({
+        hash: await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, installOp),
+      }),
+    };
+
+    const proofs = encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS, r1Install });
 
     return {
       bootstrap,
       owner,
+      r1Key,
       nameHash,
       intentData,
       intentHash,
@@ -362,6 +396,18 @@ describe('e2e_registration_relayer_submission', () => {
     return known;
   };
 
+  it('mirrors the controller r1 install gas constants', async () => {
+    const read = (functionName: string) =>
+      publicClient.readContract({
+        address: registrationController,
+        abi: RegistrationControllerAbi,
+        functionName,
+      } as any);
+    expect(await read('R1_INSTALL_VERIFICATION_GAS')).toBe(R1_INSTALL_VERIFICATION_GAS);
+    expect(await read('R1_INSTALL_CALL_GAS_BASE')).toBe(R1_INSTALL_CALL_GAS_BASE);
+    expect(await read('R1_INSTALL_CALL_GAS_PER_WORD')).toBe(R1_INSTALL_CALL_GAS_PER_WORD);
+  });
+
   it(
     'sweeps a broadcast registration: claims the name and deploys the account',
     async () => {
@@ -400,7 +446,12 @@ describe('e2e_registration_relayer_submission', () => {
       await expectContractCode(l1Client, fixture.owner);
       expect(await getBootstrapOwner(publicClient, fixture.owner)).toBe(fixture.bootstrap.address);
 
-      // (c) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
+      // (c) the sweep installed the r1 key through the EntryPoint, with no ETH on the account
+      const authKeys = await getAuthKeys(publicClient, fixture.owner);
+      expect(authKeys).toHaveLength(1);
+      expect(authKeys[0].key).toEqual(fixture.r1Key);
+
+      // (d) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
       // allowlisted beneficiary took the rest, and the whole remainder bridged.
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
