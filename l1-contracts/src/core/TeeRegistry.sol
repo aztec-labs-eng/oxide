@@ -12,6 +12,11 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract TeeRegistry is ITeeRegistry {
+  struct RegistrationMessage {
+    bytes32 key;
+    uint256 index;
+  }
+
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
 
   ICertManager public immutable TEE_CERT_MANAGER;
@@ -22,7 +27,7 @@ contract TeeRegistry is ITeeRegistry {
 
   uint256 public immutable ROLLUP_VERSION;
 
-  bytes32 public immutable L2_MIRROR;
+  bytes32 public immutable L2_RECIPIENT;
 
   bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
@@ -38,25 +43,32 @@ contract TeeRegistry is ITeeRegistry {
 
   mapping(address tee => TEERegistrationLib.TEEKeys keys) public $teeKeys;
 
+  // solhint-disable-next-line oxide/no-comments
+  /**
+   * @notice The L1→L2 message sent when the tee was registered. Never consumed on L2: verifiers recompute its hash
+   * from this registry, the tee's public key and `index`, and prove membership in the L1→L2 message tree.
+   */
+  mapping(address tee => RegistrationMessage message) public $registrationMessages;
+
   constructor(
     bytes32 _pcr0Hash,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IRegistry _registry,
     uint256 _rollupVersion,
-    bytes32 _l2Mirror
+    bytes32 _l2Recipient
   ) {
     TEERegistrationLib.validatePcr0Hash(_pcr0Hash);
     require(address(_certManager) != address(0), Errors.TeeRegistry__ZeroCertManager());
     require(address(_nitroValidator) != address(0), Errors.TeeRegistry__ZeroNitroValidator());
     require(address(_nitroValidator.certManager()) == address(_certManager), Errors.TeeRegistry__CertManagerMismatch());
-    require(_l2Mirror != bytes32(0), Errors.TeeRegistry__ZeroL2Mirror());
+    require(_l2Recipient != bytes32(0), Errors.TeeRegistry__ZeroL2Recipient());
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
     ROLLUP_VERSION = _rollupVersion;
     INBOX = IRollup(address(_registry.getRollup(_rollupVersion))).getInbox();
     require(address(INBOX) != address(0), Errors.TeeRegistry__ZeroInbox());
-    L2_MIRROR = _l2Mirror;
+    L2_RECIPIENT = _l2Recipient;
     PCR0_HASH = _pcr0Hash;
   }
 
@@ -123,10 +135,11 @@ contract TeeRegistry is ITeeRegistry {
       Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
 
     (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: L2_MIRROR, version: ROLLUP_VERSION}),
+      DataStructures.L2Actor({actor: L2_RECIPIENT, version: ROLLUP_VERSION}),
       contentHash,
       OxideConstants.PORTAL_CONSTANT_SECRET_HASH
     );
+    $registrationMessages[tee] = RegistrationMessage({key: key, index: index});
 
     emit TEEAdded(tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
   }

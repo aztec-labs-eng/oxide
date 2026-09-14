@@ -28,7 +28,7 @@ contract TeeRegistryTest is Test {
   using stdJson for string;
 
   string internal constant LEAF_CERT_PATH = "test/fixtures/test_attestation/leaf.der";
-  bytes32 internal constant L2_MIRROR = bytes32(uint256(0x4a12));
+  bytes32 internal constant L2_RECIPIENT = bytes32(uint256(0x4a12));
   uint256 internal constant ROLLUP_VERSION = 7;
   address internal constant USER = address(0xA11CE);
   bytes32 internal constant MSG_KEY = bytes32(uint256(0xAB));
@@ -76,17 +76,17 @@ contract TeeRegistryTest is Test {
     rollupRegistry = new MockRegistry();
     rollupRegistry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    registry = _newRegistry(testCertManager, nitroValidator, L2_MIRROR);
+    registry = _newRegistry(testCertManager, nitroValidator, L2_RECIPIENT);
   }
 
   function test_GivenZeroCertManager_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TeeRegistry__ZeroCertManager.selector);
-    _newRegistry(ICertManager(address(0)), nitroValidator, L2_MIRROR);
+    _newRegistry(ICertManager(address(0)), nitroValidator, L2_RECIPIENT);
   }
 
   function test_GivenZeroNitroValidator_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TeeRegistry__ZeroNitroValidator.selector);
-    _newRegistry(testCertManager, INitroValidator(address(0)), L2_MIRROR);
+    _newRegistry(testCertManager, INitroValidator(address(0)), L2_RECIPIENT);
   }
 
   function test_GivenValidatorBuiltOnAnotherCertManager_WhenDeployed_ThenReverts() external {
@@ -94,7 +94,7 @@ contract TeeRegistryTest is Test {
       new TestCertManager(_readRootArgs(vm.readFile("test/fixtures/test_attestation/root_args.json")));
 
     vm.expectRevert(Errors.TeeRegistry__CertManagerMismatch.selector);
-    _newRegistry(otherCertManager, nitroValidator, L2_MIRROR);
+    _newRegistry(otherCertManager, nitroValidator, L2_RECIPIENT);
   }
 
   function test_GivenRollupWithoutInbox_WhenDeployed_ThenReverts() external {
@@ -103,11 +103,11 @@ contract TeeRegistryTest is Test {
     rollupRegistry = emptyRegistry;
 
     vm.expectRevert(Errors.TeeRegistry__ZeroInbox.selector);
-    _newRegistry(testCertManager, nitroValidator, L2_MIRROR);
+    _newRegistry(testCertManager, nitroValidator, L2_RECIPIENT);
   }
 
-  function test_GivenZeroL2Mirror_WhenDeployed_ThenReverts() external {
-    vm.expectRevert(Errors.TeeRegistry__ZeroL2Mirror.selector);
+  function test_GivenZeroL2Recipient_WhenDeployed_ThenReverts() external {
+    vm.expectRevert(Errors.TeeRegistry__ZeroL2Recipient.selector);
     _newRegistry(testCertManager, nitroValidator, bytes32(0));
   }
 
@@ -117,12 +117,12 @@ contract TeeRegistryTest is Test {
 
   function test_GivenZeroPcr0Hash_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TEERegistration__ZeroTEEPcr0Hash.selector);
-    _newRegistry(bytes32(0), testCertManager, nitroValidator, L2_MIRROR);
+    _newRegistry(bytes32(0), testCertManager, nitroValidator, L2_RECIPIENT);
   }
 
   function test_GivenDebugModePcr0Hash_WhenDeployed_ThenReverts() external {
     vm.expectRevert(Errors.TEERegistration__DebugModeTEEPcr0Hash.selector);
-    _newRegistry(keccak256(new bytes(48)), testCertManager, nitroValidator, L2_MIRROR);
+    _newRegistry(keccak256(new bytes(48)), testCertManager, nitroValidator, L2_RECIPIENT);
   }
 
   function test_GivenCertSignedByTheRoot_WhenVerifyTeeCACertIsCalled_ThenCertIsVerified() external {
@@ -215,6 +215,12 @@ contract TeeRegistryTest is Test {
     assertEq(boundPubKeyY, teePubKeyY);
     assertEq(boundEncPubKeyX, encPubKeyX);
     assertEq(boundEncPubKeyY, encPubKeyY);
+    (bytes32 messageKey, uint256 messageIndex) = registry.$registrationMessages(teeEthAddress);
+    assertEq(messageKey, MSG_KEY);
+    assertEq(messageIndex, MSG_INDEX);
+    (bytes32 unregisteredKey, uint256 unregisteredIndex) = registry.$registrationMessages(address(0xB12));
+    assertEq(unregisteredKey, bytes32(0));
+    assertEq(unregisteredIndex, 0);
     _assertLastMessage(
       Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", teePubKeyX, teePubKeyY))
     );
@@ -251,7 +257,7 @@ contract TeeRegistryTest is Test {
   }
 
   function test_GivenPcr0IsNotTheRegistrys_WhenRegisterTeeIsCalled_ThenReverts() external {
-    registry = _newRegistry(keccak256("some-other-measurement"), testCertManager, nitroValidator, L2_MIRROR);
+    registry = _newRegistry(keccak256("some-other-measurement"), testCertManager, nitroValidator, L2_RECIPIENT);
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
@@ -314,21 +320,20 @@ contract TeeRegistryTest is Test {
     registry.registerTee(tbs, _corruptSignature(signature), teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
-  function _newRegistry(ICertManager _certManager, INitroValidator _validator, bytes32 _l2Mirror)
+  function _newRegistry(ICertManager _certManager, INitroValidator _validator, bytes32 _l2Recipient)
     internal
     returns (TeeRegistry)
   {
-    return _newRegistry(pcr0Hash, _certManager, _validator, _l2Mirror);
+    return _newRegistry(pcr0Hash, _certManager, _validator, _l2Recipient);
   }
 
-  function _newRegistry(bytes32 _pcr0Hash, ICertManager _certManager, INitroValidator _validator, bytes32 _l2Mirror)
+  function _newRegistry(bytes32 _pcr0Hash, ICertManager _certManager, INitroValidator _validator, bytes32 _l2Recipient)
     internal
     returns (TeeRegistry)
   {
-    return
-      new TeeRegistry(
-        _pcr0Hash, _certManager, _validator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, _l2Mirror
-      );
+    return new TeeRegistry(
+      _pcr0Hash, _certManager, _validator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, _l2Recipient
+    );
   }
 
   function _stageCabundle() internal returns (bytes32 parentHash) {
@@ -376,7 +381,7 @@ contract TeeRegistryTest is Test {
 
   function _assertLastMessage(bytes32 _contentHash) internal view {
     (bytes32 actor, uint256 version, bytes32 contentHash, bytes32 secretHash) = inbox.calls(inbox.callCount() - 1);
-    assertEq(actor, L2_MIRROR);
+    assertEq(actor, L2_RECIPIENT);
     assertEq(version, ROLLUP_VERSION);
     assertEq(contentHash, _contentHash);
     assertEq(secretHash, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
