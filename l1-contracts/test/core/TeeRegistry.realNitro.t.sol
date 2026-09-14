@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+
 import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
@@ -34,7 +35,6 @@ contract TeeRegistryRealNitroTest is Test {
 
   string internal constant ATTESTATION_PATH = "test/fixtures/sample_attestation/attestation.cose";
 
-  address internal constant OWNER = address(0x0FFE);
   bytes32 internal constant L2_MIRROR = bytes32(uint256(0x4a12));
   uint256 internal constant ROLLUP_VERSION = 7;
 
@@ -55,7 +55,12 @@ contract TeeRegistryRealNitroTest is Test {
     nitroValidator = IRealNitroValidator(address(new NitroValidator(awsCertManager)));
 
     registry = new TeeRegistry(
-      OWNER, awsCertManager, nitroValidator, IRegistry(address(rollupRegistry)), ROLLUP_VERSION, L2_MIRROR
+      keccak256(FIXTURE_PCR0),
+      awsCertManager,
+      nitroValidator,
+      IRegistry(address(rollupRegistry)),
+      ROLLUP_VERSION,
+      L2_MIRROR
     );
 
     vm.warp(FIXTURE_TIMESTAMP_MILLIS / 1000);
@@ -78,9 +83,6 @@ contract TeeRegistryRealNitroTest is Test {
   function test_GivenRealNitroFixture_WhenRegisterTeeIsCalled_ThenUserDataMismatchReverts() external {
     bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
     bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
-
-    vm.prank(OWNER);
-    registry.approveTeePcr0(keccak256(FIXTURE_PCR0));
 
     (bytes memory attestationTbs, bytes memory signature) = _readAttestation();
 

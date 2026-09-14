@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 interface ITeeRegistry {
-  function approveTeePcr0(bytes32 _pcr0Hash) external;
+  function PCR0_HASH() external view returns (bytes32);
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
 
@@ -22,5 +22,5 @@ interface ITeeRegistry {
     bytes32 _encPubKeyY
   ) external returns (bytes32 key, uint256 index);
 
-  function isTeeActive(address _tee) external view returns (bool);
+  function isTeeRegistered(address _tee) external view returns (bool);
 }

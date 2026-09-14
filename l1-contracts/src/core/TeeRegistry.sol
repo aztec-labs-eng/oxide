@@ -3,14 +3,15 @@ pragma solidity >=0.8.27;
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {Ownable} from "@oz/access/Ownable.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {INitroValidator, TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-contract TeeRegistry is Ownable, ITeeRegistry {
+contract TeeRegistry is ITeeRegistry {
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
 
   ICertManager public immutable TEE_CERT_MANAGER;
@@ -23,18 +24,29 @@ contract TeeRegistry is Ownable, ITeeRegistry {
 
   bytes32 public immutable L2_MIRROR;
 
-  mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
+  bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
-  mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
+  event TEEAdded(
+    address indexed tee,
+    bytes32 pubKeyX,
+    bytes32 pubKeyY,
+    bytes32 encPubKeyX,
+    bytes32 encPubKeyY,
+    bytes32 messageKey,
+    uint256 index
+  );
+
+  mapping(address tee => TEERegistrationLib.TEEKeys keys) public $teeKeys;
 
   constructor(
-    address _owner,
+    bytes32 _pcr0Hash,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IRegistry _registry,
     uint256 _rollupVersion,
     bytes32 _l2Mirror
-  ) Ownable(_owner) {
+  ) {
+    TEERegistrationLib.validatePcr0Hash(_pcr0Hash);
     require(address(_certManager) != address(0), Errors.TeeRegistry__ZeroCertManager());
     require(address(_nitroValidator) != address(0), Errors.TeeRegistry__ZeroNitroValidator());
     require(address(_nitroValidator.certManager()) == address(_certManager), Errors.TeeRegistry__CertManagerMismatch());
@@ -45,10 +57,7 @@ contract TeeRegistry is Ownable, ITeeRegistry {
     INBOX = IRollup(address(_registry.getRollup(_rollupVersion))).getInbox();
     require(address(INBOX) != address(0), Errors.TeeRegistry__ZeroInbox());
     L2_MIRROR = _l2Mirror;
-  }
-
-  function approveTeePcr0(bytes32 _pcr0Hash) external override(ITeeRegistry) onlyOwner {
-    TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
+    PCR0_HASH = _pcr0Hash;
   }
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash)
@@ -93,22 +102,32 @@ contract TeeRegistry is Ownable, ITeeRegistry {
     TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
       pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
     });
-    (, key, index) =
-      TEERegistrationLib.registerTee(_attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _context(), keys);
+    bytes32 pcr0Hash = TEERegistrationLib.validateAttestation(
+      TEE_NITRO_VALIDATOR, TEE_ATTESTATION_MAX_AGE, _attestationTbs, _signature, keys
+    );
+    require(pcr0Hash == PCR0_HASH, Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
+    (key, index) = _recordTee(keys);
   }
 
-  function isTeeActive(address _tee) external view override(ITeeRegistry) returns (bool) {
-    return $teeBindings[_tee].pcr0Hash != bytes32(0);
+  function isTeeRegistered(address _tee) public view override(ITeeRegistry) returns (bool) {
+    TEERegistrationLib.TEEKeys storage keys = $teeKeys[_tee];
+    return keys.pubKeyX != bytes32(0) || keys.pubKeyY != bytes32(0);
   }
 
-  function _context() internal view returns (TEERegistrationLib.RegistrationContext memory) {
-    return TEERegistrationLib.RegistrationContext({
-      validator: TEE_NITRO_VALIDATOR,
-      inbox: INBOX,
-      l2Recipient: L2_MIRROR,
-      rollupVersion: ROLLUP_VERSION,
-      constantSecretHash: OxideConstants.PORTAL_CONSTANT_SECRET_HASH,
-      maxAttestationAge: TEE_ATTESTATION_MAX_AGE
-    });
+  function _recordTee(TEERegistrationLib.TEEKeys memory _keys) private returns (bytes32 key, uint256 index) {
+    address tee = TEERegistrationLib.teeAddress(_keys);
+    require(!isTeeRegistered(tee), Errors.TEERegistration__AlreadyRegistered());
+    $teeKeys[tee] = _keys;
+
+    bytes32 contentHash =
+      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
+
+    (key, index) = INBOX.sendL2Message(
+      DataStructures.L2Actor({actor: L2_MIRROR, version: ROLLUP_VERSION}),
+      contentHash,
+      OxideConstants.PORTAL_CONSTANT_SECRET_HASH
+    );
+
+    emit TEEAdded(tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
   }
 }
