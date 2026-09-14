@@ -29,7 +29,7 @@ export async function l1PriorityFeeWei(client: Client): Promise<bigint> {
   return estimate > floor ? estimate : floor;
 }
 
-/** The chain with `fees.maxPriorityFeePerGas` clamped to the floor, so viem never sends a tip below it. */
+/** The chain with `fees.maxPriorityFeePerGas` clamped to the floor, so the tip viem estimates does not fall below it. */
 export function withL1PriorityFee<C extends Chain>(chain: C): C {
   return { ...chain, fees: { ...chain.fees, maxPriorityFeePerGas: ({ client }) => l1PriorityFeeWei(client) } };
 }
