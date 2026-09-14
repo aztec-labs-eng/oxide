@@ -149,9 +149,26 @@ function buildSubmitter(
 }
 
 describe('L1OperationSubmitter', () => {
+  it('defers when successful pool execution costs more than its payout', async () => {
+    await withStore(async store => {
+      const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store);
+      jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation((_from, request) => {
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+        // A pool can skip its inner refund at low gas. Requiring payment forces the full execution path.
+        return Promise.resolve(args[3] === 0n ? 10_000n : 600_000n);
+      });
+
+      const summary = await submitter.runOnce();
+
+      expect(summary).toMatchObject({ submitted: 0, deferred: 1 });
+      expect(sendTransaction).not.toHaveBeenCalled();
+      expect((await store.getPendingL1Operation(OPERATION_ID))?.status).toBe('pending');
+    });
+  });
+
   it('submits with break-even pinned as minPayout', async () => {
     await withStore(async store => {
-      const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store);
+      const { submitter, sendTransaction, simulateBlocks, l1TxUtils } = buildSubmitter(store);
       const summary = await submitter.runOnce();
       // The operation is submitted, awaited to a receipt, and confirmed within the same poll.
       expect(summary).toMatchObject({ submitted: 1, confirmed: 1, dropped: 0, blocked: 0 });
@@ -167,6 +184,10 @@ describe('L1OperationSubmitter', () => {
         ],
         traceTransfers: true,
       });
+      expect(l1TxUtils.estimateGas).toHaveBeenCalledWith(
+        SENDER.toString(),
+        expect.objectContaining({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }),
+      );
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });

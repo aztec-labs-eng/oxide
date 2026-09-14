@@ -158,16 +158,18 @@ export class L1OperationSubmitter {
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let minPayout: bigint;
     try {
-      // Estimate against `minPayout = 0`: the execution path is identical, and estimation cannot be raced into
-      // a revert by a payout change between the quote and here. Raise it to cover the non-zero `minPayout` of the
-      // sent transaction, so the `minPayout` below is the break-even of that exact transaction.
-      const estimatedGas = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
-        to: this.deps.executor.toString(),
-        data: this.executeCalldata(operation, 0n),
-      });
-      gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
+      // Require the quoted payout during estimation. A pool can skip an inner call when gas is insufficient;
+      // a zero minimum would let that cheaper path produce an estimate that cannot execute the operation.
+      // Use the submitted prices because subsidy calculation can take a different path at zero gas price.
+      // Keep the calldata buffer because the submitted minimum can have more non-zero bytes than the quote.
+      const estimatedGas = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
+        to: this.deps.executor.toString(),
+        data: this.executeCalldata(operation, payout),
+        ...gasPrice,
+      });
+      gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
       // The target, calldata, and payout token are broadcaster-chosen (unauthenticated), so this floor is always
       // enforced: unlike deposit/withdrawal submission, there is no `allowUnprofitable` bypass here.
       minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);

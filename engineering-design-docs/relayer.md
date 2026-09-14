@@ -43,6 +43,8 @@ This is achieved by:
 - setting a max gas price for the transaction that guarantees we do not pay more than `_minPayout` worth of ETH for gas,
 - submitting the transaction via the Flashbots Protect RPC so that the relayer does not pay for reverts and is protected against frontrunning by MEV searcher bots that constantly scan the public Ethereum mempool.
 
+The relayer first quotes the operation with a zero minimum payout. It then estimates gas with the quoted payout as the minimum and the fee settings it will submit. A pool can skip an inner refund call when gas is insufficient. A zero minimum can thus produce an estimate for a skipped refund. Subsidy calculation can also use a different execution path at zero gas price. If the payout falls below the quote before estimation, the relayer defers the operation and quotes it again. The submitted minimum remains the gas-cost floor.
+
 Since broadcasting happens via an L2 tx that must pay Fee Juice, relayers are protected against DoS attacks.
 
 ## Broadcaster.nr
