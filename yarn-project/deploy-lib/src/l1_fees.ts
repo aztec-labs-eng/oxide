@@ -1,4 +1,5 @@
-import { type Chain, parseGwei } from 'viem';
+import { type Chain, type Client, parseGwei } from 'viem';
+import { estimateMaxPriorityFeePerGas } from 'viem/actions';
 
 /**
  * Priority-fee floor for every L1 transaction the deploy sends through viem or forge. Mainnet RPCs can answer
@@ -21,11 +22,14 @@ export function l1PriorityFeeGweiOverride(): string | undefined {
   return raw;
 }
 
-export function l1PriorityFeeWei(): bigint {
-  return parseGwei(l1PriorityFeeGweiOverride() ?? DEFAULT_PRIORITY_FEE_GWEI);
+export async function l1PriorityFeeWei(client: Client): Promise<bigint> {
+  const floor = parseGwei(l1PriorityFeeGweiOverride() ?? DEFAULT_PRIORITY_FEE_GWEI);
+  const chain = client.chain ? { ...client.chain, fees: undefined } : null;
+  const estimate = await estimateMaxPriorityFeePerGas(client, { chain }).catch(() => floor);
+  return estimate > floor ? estimate : floor;
 }
 
-/** The chain with `fees.defaultPriorityFee` pinned to the floor, so viem stops asking the RPC for a tip. */
+/** The chain with `fees.maxPriorityFeePerGas` clamped to the floor, so viem never sends a tip below it. */
 export function withL1PriorityFee<C extends Chain>(chain: C): C {
-  return { ...chain, fees: { ...chain.fees, defaultPriorityFee: l1PriorityFeeWei() } };
+  return { ...chain, fees: { ...chain.fees, maxPriorityFeePerGas: ({ client }) => l1PriorityFeeWei(client) } };
 }
