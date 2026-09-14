@@ -2,13 +2,20 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { sleep } from '@aztec/foundation/sleep';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
-import { MockOperationAbi, MockOperationBytecode, deployOperationExecutor } from '@oxide/l1-contracts';
+import {
+  MockOperationAbi,
+  MockOperationBytecode,
+  MockPortalAbi,
+  MockPortalBytecode,
+  deployOperationExecutor,
+} from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type RunConfig,
@@ -39,9 +46,8 @@ import {
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
+const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 const REWARD = 10n ** 18n;
-/** The l1-operations mode never touches the portal; the deployment env manifest just needs a syntactically valid address. */
-const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 /** Listed in the SDN fixture the relayer downloads at startup. */
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
@@ -49,6 +55,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   let rollupSetup: RollupSetup;
   let broadcaster: SIPABroadcasterContract;
   let token: Address;
+  let portal: Address;
   let executor: Address;
   let relayerAddress: Address;
   let store: SqliteStateStore;
@@ -80,6 +87,8 @@ describe('e2e_l1_operation_relayer_submission', () => {
       l1Client.account.address,
     ]);
     executor = (await deployOperationExecutor(l1Client)).toString() as Address;
+    // The relayer reads its condition token list off the portal's underlying, the same way it does in production.
+    portal = await deploy(l1Client, MockPortalAbi, MockPortalBytecode, [token]);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
 
     dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-e2e-'));
@@ -87,7 +96,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
     store = await openSqliteStateStore(statePath, {
       chainId,
-      portal: DUMMY_PORTAL,
+      portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion: BigInt(rollupVersion),
       sipaBroadcaster: broadcaster.address.toString(),
@@ -96,7 +105,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
     sdnServer = await startSdnFixtureServer();
     process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
-      portal: DUMMY_PORTAL,
+      portal,
       rollupVersion: BigInt(rollupVersion),
       sipaBroadcaster: broadcaster.address.toString(),
       operationExecutor: executor,
@@ -104,7 +113,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
     const relayerConfig: RunConfig = {
       deploymentEnvManifestUrl: deploymentEnvManifestPath,
-      portal: EthAddress.fromString(DUMMY_PORTAL),
+      portal: EthAddress.fromString(portal),
       readL1RpcUrl: getL1RpcUrl(rollupSetup),
       flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
       aztecNodeUrl: nodeHttpServer.url,
@@ -120,7 +129,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       disableSubmission: false,
       // Profit policy is not this test's subject; allowUnprofitable does not affect L1-operation minPayout.
       allowUnprofitable: true,
-      l1OperationsPollIntervalMs: 5_000,
+      l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
       l1OperationsSubmission: {
         retryBackoffMs: 0,
@@ -161,16 +170,20 @@ describe('e2e_l1_operation_relayer_submission', () => {
     return operation;
   }
 
-  /** Broadcasts `(target, token, calldata)` on L2 and returns the operation's content hash. */
-  async function broadcast(target: Address, calldata: Buffer): Promise<Hex> {
+  /** Broadcasts `(target, token, calldata, condition)` on L2 and returns the operation's content hash. */
+  async function broadcast(
+    target: Address,
+    calldata: Buffer,
+    condition: L1OperationCondition = L1OperationCondition.immediate(),
+  ): Promise<Hex> {
     const { accounts } = rollupSetup.context;
-    const operation = { target: EthAddress.fromString(target), payoutToken: EthAddress.fromString(token), calldata };
-    const { receipt } = await broadcastL1Operation(
-      broadcaster,
-      operation.target,
-      operation.payoutToken,
-      operation.calldata,
-    ).send({ from: accounts[0] });
+    const operation = {
+      target: EthAddress.fromString(target),
+      payoutToken: EthAddress.fromString(token),
+      calldata,
+      condition,
+    };
+    const { receipt } = await broadcastL1Operation(broadcaster, operation).send({ from: accounts[0] });
     logger.info(`L1 operation broadcast mined in L2 block ${receipt.blockNumber} (${receipt.txHash})`);
     return computeL1OperationId(operation);
   }
@@ -231,6 +244,76 @@ describe('e2e_l1_operation_relayer_submission', () => {
       expect(await tokenContract.read.balanceOf([operation])).toBe(0n);
       expect(await readExecuted(operation)).toBe(true);
       logger.info(`L1 operation executed; relayer ${relayerAddress} earned ${REWARD}`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'holds a balance-condition operation until its recipient is funded, then executes it',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      // An operation target that is not funded yet: its `run` pays out only once the reward reaches it.
+      const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [token, REWARD]);
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const operationId = await broadcast(
+        operation,
+        runCalldata,
+        L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(operation)),
+      );
+
+      const discovered = await retryUntil(
+        async () => {
+          assertRelayerHealthy(relayerError);
+          return await store.getPendingL1Operation(operationId);
+        },
+        'balance-condition L1 operation discovery',
+        120,
+        1,
+      );
+      // Held without a quote: no simulation, no retry budget spent, however many polls go by.
+      expect(discovered.status).toBe('waiting');
+      await sleep(2 * L1_OPERATIONS_POLL_INTERVAL_MS);
+      const stillWaiting = (await store.getPendingL1Operation(operationId))!;
+      expect(stillWaiting.status).toBe('waiting');
+      expect(stillWaiting.lastCheckedAt).toBeUndefined();
+      expect(stillWaiting.attempts).toBe(0);
+      expect(await readExecuted(operation)).toBe(false);
+
+      // The transfer the condition names: the relayer ingests it and the operation joins the quote loop.
+      const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
+      await waitForL1(l1Client, await tokenContract.write.mint([operation, REWARD]));
+
+      await waitForStatus(operationId, 'executed');
+      expect(await readExecuted(operation)).toBe(true);
+      expect(await tokenContract.read.balanceOf([operation])).toBe(0n);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'never stores an operation waiting on a token the relayer does not watch',
+    async () => {
+      const runCalldata = Buffer.from(
+        encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
+        'hex',
+      );
+      const unwatched = await deployOperation();
+      const skippedId = await broadcast(
+        unwatched,
+        runCalldata,
+        L1OperationCondition.balance(EthAddress.random(), EthAddress.fromString(unwatched)),
+      );
+
+      // A later broadcast the relayer does execute. Reaching it proves the syncer read past the skipped one, so
+      // the absent row below is a decision and not a race with discovery.
+      const watched = await deployOperation();
+      await waitForStatus(await broadcast(watched, runCalldata), 'executed');
+
+      await expect(store.getPendingL1Operation(skippedId)).resolves.toBeUndefined();
+      expect(await readExecuted(unwatched)).toBe(false);
     },
     TIMEOUT,
   );

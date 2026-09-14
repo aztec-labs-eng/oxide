@@ -1,4 +1,7 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
+import { EthAddress } from '@aztec/foundation/eth-address';
+
+import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
 
@@ -27,17 +30,6 @@ export async function isContractDeployed(publicClient: PublicClient, address: Ad
   return code !== undefined && code !== '0x';
 }
 
-/**
- * An L1 operation as the `SIPABroadcaster` carries it and `OperationExecutor.execute(target, calldata, payoutToken,
- * minPayout)` runs it: the executor calls `target` with `calldata` and forwards its whole `payoutToken` balance to
- * the relayer that executed it.
- */
-export interface SipaSweepOperation {
-  target: Address;
-  payoutToken: Address;
-  calldata: Hex;
-}
-
 export interface BuildSipaSweepOperationParams {
   /** Whether the SIPA already has code; decides deploy+sweep vs sweep-only. */
   deployed: boolean;
@@ -57,14 +49,7 @@ export interface BuildSipaSweepOperationParams {
   multicall3?: Address;
 }
 
-/**
- * Build the L1 operation that sweeps a funded SIPA into its pool. An undeployed SIPA is deployed and swept
- * atomically through Multicall3 `aggregate3`, both sub-calls disallowing failure; an already-deployed SIPA is
- * swept in one call, because a second `deploySIPA` reverts on the create2 collision. The operation is the same
- * bundle whoever executes it: the sweep pays the executor named in `sweepArgs.relayer`, and the executor hands
- * the payout to the relayer that ran it.
- */
-export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): SipaSweepOperation {
+export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): BroadcastL1Operation {
   const sweep: Aggregate3Call = params.depositSubsidyManager
     ? {
         target: params.depositSubsidyManager,
@@ -72,17 +57,29 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
         callData: encodeSweepForSubsidy(params.sipa, params.sweepArgs),
       }
     : { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
+  const condition = L1OperationCondition.balance(
+    EthAddress.fromString(params.sweepArgs.token),
+    EthAddress.fromString(params.sipa),
+  );
+  const payoutToken = EthAddress.fromString(params.payoutToken);
   if (params.deployed) {
-    return { target: sweep.target, payoutToken: params.payoutToken, calldata: sweep.callData };
+    return {
+      target: EthAddress.fromString(sweep.target),
+      payoutToken,
+      calldata: Buffer.from(sweep.callData.slice(2), 'hex'),
+      condition,
+    };
   }
   const deploy: Aggregate3Call = {
     target: params.sipaFactory,
-    allowFailure: false,
+    // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
+    allowFailure: true,
     callData: encodeDeploySIPA(params.deployArgs),
   };
   return {
-    target: params.multicall3 ?? MULTICALL3_ADDRESS,
-    payoutToken: params.payoutToken,
-    calldata: encodeAggregate3([deploy, sweep]),
+    target: EthAddress.fromString(params.multicall3 ?? MULTICALL3_ADDRESS),
+    payoutToken,
+    calldata: Buffer.from(encodeAggregate3([deploy, sweep]).slice(2), 'hex'),
+    condition,
   };
 }

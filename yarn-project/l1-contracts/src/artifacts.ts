@@ -54,6 +54,7 @@ export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';
 export { MockOperationAbi, MockOperationBytecode } from './abis/MockOperation.js';
+export { MockPortalAbi, MockPortalBytecode } from './abis/MockPortal.js';
 export { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from './abis/FPCFunderTestnet.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
 // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`).

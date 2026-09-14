@@ -40,6 +40,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { FORGE } from '../foundry.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
@@ -616,7 +617,7 @@ function forgeVerify(
     args.push('--constructor-args', opts.ctorArgs);
   }
   try {
-    execFileSync('forge', args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
+    execFileSync(FORGE, args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
   } catch {
     console.error(`  WARNING: verification of ${source} @ ${address} did not complete.`);
   }

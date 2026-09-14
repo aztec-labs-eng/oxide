@@ -103,14 +103,12 @@ function buildSyncer(
     sipaBroadcaster: BROADCASTER,
     blessedSIPAImplementations,
     rollupVersion: 4n,
-    networkName: 'rollup-4',
     logger,
   });
 }
 
 const CURSOR_KEY = {
   source: LogCursorSources.sipaBroadcaster,
-  networkName: 'rollup-4',
   address: BROADCASTER,
 } as const;
 
@@ -170,7 +168,6 @@ describe('SIPASyncer', () => {
         sipaBroadcaster: BROADCASTER,
         blessedSIPAImplementations: [IMPLEMENTATION],
         rollupVersion: 4n,
-        networkName: 'rollup-4',
       });
       await syncer.runOnce();
       // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositPool,

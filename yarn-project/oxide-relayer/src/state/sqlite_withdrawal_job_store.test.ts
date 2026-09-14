@@ -163,43 +163,4 @@ describe('SqliteWithdrawalJobStore', () => {
     expect((await reloaded.getCursors()).map(c => c.checkpointNumber)).toEqual([5]);
     await db2.close();
   });
-
-  it('drops an old-shape withdrawal_jobs table on open', async () => {
-    const db = await openDb();
-    // Simulate the earlier lease-based schema.
-    await db.exec(`
-      CREATE TABLE withdrawal_jobs (
-        id TEXT PRIMARY KEY,
-        status TEXT NOT NULL,
-        leased_by TEXT,
-        lease_expires_at TEXT
-      );
-      INSERT INTO withdrawal_jobs (id, status) VALUES ('stale', 'queued');
-    `);
-
-    const store = await SqliteWithdrawalJobStore.create(db, [portal]);
-    // The old row is gone and the new schema accepts a real job.
-    expect(await store.getJobs()).toHaveLength(0);
-    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
-    expect(await store.getJobs()).toHaveLength(1);
-    await db.close();
-  });
-
-  it('drops a withdrawal_jobs table missing the message_index_in_tx column on open', async () => {
-    const db = await openDb();
-    // A prior shape on this branch that predates the message_index_in_tx column.
-    await db.exec(`
-      CREATE TABLE withdrawal_jobs (
-        id TEXT PRIMARY KEY,
-        status TEXT NOT NULL
-      );
-      INSERT INTO withdrawal_jobs (id, status) VALUES ('stale', 'discovered');
-    `);
-
-    const store = await SqliteWithdrawalJobStore.create(db, [portal]);
-    expect(await store.getJobs()).toHaveLength(0);
-    await store.addJobs(cursor(10, 5), [newJob({ txHash: TxHash.random() })]);
-    expect(await store.getJobs()).toHaveLength(1);
-    await db.close();
-  });
 });

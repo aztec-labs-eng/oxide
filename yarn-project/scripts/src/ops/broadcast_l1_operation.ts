@@ -3,21 +3,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { broadcastL1Operation, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
-import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { readFileSync } from 'node:fs';
 
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
-/**
- * Broadcast an L1-operation payload `{target, payoutToken, calldata}` (as emitted by an old tree's
- * `--emit-l1-op` refund ops) on this version's SIPA broadcaster, for relayers to execute through the
- * OperationExecutor. The payload rides as public call arguments, so it is only recoverable while the node
- * still holds the broadcast tx — relayers must poll faster than finalization. Machine-readable output:
- * `OPERATION_ID=0x…` (the content hash the relayer keys the operation by).
- *
- * Usage: ops:broadcast-l1-operation <payload-file> <sender-alias>
- */
 async function main() {
   const file = process.argv[2];
   const senderAlias = process.argv[3];
@@ -37,13 +28,14 @@ async function main() {
   const sender = accounts[senderAlias];
   const broadcaster = await registerSipaBroadcaster(node, wallet, env.sipaBroadcasterAddress());
 
-  const operationId = computeL1OperationId({ target, payoutToken, calldata });
+  const operation = { target, payoutToken, calldata, condition: L1OperationCondition.immediate() };
+  const operationId = computeL1OperationId(operation);
   console.log(
     `Broadcasting L1 operation ${operationId}: target ${target.toString()}, payout token ${payoutToken.toString()}, ` +
       `${calldata.length} calldata bytes`,
   );
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, sender.address);
-  const { receipt } = await broadcastL1Operation(broadcaster, target, payoutToken, calldata).send({
+  const { receipt } = await broadcastL1Operation(broadcaster, operation).send({
     from: sender.address,
     fee: { paymentMethod },
   });

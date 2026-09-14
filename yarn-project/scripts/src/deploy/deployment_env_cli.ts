@@ -6,7 +6,8 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { stageServices } from '../lib/stage_services.js';
-import { accountGuard } from './guards.js';
+import { FORGE } from './foundry.js';
+import { accountGuard, requireTools } from './guards.js';
 import { run as envL1Step } from './steps/deployment_env_l1.js';
 import { run as ensStep } from './steps/ens.js';
 import { run as l1ObserverStep } from './steps/l1_observer.js';
@@ -114,6 +115,10 @@ async function main(): Promise<void> {
   const deploymentEnv = parseDeploymentEnvFlag(argv);
   const force = argv.includes('--force');
   const steps = selectSteps(argv, profileFor(deploymentEnv));
+  if (steps.includes('01-contracts')) {
+    // `forge verify-contract` after the deploy must come from the pinned aztec-up release.
+    requireTools([FORGE]);
+  }
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   await accountGuard(deploymentEnv);
 

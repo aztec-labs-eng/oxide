@@ -1,3 +1,5 @@
+import { startAnvil } from '@aztec/ethereum/test';
+
 import {
   SipaIntent,
   deployMockDepositPool,
@@ -14,7 +16,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
-import { describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import {
   type Address,
   bytesToHex,
@@ -60,12 +62,18 @@ const RESOLVER_URL = 'https://gateway.example.com/resolve';
 // `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
 // testing production flow and a unit test.
 describe('name resolution', () => {
-  it('resolves a registered name with the real SIPA registry stack and resolver circuit proof', async () => {
-    const rpcUrl = process.env.ANVIL_RPC_URL;
-    if (!rpcUrl) {
-      throw new Error('ANVIL_RPC_URL was not set by global setup');
-    }
+  let rpcUrl: string;
+  let stopAnvil: () => Promise<void>;
 
+  beforeAll(async () => {
+    ({ rpcUrl, stop: stopAnvil } = await startAnvil({ port: 0 }));
+  });
+
+  afterAll(async () => {
+    await stopAnvil?.();
+  });
+
+  it('resolves a registered name with the real SIPA registry stack and resolver circuit proof', async () => {
     const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
     const user = privateKeyToAccount(USER_PRIVATE_KEY);
     const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);

@@ -14,6 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { FORGE } from '../foundry.js';
 import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibility } from '../fpc_beneficiary.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
@@ -201,7 +202,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const deployer = privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
     forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? deployer;
     console.error('== Simulation (no broadcast) ==');
-    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', forgeEnv.OXIDE_OWNER], {
+    execFileSync(FORGE, ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', forgeEnv.OXIDE_OWNER], {
       cwd: L1_DIR,
       env: forgeEnv,
       stdio: 'inherit',
@@ -252,7 +253,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     const maxFee = (await client.getBlock()).baseFeePerGas! * 2n + priorityFee;
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
-        'forge',
+        FORGE,
         [
           'script',
           script,
@@ -545,7 +546,7 @@ function verifyContracts(
     }
     try {
       execFileSync(
-        'forge',
+        FORGE,
         [
           'verify-contract',
           target.address,
