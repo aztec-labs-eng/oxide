@@ -217,7 +217,7 @@ describe('ensureRegistrarLambda', () => {
         });
       }
       if (command instanceof CreateFunctionCommand) {
-        live = { image: command.input.Code?.ImageUri ?? '', variables: command.input.Environment?.Variables ?? {} };
+        live = { image: command.input.Code!.ImageUri!, variables: command.input.Environment!.Variables! };
         return Promise.resolve({ FunctionArn: 'arn:aws:lambda:us-east-1:1:function:oxide-registrar-v2' });
       }
       return Promise.resolve({});

@@ -67,6 +67,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
+  const l1PriorityFeeGwei = l1PriorityFeeGweiOverride();
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
   const profile = profileFor(deploymentEnv);
 
@@ -75,7 +76,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log('Re-stage with --force.');
     return;
   }
-  const l1PriorityFeeGwei = l1PriorityFeeGweiOverride();
 
   const [portal, l2Token, aztecDeployment, chainId, teeUri, proxyUri, routerUri, registrarUri, shared] =
     await Promise.all([
