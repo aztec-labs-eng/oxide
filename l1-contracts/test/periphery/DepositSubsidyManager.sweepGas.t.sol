@@ -192,8 +192,12 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       _consentSig(_key, _rd),
       _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
       _noTerms(),
-      _r1Install(_key, _ownerOf(_key))
+      _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())
     );
+  }
+
+  function _credentialId() internal pure returns (bytes memory) {
+    return abi.encodePacked(keccak256("credential-id.hi"), keccak256("credential-id.lo"));
   }
 
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {

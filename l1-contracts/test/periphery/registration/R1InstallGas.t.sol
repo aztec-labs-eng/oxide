@@ -49,6 +49,17 @@ contract R1InstallGasTest is RegistrationTestBase {
     );
   }
 
+  function test_callGasCoversEveryMetadataLayout() external {
+    uint256[4] memory lengths = [uint256(31), 32, 64, 256];
+    for (uint256 i = 0; i < lengths.length; i++) {
+      uint256 measured = _minGas(false, _metadata(lengths[i]));
+      uint256 allotted = _r1InstallCallGas(lengths[i]);
+      console2.log("r1 install, addAuthKey metadata bytes", lengths[i], "measured", measured);
+      console2.log("r1 install, addAuthKey metadata bytes", lengths[i], "allotted", allotted);
+      assertGe(allotted, measured, "the install call gas sits under this metadata length: the install runs out of gas");
+    }
+  }
+
   function _metadata(uint256 length) internal pure returns (bytes memory metadata) {
     metadata = new bytes(length);
     for (uint256 i = 0; i < length; i++) {
@@ -83,7 +94,7 @@ contract R1InstallGasTest is RegistrationTestBase {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, entryPoint.getUserOpHash(ops[0]));
     ops[0].signature = abi.encodePacked(r, s, v);
     try entryPoint.handleOps(ops, payable(defaultOwner)) {
-      ok = OxideAccount(payable(defaultOwner)).getAuthKeys().length == 1;
+      ok = OxideAccount(payable(defaultOwner)).authKeyCount() == 1;
     } catch {
       ok = false;
     }

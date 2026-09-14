@@ -8,8 +8,11 @@ export const R1_INSTALL_VERIFICATION_GAS = 50_000n;
 export const R1_INSTALL_CALL_GAS_BASE = 85_000n;
 export const R1_INSTALL_CALL_GAS_PER_WORD = 30_000n;
 
+// Metadata of 32 bytes or more also writes a length word.
 export function r1InstallCallGas(metadata: Hex): bigint {
-  return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * BigInt(Math.ceil(size(metadata) / 32));
+  const length = size(metadata);
+  const words = Math.ceil(length / 32) + (length >= 32 ? 1 : 0);
+  return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * BigInt(words);
 }
 
 /// The unsigned UserOp the RegistrationController bundles to install `key` on `owner`. The bootstrap key signs

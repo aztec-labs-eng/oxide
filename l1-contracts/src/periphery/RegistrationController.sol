@@ -142,13 +142,13 @@ contract RegistrationController is IRegistrationController, EIP712 {
 
   function _installR1Key(address owner, R1Install memory r1) internal {
     OxideAccount account = OxideAccount(payable(owner));
-    if (account.getAuthKeys().length != 0) {
+    if (account.authKeyCount() != 0) {
       return;
     }
     PackedUserOperation[] memory ops = new PackedUserOperation[](1);
     ops[0] = _r1InstallUserOp(owner, r1);
     ENTRY_POINT.handleOps(ops, payable(owner));
-    require(account.getAuthKeys().length != 0, Errors.RegistrationController__R1KeyNotInstalled());
+    require(account.authKeyCount() != 0, Errors.RegistrationController__R1KeyNotInstalled());
   }
 
   function _r1InstallUserOp(address owner, R1Install memory r1) internal view returns (PackedUserOperation memory op) {
@@ -160,7 +160,11 @@ contract RegistrationController is IRegistrationController, EIP712 {
   }
 
   function _r1InstallCallGas(uint256 metadataLength) internal pure returns (uint256) {
-    return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * ((metadataLength + 31) / 32);
+    uint256 words = (metadataLength + 31) / 32;
+    if (metadataLength >= 32) {
+      words += 1;
+    }
+    return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * words;
   }
 
   function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner, address sipa)

@@ -93,9 +93,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     r1.qx = key.qx;
     r1.qy = key.qy;
     r1.metadata = metadata;
-    uint256 callGas =
-      registrationController.R1_INSTALL_CALL_GAS_BASE() + registrationController.R1_INSTALL_CALL_GAS_PER_WORD()
-      * ((metadata.length + 31) / 32);
+    uint256 callGas = _r1InstallCallGas(metadata.length);
     PackedUserOperation memory op;
     op.sender = owner;
     op.nonce = entryPoint.getNonce(owner, 0);
@@ -103,6 +101,15 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     op.accountGasLimits = bytes32((registrationController.R1_INSTALL_VERIFICATION_GAS() << 128) | callGas);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, entryPoint.getUserOpHash(op));
     r1.signature = abi.encodePacked(r, s, v);
+  }
+
+  function _r1InstallCallGas(uint256 metadataLength) internal view returns (uint256) {
+    uint256 words = (metadataLength + 31) / 32;
+    if (metadataLength >= 32) {
+      words += 1;
+    }
+    return
+      registrationController.R1_INSTALL_CALL_GAS_BASE() + registrationController.R1_INSTALL_CALL_GAS_PER_WORD() * words;
   }
 
   function _deployAccountFactory() internal virtual override returns (IOxideAccountFactory) {
