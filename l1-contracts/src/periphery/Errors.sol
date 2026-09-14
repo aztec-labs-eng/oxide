@@ -112,6 +112,7 @@ library Errors {
   error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
+  error SIPA__RecoveryAddressMismatch();
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();

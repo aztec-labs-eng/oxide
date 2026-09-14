@@ -1,4 +1,5 @@
 import { startAnvil } from '@aztec/ethereum/test';
+import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
   SipaIntent,
@@ -119,7 +120,10 @@ describe('name resolution', () => {
     const recipientCommitment = bytesToHex(
       (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
     );
-    const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecretSalt).toString() as Address;
+    const recoveryAddress = deriveRecoveryAddress(
+      sharedSecretSalt,
+      EthAddress.fromString(user.address),
+    ).toString() as Address;
     const generated = await generateResolutionProof({
       day,
       nonce,

@@ -1,6 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
+import { EthAddress } from '@aztec/foundation/eth-address';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
@@ -20,11 +21,10 @@ import {
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { type Address, type Hex, createPublicClient, http, keccak256 } from 'viem';
 
-import { deriveBootstrapKey, deriveUserKey } from './account_keys.js';
+import { deriveBootstrapKey } from './account_keys.js';
 
 /**
  * Rebuild `alias`'s unspent-deposit capsules from chain state. The wallet's PXE is ephemeral, so the deposit hints
@@ -72,12 +72,6 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     return;
   }
 
-  // The recovery address is the recipient's public key tweaked by the message secret — both known here.
-  // The key is the local derivation, not the registry record. If the record were changed, e.g. through
-  // `AccountMetadataRegistry.updatePublicKey`, the address computed here would be wrong for every SIPA resolved under
-  // the new key, and their sweeps would never be found.
-  const userKey = deriveUserKey(secret);
-  const publicKey = new Secp256k1Point(userKey.publicKey.x, userKey.publicKey.y);
   const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
 
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan each SIPA's Sweep over only the last N blocks.
@@ -97,7 +91,8 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
-    const recoveryAddress = deriveRecoveryAddress(publicKey, note.sharedSecretSalt);
+    // The recovery address commits to the salt and the locally derived `l1Account`, not to registry state.
+    const recoveryAddress = deriveRecoveryAddress(note.sharedSecretSalt, EthAddress.fromString(l1Account));
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,

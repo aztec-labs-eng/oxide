@@ -179,7 +179,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const recipientCommitment = bytesToHex(
     (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
   );
-  const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecretSalt);
+  const recoveryAddress = deriveRecoveryAddress(sharedSecretSalt, EthAddress.fromString(userAddress));
 
   // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
