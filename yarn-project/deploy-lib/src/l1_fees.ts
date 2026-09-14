@@ -5,18 +5,24 @@ import { type Chain, parseGwei } from 'viem';
  * `eth_maxPriorityFeePerGas` with 0 when the network is quiet, and a zero-tip transaction is never picked up,
  * so the deploy stalls at its first receipt wait. `OXIDE_L1_PRIORITY_FEE_GWEI` overrides the default.
  */
-const DEFAULT_PRIORITY_FEE_GWEI = '1';
+const DEFAULT_PRIORITY_FEE_GWEI = '0.01';
 
-export function l1PriorityFeeWei(): bigint {
+export function l1PriorityFeeGweiOverride(): string | undefined {
   const raw = process.env.OXIDE_L1_PRIORITY_FEE_GWEI?.trim();
-  if (raw !== undefined && raw !== '' && !/^\d+(\.\d+)?$/.test(raw)) {
+  if (raw === undefined || raw === '') {
+    return undefined;
+  }
+  if (!/^\d+(\.\d+)?$/.test(raw)) {
     throw new Error(`OXIDE_L1_PRIORITY_FEE_GWEI must be a decimal gwei amount, got ${JSON.stringify(raw)}`);
   }
-  const wei = parseGwei(raw || DEFAULT_PRIORITY_FEE_GWEI);
-  if (wei === 0n) {
+  if (parseGwei(raw) === 0n) {
     throw new Error('OXIDE_L1_PRIORITY_FEE_GWEI must be greater than zero');
   }
-  return wei;
+  return raw;
+}
+
+export function l1PriorityFeeWei(): bigint {
+  return parseGwei(l1PriorityFeeGweiOverride() ?? DEFAULT_PRIORITY_FEE_GWEI);
 }
 
 /** The chain with `fees.defaultPriorityFee` pinned to the floor, so viem stops asking the RPC for a tip. */
