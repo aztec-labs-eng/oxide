@@ -73,8 +73,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
   const node = createNodeClient({ url: config.aztecNodeUrl, apiKey: config.aztecNodeApiKey });
   const { publicClient, chainId } = await getL1PublicClient(config.readL1RpcUrl, node);
-  const portalToken = await new OxidePortalContract(publicClient, currentPublicConfig.portal).getUnderlying();
-  const supportedTokens = depositTokensFor(chainId, portalToken);
 
   let signer: LoadedSigner | undefined;
   let l1TxUtils: RelayerL1TxUtils | undefined;
@@ -111,7 +109,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   if (telemetryClient.isEnabled() && (config.modes.includes('deposits') || config.modes.includes('withdrawals'))) {
     // Default 18 until the read lands. Tips recorded before that use the same scale as the failure fallback
     // This is to ensure that a delayed L1 RPC does not delay main work loop.
-    void readTokenDecimals(publicClient, portalToken).then(decimals => telemetry.setTipTokenDecimals(decimals));
+    void readPortalTokenDecimals(publicClient, currentPublicConfig.portal).then(decimals =>
+      telemetry.setTipTokenDecimals(decimals),
+    );
   }
 
   // One list serves every mode that screens: deposit sweeps, and L1 operations when they are executed. Sync-only
@@ -136,7 +136,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `l1ReadRpc=${rpcHost(config.readL1RpcUrl)}`,
         `l1SubmissionRpc=${submissionHost ?? '(none)'}`,
         `portal=${currentPublicConfig.portal}`,
-        `supportedTokens=${supportedTokens.join(',')}`,
         `rollupVersion=${currentPublicConfig.rollupVersion}`,
         `historicalWithdrawals=${historicalDeployments.length}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
@@ -187,8 +186,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             node,
             publicClient,
             chainId,
-            portalToken,
-            supportedTokens,
             l1TxUtils,
             l1SubmissionBatcher,
             priceOracle,
@@ -207,7 +204,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           state,
           node,
           publicClient,
-          supportedTokens,
+          chainId,
           l1TxUtils,
           l1SubmissionBatcher,
           priceOracle,
@@ -390,9 +387,19 @@ export async function assertSimulateV1Supported(
   }
 }
 
+async function readSupportedTokens(
+  publicClient: ViemPublicClient,
+  portal: EthAddress,
+  chainId: bigint,
+): Promise<{ portalToken: EthAddress; supportedTokens: EthAddress[] }> {
+  const portalToken = await new OxidePortalContract(publicClient, portal).getUnderlying();
+  return { portalToken, supportedTokens: depositTokensFor(chainId, portalToken) };
+}
+
 /** Tip amounts are denominated in the portal underlying; a failed read keeps the 18-decimals default. */
-async function readTokenDecimals(publicClient: ViemPublicClient, token: EthAddress): Promise<number> {
+async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: EthAddress): Promise<number> {
   try {
+    const token = await new OxidePortalContract(publicClient, portal).getUnderlying();
     return await publicClient.readContract({ address: token.toString(), abi: erc20Abi, functionName: 'decimals' });
   } catch {
     return 18;
@@ -446,8 +453,6 @@ async function startDepositRelayer(
   node: AztecNode,
   publicClient: ViemPublicClient,
   chainId: bigint,
-  portalToken: EthAddress,
-  supportedTokens: EthAddress[],
   l1TxUtils: RelayerL1TxUtils | undefined,
   l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
@@ -456,6 +461,7 @@ async function startDepositRelayer(
 ): Promise<{ stop(): Promise<void> }> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
+  const { portalToken, supportedTokens } = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -496,7 +502,7 @@ async function startL1OperationRelayer(
   state: StateStore,
   node: AztecNode,
   publicClient: ViemPublicClient,
-  supportedTokens: EthAddress[],
+  chainId: bigint,
   l1TxUtils: RelayerL1TxUtils | undefined,
   l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
@@ -506,6 +512,7 @@ async function startL1OperationRelayer(
   if (config.l1OperationsSubmission) {
     await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
   }
+  const { supportedTokens } = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
   const relayer = L1OperationRelayer.create({
     node,
     publicClient,
