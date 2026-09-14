@@ -24,16 +24,19 @@ Status: Reviewed and waiting to be implemented.
 
 ## Design
 
-| Contract                   | Holds                                                              | Written by                                                                            |
-| -------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `TeeRegistry` (L1)         | The one PCR0 measurement it trusts, fixed at construction.         | Nobody. The measurement is a constructor argument and never changes.                  |
-|                            | Binding map: signer address → the keys it attested to.             | Anyone with a valid attestation for that measurement (in practice the registrar).     |
-| `PortalFactory` (L1)       | Deployed portals, one per L1 underlying token. Pins one L2 token class id and one `TeeRegistry`. | Anyone, with a derivation proof for the L2 token address (see Token deployment).      |
-| `TeeRegistryMirror` (L2)   | Copy of the binding map.                                           | Anyone, by consuming the L1→L2 messages `TeeRegistry` emits.                          |
+| Contract             | Holds                                                                                            | Written by                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `TeeRegistry` (L1)   | The one PCR0 measurement it trusts, fixed at construction.                                       | Nobody. The measurement is a constructor argument and never changes.              |
+|                      | Binding map: signer address → the keys it attested to.                                           | Anyone with a valid attestation for that measurement (in practice the registrar). |
+| `PortalFactory` (L1) | Deployed portals, one per L1 underlying token. Pins one L2 token class id and one `TeeRegistry`. | Anyone, with a derivation proof for the L2 token address (see Token deployment).  |
+
+### Signer registration proof
+
+`TeeRegistry.registerTee` emits an L1→L2 message with the signer's keys. No contract consumes it. The rollup adds it to the L1→L2 message tree and it stays there, so the binding needs no L2 copy. To check a signer, the wallet and the enclave prove that the message is in the tree of a block header they trust, the same way the enclave checks deposit messages today. The message hash includes the leaf index, so the enclave publishes its leaf index together with its key.
 
 ### Versions and factory choice
 
-A **version** is one deployment set: a `TeeRegistry` with its PCR0 (a registry can serve more than one version), a `PortalFactory` bound to it, the registry's mirror, and the token class the factory pins. Every contract in the set is immutable, so a version never changes after deployment. It can only be joined or left.
+A **version** is one deployment set: a `TeeRegistry` with its PCR0 (a registry can serve more than one version), a `PortalFactory` bound to it, and the token class the factory pins. Every contract in the set is immutable, so a version never changes after deployment. It can only be joined or left.
 
 A factory implies the complete map from L1 asset to L2 token and portal (see Token deployment), so there is nothing to curate inside a version. The only choice is which version to follow. Each account records a **factory choice**, and the app sets the default for new and unregistered accounts. A new choice changes where future deposits go.
 
@@ -49,12 +52,12 @@ flowchart LR
     Deployer -- "1 · deploy" --> Factory2["PortalFactory v2"]
     Instance["Enclave instance<br/>(fresh keys, attestation)"] --> Registrar
     Registrar -- "2 · registerTee(attestation)" --> TeeRegistry2
-    TeeRegistry2 -- "2 · L1→L2 msg" --> Mirror2["TeeRegistryMirror v2"]
+    TeeRegistry2 -- "2 · L1→L2 msg (signer keys)" --> Tree["L1→L2 message tree"]
     App -- "3 · switch default factory" --> Users
 ```
 
-1. A code change produces a new image and a new PCR0. Because the measurement is fixed at construction, shipping it means deploying a new **version** (see Versions and factory choice): anyone deploys a `TeeRegistry` carrying the new PCR0 and a `PortalFactory` bound to it. No existing contract changes. The registry sends no message at deployment, so the new **TeeRegistryMirror** starts empty.
-2. A new fleet boots with the new image. At boot each **enclave instance** generates fresh keys and obtains a Nitro attestation that commits to them, and the **registrar** submits it to `TeeRegistry.registerTee`. The registry verifies the attestation, requires the PCR0 to match its own, stores the binding signer → keys, and emits an L1→L2 message that fills the mirror. The instance then serves every token of its version. The image contains no token or portal address, only chain ID and rollup version.
+1. A code change produces a new image and a new PCR0. Because the measurement is fixed at construction, shipping it means deploying a new **version** (see Versions and factory choice): anyone deploys a `TeeRegistry` carrying the new PCR0 and a `PortalFactory` bound to it. No existing contract changes.
+2. A new fleet boots with the new image. At boot each **enclave instance** generates fresh keys and obtains a Nitro attestation that commits to them, and the **registrar** submits it to `TeeRegistry.registerTee`. The registry verifies the attestation, requires the PCR0 to match its own, stores the binding signer → keys, and emits the L1→L2 message that records it on L2 (see Signer registration proof). The instance then serves every token of its version. The image contains no token or portal address, only chain ID and rollup version.
 3. The app switches its default factory to the new version and users migrate at their own pace by moving funds from deprecated version's portals to new ones.
 
 Old instances keep serving until they retire: an instance has a fixed signature budget, then shuts down and its keys are gone. The binding map only grows and keys are never revoked. Registration against an old registry stays permissionless, so anyone can boot instances of an old image and keep an old version serviceable for as long as its users need it. The same permanence cuts the other way: a vulnerability found in an image can never be revoked. Its registry keeps accepting registrations and its portals keep honoring its signatures, so funds left in that version stay exposed until their owners move them to a new one.
@@ -64,7 +67,7 @@ Old instances keep serving until they retire: an instance has a fixed signature 
 ```mermaid
 flowchart LR
     Wallet -- "1 · addresses" --> Token["L2 token"]
-    Wallet -- "2 · pinned key, note signers" --> Mirror[TeeRegistryMirror]
+    Wallet -- "2 · registration proofs: pinned key, note signers" --> Node["L2 node<br/>(L1→L2 message tree)"]
     Wallet -- "3 · sealed request for (portal, token)" --> Router
     Router --> Enclave
     Enclave -- "4 · WITHDRAWAL signature" --> Wallet
@@ -74,10 +77,10 @@ flowchart LR
     Portal -- "8 · isRegisteredSigner" --> TeeRegistry
 ```
 
-1. The **wallet** knows only the token address, as today. It asks the **L2 token** for its portal and for its `TeeRegistryMirror`.
-2. It fetches an attestation from the fleet (the router hands out one enclave) and pins that enclave, as today. It then looks up two things in **TeeRegistryMirror**: the pinned key, and the signer key of each note it will spend. Each must be bound in the mirror.
+1. The **wallet** knows only the token address, as today. It asks the **L2 token** for its portal and for its version's `TeeRegistry`.
+2. It fetches an attestation from the fleet (the router hands out one enclave) and pins that enclave, as today. It then proves two registrations against the **L1→L2 message tree**: the pinned key, and the signer key of each note it will spend (see Signer registration proof).
 3. It seals a request to that enclave, naming the `(portal, token)` pair, and sends it through the **router**.
-4. The **enclave** validates the request as today. It also checks that its own key is bound in the token's **TeeRegistryMirror** (today it checks the token's signer list). It returns the `WITHDRAWAL` signature.
+4. The **enclave** validates the request as today. It also proves its own registration in the L1→L2 message tree of the anchor header, as it does for deposits (today it checks the token's signer list). It returns the `WITHDRAWAL` signature.
 5. The wallet sends the L2 transaction, and the **L2 token** emits the L2→L1 message.
 6. The **processor** (relayer) picks up the message together with the `WITHDRAWAL_FINALIZED` signature.
 7. It calls `withdraw()` on the **portal**, which recovers the signer from the signature.
@@ -96,31 +99,35 @@ flowchart LR
 ```
 
 1. Anyone computes the portal address from the underlying. The portal address is a CREATE2 function of the factory and the underlying alone, so it is computable before anything is deployed.
-2. They deploy the **L2 token** with that portal address in its immutables hash. Two derivations chain: the underlying determines the portal address, and the portal address determines the token address.
+2. They deploy the **L2 token** with that portal address in its immutables hash. We believe the deployment step itself can go too. Today the token's only public functions are its constructor and the `name`/`symbol`/`decimals` getters; if those move into the address preimage, the token has no public bytecode and is usable from its address alone. We will explore that as part of this change.
 3. They call `PortalFactory.deployPortal(underlying, token, proof)`, naming the L2 token address explicitly.
 4. The factory recomputes the portal address for `underlying` and verifies that `token` derives from its pinned class id with that portal address in the immutables hash.
 5. The factory deploys the portal with CREATE2 and records the pair (one portal per underlying). The portal's constructor takes only the underlying, which is what keeps its address a function of the underlying alone.
 6. During construction the portal calls back into the factory for the L2 token address (the UniswapV3 pattern). The portal is immutable from birth, bound to the token and to `TeeRegistry` for its signer check. There is no `initialize`, no owner, nothing to renounce.
 
-The **L2 token** is live from birth: its portal address is an immutable, so there is no message to consume and no registration step. Before the portal exists on L1, deposits are impossible, so the token can hold no funds. An L2→L1 message aimed at the not-yet-deployed portal only stays unconsumed, which is harmless.
-
-The derivation check makes squatting impossible: the map from underlying to portal address is injective (fixed init code), so for a given class and underlying exactly one token address exists, and only a genuine instance of the pinned class can prove it. A contract of any other class has a different class id, so its proof fails and no portal can ever bind to it. A token that commits to a portal address the factory would never compute gets no portal and stays inert.
-
-The factory pins portal bytecode and the token class id, so a change to either is a new version (see Versions and factory choice). Because the token's immutables commit to its portal, and the portal address commits to the factory, a new version also means new L2 token addresses. Old tokens keep their old portal and their old fleet.
-
----
-
 ## What a change redeploys
 
-Every contract is immutable and the token's immutables commit to its version, so a change never edits anything in place. It deploys new things beside the old. What each kind of change forces:
+### Derivation chain
 
-| Change                                 | Redeploys                                                                                                                                                                    | Users see                                       |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| List a new asset                       | Nothing. Anyone calls `deployPortal` on the existing factory.                                                                                                                 | Nothing.                                        |
-| Fleet operations (boot, retire, scale) | Nothing. Instances register permissionlessly against their version's registry.                                                                                                | Nothing.                                        |
-| New enclave image (new PCR0)           | A full new version: `TeeRegistry`, `PortalFactory`, the registry's mirror, all portals.                                                                                       | New L2 token addresses. Users migrate by moving funds to the new version's tokens.  |
-| New L2 token class                     | `PortalFactory`, all portals. The `TeeRegistry` and fleet stay, if the enclave still understands the new class. An incompatible class change is also a new image.              | New L2 token addresses. Users migrate by moving funds to the new version's tokens.  |
-| New L1 portal code                     | `PortalFactory`, all portals, and new L2 token addresses too, because the token's immutables commit to its portal and so to its version.                            | New L2 token addresses. Users migrate by moving funds to the new version's tokens.  |
-| New rollup version                     | Everything, fleet included: portals pin the Outbox version, the image bakes the rollup version, and recompilation changes the class id anyway.                                 | New L2 token addresses. Users migrate by moving funds to the new version's tokens.  |
+Every identifier in a version commits to the one before it:
+
+```mermaid
+flowchart LR
+    PCR0 -- "constructor arg" --> Registry[TeeRegistry]
+    Registry -- "pinned at construction, with the token class id" --> Factory[PortalFactory]
+    Factory -- "CREATE2 preimage, with the underlying" --> Portal["Portal address"]
+    Portal -- "immutables hash" --> Token["L2 token address"]
+```
+
+Change one link and every identifier to its right changes. Every contract is immutable, so a change never edits anything in place: it deploys new things beside the old. What each kind of change forces:
+
+| Change                                 | Redeploys                                                                                                                                                         | Users see                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| List a new asset                       | Nothing. Anyone calls `deployPortal` on the existing factory.                                                                                                     | Nothing.                                                                           |
+| Fleet operations (boot, retire, scale) | Nothing. Instances register permissionlessly against their version's registry.                                                                                    | Nothing.                                                                           |
+| New enclave image (new PCR0)           | A full new version: `TeeRegistry`, `PortalFactory`, all portals.                                                                                                  | New L2 token addresses. Users migrate by moving funds to the new version's tokens. |
+| New L2 token class                     | `PortalFactory`, all portals. The `TeeRegistry` and fleet stay, if the enclave still understands the new class. An incompatible class change is also a new image. | New L2 token addresses. Users migrate by moving funds to the new version's tokens. |
+| New L1 portal code                     | `PortalFactory`, all portals, and new L2 token addresses too, because the token's immutables commit to its portal and so to its version.                          | New L2 token addresses. Users migrate by moving funds to the new version's tokens. |
+| New rollup version                     | Everything, fleet included: portals pin the Outbox version, the image bakes the rollup version, and recompilation changes the class id anyway.                    | New L2 token addresses. Users migrate by moving funds to the new version's tokens. |
 
 The table has a sharp edge worth stating plainly: **every code change, on either layer, ends in new L2 token addresses.** The token address commits to its version, and the version commits to the code, so there is no such thing as an in-place fix, only a new version users migrate into. The rows that stay free are the ones we expect to be frequent (listings, fleet churn). The rows that force migration are the ones we plan to batch into rollup upgrades.
