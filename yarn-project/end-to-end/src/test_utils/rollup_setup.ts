@@ -98,7 +98,7 @@ export class RollupSetup {
   }
 
   /**
-   * Boots the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
+   * Boots anvil, the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
    * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks, and
    * stubs the chain's ETH/USD feed so anything that prices gas finds an answer. Run this once per test suite.
    *
@@ -126,6 +126,8 @@ export class RollupSetup {
     const setupOptions: SetupOptions = {
       ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
       priorityFeeBumpPercentage: 0,
+      // An OS-assigned port, so the suite's anvil never collides with a sandbox or another suite on 8545.
+      anvilPort: 0,
       ...opts.setupOptions,
     };
     const ctx = await setup(0, {
@@ -449,7 +451,7 @@ export class RollupSetup {
     this.context.proverNode = this.proverNode;
   }
 
-  /** Tears down the prover node started under `mode: 'prover'` (if any) and the upstream Aztec environment. */
+  /** Tears down the prover node started under `mode: 'prover'` (if any), then the upstream Aztec environment and its anvil. */
   async teardown(): Promise<void> {
     await this.proverNode?.stop();
     await this.context.teardown();

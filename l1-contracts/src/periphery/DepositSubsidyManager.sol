@@ -12,7 +12,7 @@ import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {USDC, USDT} from "./Pool.sol";
+import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -42,10 +42,10 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   uint256 public constant REFUND_ALLOWANCE = 60_000;
 
   uint256 public constant SWEEP_GAS_DEPOSIT_CEILING = 224_000;
-  uint256 public constant SWEEP_GAS_DEPOSIT_USDC_CEILING = 362_000;
-  uint256 public constant SWEEP_GAS_DEPOSIT_USDT_CEILING = 366_000;
+  uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 740_000;
 
-  uint256 public constant SWEEP_GAS_REGISTRATION_CEILING = 529_000;
+  uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 126_000;
+  uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 129_000;
 
   Config public $depositConfig;
 
@@ -108,17 +108,16 @@ contract DepositSubsidyManager is Ownable, ReentrancyGuardTransient {
   }
 
   function _sweepGasCeilingFor(SIPABase.Intent _intent, address _token) internal view returns (uint256) {
-    if (_intent == SIPABase.Intent.Registration) {
-      return SWEEP_GAS_REGISTRATION_CEILING;
-    }
+    uint256 ceiling =
+      _intent == SIPABase.Intent.Registration ? SWEEP_GAS_REGISTRATION_CEILING : SWEEP_GAS_DEPOSIT_CEILING;
     if (_token == address(TOKEN)) {
-      return SWEEP_GAS_DEPOSIT_CEILING;
+      return ceiling;
     }
     if (_token == address(USDC)) {
-      return SWEEP_GAS_DEPOSIT_USDC_CEILING;
+      return ceiling + SWEEP_GAS_SWAP_USDC_HOP;
     }
     if (_token == address(USDT)) {
-      return SWEEP_GAS_DEPOSIT_USDT_CEILING;
+      return ceiling + SWEEP_GAS_SWAP_USDT_HOP;
     }
     return 0;
   }

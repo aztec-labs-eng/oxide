@@ -87,14 +87,6 @@ function sha256(data: Uint8Array): Buffer {
   return createHash('sha256').update(data).digest();
 }
 
-export function rpcUrl(): string {
-  const url = process.env.ANVIL_RPC_URL;
-  if (!url) {
-    throw new Error('ANVIL_RPC_URL was not set by global setup');
-  }
-  return url;
-}
-
 export function hashToScalar(label: string, modulus: bigint): bigint {
   const scalar = BigInt(keccak256(toBytes(label))) % modulus;
   return scalar === 0n ? 1n : scalar;

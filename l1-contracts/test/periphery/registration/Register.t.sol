@@ -6,8 +6,10 @@ import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
+import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -50,6 +52,76 @@ contract RegisterTest is RegistrationTestBase {
     );
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
     assertEq(underlying.balanceOf(address(sipa)), 0);
+  }
+
+  function test_registerInstallsTheR1KeyWithoutEthOnTheAccount() external {
+    _sweepDefault();
+
+    OxideAccount.AuthKeyEntry[] memory keys = OxideAccount(payable(defaultOwner)).getAuthKeys();
+    assertEq(keys.length, 1);
+    assertEq(keys[0].key.qx, r1Key.qx);
+    assertEq(keys[0].key.qy, r1Key.qy);
+    assertEq(keys[0].metadata, "");
+    assertEq(entryPoint.getNonce(defaultOwner, 0), 1);
+    assertEq(defaultOwner.balance, 0);
+    assertEq(entryPoint.balanceOf(defaultOwner), 0);
+  }
+
+  function test_registerInstallsTheR1KeyWithMetadata() external {
+    bytes memory metadata = new bytes(1024);
+    for (uint256 i = 0; i < metadata.length; i++) {
+      metadata[i] = bytes1(uint8(i));
+    }
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    _sweepRegistration(
+      sipa, registrationData, consent, auth, _noTerms(), _r1InstallWith(bootstrapKey, defaultOwner, r1Key, metadata)
+    );
+
+    OxideAccount.AuthKeyEntry[] memory keys = OxideAccount(payable(defaultOwner)).getAuthKeys();
+    assertEq(keys.length, 1);
+    assertEq(keys[0].metadata, metadata);
+  }
+
+  function test_registerSkipsTheInstallWhenTheAccountHoldsAKey() external {
+    accountFactory.deploy(bootstrap);
+    OxideAccount.R1Key memory installed = _r1KeyOf(uint256(keccak256("installed")) % P256_N);
+    vm.prank(address(entryPoint));
+    OxideAccount(payable(defaultOwner)).addAuthKey(installed, "");
+
+    _sweepDefault();
+
+    OxideAccount.AuthKeyEntry[] memory keys = OxideAccount(payable(defaultOwner)).getAuthKeys();
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(keys.length, 1);
+    assertEq(keys[0].key.qx, installed.qx);
+    assertEq(entryPoint.getNonce(defaultOwner, 0), 0);
+  }
+
+  function test_registerWithAnInvalidR1KeyReverts() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    OxideAccount.R1Key memory offCurve = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
+    R1Install memory r1 = _r1InstallWith(bootstrapKey, defaultOwner, offCurve, "");
+
+    vm.expectRevert(Errors.RegistrationController__R1KeyNotInstalled.selector);
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), r1);
+  }
+
+  function test_registerWithAnR1InstallSignedByAnotherKeyReverts() external {
+    (, uint256 attackerKey) = makeAddrAndKey("attacker");
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    R1Install memory r1 = _r1Install(attackerKey, defaultOwner);
+
+    vm.expectPartialRevert(IEntryPoint.FailedOp.selector);
+    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), r1);
   }
 
   function test_bridgesRemainderToRecipientCommitment() external {
@@ -675,7 +747,7 @@ contract RegisterTest is RegistrationTestBase {
 }
 
 contract RegisterFpcCutTest is RegistrationTestBase {
-  uint256 internal constant CUT = 25e16;
+  uint256 internal constant CUT = 10e16;
 
   function setUp() public override {
     fpcFundingCut = CUT;
@@ -700,7 +772,7 @@ contract RegisterFpcCutTest is RegistrationTestBase {
     assertEq(
       underlying.balanceOf(address(portal)) - portalBefore,
       REGISTRATION_MIN - CUT,
-      "9.75 of the 15 deposited is what the registrant is credited"
+      "9.90 of the 15 deposited is what the registrant is credited"
     );
   }
 }

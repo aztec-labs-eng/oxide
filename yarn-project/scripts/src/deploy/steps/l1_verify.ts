@@ -1,3 +1,4 @@
+import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
 import {
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
@@ -5,6 +6,7 @@ import {
   readBlessedIntent,
   readRegistrationController,
   readRegistrationFee,
+  readRegistrationMin,
   readSIPAImplementation,
   readSipaPlumbing,
 } from '@oxide/l1-contracts';
@@ -220,6 +222,30 @@ async function assertRegistrationFeeCoversRelayer(
         `${expected.registrationSIPAImplementation} pays its relayer ${relayerFee}. The relayer's cut comes out ` +
         'of the registration fee, so every registration on this schedule would revert. Redeploy the controller ' +
         'with --registration-fee at or above the relayer cut.',
+    );
+  }
+  await assertQuoteClearsFloorAfterSwap(publicClient, controller, registrationFee);
+}
+
+/**
+ * A registration funded in USDC or USDT is swapped into DAI before the controller checks the floor, and the swap
+ * accepts a loss of up to `REGISTRATION_SWAP_MAX_SLIPPAGE_BPS`. The quote the UI shows has to clear the floor even
+ * after that loss, or a payer who sends exactly the quoted figure in a stablecoin is refused.
+ */
+async function assertQuoteClearsFloorAfterSwap(
+  publicClient: PublicClient,
+  controller: Address,
+  registrationFee: bigint,
+): Promise<void> {
+  const registrationMin = await readRegistrationMin(publicClient, controller);
+  const floor = registrationMin + registrationFee;
+  const worstCaseSettled = (REGISTRATION_QUOTE * (10_000n - REGISTRATION_SWAP_MAX_SLIPPAGE_BPS)) / 10_000n;
+  if (worstCaseSettled < floor) {
+    throw new Error(
+      `RegistrationController ${controller} has a floor of ${floor} (min ${registrationMin} plus fee ` +
+        `${registrationFee}), but the quote ${REGISTRATION_QUOTE} settles to as little as ${worstCaseSettled} ` +
+        'after the stablecoin swap. A payer who sends the quoted figure in USDC or USDT would be refused. Lower ' +
+        'the schedule or raise REGISTRATION_QUOTE.',
     );
   }
 }

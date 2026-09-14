@@ -1,8 +1,15 @@
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { Fr } from '@aztec/aztec.js/fields';
+import { keccak256 } from '@aztec/foundation/crypto/keccak';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { FunctionSelector } from '@aztec/stdlib/abi';
+import type { Tx } from '@aztec/stdlib/tx';
 
+import { BYTES_PER_FIELD, packBytesToFields, unpackFieldsToBytes } from './field_bytes.js';
 import {
+  L1_OPERATION_CALLDATA_FIELDS_2K,
+  L1_OPERATION_CALLDATA_FIELDS_4K,
   L1_OPERATION_CALLDATA_FIELDS_16K,
   L1_OPERATION_CALLDATA_FIELDS_32K,
   L1_OPERATION_CALLDATA_FIELDS_64K,
@@ -10,14 +17,66 @@ import {
   L1_OPERATION_METADATA_FIELDS,
 } from './oxide_constants.gen.js';
 
-/** Bytes packed per field; 31 keeps every chunk below the BN254 modulus. */
-export const L1_OPERATION_CALLDATA_BYTES_PER_FIELD = 31;
+/** Mirrors `Condition` in `noir-projects/sipa_broadcaster_contract/src/condition.nr`. */
+export enum L1OperationConditionKind {
+  Immediate = 0,
+  Balance = 1,
+  BroadcastBlockProven = 2,
+}
+
+export class L1OperationCondition {
+  private constructor(
+    readonly kind: L1OperationConditionKind,
+    readonly token: EthAddress,
+    readonly recipient: EthAddress,
+  ) {}
+
+  static immediate(): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.Immediate, EthAddress.ZERO, EthAddress.ZERO);
+  }
+
+  static balance(token: EthAddress, recipient: EthAddress): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.Balance, token, recipient);
+  }
+
+  static broadcastBlockProven(): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.BroadcastBlockProven, EthAddress.ZERO, EthAddress.ZERO);
+  }
+
+  static decode(kind: number, token?: EthAddress, recipient?: EthAddress): L1OperationCondition {
+    const usedToken = token === undefined || token.isZero() ? undefined : token;
+    const usedRecipient = recipient === undefined || recipient.isZero() ? undefined : recipient;
+    const rejectUnused = (name: string) => {
+      if (usedToken !== undefined || usedRecipient !== undefined) {
+        throw new Error(`A ${name} condition carries no token or recipient.`);
+      }
+    };
+    switch (kind as L1OperationConditionKind) {
+      case L1OperationConditionKind.Immediate:
+        rejectUnused('Immediate');
+        return L1OperationCondition.immediate();
+      case L1OperationConditionKind.Balance:
+        if (usedToken === undefined || usedRecipient === undefined) {
+          throw new Error('A Balance condition needs both a token and a recipient.');
+        }
+        return L1OperationCondition.balance(usedToken, usedRecipient);
+      case L1OperationConditionKind.BroadcastBlockProven:
+        rejectUnused('BroadcastBlockProven');
+        return L1OperationCondition.broadcastBlockProven();
+      default:
+        throw new Error(`Unknown L1 operation condition kind ${kind}.`);
+    }
+  }
+}
 
 /**
  * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
- * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`.
+ * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`. The 2k tier carries a SIPA
+ * deploy-and-sweep bundle, the 4k tier a registration bundle; the larger tiers carry refund proofs.
  */
 export const L1_OPERATION_BROADCAST_TIERS = [
+  { method: 'broadcast_l1_operation_2k', fields: L1_OPERATION_CALLDATA_FIELDS_2K },
+  { method: 'broadcast_l1_operation_4k', fields: L1_OPERATION_CALLDATA_FIELDS_4K },
   { method: 'broadcast_l1_operation_16k', fields: L1_OPERATION_CALLDATA_FIELDS_16K },
   { method: 'broadcast_l1_operation_32k', fields: L1_OPERATION_CALLDATA_FIELDS_32K },
   { method: 'broadcast_l1_operation_64k', fields: L1_OPERATION_CALLDATA_FIELDS_64K },
@@ -33,6 +92,31 @@ export interface L1OperationBroadcaster {
       payoutToken: EthAddress,
       bytesLen: number,
       fields: Fr[],
+      condition: L1OperationCondition,
+    ) => ContractFunctionInteraction;
+  };
+}
+
+/** The calldata capacity of `broadcast_sipa`, in fields: the 2k tier, which a deposit bundle fits with room to spare. */
+export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_2K;
+
+/**
+ * The slice of the SIPABroadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1
+ * operation that sweeps the SIPA, enqueued exactly like a `broadcast_l1_operation_*` call.
+ */
+export interface SipaBroadcaster {
+  methods: {
+    broadcast_sipa: (
+      recipient: AztecAddress,
+      sharedSecretSalt: Fr,
+      resweepable: boolean,
+      intentHashHi: bigint,
+      intentHashLo: bigint,
+      target: EthAddress,
+      payoutToken: EthAddress,
+      bytesLen: number,
+      fields: Fr[],
+      condition: L1OperationCondition,
     ) => ContractFunctionInteraction;
   };
 }
@@ -56,19 +140,8 @@ export function encodeL1OperationCalldata(calldata: Buffer): {
   if (calldata.length > MAX_L1_OPERATION_CALLDATA_BYTES) {
     throw new Error(`L1 operation calldata is ${calldata.length} bytes (max ${MAX_L1_OPERATION_CALLDATA_BYTES}).`);
   }
-  const tier = L1_OPERATION_BROADCAST_TIERS.find(
-    t => calldata.length <= t.fields * L1_OPERATION_CALLDATA_BYTES_PER_FIELD,
-  )!;
-  const fields: Fr[] = [];
-  for (let offset = 0; offset < calldata.length; offset += L1_OPERATION_CALLDATA_BYTES_PER_FIELD) {
-    const chunk = Buffer.alloc(32);
-    calldata.copy(chunk, 1, offset, Math.min(offset + L1_OPERATION_CALLDATA_BYTES_PER_FIELD, calldata.length));
-    fields.push(Fr.fromBuffer(chunk));
-  }
-  while (fields.length < tier.fields) {
-    fields.push(Fr.ZERO);
-  }
-  return { tier, bytesLen: calldata.length, fields };
+  const tier = L1_OPERATION_BROADCAST_TIERS.find(t => calldata.length <= t.fields * BYTES_PER_FIELD)!;
+  return { tier, bytesLen: calldata.length, fields: packBytesToFields(calldata, tier.fields) };
 }
 
 /** Inverse of {@link encodeL1OperationCalldata}. `fields` may include the zero padding or omit it. */
@@ -76,13 +149,79 @@ export function decodeL1OperationCalldata(bytesLen: number, fields: Fr[]): Buffe
   if (bytesLen > MAX_L1_OPERATION_CALLDATA_BYTES) {
     throw new Error(`L1 operation calldata length ${bytesLen} exceeds max ${MAX_L1_OPERATION_CALLDATA_BYTES}.`);
   }
-  const usedFields = Math.ceil(bytesLen / L1_OPERATION_CALLDATA_BYTES_PER_FIELD);
-  if (fields.length < usedFields) {
-    throw new Error(`L1 operation calldata of ${bytesLen} bytes needs ${usedFields} fields, got ${fields.length}.`);
+  return unpackFieldsToBytes(bytesLen, fields);
+}
+
+/**
+ * Recovering broadcast L1 operations from a tx's public call arguments. The `L1Operation` public log carries no
+ * payload; the payload is the calldata of the enqueued `l1_operation_event()` call, which the node only holds
+ * until the tx finalizes. Every broadcast method, `broadcast_sipa` included, enqueues that one call.
+ */
+
+/** One expected calldata length per broadcast size tier. */
+const L1_OPERATION_EVENT_CALLDATA_LENS = new Set(
+  L1_OPERATION_BROADCAST_TIERS.map(tier => L1_OPERATION_EVENT_PREFIX_FIELDS + tier.fields),
+);
+
+export interface BroadcastL1Operation {
+  target: EthAddress;
+  payoutToken: EthAddress;
+  calldata: Buffer;
+  condition: L1OperationCondition;
+}
+
+export function l1OperationEventSelector(): Promise<FunctionSelector> {
+  return FunctionSelector.fromSignature('l1_operation_event()');
+}
+
+/** Malformed candidates (e.g. a garbage byte length) are skipped. */
+export function extractL1Operations(tx: Tx, selector: FunctionSelector): BroadcastL1Operation[] {
+  const selectorField = selector.toField();
+  const operations: BroadcastL1Operation[] = [];
+  for (const { values } of tx.publicFunctionCalldata) {
+    if (!L1_OPERATION_EVENT_CALLDATA_LENS.has(values.length)) {
+      continue;
+    }
+    const [
+      calldataSelector,
+      target,
+      payoutToken,
+      bytesLen,
+      conditionKind,
+      conditionToken,
+      conditionRecipient,
+      ...l1Calldata
+    ] = values;
+    if (!calldataSelector.equals(selectorField)) {
+      continue;
+    }
+    try {
+      operations.push({
+        target: EthAddress.fromField(target),
+        payoutToken: EthAddress.fromField(payoutToken),
+        calldata: decodeL1OperationCalldata(Number(bytesLen.toBigInt()), l1Calldata),
+        condition: L1OperationCondition.decode(
+          Number(conditionKind.toBigInt()),
+          EthAddress.fromField(conditionToken),
+          EthAddress.fromField(conditionRecipient),
+        ),
+      });
+    } catch {
+      continue;
+    }
   }
-  const bytes = Buffer.alloc(usedFields * L1_OPERATION_CALLDATA_BYTES_PER_FIELD);
-  for (let i = 0; i < usedFields; i++) {
-    fields[i].toBuffer().copy(bytes, i * L1_OPERATION_CALLDATA_BYTES_PER_FIELD, 1);
-  }
-  return bytes.subarray(0, bytesLen);
+  return operations;
+}
+
+export function computeL1OperationId(operation: BroadcastL1Operation): `0x${string}` {
+  const { kind, token, recipient } = operation.condition;
+  const packed = Buffer.concat([
+    operation.target.toBuffer(),
+    operation.payoutToken.toBuffer(),
+    Buffer.of(kind),
+    token.toBuffer(),
+    recipient.toBuffer(),
+    operation.calldata,
+  ]);
+  return `0x${keccak256(packed).toString('hex')}`;
 }

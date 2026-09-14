@@ -22,6 +22,7 @@ import {
   encodeRegistrationProofs,
   encodeRegistrationRecord,
 } from './intent.js';
+import { R1_INSTALL_CALL_GAS_BASE, R1_INSTALL_CALL_GAS_PER_WORD, r1InstallCallGas } from './r1_install.js';
 
 const [SMALL_TIER, LARGE_TIER] = SIPA_INTENT_BROADCAST_TIERS;
 
@@ -52,6 +53,12 @@ const PROOFS: RegistrationProofs = {
   consentSig: `0x${'cd'.repeat(65)}`,
   domainAuth: { nonce: 7n, deadline: 111n, signature: `0x${'ef'.repeat(65)}` },
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
+  r1Install: {
+    qx: `0x${'aa'.repeat(32)}`,
+    qy: `0x${'bb'.repeat(32)}`,
+    metadata: '0x',
+    signature: `0x${'dc'.repeat(65)}`,
+  },
 };
 
 /** The worst-case registration proofs: the operator signed the terms, so every signature is present. */
@@ -137,10 +144,17 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the payload shows up here rather than as an unbroadcastable registration.
-  test('the largest registration payload measures 1280 bytes, 42 of the large tier 80 fields', () => {
+  test('the largest registration payload measures 1600 bytes, 52 of the large tier 80 fields', () => {
     const payload = registrationPayload(INTENT, SIGNED_TERMS_PROOFS);
-    expect(payload.length).toBe(1280);
-    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(42);
+    expect(payload.length).toBe(1600);
+    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(52);
     expect(LARGE_TIER.fields).toBe(80);
+  });
+
+  test('the r1 install call gas counts metadata in whole words plus the length word', () => {
+    expect(r1InstallCallGas('0x')).toBe(R1_INSTALL_CALL_GAS_BASE);
+    expect(r1InstallCallGas(`0x${'00'.repeat(31)}`)).toBe(R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD);
+    expect(r1InstallCallGas(`0x${'00'.repeat(32)}`)).toBe(R1_INSTALL_CALL_GAS_BASE + 2n * R1_INSTALL_CALL_GAS_PER_WORD);
+    expect(r1InstallCallGas(`0x${'00'.repeat(33)}`)).toBe(R1_INSTALL_CALL_GAS_BASE + 3n * R1_INSTALL_CALL_GAS_PER_WORD);
   });
 });

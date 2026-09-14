@@ -2,11 +2,12 @@ import type { EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-import { OxidePortalContract } from '@oxide/l1-contracts';
+import { OxidePortalContract, depositTokensFor } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
-import { OfacSdnList } from '@oxide/watcher-lib/sanctions';
+import { OFAC_SDN_LIST_URL, OfacSdnList, type SanctionsList } from '@oxide/watcher-lib/sanctions';
 
 import {
   ChainlinkPriceOracle,
@@ -14,7 +15,7 @@ import {
   type RelayerL1TxUtils,
   createRelayerL1TxUtils,
 } from '@atlatl/atlatl-js';
-import { erc20Abi } from 'viem';
+import { erc20Abi, zeroAddress } from 'viem';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import {
@@ -113,6 +114,15 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     );
   }
 
+  // One list serves every mode that screens: deposit sweeps, and L1 operations when they are executed. Sync-only
+  // L1 operations execute nothing, so they screen nothing.
+  const needsSdn =
+    config.modes.includes('deposits') || (config.modes.includes('l1-operations') && !config.disableSubmission);
+  const sdn = needsSdn ? await OfacSdnList.start(config.sdnUrl) : undefined;
+  if (sdn) {
+    telemetry.observeSdnListAge(() => sdn.lastRefreshedAt);
+  }
+
   const state = await openSqliteStateStore(currentStatePath, deployment);
   const historicalSupervisors: HistoricalWithdrawalSupervisor[] = [];
   const currentServices: Array<{ stop(): Promise<void> }> = [];
@@ -136,6 +146,10 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
         `priceFeed=${priceOracle.feed.toString()}`,
+        `sdn=${sdn ? rpcHost(config.sdnUrl ?? OFAC_SDN_LIST_URL) : '(none)'}`,
+        `l1OperationScreening=${
+          config.modes.includes('l1-operations') && !config.disableSubmission ? 'enabled' : 'disabled'
+        }`,
       ].join(' '),
     );
 
@@ -150,13 +164,41 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
     if (config.modes.includes('deposits')) {
       telemetry.observeSweepBacklog(async () => (await state.listPendingSIPASweeps()).length);
+      telemetry.observeKnownSipas(() => state.countKnownSIPAs());
     }
     if (config.modes.includes('l1-operations')) {
       telemetry.observeL1OperationBacklog(async () => (await state.listPendingL1Operations()).length);
+      telemetry.observeL1OperationWaiting(async () => {
+        const [balance, proven] = await Promise.all([
+          state.listWaitingL1Operations(L1OperationConditionKind.Balance),
+          state.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven),
+        ]);
+        return balance.length + proven.length;
+      });
     }
 
-    const deposits = config.modes.includes('deposits')
-      ? await startDepositRelayer(
+    const deposits =
+      config.modes.includes('deposits') && sdn
+        ? await startDepositRelayer(
+            config,
+            currentPublicConfig,
+            state,
+            node,
+            publicClient,
+            chainId,
+            l1TxUtils,
+            l1SubmissionBatcher,
+            priceOracle,
+            telemetry,
+            sdn,
+          )
+        : undefined;
+    if (deposits) {
+      currentServices.push(deposits);
+    }
+
+    const l1Operations = config.modes.includes('l1-operations')
+      ? await startL1OperationRelayer(
           config,
           currentPublicConfig,
           state,
@@ -167,22 +209,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           l1SubmissionBatcher,
           priceOracle,
           telemetry,
-        )
-      : undefined;
-    if (deposits) {
-      currentServices.push(deposits);
-    }
-
-    const l1Operations = config.modes.includes('l1-operations')
-      ? startL1OperationRelayer(
-          config,
-          currentPublicConfig,
-          state,
-          node,
-          l1TxUtils,
-          l1SubmissionBatcher,
-          priceOracle,
-          telemetry,
+          sdn,
         )
       : undefined;
     if (l1Operations) {
@@ -282,6 +309,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     ]);
     await Promise.allSettled(historicalSupervisors.map(supervisor => supervisor.close()));
     await state.close();
+    sdn?.stop();
   }
 }
 
@@ -339,6 +367,35 @@ function rpcHost(url: string): string {
   return new URL(url).hostname;
 }
 
+/**
+ * The l1-operations screen reads the logs of an `eth_simulateV1` run, so a read RPC without the method cannot
+ * execute an operation. One trivial simulation at startup fails the process instead of deferring every operation
+ * forever. Providers answer an unsupported method in different ways (`-32601`, custom messages, plain-text HTTP
+ * bodies), so every error counts as unsupported.
+ */
+export async function assertSimulateV1Supported(
+  client: Pick<ViemPublicClient, 'simulateBlocks'>,
+  readL1RpcUrl: string,
+): Promise<void> {
+  try {
+    await client.simulateBlocks({ blocks: [{ calls: [{ to: zeroAddress }] }] });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `l1-operations mode needs a read RPC that supports eth_simulateV1; ${rpcHost(readL1RpcUrl)} answered: ${message}`,
+    );
+  }
+}
+
+async function readSupportedTokens(
+  publicClient: ViemPublicClient,
+  portal: EthAddress,
+  chainId: bigint,
+): Promise<{ portalToken: EthAddress; supportedTokens: EthAddress[] }> {
+  const portalToken = await new OxidePortalContract(publicClient, portal).getUnderlying();
+  return { portalToken, supportedTokens: depositTokensFor(chainId, portalToken) };
+}
+
 /** Tip amounts are denominated in the portal underlying; a failed read keeps the 18-decimals default. */
 async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: EthAddress): Promise<number> {
   try {
@@ -388,7 +445,7 @@ function relayerDeploymentFromConfig(
   return deployment;
 }
 
-/** Load the SDN list, build deposit-mode clients, start the deposit poll loop, and return a stop handle for both. */
+/** Build the deposit-mode clients, start the deposit poll loop, and return its stop handle. */
 async function startDepositRelayer(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
@@ -400,11 +457,11 @@ async function startDepositRelayer(
   l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
+  sdn: SanctionsList,
 ): Promise<{ stop(): Promise<void> }> {
-  const sdn = await OfacSdnList.start(config.sdnUrl);
-  telemetry.observeSdnListAge(() => sdn.lastRefreshedAt);
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
+  const { portalToken, supportedTokens } = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -417,7 +474,8 @@ async function startDepositRelayer(
     sipaFactory: publicConfig.sipaFactory,
     pool: publicConfig.pool,
     sipaBroadcaster,
-    portal: publicConfig.portal,
+    portalToken,
+    supportedTokens,
     rollupVersion: publicConfig.rollupVersion,
     depositSubsidyManager: publicConfig.depositSubsidyManager,
     priceOracle,
@@ -434,34 +492,40 @@ async function startDepositRelayer(
     pollIntervalMs: config.depositPollIntervalMs,
   });
   depositRelayer.start();
-  return {
-    stop: async () => {
-      await depositRelayer.stop();
-      sdn.stop();
-    },
-  };
+  return depositRelayer;
 }
 
 /** Build the L1 operation clients, start the poll loop, and return the relayer handle. */
-function startL1OperationRelayer(
+async function startL1OperationRelayer(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
   state: StateStore,
   node: AztecNode,
+  publicClient: ViemPublicClient,
+  chainId: bigint,
   l1TxUtils: RelayerL1TxUtils | undefined,
   l1SubmissionBatcher: L1SubmissionBatcher | undefined,
   priceOracle: ChainlinkPriceOracle,
   telemetry: RelayerTelemetry,
-): L1OperationRelayer {
+  sanctionsList: SanctionsList | undefined,
+): Promise<L1OperationRelayer> {
+  if (config.l1OperationsSubmission) {
+    await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
+  }
+  const { supportedTokens } = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
   const relayer = L1OperationRelayer.create({
     node,
+    publicClient,
     store: state,
     sipaBroadcaster: publicConfig.sipaBroadcaster,
-    rollupVersion: publicConfig.rollupVersion,
+    supportedTokens,
+    logScanWindow: config.logScanWindow,
     l1OperationsSubmission: config.l1OperationsSubmission,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
     l1SubmissionBatcher,
+    sanctionsList,
+    predicate: config.predicate,
     priceOracle,
     telemetry,
     pollIntervalMs: config.l1OperationsPollIntervalMs,

@@ -219,7 +219,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--sdn-url <url>',
-    description: 'OFAC SDN list (SDN.XML) that deposit sweeps screen SIPA funders and recovery addresses against',
+    description: 'OFAC SDN list (SDN.XML) that deposit sweeps and L1 operations screen addresses against',
     env: 'OXIDE_RELAYER_SDN_URL',
     defaultValue: OFAC_SDN_LIST_URL,
   },

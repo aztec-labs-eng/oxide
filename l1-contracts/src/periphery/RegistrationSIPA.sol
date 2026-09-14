@@ -6,6 +6,7 @@ import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IRegistrationController} from "./interfaces/IRegistrationController.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IPoolRegistry} from "./interfaces/IPoolRegistry.sol";
+import {ThreePoolLib} from "./ThreePoolLib.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 uint256 constant REGISTRATION_SWEEP_FEE = 5e17;
@@ -22,11 +23,12 @@ contract RegistrationSIPA is SIPABase {
     override
     returns (Routing memory)
   {
+    address settledToken = ThreePoolLib.swapToDai(token);
     (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
       abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
     address nameRegistry = IPoolRegistry(address(DEPOSIT_POOL)).NAME_REGISTRY();
     IRegistrationController controller = IRegistrationController(INameRegistry(nameRegistry).registrationController());
-    controller.register(token, IERC20(token).balanceOf(address(this)), intentData, proofs);
-    return Routing({feeRecipient: beneficiary, fee: fee, remainderRecipient: recipientCommitment});
+    controller.register(settledToken, IERC20(settledToken).balanceOf(address(this)), intentData, proofs);
+    return Routing({token: settledToken, feeRecipient: beneficiary, fee: fee, remainderRecipient: recipientCommitment});
   }
 }

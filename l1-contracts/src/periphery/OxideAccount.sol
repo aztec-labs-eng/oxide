@@ -24,8 +24,8 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
     bytes metadata;
   }
 
-  event AuthKeyAdded(R1Key key);
-  event AuthKeyRemoved(R1Key key);
+  event AuthKeyAdded(uint256 indexed index, R1Key key, bytes metadata);
+  event AuthKeyRemoved(uint256 indexed index, R1Key key);
   event DataChanged(bytes32 indexed key, bytes value);
 
   address private immutable IMPLEMENTATION = address(this);
@@ -48,8 +48,9 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
   function addAuthKey(R1Key calldata key, bytes calldata metadata) external onlyEntryPointOrSelf {
     if (!P256.isValidPublicKey(key.qx, key.qy)) revert Errors.OxideAccount__InvalidR1Key();
 
+    uint256 index = authKeys.length;
     authKeys.push(AuthKeyEntry({key: key, metadata: metadata}));
-    emit AuthKeyAdded(key);
+    emit AuthKeyAdded(index, key, metadata);
   }
 
   function removeAuthKey(uint256 index, R1Key calldata expectedKey) external onlyEntryPointOrSelf {
@@ -64,11 +65,20 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
       authKeys[index] = authKeys[lastIndex];
     }
     authKeys.pop();
-    emit AuthKeyRemoved(removed);
+    emit AuthKeyRemoved(index, removed);
   }
 
   function getAuthKeys() external view returns (AuthKeyEntry[] memory) {
     return authKeys;
+  }
+
+  function authKeyCount() external view returns (uint256) {
+    return authKeys.length;
+  }
+
+  function getAuthKey(uint256 index) external view returns (AuthKeyEntry memory) {
+    if (index >= authKeys.length) revert Errors.OxideAccount__AuthKeyIndexOutOfBounds();
+    return authKeys[index];
   }
 
   function setData(bytes32 key, bytes calldata value) external onlyEntryPointOrSelf {

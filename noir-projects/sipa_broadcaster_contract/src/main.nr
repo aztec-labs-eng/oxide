@@ -1,10 +1,11 @@
 use aztec::macros::aztec;
 
-pub mod sipa_broadcast;
+pub mod condition;
 pub mod sipa_note;
 
 #[aztec]
 pub contract SIPABroadcaster {
+    use crate::condition::Condition;
     use crate::sipa_note::SIPANote;
     use aztec::{
         context::PrivateContext,
@@ -19,8 +20,9 @@ pub contract SIPABroadcaster {
         state_vars::{Owned, PrivateSet},
     };
     use oxide_lib::constants::{
-        L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_32K,
-        L1_OPERATION_CALLDATA_FIELDS_64K, L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE,
+        L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_2K,
+        L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_4K, L1_OPERATION_CALLDATA_FIELDS_64K,
+        L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_BROADCAST_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE,
         SIPA_INTENT_PAYLOAD_FIELDS_SMALL, SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
     };
 
@@ -34,6 +36,32 @@ pub contract SIPABroadcaster {
     #[storage]
     struct Storage<Context> {
         notes: Owned<PrivateSet<SIPANote, Context>, Context>,
+    }
+
+    #[external("private")]
+    fn broadcast_sipa(
+        recipient: AztecAddress,
+        shared_secret_salt: Field,
+        resweepable: bool,
+        intent_hash_hi: u128,
+        intent_hash_lo: u128,
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
+        condition: Condition,
+    ) {
+        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
+        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
+
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+            condition,
+        );
     }
 
     // Broadcasts a SIPA to its recipient and to relayers. The recipient gets a private `SIPANote` it re-derives the
@@ -139,11 +167,12 @@ pub contract SIPABroadcaster {
     // tier sizes live in oxide_lib::constants and are mirrored to TS for the relayer decoder.
 
     #[external("private")]
-    fn broadcast_l1_operation_16k(
+    fn broadcast_l1_operation_2k(
         target: EthAddress,
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
-        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_16K],
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -151,6 +180,43 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
+            condition,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_4k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_4K],
+        condition: Condition,
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+            condition,
+        );
+    }
+
+    #[external("private")]
+    fn broadcast_l1_operation_16k(
+        target: EthAddress,
+        payout_token: EthAddress,
+        l1_calldata_bytes_len: u32,
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_16K],
+        condition: Condition,
+    ) {
+        enqueue_l1_operation(
+            self.context,
+            target,
+            payout_token,
+            l1_calldata_bytes_len,
+            l1_calldata,
+            condition,
         );
     }
 
@@ -160,6 +226,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_32K],
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -167,6 +234,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
+            condition,
         );
     }
 
@@ -176,6 +244,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_64K],
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -183,6 +252,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
+            condition,
         );
     }
 
@@ -192,6 +262,7 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_128K],
+        condition: Condition,
     ) {
         enqueue_l1_operation(
             self.context,
@@ -199,6 +270,7 @@ pub contract SIPABroadcaster {
             payout_token,
             l1_calldata_bytes_len,
             l1_calldata,
+            condition,
         );
     }
 
@@ -209,9 +281,16 @@ pub contract SIPABroadcaster {
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
         l1_calldata: [Field; N],
+        condition: Condition,
     ) {
-        let metadata: [Field; L1_OPERATION_METADATA_FIELDS] =
-            [target.to_field(), payout_token.to_field(), l1_calldata_bytes_len as Field];
+        let metadata: [Field; L1_OPERATION_METADATA_FIELDS] = [
+            target.to_field(),
+            payout_token.to_field(),
+            l1_calldata_bytes_len as Field,
+            condition.kind as Field,
+            condition.token.to_field(),
+            condition.recipient.to_field(),
+        ];
         context.call_public_function(
             context.this_address(),
             comptime { FunctionSelector::from_signature("l1_operation_event()") },
@@ -230,13 +309,13 @@ pub contract SIPABroadcaster {
         intent_payload_bytes_len: u32,
         intent_payload: [Field; N],
     ) {
-        let metadata = crate::sipa_broadcast::build_metadata(
-            implementation,
-            recovery_address,
-            deposit_pool,
-            resweepable,
-            intent_payload_bytes_len,
-        );
+        let metadata: [Field; SIPA_INTENT_BROADCAST_METADATA_FIELDS] = [
+            implementation.to_field(),
+            recovery_address.to_field(),
+            deposit_pool.to_field(),
+            resweepable as Field,
+            intent_payload_bytes_len as Field,
+        ];
         context.call_public_function(
             context.this_address(),
             comptime { FunctionSelector::from_signature("sipa_broadcast_event()") },

@@ -4,6 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
 import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
+import { L1OperationCondition, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,6 +37,7 @@ import type {
   SIPASweepTrigger,
   StateStore,
   UpsertPendingSIPASweepOptions,
+  WaitingBalanceOperation,
 } from './types.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
@@ -46,6 +48,8 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
  * it's crossed.
  */
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
+
+export const SCHEMA_VERSION = 2;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -97,7 +101,6 @@ export class SqliteStateStore implements StateStore {
   async upsertL1Cursor(cursor: L1LogCursor): Promise<void> {
     await this.upsertCursorRow(
       cursor.source,
-      cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
       cursor.blockHash,
@@ -105,15 +108,14 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined> {
-    const row = await this.getCursorRow(key.source, key.networkName, key.address.toString());
+  async getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined> {
+    const row = await this.getCursorRow(key.source, key.address.toString());
     return row ? l1CursorFromRow(row) : undefined;
   }
 
   async upsertL2Cursor(cursor: L2LogCursor): Promise<void> {
     await this.upsertCursorRow(
       cursor.source,
-      cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
       undefined, // L2 cursors don't use block hash. Only L1 cursors do, for reorg detection
@@ -121,8 +123,8 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined> {
-    const row = await this.getCursorRow(key.source, key.networkName, key.address.toString());
+  async getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined> {
+    const row = await this.getCursorRow(key.source, key.address.toString());
     return row ? l2CursorFromRow(row) : undefined;
   }
 
@@ -133,7 +135,6 @@ export class SqliteStateStore implements StateStore {
    */
   private async upsertCursorRow(
     source: string,
-    networkName: string,
     address: string,
     blockNumber: bigint,
     blockHash: Hex | undefined,
@@ -144,17 +145,16 @@ export class SqliteStateStore implements StateStore {
       await this.db.run(
         `
           INSERT INTO log_cursors
-            (source, network_name, address, block_number, block_hash, updated_at, last_polled_at)
+            (source, address, block_number, block_hash, updated_at, last_polled_at)
           VALUES
-            (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(source, network_name, address) DO UPDATE SET
+            (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(source, address) DO UPDATE SET
             block_number = excluded.block_number,
             block_hash = excluded.block_hash,
             updated_at = excluded.updated_at,
             last_polled_at = excluded.last_polled_at
         `,
         source,
-        networkName,
         address,
         blockNumber.toString(),
         blockHash,
@@ -166,10 +166,10 @@ export class SqliteStateStore implements StateStore {
     await this.db.run(
       `
         INSERT INTO log_cursors
-          (source, network_name, address, block_number, updated_at, last_polled_at)
+          (source, address, block_number, updated_at, last_polled_at)
         VALUES
-          (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(source, network_name, address) DO UPDATE SET
+          (?, ?, ?, ?, ?)
+        ON CONFLICT(source, address) DO UPDATE SET
           block_number = CASE
             WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
             THEN excluded.block_number
@@ -183,7 +183,6 @@ export class SqliteStateStore implements StateStore {
           last_polled_at = excluded.last_polled_at
       `,
       source,
-      networkName,
       address,
       blockNumber.toString(),
       ts,
@@ -191,15 +190,14 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  private async getCursorRow(source: string, networkName: string, address: string): Promise<Row | undefined> {
+  private async getCursorRow(source: string, address: string): Promise<Row | undefined> {
     return await this.db.get<Row>(
       `
-        SELECT source, network_name, address, block_number, block_hash, updated_at, last_polled_at
+        SELECT source, address, block_number, block_hash, updated_at, last_polled_at
         FROM log_cursors
-        WHERE source = ? AND network_name = ? AND address = ?
+        WHERE source = ? AND address = ?
       `,
       source,
-      networkName,
       address,
     );
   }
@@ -253,6 +251,15 @@ export class SqliteStateStore implements StateStore {
   async getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined> {
     const row = await this.db.get<Row>('SELECT * FROM known_sipas WHERE sipa = ?', normalizeAddress(sipa));
     return row ? knownSIPAFromRow(row) : undefined;
+  }
+
+  async countKnownSIPAs(): Promise<number> {
+    const row = await this.db.get<Row>(
+      `SELECT COUNT(*) AS count FROM known_sipas ks
+       WHERE ks.retired_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM blocked_sipas bs WHERE bs.sipa = ks.sipa)`,
+    );
+    return row ? numberField(row, 'count') : 0;
   }
 
   async listKnownSIPAs(): Promise<KnownSIPA[]> {
@@ -555,27 +562,34 @@ export class SqliteStateStore implements StateStore {
 
   async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
     const now = iso(operation.updatedAt ?? new Date());
+
     await this.db.run(
       `
         INSERT INTO pending_l1_operations
           (
-            operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, target, payout_token, calldata,
-            status, attempts, last_checked_at, next_check_at, last_reason, created_at, updated_at
+            operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
+            calldata, condition_kind, condition_token, condition_recipient, status, attempts, last_checked_at,
+            next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(operation_id) DO NOTHING
       `,
       operation.operationId.toLowerCase(),
       normalizeL2Address(operation.sipaBroadcaster),
       operation.l2TxHash,
       operation.l2BlockNumber.toString(),
+      operation.l2BlockHash ?? null,
       normalizeAddress(operation.target),
       normalizeAddress(operation.payoutToken),
       operation.calldata,
+      operation.condition.kind,
+      normalizeAddress(operation.condition.token),
+      normalizeAddress(operation.condition.recipient),
       operation.status,
       operation.attempts,
       iso(operation.lastCheckedAt),
       iso(operation.nextCheckAt),
+      iso(operation.lastBalanceCheckAt),
       operation.lastReason ?? null,
       iso(operation.createdAt ?? new Date()),
       now,
@@ -590,13 +604,118 @@ export class SqliteStateStore implements StateStore {
     return row ? pendingL1OperationFromRow(row) : undefined;
   }
 
-  async hasL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<boolean> {
+  async l2BlockForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<bigint | undefined> {
     const row = await this.db.get<Row>(
-      'SELECT 1 AS present FROM pending_l1_operations WHERE sipa_broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
+      'SELECT l2_block_number FROM pending_l1_operations WHERE sipa_broadcaster = ? AND l2_tx_hash = ? LIMIT 1',
       normalizeL2Address(sipaBroadcaster),
       l2TxHash,
     );
-    return row !== undefined;
+    return row === undefined ? undefined : BigInt(stringField(row, 'l2_block_number'));
+  }
+
+  async setL1OperationL2Block(
+    sipaBroadcaster: AztecAddress,
+    l2TxHash: string,
+    block: bigint,
+    hash?: string,
+  ): Promise<void> {
+    await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET l2_block_number = ?, l2_block_hash = ?, updated_at = ?
+        WHERE sipa_broadcaster = ? AND l2_tx_hash = ?
+      `,
+      block.toString(),
+      hash ?? null,
+      iso(new Date()),
+      normalizeL2Address(sipaBroadcaster),
+      l2TxHash,
+    );
+  }
+
+  async listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]> {
+    if (limit !== undefined && limit <= 0) {
+      return [];
+    }
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT *
+        FROM pending_l1_operations
+        WHERE status = 'waiting' AND condition_kind = ?
+        ORDER BY created_at ASC, operation_id ASC
+        ${limit === undefined ? '' : 'LIMIT ?'}
+      `,
+      ...[kind, ...(limit === undefined ? [] : [limit])],
+    );
+    return rows.map(pendingL1OperationFromRow);
+  }
+
+  async findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]> {
+    if (recipients.length === 0) {
+      return [];
+    }
+    const matched: WaitingBalanceOperation[] = [];
+    for (let i = 0; i < recipients.length; i += MAX_SIPA_CANDIDATES_PER_QUERY) {
+      const chunk = recipients.slice(i, i + MAX_SIPA_CANDIDATES_PER_QUERY);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = await this.db.all<Row[]>(
+        `
+          SELECT operation_id, condition_token, condition_recipient
+          FROM pending_l1_operations
+          WHERE status = 'waiting'
+            AND condition_kind = ?
+            AND condition_token = ?
+            AND condition_recipient IN (${placeholders})
+        `,
+        L1OperationConditionKind.Balance,
+        normalizeAddress(token),
+        ...chunk.map(a => normalizeAddress(a)!),
+      );
+      matched.push(...rows.map(waitingBalanceOperationFromRow));
+    }
+    return matched;
+  }
+
+  async listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]> {
+    if (limit <= 0) {
+      return [];
+    }
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT operation_id, condition_token, condition_recipient
+        FROM pending_l1_operations
+        WHERE status = 'waiting'
+          AND condition_kind = ?
+          AND last_balance_check_at IS NULL
+        ORDER BY created_at ASC, operation_id ASC
+        LIMIT ?
+      `,
+      L1OperationConditionKind.Balance,
+      limit,
+    );
+    return rows.map(waitingBalanceOperationFromRow);
+  }
+
+  async markL1OperationBalanceChecked(operationId: Hex): Promise<void> {
+    await this.db.run(
+      'UPDATE pending_l1_operations SET last_balance_check_at = ?, updated_at = ? WHERE operation_id = ?',
+      iso(new Date()),
+      iso(new Date()),
+      operationId.toLowerCase(),
+    );
+  }
+
+  async markL1OperationPending(operationId: Hex): Promise<boolean> {
+    const result = await this.db.run(
+      `
+        UPDATE pending_l1_operations
+        SET status = 'pending', next_check_at = NULL, updated_at = ?
+        WHERE operation_id = ? AND status = 'waiting'
+      `,
+      iso(new Date()),
+      operationId.toLowerCase(),
+    );
+    return (result.changes ?? 0) > 0;
   }
 
   async listPendingL1Operations(filter: PendingL1OperationFilter = {}): Promise<PendingL1Operation[]> {
@@ -658,8 +777,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   private async migrate(): Promise<void> {
+    await this.db.exec('PRAGMA journal_mode = WAL');
+    await this.dropTablesOfAnotherVersion();
     await this.db.exec(`
-      PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
 
       CREATE TABLE IF NOT EXISTS relayer_deployment (
@@ -669,13 +789,12 @@ export class SqliteStateStore implements StateStore {
 
       CREATE TABLE IF NOT EXISTS log_cursors (
         source TEXT NOT NULL,
-        network_name TEXT NOT NULL,
         address TEXT NOT NULL,
         block_number TEXT NOT NULL,
         block_hash TEXT,
         updated_at TEXT NOT NULL,
         last_polled_at TEXT NOT NULL,
-        PRIMARY KEY (source, network_name, address)
+        PRIMARY KEY (source, address)
       );
 
       CREATE TABLE IF NOT EXISTS known_sipas (
@@ -748,13 +867,18 @@ export class SqliteStateStore implements StateStore {
         sipa_broadcaster TEXT NOT NULL,
         l2_tx_hash TEXT NOT NULL,
         l2_block_number TEXT NOT NULL,
+        l2_block_hash TEXT,
         target TEXT NOT NULL,
         payout_token TEXT NOT NULL,
         calldata BLOB NOT NULL,
+        condition_kind INTEGER NOT NULL DEFAULT ${L1OperationConditionKind.Immediate},
+        condition_token TEXT,
+        condition_recipient TEXT,
         status TEXT NOT NULL CHECK (status IN (${l1OperationStatusSql()})),
         attempts INTEGER NOT NULL DEFAULT 0,
         last_checked_at TEXT,
         next_check_at TEXT,
+        last_balance_check_at TEXT,
         last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -762,16 +886,25 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
+
+      CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
+        ON pending_l1_operations(status, condition_kind, condition_token, condition_recipient);
+
+      PRAGMA user_version = ${SCHEMA_VERSION};
     `);
-    await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
-    await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
   }
 
-  /** `CREATE TABLE IF NOT EXISTS` never reaches a database that already has the table, so columns are added here. */
-  private async addColumnIfMissing(table: string, column: string, definition: string): Promise<void> {
-    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
-    if (!columns.some(row => stringField(row, 'name') === column)) {
-      await this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  /** Between versions relayer db is purged. */
+  private async dropTablesOfAnotherVersion(): Promise<void> {
+    const version = await this.db.get<Row>('PRAGMA user_version');
+    if (version !== undefined && numberField(version, 'user_version') === SCHEMA_VERSION) {
+      return;
+    }
+    const tables = await this.db.all<Row[]>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    );
+    for (const table of tables) {
+      await this.db.exec(`DROP TABLE "${stringField(table, 'name')}"`);
     }
   }
 }
@@ -784,7 +917,6 @@ export function openSqliteStateStore(filename: string, deployment: RelayerDeploy
 function l1CursorFromRow(row: Row): L1LogCursor {
   return {
     source: stringField(row, 'source') as LogCursorSource,
-    networkName: stringField(row, 'network_name'),
     address: EthAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     blockHash: stringField(row, 'block_hash', { optional: true }) as Hex | undefined,
@@ -796,7 +928,6 @@ function l1CursorFromRow(row: Row): L1LogCursor {
 function l2CursorFromRow(row: Row): L2LogCursor {
   return {
     source: stringField(row, 'source') as LogCursorSource,
-    networkName: stringField(row, 'network_name'),
     address: AztecAddress.fromStringUnsafe(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     updatedAt: dateField(row, 'updated_at'),
@@ -865,17 +996,46 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
     l2TxHash: stringField(row, 'l2_tx_hash'),
     l2BlockNumber: BigInt(stringField(row, 'l2_block_number')),
+    l2BlockHash: stringField(row, 'l2_block_hash', { optional: true }),
     target: EthAddress.fromString(stringField(row, 'target')),
     payoutToken: EthAddress.fromString(stringField(row, 'payout_token')),
     calldata,
+    condition: conditionFromRow(row),
     status: stringField(row, 'status') as PendingL1Operation['status'],
     attempts: numberField(row, 'attempts'),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
+    lastBalanceCheckAt: dateField(row, 'last_balance_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingL1Operation['lastReason'],
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
+}
+
+function conditionFromRow(row: Row): L1OperationCondition {
+  return L1OperationCondition.decode(
+    numberField(row, 'condition_kind'),
+    optionalAddressField(row, 'condition_token'),
+    optionalAddressField(row, 'condition_recipient'),
+  );
+}
+
+function waitingBalanceOperationFromRow(row: Row): WaitingBalanceOperation {
+  return {
+    operationId: stringField(row, 'operation_id') as Hex,
+    token: addressField(row, 'condition_token'),
+    recipient: addressField(row, 'condition_recipient'),
+  };
+}
+
+/** A condition field the kind does not use is stored NULL; every kind reads back its unused fields as zero. */
+function optionalAddressField(row: Row, column: string): EthAddress | undefined {
+  const value = stringField(row, column, { optional: true });
+  return value === undefined ? undefined : EthAddress.fromString(value);
+}
+
+function addressField(row: Row, column: string): EthAddress {
+  return EthAddress.fromString(stringField(row, column));
 }
 
 function pendingSweepReasonSql(): string {

@@ -4,6 +4,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { CAST } from './foundry.js';
+
 export interface DeployerKeystore {
   keystoreFile: string;
   passwordFile: string;
@@ -29,20 +31,13 @@ export function importDeployerKeystore(privateKey: string): DeployerKeystore {
 
   const keystoreDir = join(workdir, 'ks');
   execFileSync(
-    'cast',
+    CAST,
     ['wallet', 'import', '--private-key', privateKey, '--keystore-dir', keystoreDir, 'oxide-deployer'],
     { env: { ...process.env, CAST_UNSAFE_PASSWORD: password }, stdio: ['ignore', 'ignore', 'inherit'] },
   );
 
   const keystoreFile = join(keystoreDir, 'oxide-deployer');
-  const address = execFileSync('cast', [
-    'wallet',
-    'address',
-    '--keystore',
-    keystoreFile,
-    '--password-file',
-    passwordFile,
-  ])
+  const address = execFileSync(CAST, ['wallet', 'address', '--keystore', keystoreFile, '--password-file', passwordFile])
     .toString()
     .trim();
 

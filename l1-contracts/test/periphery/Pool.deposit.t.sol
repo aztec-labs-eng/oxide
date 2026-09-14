@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {Pool} from "@periphery/Pool.sol";
+import {USDC} from "@periphery/ThreePoolLib.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -134,6 +135,14 @@ contract PoolDepositTest is OxidePortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
     sipa.sweep(address(other), relayer, _depositIntent(), "");
+  }
+
+  function test_relayedDepositRevertsForUsdcOnMainnet() external {
+    vm.chainId(1);
+    address caller = makeAddr("caller");
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(USDC)));
+    vm.prank(caller);
+    pool.relayedDeposit(address(USDC), caller, DEPOSIT_AMOUNT, keccak256("recipient"), DEPOSIT_FEE);
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {

@@ -1,5 +1,4 @@
 export * from './clients.js';
-export * from './entrypoint.js';
 export * from './env.js';
 export * from './http_error.js';
 export * from './http.js';

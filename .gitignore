@@ -71,3 +71,6 @@ bench-out/
 .diagrams-venv
 
 .env.local
+
+# Measurement artifacts written by tests.
+test-artifacts/

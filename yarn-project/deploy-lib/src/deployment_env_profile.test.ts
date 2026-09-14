@@ -39,8 +39,8 @@ describe('profileFor', () => {
         stagesServices: true,
         doesEns: true,
         requiresRelayer: true,
-        fpcFundingCut: '250000000000000000',
-        registrationSchedule: { min: '10000000000000000000', fee: '5000000000000000000' },
+        fpcFundingCut: '100000000000000000',
+        registrationSchedule: { min: '9500000000000000000', fee: '5000000000000000000' },
         requiresExplicitRegistrationSchedule: false,
         teeFleet: {
           httpsRequired: deploymentEnv === 'staging',
@@ -65,8 +65,8 @@ describe('profileFor', () => {
       stagesServices: true,
       doesEns: false,
       requiresRelayer: false,
-      fpcFundingCut: '250000000000000000',
-      registrationSchedule: { min: '10000000000000000000', fee: '5000000000000000000' },
+      fpcFundingCut: '100000000000000000',
+      registrationSchedule: { min: '9500000000000000000', fee: '5000000000000000000' },
       requiresExplicitRegistrationSchedule: true,
       teeFleet: {
         httpsRequired: true,

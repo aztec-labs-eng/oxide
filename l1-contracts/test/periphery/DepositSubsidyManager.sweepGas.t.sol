@@ -10,6 +10,8 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
+import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -61,6 +63,8 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     (bootstrapAddr, kCheapest) = makeAddrAndKey("gasCheapest");
     owner = _ownerOf(kCheapest);
     accountFactory.deploy(bootstrapAddr);
+    vm.prank(address(entryPoint));
+    OxideAccount(payable(owner)).addAuthKey(r1Key, "");
     rdCheapest = _regDataFor(keccak256("gas.cheapest"), owner, bytes32(0));
     regCheapestSipa = _deployAndFund(rdCheapest, DEPOSIT);
   }
@@ -185,8 +189,15 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
 
   function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash) internal returns (bytes memory) {
     return _regProofs(
-      _consentSig(_key, _rd), _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days), _noTerms()
+      _consentSig(_key, _rd),
+      _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
+      _noTerms(),
+      _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())
     );
+  }
+
+  function _credentialId() internal pure returns (bytes memory) {
+    return abi.encodePacked(keccak256("credential-id.hi"), keccak256("credential-id.lo"));
   }
 
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
@@ -212,7 +223,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[16] memory a = [
+    address[18] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
@@ -228,7 +239,9 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       address(metadataRegistry),
       address(namePortal),
       address(registrationController),
-      address(accountFactory)
+      address(accountFactory),
+      address(entryPoint),
+      OxideAccountFactory(address(accountFactory)).implementation()
     ];
     for (uint256 i = 0; i < a.length; i++) {
       VmCool(address(vm)).cool(a[i]);

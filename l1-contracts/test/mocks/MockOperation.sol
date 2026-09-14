@@ -18,4 +18,11 @@ contract MockOperation {
     executed = true;
     TOKEN.transfer(msg.sender, REWARD);
   }
+
+  function runAndPay(address _recipient) external {
+    require(!executed, "already executed");
+    executed = true;
+    TOKEN.transfer(_recipient, REWARD / 2);
+    TOKEN.transfer(msg.sender, REWARD / 2);
+  }
 }

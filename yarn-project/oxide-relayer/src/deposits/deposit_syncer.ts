@@ -24,8 +24,6 @@ export interface DepositSyncerDeps {
   /** Tokens a SIPA may be funded with; one ingester scans them all under a single discovery cursor. */
   tokens: EthAddress[];
   chainId: bigint;
-  /** L1 network name keying the discovery cursor. */
-  networkName: string;
   /** Max blocks per `eth_getLogs` call. */
   logWindow: bigint;
   /** Screens the sender of every deposit into a known SIPA; a listed sender blocks the SIPA. */
@@ -91,6 +89,9 @@ export class DepositSyncer {
           continue;
         }
         const target = this.pendingTarget(token, address);
+        // Revalidation runs on a long interval, so a funded SIPA that is already queued arrives here again with
+        // nothing changed. Only a target the store did not hold is news.
+        const scheduled = (await this.deps.store.getPendingSIPASweep(target)) === undefined;
         await this.deps.store.upsertPendingSIPASweep(target);
         await this.deps.store.recordSIPASweepTrigger({
           triggerId: this.balanceTriggerId(token, address),
@@ -100,13 +101,18 @@ export class DepositSyncer {
           chainId: this.deps.chainId,
           balance,
         });
-        this.log.info('SIPA holds tokens on L1; scheduling deposit sweep', {
+        const fields = {
           event: 'deposit_sweep_queued',
           source: 'balance',
           balance: balance.toString(),
           sipa: target.sipa.toString().toLowerCase(),
           token: target.token.toString().toLowerCase(),
-        });
+        };
+        if (!scheduled) {
+          this.log.debug('SIPA still holds tokens on L1; the sweep is already scheduled', fields);
+          continue;
+        }
+        this.log.info('SIPA holds tokens on L1; scheduling deposit sweep', fields);
         observed++;
       }
       await this.deps.store.markSIPABalanceChecked(address);
@@ -229,10 +235,9 @@ export class DepositSyncer {
     return `balance:${this.deps.chainId}:${addressKey(token)}:${addressKey(sipa)}`;
   }
 
-  private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
+  private cursorKey(): Pick<L1LogCursor, 'source' | 'address'> {
     return {
       source: LogCursorSources.l1TransferDiscovery,
-      networkName: this.deps.networkName,
       // One cursor spans every watched token, so it is keyed by the zero address rather than a token.
       address: EthAddress.ZERO,
     };

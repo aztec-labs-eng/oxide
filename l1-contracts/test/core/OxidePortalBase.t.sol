@@ -83,7 +83,7 @@ abstract contract OxidePortalBase is Test {
   address internal constant FPC_FUNDER = address(0xF9C);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
-  uint256 internal constant REGISTRATION_MIN = 10 ether;
+  uint256 internal constant REGISTRATION_MIN = 9.5 ether;
   uint256 internal constant REGISTRATION_FEE = 5 ether;
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 

@@ -130,6 +130,12 @@ export class RelayerTelemetry {
     });
   }
 
+  observeKnownSipas(countKnown: () => Promise<number>): void {
+    this.meter.createObservableGauge(Metrics.RELAYER_KNOWN_SIPAS, async result => {
+      result.observe(await countKnown());
+    });
+  }
+
   observeSdnListAge(lastRefreshedAt: () => Date): void {
     this.meter.createObservableGauge(Metrics.RELAYER_SDN_LIST_AGE, result => {
       result.observe((this.clock() - lastRefreshedAt().getTime()) / 1000);
@@ -139,6 +145,13 @@ export class RelayerTelemetry {
   observeL1OperationBacklog(countPending: () => Promise<number>): void {
     this.meter.createObservableGauge(Metrics.RELAYER_L1_OPERATION_PENDING, async result => {
       result.observe(await countPending());
+    });
+  }
+
+  /** Separate from the pending backlog: a waiting operation costs a row, never a simulation. */
+  observeL1OperationWaiting(countWaiting: () => Promise<number>): void {
+    this.meter.createObservableGauge(Metrics.RELAYER_L1_OPERATION_WAITING, async result => {
+      result.observe(await countWaiting());
     });
   }
 

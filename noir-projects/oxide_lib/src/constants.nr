@@ -69,19 +69,14 @@ pub global K1_N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
 pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
 pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
-// L1 operation broadcast (SIPABroadcaster). The enqueued `l1_operation_event()` calldata is
-// [fn selector, metadata (target, payout_token, l1_calldata_bytes_len), l1_calldata]. Tier field
-// counts are ceil(bytes / 31); the 128k tier covers an Ethereum tx's maximum calldata.
-pub global L1_OPERATION_METADATA_FIELDS: u32 = 3;
+pub global L1_OPERATION_METADATA_FIELDS: u32 = 6;
+pub global L1_OPERATION_CALLDATA_FIELDS_2K: u32 = 67;
+pub global L1_OPERATION_CALLDATA_FIELDS_4K: u32 = 133;
 pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
 
-// SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
-// [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
-// payload byte length: [implementation, recovery_address, deposit_pool, resweepable, intent_payload_bytes_len].
-// The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with.
 pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 5;
 pub global SIPA_INTENT_PAYLOAD_FIELDS_SMALL: u32 = 8;
 pub global SIPA_INTENT_PAYLOAD_FIELDS_LARGE: u32 = 80;

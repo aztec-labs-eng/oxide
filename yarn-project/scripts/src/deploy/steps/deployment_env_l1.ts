@@ -2,9 +2,10 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
+  CANONICAL_ENTRY_POINT_V08,
   deployAccountMetadataRegistry,
   deployNamePortal,
   deployNameRegistry,
@@ -39,6 +40,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { FORGE } from '../foundry.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
@@ -615,7 +617,7 @@ function forgeVerify(
     args.push('--constructor-args', opts.ctorArgs);
   }
   try {
-    execFileSync('forge', args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
+    execFileSync(FORGE, args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
   } catch {
     console.error(`  WARNING: verification of ${source} @ ${address} did not complete.`);
   }

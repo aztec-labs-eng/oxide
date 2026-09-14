@@ -55,6 +55,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 L1_DIR="$REPO_ROOT/l1-contracts"
+# shellcheck source=../../aztec-toolchain.sh
+source "$REPO_ROOT/aztec-toolchain.sh"
 
 DEPLOYMENT_ENV_NAME="${DEPLOYMENT_ENV_NAME:-dev}"
 MODE=deploy            # deploy | plan | verify-only
@@ -68,7 +70,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 # Build everything the deploy needs, in dependency order: shared-l1 deps provide bb (@aztec/bb.js),
 # noir-projects writes the resolver_circuit vk, then shared-l1's generate turns that vk into
-# ResolverVerifier.sol before the forge build. Mirrors the root bootstrap's build order; a bare
+# ResolverVerifier.sol before the aztec-forge build. Mirrors the root bootstrap's build order; a bare
 # l1-contracts build alone fails at generate when the noir vk has not been produced yet.
 build_all() {
   "$L1_DIR/bootstrap.sh" deps
@@ -122,9 +124,10 @@ tfvar() {
 
 # ---------- Preflight ----------
 
-for t in aws forge cast jq yarn openssl; do
+for t in aws jq yarn openssl; do
   command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH."
 done
+require_aztec_toolchain aztec-forge aztec-cast || exit 1
 [ -f "$TFVARS" ]        || die "tfvars not found: $TFVARS (set DEPLOYMENT_ENV_NAME)."
 [ -d "$L1_DIR" ] || die "l1-contracts dir not found: $L1_DIR"
 
@@ -169,7 +172,7 @@ sm_get()  { aws secretsmanager get-secret-value --secret-id "$1" --query SecretS
 verify_one() {
   local addr="$1" contract="$2"
   echo "== Verify ${contract} @ ${addr} =="
-  (cd "$L1_DIR" && forge verify-contract "$addr" "$contract" \
+  (cd "$L1_DIR" && aztec-forge verify-contract "$addr" "$contract" \
     --chain "$CHAIN_ID" --rpc-url l1 --guess-constructor-args --watch) \
     || echo "  WARNING: verification of ${contract} did not complete; re-run --verify-only."
 }
@@ -209,7 +212,7 @@ if [ "$MODE" = "verify-only" ]; then
 
   L1_RPC_URL="$(sm_get "$RPC_SECRET")"; export L1_RPC_URL
   ETHERSCAN_API_KEY="$(sm_get "$ETHERSCAN_SECRET")"; export ETHERSCAN_API_KEY
-  CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
+  CHAIN_ID="$(cd "$L1_DIR" && aztec-cast chain-id --rpc-url l1)"
 
   # The token is only ours to verify when this script deployed it.
   if [ "$DEPLOY_TOKEN" = true ]; then
@@ -273,7 +276,7 @@ fi
 
 # The guard pins the configured RPC to the deployment env's expected chain. An explicit L1_RPC override is a
 # deliberate "point somewhere else" (local anvil), so the SSM chain-id guard does not apply there.
-CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
+CHAIN_ID="$(cd "$L1_DIR" && aztec-cast chain-id --rpc-url l1)"
 if [ -z "$RPC_OVERRIDE" ]; then
   EXPECTED_CHAIN_ID="$(ssm_get "$CHAINID_PARAM")"
   [ -n "$EXPECTED_CHAIN_ID" ] || die "missing ${CHAINID_PARAM} — re-apply the bootstrap."
@@ -293,7 +296,7 @@ if [ -z "$PRICE_FEED" ]; then
 fi
 # Catch misconfigured price feeds for the subisdy managers.
 if [ -z "$RPC_OVERRIDE" ]; then
-  (cd "$L1_DIR" && cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
+  (cd "$L1_DIR" && aztec-cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
     || die "price feed ${PRICE_FEED} does not answer latestRoundData() on chain ${CHAIN_ID}."
 fi
 echo "Price feed: ${PRICE_FEED}"
@@ -302,7 +305,7 @@ echo "Price feed: ${PRICE_FEED}"
 
 # Catch a mistyped --aztec-registry: the address must answer as the Aztec Registry.
 if [ -z "$RPC_OVERRIDE" ]; then
-  (cd "$L1_DIR" && cast call "$AZTEC_REGISTRY" 'getCanonicalRollup()(address)' --rpc-url l1 >/dev/null) \
+  (cd "$L1_DIR" && aztec-cast call "$AZTEC_REGISTRY" 'getCanonicalRollup()(address)' --rpc-url l1 >/dev/null) \
     || die "aztec registry ${AZTEC_REGISTRY} does not answer getCanonicalRollup() on chain ${CHAIN_ID}."
 fi
 echo "Aztec registry: ${AZTEC_REGISTRY}"
@@ -311,9 +314,9 @@ echo "Aztec registry: ${AZTEC_REGISTRY}"
 
 # Catch a mistyped --token-address before anything is published: the address must answer as an ERC20.
 if [ "$DEPLOY_TOKEN" = false ]; then
-  TOKEN_SYMBOL="$(cd "$L1_DIR" && cast call "$TOKEN_ADDRESS" 'symbol()(string)' --rpc-url l1)" \
+  TOKEN_SYMBOL="$(cd "$L1_DIR" && aztec-cast call "$TOKEN_ADDRESS" 'symbol()(string)' --rpc-url l1)" \
     || die "--token-address ${TOKEN_ADDRESS} does not answer symbol() on chain ${CHAIN_ID}."
-  TOKEN_DECIMALS="$(cd "$L1_DIR" && cast call "$TOKEN_ADDRESS" 'decimals()(uint8)' --rpc-url l1)" \
+  TOKEN_DECIMALS="$(cd "$L1_DIR" && aztec-cast call "$TOKEN_ADDRESS" 'decimals()(uint8)' --rpc-url l1)" \
     || die "--token-address ${TOKEN_ADDRESS} does not answer decimals() on chain ${CHAIN_ID}."
   echo "Seeded token: ${TOKEN_ADDRESS} (symbol=${TOKEN_SYMBOL}, decimals=${TOKEN_DECIMALS})"
 fi
@@ -328,15 +331,15 @@ DEPLOYER_KEY="$(sm_get "$KEY_SECRET")"
 
 KS_PW="$(openssl rand -hex 24)"
 printf '%s' "$KS_PW" > "$WORKDIR/pw"; chmod 600 "$WORKDIR/pw"
-CAST_UNSAFE_PASSWORD="$KS_PW" cast wallet import \
+CAST_UNSAFE_PASSWORD="$KS_PW" aztec-cast wallet import \
   --private-key "$DEPLOYER_KEY" --keystore-dir "$WORKDIR/ks" oxide-deployer >/dev/null
 unset DEPLOYER_KEY
 KS_FILE="$WORKDIR/ks/oxide-deployer"
-DEPLOYER_ADDR="$(cast wallet address --keystore "$KS_FILE" --password-file "$WORKDIR/pw")"
+DEPLOYER_ADDR="$(aztec-cast wallet address --keystore "$KS_FILE" --password-file "$WORKDIR/pw")"
 
 # ---------- Funding guard ----------
 
-BAL="$(cd "$L1_DIR" && cast balance "$DEPLOYER_ADDR" --rpc-url l1)"
+BAL="$(cd "$L1_DIR" && aztec-cast balance "$DEPLOYER_ADDR" --rpc-url l1)"
 [ "$BAL" != "0" ] || die "deployer ${DEPLOYER_ADDR} has zero balance on chain ${CHAIN_ID}. Fund it (faucet for testnets)."
 
 cat <<EOF
@@ -351,7 +354,7 @@ EOF
 if [ "$MODE" = "plan" ]; then
   echo
   echo "== Simulation (fork ${CHAIN_ID}, no broadcast) =="
-  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
+  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" aztec-forge script script/DeployOxide.s.sol:DeployOxide \
     --sig "deployVersionIndependentContracts()" --rpc-url l1 --sender "$DEPLOYER_ADDR")
   cat <<EOF
 
@@ -375,7 +378,7 @@ fi
 # --sender pins msg.sender to the deployer EOA so the token owner/minter is a real,
 # signable address (not forge's keyless default sender).
 echo "== Broadcast =="
-(cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
+(cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" aztec-forge script script/DeployOxide.s.sol:DeployOxide \
   --sig "deployVersionIndependentContracts()" \
   --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
   --sender "$DEPLOYER_ADDR" --broadcast)

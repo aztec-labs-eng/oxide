@@ -16,6 +16,8 @@ import {
 } from '@atlatl/atlatl-js';
 import { type Hex, encodeFunctionData } from 'viem';
 
+import { CauseTransitions } from '../cause_transitions.js';
+
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 
 export interface FpcFunderCallerConfig {
@@ -38,6 +40,8 @@ export interface FpcFunderCallerConfig {
 export class FpcFunderCaller {
   private readonly runningPromise: RunningPromise;
   private inputToken?: EthAddress;
+  /** The cause the funder was last deferred with, so an idle funder logs once for each state it enters. */
+  private readonly deferrals = new CauseTransitions();
   private retryNextBatch = false;
 
   private constructor(
@@ -93,11 +97,27 @@ export class FpcFunderCaller {
     try {
       bounty = await this.quotePayout(inputToken);
     } catch (err) {
-      // Below the fundable minimum the call reverts. That is the funder's idle state, not a fault.
-      this.log.info('FPC funding simulation reverted; deferring', {
+      // Below the fundable minimum the call reverts. That is the funder's idle state, not a fault, so it logs once
+      // for each balance it holds. Any other revert is unexpected and keeps its level on every occurrence.
+      const belowMinimum = balanceBelowMinimum(err);
+      if (!belowMinimum) {
+        // Record the state even though the line is unconditional, so a return to the same balance logs again.
+        this.deferrals.changed(this.deferralKey(), 'simulation_reverted');
+        this.log.info('FPC funding simulation reverted; deferring', {
+          event: 'fpc_funding_deferred',
+          cause: 'simulation_reverted',
+          error: errMessage(err),
+        });
+        return;
+      }
+      const { balance, minimum } = belowMinimum;
+      const changed = this.deferrals.changed(this.deferralKey(), `balance_below_minimum:${balance}:${minimum}`);
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'FPC funder balance is below the fundable minimum; deferring', {
         event: 'fpc_funding_deferred',
-        cause: 'simulation_reverted',
-        error: errMessage(err),
+        cause: 'balance_below_minimum',
+        balance: balance.toString(),
+        minimum: minimum.toString(),
       });
       return;
     }
@@ -119,7 +139,10 @@ export class FpcFunderCaller {
       floor = await this.config.priceOracle.weiToUSD(gasLimit * price.maxFeePerGas);
     }
     if (bounty < floor) {
-      this.log.info('FPC funding deferred by bounty floor', {
+      // The bounty ramps every block, so the amounts change while the state does not. Only the state opens the gate.
+      const changed = this.deferrals.changed(this.deferralKey(), 'unprofitable');
+      const write = changed ? this.log.info : this.log.debug;
+      write.call(this.log, 'FPC funding deferred by bounty floor', {
         event: 'fpc_funding_deferred',
         cause: 'unprofitable',
         bounty: bounty.toString(),
@@ -134,6 +157,7 @@ export class FpcFunderCaller {
       { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas },
     );
     const { txHash, state } = sent;
+    this.deferrals.forget(this.deferralKey());
     this.log.info('Submitted FPC funding call', {
       event: 'fpc_funding_submitted',
       txHash,
@@ -143,6 +167,10 @@ export class FpcFunderCaller {
       gasLimit: gasLimit.toString(),
     });
     return sent;
+  }
+
+  private deferralKey(): string {
+    return this.config.fpcFunder.toString().toLowerCase();
   }
 
   /** `executor.execute(funder, swapAndDepositAsFeeJuice, inputToken, minPayout)` calldata. */
@@ -186,6 +214,23 @@ export class FpcFunderCaller {
     }
     return this.inputToken;
   }
+}
+
+/**
+ * The funder's balance and its fundable minimum, when the revert is `FPCFunder__BalanceBelowMinimum`. Viem exposes
+ * the decoded custom error in the cause chain, and `ErrorsAbi` is already part of the simulation.
+ */
+function balanceBelowMinimum(error: unknown): { balance: bigint; minimum: bigint } | undefined {
+  for (let current: any = error; current && typeof current === 'object'; current = current.cause) {
+    if (current.data?.errorName !== 'FPCFunder__BalanceBelowMinimum') {
+      continue;
+    }
+    const [balance, minimum] = (current.data.args ?? []) as [bigint?, bigint?];
+    if (typeof balance === 'bigint' && typeof minimum === 'bigint') {
+      return { balance, minimum };
+    }
+  }
+  return undefined;
 }
 
 function errMessage(err: unknown): string {

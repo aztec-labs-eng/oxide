@@ -1,6 +1,12 @@
 import { createLogger } from '@aztec/foundation/log';
 
-import { EntryPointAbi, type PackedUserOperation, getUserOpHash, handleOps } from '@oxide/l1-contracts';
+import {
+  CANONICAL_ENTRY_POINT_V08,
+  EntryPointAbi,
+  type PackedUserOperation,
+  getUserOpHash,
+  handleOps,
+} from '@oxide/l1-contracts';
 
 import type { Router } from 'express';
 import {
@@ -13,7 +19,6 @@ import {
 } from 'viem';
 
 import { makePublicClient, makeWalletClient } from '../../clients.js';
-import { ENTRY_POINT } from '../../entrypoint.js';
 import type { BundlerService, UserOpReceipt } from './bundler_service.js';
 import { bundlerRouter } from './router.js';
 
@@ -52,18 +57,18 @@ export class SelfBundlerService implements BundlerService {
 
   getInfo(): Record<string, unknown> {
     return {
-      entryPoint: ENTRY_POINT,
+      entryPoint: CANONICAL_ENTRY_POINT_V08,
       mode: 'self',
       account: this.config.account.address,
     };
   }
 
   async bundle(op: PackedUserOperation): Promise<{ userOpHash: Hex }> {
-    const userOpHash = await getUserOpHash(this.publicClient, ENTRY_POINT, op);
+    const userOpHash = await getUserOpHash(this.publicClient, CANONICAL_ENTRY_POINT_V08, op);
     const { txHash } = await handleOps(
       this.walletClient,
       this.publicClient,
-      ENTRY_POINT,
+      CANONICAL_ENTRY_POINT_V08,
       [op],
       this.config.account.address,
     );

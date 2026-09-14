@@ -56,6 +56,20 @@ contract OperationExecutorTest is Test {
     _executeCall(REWARD + 1);
   }
 
+  function test_executeRunAndPaySplitsRewardWithRecipient() public {
+    address recipient = address(0xcafe);
+
+    vm.prank(RELAYER);
+    uint256 payout = executor.execute(
+      address(operation), abi.encodeCall(MockOperation.runAndPay, (recipient)), IERC20(address(token)), REWARD / 2
+    );
+
+    assertEq(payout, REWARD / 2);
+    assertEq(token.balanceOf(RELAYER), REWARD / 2);
+    assertEq(token.balanceOf(recipient), REWARD / 2);
+    assertTrue(operation.executed());
+  }
+
   function test_executeRevertsWhenOperationReverts() public {
     vm.prank(RELAYER);
     _executeCall(REWARD);

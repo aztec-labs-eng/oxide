@@ -12,6 +12,14 @@ export async function readRegistrationFee(publicClient: PublicClient, controller
   })) as bigint;
 }
 
+export async function readRegistrationMin(publicClient: PublicClient, controller: Address): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'REGISTRATION_MIN',
+  })) as bigint;
+}
+
 export async function readIsBeneficiary(
   publicClient: PublicClient,
   controller: Address,

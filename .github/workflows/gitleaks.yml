@@ -4,9 +4,8 @@ name: gitleaks
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
-  workflow_dispatch:
+    # `labeled` lets a draft PR opt in with the `ci-draft` label (see ci-draft.yml).
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
   push:
     branches: [main]
 

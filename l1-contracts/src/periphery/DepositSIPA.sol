@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {ThreePoolLib} from "./ThreePoolLib.sol";
 
 uint256 constant DEPOSIT_FEE = 25e16;
 
@@ -13,13 +14,13 @@ contract DepositSIPA is SIPABase {
     return Intent.Deposit;
   }
 
-  function _execute(address, bytes calldata intentData, bytes calldata)
+  function _execute(address token, bytes calldata intentData, bytes calldata)
     internal
-    pure
     override
     returns (Routing memory)
   {
+    address settledToken = ThreePoolLib.swapToDai(token);
     bytes32 recipientCommitment = abi.decode(intentData, (bytes32));
-    return Routing({feeRecipient: address(0), fee: 0, remainderRecipient: recipientCommitment});
+    return Routing({token: settledToken, feeRecipient: address(0), fee: 0, remainderRecipient: recipientCommitment});
   }
 }
