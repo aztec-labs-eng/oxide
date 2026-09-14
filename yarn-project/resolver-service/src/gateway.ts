@@ -193,7 +193,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       userL2Address,
       resolverPrivateKey: config.resolverPrivateKey,
     },
-    { threads: config.proverThreads, acvmBinaryPath: config.acvmBinaryPath },
+    { threads: config.proverThreads, noirExecuteBinaryPath: config.noirExecuteBinaryPath },
   ).then(
     result => {
       deps.telemetry?.proofGenerated((performance.now() - proofStart) / 1000);

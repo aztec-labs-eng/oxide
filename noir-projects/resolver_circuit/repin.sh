@@ -2,7 +2,7 @@
 # Pins the resolver circuit's build artifacts. The deployed Resolver module holds an immutable verifier, so proof
 # generation and deployment must keep using the exact circuit + vk + verifier that Resolver module was deployed with,
 # independent of what the current toolchain builds. The committed pin:
-#   pinned/resolver_circuit.json                         — compiled circuit (abi + bytecode; debug info stripped)
+#   pinned/resolver_circuit.json                         — compiled circuit (abi + bytecode; debug stub for noir-execute)
 #   pinned/vk                                            — EVM-targeted UltraHonk keccak vk
 #   l1-contracts/src/pinned/PinnedResolverVerifier.sol   — Solidity verifier emitted from that vk
 #
@@ -48,6 +48,21 @@ bb() { node --no-warnings "$BB_DIR/dest/node/bin/index.js" "$@"; }
 write_vk() { mkdir -p "$2" && jq -r '.bytecode' "$1" | base64 -d | gunzip | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o "$2"; }
 write_verifier() { bb write_solidity_verifier --scheme ultra_honk -k "$1" -o "$2"; }
 
+# noir-execute (the resolver's native witness solver) reads a full program artifact, so the pin needs `debug_symbols`
+# and `file_map`. The compiler's own are dropped: proving does not need them and the file map embeds
+# environment-specific paths. The resolver circuit is a nargo `bin` program with a single ACIR circuit, so the stub
+# holds the debug metadata of one circuit. Its location tree holds only a root entry, so a failed assertion reports
+# `Failed assertion` without a source location.
+debug_stub() {
+  node -e "
+    const stub = { debug_infos: [{
+      brillig_locations: {}, acir_locations: {}, variables: {}, functions: {}, types: {}, brillig_procedure_locs: {},
+      location_tree: { locations: [{ parent: null, value: { span: { start: 0, end: 0 }, file: 0 } }] },
+    }] };
+    process.stdout.write(require('node:zlib').deflateRawSync(JSON.stringify(stub)).toString('base64'));
+  "
+}
+
 require_built() {
   for f in "target/$PKG.json" target/keys/vk "$BUILT_VERIFIER"; do
     [ -f "$f" ] || {
@@ -60,8 +75,8 @@ require_built() {
 repin() {
   require_built
   mkdir -p "$PINNED"
-  # Strip debug_symbols + file_map: not needed to prove, and they embed environment-specific paths.
-  jq '{noir_version, hash, abi, bytecode}' "target/$PKG.json" >"$PINNED/$PKG.json"
+  jq --arg stub "$(debug_stub)" '{noir_version, hash, abi, bytecode, debug_symbols: $stub, file_map: {}}' \
+    "target/$PKG.json" >"$PINNED/$PKG.json"
   cp target/keys/vk "$PINNED/"
   cp "$BUILT_VERIFIER" "$PINNED_VERIFIER"
   echo "Repinned $PKG from the built artifacts (noirc $(jq -r '.noir_version' "$PINNED/$PKG.json"))."
