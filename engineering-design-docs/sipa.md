@@ -234,7 +234,7 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 ### Pool
 
-A pool is a contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)) as well as incentivized deposits (incentivizes relayers to relay deposits).
+A pool is a contract that coordinates tipped withdrawals and prover claims as well as incentivized deposits (incentivizes relayers to relay deposits).
 
 The pool is pinned to a single rollup version.
 

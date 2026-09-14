@@ -42,7 +42,7 @@ The contract also refuses to run below a minimum balance, and reports a zero bou
 
 Relayers run an FPC funding mode. It reads the current balance and bounty, converts the gas cost of the call into input-token units, and calls the funder only when the bounty covers that break-even point.
 
-The call goes through the `OperationExecutor` (see [Relayer](./relayer.md#operationexecutor)) with the break-even point as the minimum payout. The profitability test is therefore enforced on L1, if another caller wins the race first, or the bounty is smaller than expected, the transaction reverts. Sent through a private mempool, a lost race costs nothing to the relayer.
+The call goes through the `OperationExecutor` (see [Relayer](./relayer.md)) with the break-even point as the minimum payout. The profitability test is therefore enforced on L1, if another caller wins the race first, or the bounty is smaller than expected, the transaction reverts. Sent through a private mempool, a lost race costs nothing to the relayer.
 
 A relayer that finds the call unprofitable does nothing and tries again later.
 
