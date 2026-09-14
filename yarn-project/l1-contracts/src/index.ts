@@ -128,6 +128,12 @@ export {
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
 export {
+  addBeneficiary,
+  readIsBeneficiary,
+  readRegistrationFee,
+  readRegistrationMin,
+} from './registration_controller.js';
+export {
   buildNameClaimTypedData,
   changeName,
   claimName,
@@ -137,8 +143,6 @@ export {
   readResolver,
   readNameOf,
   readRegistrationController,
-  readRegistrationFee,
-  readRegistrationMin,
   readUserAddress,
   updateAccountMetadataRegistry,
   updateDomainOwner,

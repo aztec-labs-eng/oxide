@@ -338,9 +338,6 @@ export class DeploymentEnvState {
 
   // ── deployment env contract addresses (read/write) ───────────────────────────────────────
 
-  getRegistrationController(): Promise<string | undefined> {
-    return this.getOptional(this.sharedParam('registration-terms'));
-  }
   getNameRegistry(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('name-registry'));
   }
