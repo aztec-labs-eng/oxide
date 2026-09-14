@@ -684,6 +684,7 @@ export async function ensureRegistrarLambda(
     subnetIds: string[];
     securityGroupId: string;
     otelCollectorEndpoint: string;
+    l1PriorityFeeGwei: string | undefined;
   },
 ): Promise<string> {
   // In-VPC so it can reach hosts on their private IPs; its own egress (L1 RPC, Aztec node, CRS) goes
@@ -698,6 +699,7 @@ export async function ensureRegistrarLambda(
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: opts.otelCollectorEndpoint,
       HOME: '/tmp',
       CRS_PATH: '/tmp/.bb-crs',
+      ...(opts.l1PriorityFeeGwei ? { OXIDE_L1_PRIORITY_FEE_GWEI: opts.l1PriorityFeeGwei } : {}),
     },
   };
   const existing = await c.lambda.send(new GetFunctionCommand({ FunctionName: opts.name })).catch(() => undefined);
@@ -706,10 +708,12 @@ export async function ensureRegistrarLambda(
     // every accepted update means another wait for Lambda to settle.
     const cfg = existing.Configuration;
     const codeCurrent = existing.Code?.ImageUri === opts.image;
+    const liveVariables = cfg.Environment?.Variables ?? {};
     const wiringCurrent =
       sameSet(cfg.VpcConfig?.SubnetIds, opts.subnetIds) &&
       sameSet(cfg.VpcConfig?.SecurityGroupIds, [opts.securityGroupId]) &&
-      Object.entries(environment.Variables).every(([k, v]) => cfg.Environment?.Variables?.[k] === v);
+      sameSet(Object.keys(liveVariables), Object.keys(environment.Variables)) &&
+      Object.entries(environment.Variables).every(([k, v]) => liveVariables[k] === v);
     if (codeCurrent && wiringCurrent) {
       return cfg.FunctionArn!;
     }

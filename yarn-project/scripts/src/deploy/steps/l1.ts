@@ -268,7 +268,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     // at its default sender while the broadcast txs sign as the keystore — owner-only config reverts.
     // forge sizes its max fee from the RPC's tip estimate, which can be 0 on a quiet mainnet; hand it both so the
     // priority floor never exceeds the max fee.
-    const priorityFee = l1PriorityFeeWei();
+    const priorityFee = await l1PriorityFeeWei(client);
     const maxFee = (await client.getBlock()).baseFeePerGas! * 2n + priorityFee;
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(

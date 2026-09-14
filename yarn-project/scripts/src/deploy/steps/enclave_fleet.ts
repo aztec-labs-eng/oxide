@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
+import { l1PriorityFeeGweiOverride } from '@oxide/deploy-lib/l1_fees.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -66,6 +67,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       `--deployment-env ${deploymentEnv} requires --version <v> (per-version SSM scope, e.g. --version v4).`,
     );
   }
+  const l1PriorityFeeGwei = l1PriorityFeeGweiOverride();
   const state = VersionState.forDeploymentEnv(deploymentEnv, version);
   const profile = profileFor(deploymentEnv);
 
@@ -189,6 +191,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     subnetIds: shared.privateSubnetIds,
     securityGroupId: shared.registrarSecurityGroupId,
     otelCollectorEndpoint: shared.otelCollectorEndpoint,
+    l1PriorityFeeGwei,
   });
   await ensureLifecycleRule(clients, {
     ruleName: names.eventRule,
