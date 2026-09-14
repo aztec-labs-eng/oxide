@@ -270,7 +270,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('quotes and estimates at the fee ceiling the transaction carries', async () => {
+  it('simulates at the market fee and estimates at the fee ceiling the transaction carries', async () => {
     await withStore(async store => {
       const { submitter, simulateBlocks, estimateGas } = buildSubmitter(store, {
         gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
@@ -283,9 +283,9 @@ describe('L1OperationSubmitter', () => {
       // An operation can pay itself out of the transaction's own gas price. Unpriced, both calls run at a gas
       // price of zero: the quote reports a payout the execution beats, and the estimate takes the no-payout
       // branch and hands the execution a limit it runs out of.
-      // The ceiling the transaction carries is the market fee (8) plus the 12.5% tick, and `minPayout` follows it.
+      // The simulation runs at the market fee (8), which is the price a subsidy is measured against.
       const [simulation] = simulateBlocks.mock.calls[0] as [{ blocks: [{ calls: [{ gasPrice: bigint }] }] }];
-      expect(simulation.blocks[0].calls[0].gasPrice).toBe(9n);
+      expect(simulation.blocks[0].calls[0].gasPrice).toBe(8n);
 
       const [request] = estimateGas.mock.calls[0] as [
         {
@@ -295,6 +295,7 @@ describe('L1OperationSubmitter', () => {
           stateOverride: Array<{ address: string; balance: bigint }>;
         },
       ];
+      // The ceiling the transaction carries is the market fee plus the 12.5% tick, and `minPayout` follows it.
       expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
       // The balance override is what lets each priced call run without being capped by what the sender holds.
       expect(request.stateOverride).toEqual([{ address: SENDER.toString(), balance: maxUint256 }]);
