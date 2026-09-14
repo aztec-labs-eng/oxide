@@ -14,6 +14,17 @@ export type SipaBroadcasterConfig = {
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
+  /**
+   * The `OperationExecutor` relayers execute L1 operations through, and so the address the broadcast sweep names
+   * as its paid relayer: the executor forwards the payout to whichever relayer ran it.
+   */
+  operationExecutor: EthAddress;
+  /**
+   * The `DepositSubsidyManager` the broadcast sweep runs through, so the sweep earns the subsidy on top of the
+   * fee. Absent, the SIPA is swept directly and relayers earn the fee alone. It must serve the pool the SIPAs
+   * settle into; the broadcaster checks that before it uses it.
+   */
+  depositSubsidyManager?: EthAddress;
 };
 
 /**
@@ -108,7 +119,14 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
+    operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
+    depositSubsidyManager: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER'),
   };
+}
+
+function optionalAddress(name: string): EthAddress | undefined {
+  const value = optionalEnv(name);
+  return value === undefined ? undefined : EthAddress.fromString(value);
 }
 
 function loadMode(): ResolverMode {

@@ -1,7 +1,7 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
 
@@ -46,6 +46,7 @@ export interface BuildSipaSweepOperationParams {
   depositSubsidyManager?: Address;
   /** The token the sweep pays the fee and the subsidy in; see `depositPayoutTokenFor`. */
   payoutToken: Address;
+  condition: L1OperationCondition;
   multicall3?: Address;
 }
 
@@ -57,10 +58,7 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
         callData: encodeSweepForSubsidy(params.sipa, params.sweepArgs),
       }
     : { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
-  const condition = L1OperationCondition.balance(
-    EthAddress.fromString(params.sweepArgs.token),
-    EthAddress.fromString(params.sipa),
-  );
+  const { condition } = params;
   const payoutToken = EthAddress.fromString(params.payoutToken);
   if (params.deployed) {
     return {

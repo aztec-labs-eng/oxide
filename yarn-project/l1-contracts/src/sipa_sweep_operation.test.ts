@@ -40,6 +40,7 @@ const BASE = {
   deployArgs: DEPLOY_ARGS,
   sweepArgs: SWEEP_ARGS,
   payoutToken: TOKEN,
+  condition: L1OperationCondition.immediate(),
 };
 
 function decodeAggregate3(calldata: Buffer) {
@@ -68,11 +69,10 @@ describe('buildSipaSweepOperation', () => {
     });
   });
 
-  test.each([false, true])('waits on the swept token reaching the SIPA (deployed: %s)', deployed => {
-    const operation = buildSipaSweepOperation({ ...BASE, deployed, depositSubsidyManager: SUBSIDY_MANAGER });
-    expect(operation.condition).toEqual(
-      L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA)),
-    );
+  test.each([false, true])("carries the caller's condition (deployed: %s)", deployed => {
+    const condition = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA));
+    const operation = buildSipaSweepOperation({ ...BASE, deployed, condition, depositSubsidyManager: SUBSIDY_MANAGER });
+    expect(operation.condition).toEqual(condition);
   });
 
   test('sweeps a deployed SIPA through the subsidy manager in one call', () => {

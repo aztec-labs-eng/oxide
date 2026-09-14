@@ -78,6 +78,8 @@ abstract contract SIPABase {
     return _args().resweepable;
   }
 
+  // Specifying the relayer here is problematic as then it forces the Resolver to be aware of OperationExecutor
+  // contract. TODO: Untangle this.
   function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
     Args memory args = _args();
 

@@ -9,6 +9,8 @@ import {Errors} from "@periphery/Errors.sol";
 contract OperationExecutor {
   using SafeERC20 for IERC20;
 
+  // Let the caller name the payout recipient instead of always paying msg.sender:
+  // https://linear.app/aztec-labs/issue/OX-1649/operationexecutorexecute-let-the-caller-name-the-payout-recipient
   function execute(address _target, bytes calldata _data, IERC20 _payoutToken, uint256 _minPayout)
     external
     returns (uint256 payout)
