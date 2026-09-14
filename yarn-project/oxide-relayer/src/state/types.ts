@@ -29,29 +29,9 @@ export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSo
 export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverted', 'screening_error'] as const;
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
-/**
- * `waiting` costs nothing but a row: the operation's condition has not fired, so the submitter never sees it and
- * never simulates it. The syncer owns the move to `pending`.
- *
- * Terminal statuses (`executed`, `dropped`, `blocked`) stay in the table so a re-scan of the L2 broadcast log cannot
- * resurrect an operation that was already executed, given up on, or refused by the sanctions screen.
- */
 export const L1_OPERATION_STATUSES = ['waiting', 'pending', 'executed', 'dropped', 'blocked'] as const;
 export type L1OperationStatus = (typeof L1_OPERATION_STATUSES)[number];
 
-/**
- * Per-stream log cursor. The `(source, address)` tuple is the stable key. The store is pinned to one L1 chain and
- * one rollup version at open, so a cursor needs no network dimension.
- *
- * The cursor records the last fully-processed block for a stream; intra-block precision is unnecessary because
- * discovered work is upserted idempotently, so re-scanning a block on restart only re-applies work that already exists.
- * `address` is domain-typed: an `EthAddress` for L1 streams, an `AztecAddress` for L2 streams.
- *
- * Two timestamps with distinct meanings:
- * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
- * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
- *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
- */
 export interface BaseLogCursor {
   source: LogCursorSource;
   blockNumber: bigint;

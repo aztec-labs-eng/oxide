@@ -49,11 +49,6 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
  */
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
-/**
- * Relayer state is disposable: a competing relayer relays what this one loses, and a fresh store starts at the proven
- * tip anyway. So a schema change is never migrated. A database at another version is emptied and rebuilt from the
- * current DDL, which drops every operation that still waits on its condition. Bump this with any change to a table.
- */
 export const SCHEMA_VERSION = 2;
 
 /** SQLite implementation of the relayer operational state store. */

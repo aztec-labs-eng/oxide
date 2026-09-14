@@ -94,10 +94,6 @@ export class L1OperationSyncer {
     return { discovered, markedPending: await this.runWatchers(provenBlock) };
   }
 
-  /**
-   * Runs after the broadcast scan, so an operation whose condition already holds at discovery is markedPending on the same
-   * poll: every non-`Immediate` operation is stored waiting, and only the watchers decide when it is executable.
-   */
   private async runWatchers(provenBlock: number): Promise<number> {
     const byProven = (await this.deps.provenWatcher?.runOnce(provenBlock)) ?? 0;
     const byBalance = (await this.deps.balanceWatcher?.runOnce()) ?? 0;
