@@ -47,6 +47,8 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
  */
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
+export const SCHEMA_VERSION = 1;
+
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
   private readonly extraConnections: SqliteDatabase[] = [];
@@ -667,8 +669,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   private async migrate(): Promise<void> {
+    await this.db.exec('PRAGMA journal_mode = WAL');
+    await this.dropTablesOfAnotherVersion();
     await this.db.exec(`
-      PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
 
       CREATE TABLE IF NOT EXISTS relayer_deployment (
@@ -771,16 +774,22 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
+
+      PRAGMA user_version = ${SCHEMA_VERSION};
     `);
-    await this.addColumnIfMissing('known_sipas', 'discovery_l1_block', 'TEXT');
-    await this.addColumnIfMissing('known_sipas', 'screened_through_l1_block', 'TEXT');
   }
 
-  /** `CREATE TABLE IF NOT EXISTS` never reaches a database that already has the table, so columns are added here. */
-  private async addColumnIfMissing(table: string, column: string, definition: string): Promise<void> {
-    const columns = await this.db.all<Row[]>(`PRAGMA table_info(${table})`);
-    if (!columns.some(row => stringField(row, 'name') === column)) {
-      await this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  /** Between versions relayer db is purged. */
+  private async dropTablesOfAnotherVersion(): Promise<void> {
+    const version = await this.db.get<Row>('PRAGMA user_version');
+    if (version !== undefined && numberField(version, 'user_version') === SCHEMA_VERSION) {
+      return;
+    }
+    const tables = await this.db.all<Row[]>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    );
+    for (const table of tables) {
+      await this.db.exec(`DROP TABLE "${stringField(table, 'name')}"`);
     }
   }
 }

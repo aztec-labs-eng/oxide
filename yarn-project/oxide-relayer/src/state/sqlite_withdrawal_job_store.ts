@@ -344,16 +344,8 @@ function cursorFromRow(row: Row): DiscoveryCursor {
   };
 }
 
-/**
- * Create the withdrawal tables. A stale `withdrawal_jobs` schema — any shape lacking the `message_index_in_tx`
- * column — is unreleased, so it is dropped and recreated rather than migrated.
- */
+/** Create the withdrawal tables. */
 async function ensureSchema(db: SqliteDatabase): Promise<void> {
-  const columns = await db.all<Row[]>('PRAGMA table_info(withdrawal_jobs)');
-  // An empty PRAGMA result means the table does not exist yet — do not drop in that case.
-  if (columns.length > 0 && !columns.some(col => col.name === 'message_index_in_tx')) {
-    await db.exec('DROP TABLE IF EXISTS withdrawal_jobs');
-  }
   await db.exec(`
     CREATE TABLE IF NOT EXISTS withdrawal_jobs (
       id TEXT PRIMARY KEY,

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { open } from 'sqlite';
 import sqlite3Driver from 'sqlite3';
 
-import { openSqliteStateStore } from './sqlite_store.js';
+import { SCHEMA_VERSION, openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
 import type { KnownSIPA, PendingL1Operation, PendingSIPASweep, RelayerDeployment, StateStore } from './types.js';
 import { LogCursorSources } from './types.js';
@@ -187,20 +187,25 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('adds the discovery block column to a database created before it existed', async () => {
+  it('keeps a database at the current schema version and empties one at another', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
     const filename = path.join(dir, 'state.sqlite3');
     try {
       const first = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      await first.upsertKnownSIPA(KNOWN_SIPA);
       await first.close();
-      await dropColumn(filename, 'known_sipas', 'discovery_l1_block');
 
-      const migrated = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      const kept = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
+      await expect(kept.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toBeDefined();
+      await kept.close();
+
+      await setSchemaVersion(filename, SCHEMA_VERSION + 1);
+      const rebuilt = await openSqliteStateStore(filename, TEST_RELAYER_DEPLOYMENT);
       try {
-        await migrated.upsertKnownSIPA({ ...KNOWN_SIPA, discoveryL1Block: 77n });
-        await expect(migrated.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({ discoveryL1Block: 77n });
+        await expect(rebuilt.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toBeUndefined();
+        await expect(readSchemaVersion(filename)).resolves.toBe(SCHEMA_VERSION);
       } finally {
-        await migrated.close();
+        await rebuilt.close();
       }
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -521,12 +526,20 @@ describe('SqliteStateStore', () => {
   });
 });
 
-/** Rewinds a schema change so the next open exercises the upgrade path an already-deployed database takes. */
-async function dropColumn(filename: string, table: string, column: string): Promise<void> {
+/** Stamps a database with another schema version, as a database written by an older or newer relayer carries. */
+async function setSchemaVersion(filename: string, version: number): Promise<void> {
   // eslint-disable-next-line import-x/no-named-as-default-member
   const db = await open({ filename, driver: sqlite3Driver.Database });
-  await db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  await db.exec(`PRAGMA user_version = ${version}`);
   await db.close();
+}
+
+async function readSchemaVersion(filename: string): Promise<number> {
+  // eslint-disable-next-line import-x/no-named-as-default-member
+  const db = await open({ filename, driver: sqlite3Driver.Database });
+  const row = await db.get<{ user_version: number }>('PRAGMA user_version');
+  await db.close();
+  return row?.user_version ?? 0;
 }
 
 describe('SqliteStateStore L1 operations', () => {
