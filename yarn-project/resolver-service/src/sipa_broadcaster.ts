@@ -11,6 +11,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import {
   DepositSubsidyManagerAbi,
+  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   depositPayoutTokenFor,
   encodeDepositIntentData,
@@ -113,9 +114,7 @@ export class SipaBroadcaster {
   /**
    * The calls that make up the broadcast: one sweep operation per funded token, the first of them carried by
    * `broadcast_sipa` together with the recipient's note, the rest broadcast on their own. A deposit's intent is
-   * the recipient commitment alone, with no proofs; the SIPA address commits to its keccak. An undeployed SIPA
-   * is deployed and swept through Multicall3, a deployed one swept in place, because a second `deploySIPA`
-   * reverts on the create2 collision.
+   * the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
    */
   async #buildInteractions(record: ResolutionRecord, tokens: EthAddress[]): Promise<ContractFunctionInteraction[]> {
     if (tokens.length === 0) {
@@ -128,30 +127,35 @@ export class SipaBroadcaster {
       this.#chainId(),
       this.#subsidyManagerFor(record.depositPool),
     ]);
-    const sweepOperation = (token: EthAddress) =>
-      buildSipaSweepOperation({
-        deployed,
+    const sweepOperation = (token: EthAddress) => {
+      const sweep = {
         sipa: record.sipa.toString() as Address,
-        sipaFactory: this.deps.sipaFactory.toString() as Address,
-        deployArgs: {
-          implementation: implementation.toString() as Address,
-          intentHash: keccak256(intentData),
-          recoveryCommitment: record.recoveryCommitment,
-          rollupVersion: record.rollupVersion,
-          resweepable: true,
-        },
         sweepArgs: {
           token: token.toString() as Address,
           relayer: this.config.operationExecutor.toString() as Address,
           intentData,
-          proofs: '0x',
+          proofs: '0x' as const,
         },
         depositSubsidyManager: depositSubsidyManager?.toString() as Address | undefined,
         payoutToken: depositPayoutTokenFor(chainId, token).toString() as Address,
         // The resolver broadcasts a SIPA only after it sees the deposit land, so the sweep is ready the moment
         // the relayer discovers the operation.
         condition: L1OperationCondition.immediate(),
-      });
+      };
+      return deployed
+        ? buildSipaSweepOperation(sweep)
+        : buildSipaDeployAndSweepOperation({
+            ...sweep,
+            sipaFactory: this.deps.sipaFactory.toString() as Address,
+            deployArgs: {
+              implementation: implementation.toString() as Address,
+              intentHash: keccak256(intentData),
+              recoveryCommitment: record.recoveryCommitment,
+              rollupVersion: record.rollupVersion,
+              resweepable: true,
+            },
+          });
+    };
 
     const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
     const note = {

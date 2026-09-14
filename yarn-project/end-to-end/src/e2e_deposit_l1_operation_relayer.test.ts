@@ -15,7 +15,7 @@ import {
   MockVerifierBytecode,
   PoolContract,
   SIPAAbi,
-  buildSipaSweepOperation,
+  buildSipaDeployAndSweepOperation,
   deployDepositSubsidyManager,
   deployOperationExecutor,
   deployOxidePortal,
@@ -290,8 +290,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
   /** The operation the resolver would broadcast for `prepared`: deploy and sweep through the subsidy manager. */
   const sweepOperation = (prepared: PreparedSipa): BroadcastL1Operation =>
-    buildSipaSweepOperation({
-      deployed: false,
+    buildSipaDeployAndSweepOperation({
       sipa: prepared.sipa,
       sipaFactory: l1.sipaFactory,
       deployArgs: {

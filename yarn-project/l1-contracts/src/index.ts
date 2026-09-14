@@ -226,11 +226,16 @@ export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, re
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
+  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
-export type { Aggregate3Call, BuildSipaSweepOperationParams } from './sipa_sweep_operation.js';
+export type {
+  Aggregate3Call,
+  BuildSipaDeployAndSweepOperationParams,
+  BuildSipaSweepOperationParams,
+} from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,

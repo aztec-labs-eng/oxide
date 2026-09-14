@@ -20,6 +20,7 @@ import {
   type UserRecordArg,
   buildNameClaimTypedData,
   buildR1InstallUserOp,
+  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   deployDepositSubsidyManager,
   deployNamePortal,
@@ -351,8 +352,7 @@ describe('e2e_registration_relayer_submission', () => {
 
     const proofs = encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS, r1Install });
 
-    const sweep = buildSipaSweepOperation({
-      deployed: false,
+    const sweep = buildSipaDeployAndSweepOperation({
       sipa,
       sipaFactory,
       deployArgs: {
@@ -541,16 +541,7 @@ describe('e2e_registration_relayer_submission', () => {
       // receives exactly its share.
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({
-        deployed: true,
         sipa: fixture.sipa,
-        sipaFactory,
-        deployArgs: {
-          implementation: registrationImplementation.toString() as Address,
-          intentHash: fixture.intentHash,
-          recoveryAddress: recoveryAddress.toString() as Address,
-          rollupVersion,
-          resweepable: false,
-        },
         sweepArgs: {
           token: portal.token.address,
           relayer: operationExecutor.toString() as Address,
