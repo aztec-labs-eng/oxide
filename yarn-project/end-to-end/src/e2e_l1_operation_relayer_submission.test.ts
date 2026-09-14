@@ -127,7 +127,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
       leaseTtlMs: 30_000,
       depositPollIntervalMs: 10_000,
       disableSubmission: false,
-      // Profit policy is not this test's subject; allowUnprofitable does not affect L1-operation minPayout.
+      // Profit policy is not this test's subject; the operation settles whatever its payout quotes at.
       allowUnprofitable: true,
       l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
