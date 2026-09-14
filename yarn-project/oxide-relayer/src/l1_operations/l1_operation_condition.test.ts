@@ -114,6 +114,21 @@ describe('BalanceWatcher', () => {
     });
   });
 
+  it('marks every operation that waits on one recipient pending on a single transfer', async () => {
+    await withStore(async store => {
+      const first = operation(BALANCE_CONDITION, { operationId: `0x${'11'.repeat(32)}` });
+      const second = operation(BALANCE_CONDITION, { operationId: `0x${'22'.repeat(32)}` });
+      await store.upsertPendingL1Operation(first);
+      await store.upsertPendingL1Operation(second);
+
+      const watcher = balanceWatcher(store, { transfers: [transferLog(TOKEN, SIPA, 1_000n, 10n)] });
+      await expect(watcher.runOnce()).resolves.toBe(2);
+
+      await expect(store.getPendingL1Operation(first.operationId)).resolves.toMatchObject({ status: 'pending' });
+      await expect(store.getPendingL1Operation(second.operationId)).resolves.toMatchObject({ status: 'pending' });
+    });
+  });
+
   it('ignores a zero-value transfer, which funds nothing and anyone can forge', async () => {
     await withStore(async store => {
       const waiting = operation(BALANCE_CONDITION);

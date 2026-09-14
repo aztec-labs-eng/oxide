@@ -68,14 +68,18 @@ export class BalanceWatcher {
       if (matched.length === 0) {
         continue;
       }
-      const byRecipient = new Map(matched.map(operation => [addressKey(operation.recipient), operation]));
+      // Several operations can wait on one token and recipient, so every match for a recipient is kept.
+      const byRecipient = groupByRecipient(matched);
       for (const event of funding) {
-        const operation = byRecipient.get(addressKey(event.recipient));
-        if (!operation) {
+        const key = addressKey(event.recipient);
+        const operations = byRecipient.get(key);
+        if (!operations) {
           continue;
         }
-        byRecipient.delete(addressKey(event.recipient));
-        markedPending += await this.#markPending(operation, 'transfer', event.block);
+        byRecipient.delete(key);
+        for (const operation of operations) {
+          markedPending += await this.#markPending(operation, 'transfer', event.block);
+        }
       }
     }
     return markedPending;
@@ -249,6 +253,24 @@ function groupByToken(events: TransferEvent[]): Array<[EthAddress, TransferEvent
     byKey.set(key, entry);
   }
   return [...byKey.values()].map(({ token, events: forToken }) => [token, forToken]);
+}
+
+/**
+ * Groups the waiting operations by recipient, because nothing prevents one recipient to have multiple operations
+ * conditioned by it.
+ */
+function groupByRecipient(operations: WaitingBalanceOperation[]): Map<string, WaitingBalanceOperation[]> {
+  const byKey = new Map<string, WaitingBalanceOperation[]>();
+  for (const operation of operations) {
+    const key = addressKey(operation.recipient);
+    const bucket = byKey.get(key);
+    if (bucket) {
+      bucket.push(operation);
+    } else {
+      byKey.set(key, [operation]);
+    }
+  }
+  return byKey;
 }
 
 /** Dedupes by lowercased address string, keeping the first-seen `EthAddress` instance for each. */
