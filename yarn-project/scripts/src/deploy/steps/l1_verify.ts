@@ -1,8 +1,12 @@
 import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
 import {
   DEPOSIT_SWEEP_FEE,
+  DepositSubsidyManagerAbi,
+  OxidePortalAbi,
+  PoolAbi,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
+  WithdrawalSubsidyManagerAbi,
   readBlessedIntent,
   readRegistrationController,
   readRegistrationFee,
@@ -253,5 +257,68 @@ async function assertQuoteClearsFloorAfterSwap(
 function assertSameAddress(what: string, on: Address, actual: Address, expected: Address): void {
   if (actual.toLowerCase() !== expected.toLowerCase()) {
     throw new Error(`${on} reports ${what} ${actual}, expected ${expected}.`);
+  }
+}
+
+/** The recorded L1 tuple's chain bindings: what each recorded address must say about the others. */
+export interface TupleBindings {
+  portal: string;
+  pool: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager?: string;
+  fpcFunder: string;
+  verifiers: { frozenNotes: string; frozenDeposit: string; unprocessedDeposit: string };
+}
+
+/**
+ * Code at a recorded address does not show that the contract belongs to this tuple. These reads do: the portal's
+ * immutables name the recorded pool, funder and verifiers; the pool admits the portal for the token; each subsidy
+ * manager is bound to the portal. A mismatch names the binding and both addresses.
+ */
+export async function assertTupleBindings(client: PublicClient, t: TupleBindings, token: Address): Promise<void> {
+  const read = (address: string, abi: unknown, functionName: string, args: unknown[] = []): Promise<unknown> =>
+    client.readContract({ address: address as Address, abi, functionName, args } as never);
+  const checks: Array<[string, () => Promise<unknown>, string]> = [
+    ['portal.POOL', () => read(t.portal, OxidePortalAbi, 'POOL'), t.pool],
+    ['portal.FPC_FUNDER', () => read(t.portal, OxidePortalAbi, 'FPC_FUNDER'), t.fpcFunder],
+    [
+      'portal.FROZEN_NOTES_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'FROZEN_NOTES_REFUND_VERIFIER'),
+      t.verifiers.frozenNotes,
+    ],
+    [
+      'portal.FROZEN_DEPOSIT_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'FROZEN_DEPOSIT_REFUND_VERIFIER'),
+      t.verifiers.frozenDeposit,
+    ],
+    [
+      'portal.UNPROCESSED_DEPOSIT_REFUND_VERIFIER',
+      () => read(t.portal, OxidePortalAbi, 'UNPROCESSED_DEPOSIT_REFUND_VERIFIER'),
+      t.verifiers.unprocessedDeposit,
+    ],
+    [`pool.$portalFor(${token})`, () => read(t.pool, PoolAbi, '$portalFor', [token]), t.portal],
+    ['depositSubsidyManager.PORTAL', () => read(t.depositSubsidyManager, DepositSubsidyManagerAbi, 'PORTAL'), t.portal],
+    ...(t.withdrawalSubsidyManager
+      ? [
+          [
+            'withdrawalSubsidyManager.PORTAL',
+            () => read(t.withdrawalSubsidyManager!, WithdrawalSubsidyManagerAbi, 'PORTAL'),
+            t.portal,
+          ] as [string, () => Promise<unknown>, string],
+        ]
+      : []),
+  ];
+  for (const [name, readBinding, expected] of checks) {
+    let actual: string;
+    try {
+      actual = String(await readBinding());
+    } catch (err: unknown) {
+      throw new Error(`recorded tuple: ${name} could not be read (${(err as Error).message}); expected ${expected}.`);
+    }
+    if (actual.toLowerCase() !== expected.toLowerCase()) {
+      throw new Error(
+        `recorded tuple: ${name} is ${actual}, but the record says ${expected}. The record and the chain disagree.`,
+      );
+    }
   }
 }
