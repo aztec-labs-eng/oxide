@@ -23,7 +23,7 @@ export function webAuthnSign(privateKey: bigint, challenge: Hex): WebAuthnAuthAr
   const challengeB64 = Buffer.from(hexToBytes(challenge)).toString('base64url');
   const clientDataJSON = `{"type":"webauthn.get","challenge":"${challengeB64}"}`;
   const authenticatorData = bytesToHex(
-    Buffer.concat([Buffer.from(hexToBytes(keccak256(toBytes('rpIdHash')))), Buffer.from([0x01]), Buffer.alloc(4)]),
+    Buffer.concat([Buffer.from(hexToBytes(keccak256(toBytes('rpIdHash')))), Buffer.from([0x05]), Buffer.alloc(4)]),
   );
   const messageHash = sha256(
     Buffer.concat([Buffer.from(hexToBytes(authenticatorData)), sha256(Buffer.from(clientDataJSON))]),
