@@ -1,9 +1,9 @@
-import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   dummyR1Signature,
@@ -15,7 +15,6 @@ import {
   predictAccountAddressLocally,
   readAccountMetadataRegistry,
 } from '@oxide/l1-contracts';
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import 'dotenv/config';
 import { type Address, type Hex, createPublicClient, getAddress, http } from 'viem';
@@ -53,11 +52,7 @@ export async function run(): Promise<void> {
   const rollupVersion = requireRollupVersion();
 
   // 1. Re-derive the L2 address under the current account contract class and persist it.
-  const newAddress = await getSchnorrAccountContractAddress(
-    deriveSchnorrSigningKey(stored.secret),
-    stored.salt,
-    stored.secret,
-  );
+  const { address: newAddress } = await getPasskeyTestAccountData(stored.secret, stored.salt);
   if (newAddress.equals(stored.address)) {
     log(`'${alias}': L2 address unchanged (${newAddress.toString()}).`);
   } else {
@@ -106,11 +101,7 @@ export async function run(): Promise<void> {
       `node serves rollupVersion ${ctx.info.rollupVersion} but ROLLUP_VERSION=${rollupVersion} — check scripts/.env.`,
     );
   }
-  const l2Account = await ctx.wallet.createSchnorrAccount(
-    stored.secret,
-    stored.salt,
-    deriveSchnorrSigningKey(stored.secret),
-  );
+  const l2Account = await ctx.wallet.createPasskeyTestAccount(stored.secret, stored.salt);
   if (!l2Account.address.equals(newAddress)) {
     throw new Error(
       `wallet derives ${l2Account.address.toString()} but the recomputed address is ${l2Address} — derivation drift.`,

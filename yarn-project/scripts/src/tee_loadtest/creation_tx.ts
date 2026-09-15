@@ -26,7 +26,7 @@ import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from '@oxide
 import { Secp256k1Signer, publicKeyFromPrivateKey } from '@oxide/tee-enclave/libsecp256k1_signer.js';
 import { k1SignatureToK1NoteSignature } from '@oxide/tee-enclave/signer.js';
 
-import { type SyntheticOwner, makeSyntheticOwner } from './accounts.js';
+import type { SyntheticOwner } from './accounts.js';
 
 /** The secp256k1 identity playing "the TEE that signed the creation operation" in fabricated history. */
 export class CreationTee {
@@ -91,18 +91,19 @@ export async function buildCreationTx(args: {
   portal: PortalContext;
   creationTee: CreationTee;
   metadataAnchorHash: Fr;
+  /** Owner of every note the tx creates. */
+  owner: SyntheticOwner;
   amounts: bigint[];
   /** Withdrawals the tx emits — as L2->L1 messages, as a DA log, and inside every signature's preimage. */
   withdrawals?: OutboxWithdrawal[];
 }): Promise<CreationTx> {
-  const { portal, creationTee, metadataAnchorHash } = args;
+  const { portal, creationTee, metadataAnchorHash, owner } = args;
   const l2Portal = portal.l2Portal;
   const requestedWithdrawals = args.withdrawals ?? [];
   const withdrawalMessageHashes = requestedWithdrawals.map(w => computeWithdrawMessageHash(portal, w));
 
   const notes = await Promise.all(
     args.amounts.map(async amount => {
-      const owner = await makeSyntheticOwner();
       const randomness = Fr.random();
       const siloedNoteHash = await computeSiloedNoteHash({
         amount,

@@ -111,6 +111,7 @@ export {
   deployOxideAccountFactory,
   deployNameRegistry,
   deployAccountMetadataRegistry,
+  deployNameRegistryStack,
   deployRegistrationController,
   deployDepositSIPA,
   deployRegistrationSIPA,

@@ -83,7 +83,7 @@ pub contract SIPABroadcaster {
         intent_hash_hi: u128,
         intent_hash_lo: u128,
         implementation: EthAddress,
-        recovery_address: EthAddress,
+        recovery_commitment: Field,
         deposit_pool: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
@@ -95,7 +95,7 @@ pub contract SIPABroadcaster {
         enqueue_sipa_broadcast(
             self.context,
             implementation,
-            recovery_address,
+            recovery_commitment,
             deposit_pool,
             resweepable,
             intent_payload_bytes_len,
@@ -110,7 +110,7 @@ pub contract SIPABroadcaster {
         intent_hash_hi: u128,
         intent_hash_lo: u128,
         implementation: EthAddress,
-        recovery_address: EthAddress,
+        recovery_commitment: Field,
         deposit_pool: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
@@ -122,7 +122,7 @@ pub contract SIPABroadcaster {
         enqueue_sipa_broadcast(
             self.context,
             implementation,
-            recovery_address,
+            recovery_commitment,
             deposit_pool,
             resweepable,
             intent_payload_bytes_len,
@@ -137,7 +137,7 @@ pub contract SIPABroadcaster {
         intent_hash_hi: u128,
         intent_hash_lo: u128,
         implementation: EthAddress,
-        recovery_address: EthAddress,
+        recovery_commitment: Field,
         deposit_pool: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
@@ -149,7 +149,7 @@ pub contract SIPABroadcaster {
         enqueue_sipa_broadcast(
             self.context,
             implementation,
-            recovery_address,
+            recovery_commitment,
             deposit_pool,
             resweepable,
             intent_payload_bytes_len,
@@ -303,7 +303,7 @@ pub contract SIPABroadcaster {
     fn enqueue_sipa_broadcast<let N: u32>(
         context: &mut PrivateContext,
         implementation: EthAddress,
-        recovery_address: EthAddress,
+        recovery_commitment: Field,
         deposit_pool: EthAddress,
         resweepable: bool,
         intent_payload_bytes_len: u32,
@@ -311,7 +311,7 @@ pub contract SIPABroadcaster {
     ) {
         let metadata: [Field; SIPA_INTENT_BROADCAST_METADATA_FIELDS] = [
             implementation.to_field(),
-            recovery_address.to_field(),
+            recovery_commitment,
             deposit_pool.to_field(),
             resweepable as Field,
             intent_payload_bytes_len as Field,

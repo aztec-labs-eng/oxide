@@ -167,6 +167,7 @@ jobs:
           - e2e_proof_validation/unprocessed_deposit_refund
           - name_resolution
           - resolver_service
+          - sipa_recovery
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local

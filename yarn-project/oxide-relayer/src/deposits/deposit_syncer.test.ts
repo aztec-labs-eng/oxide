@@ -30,7 +30,7 @@ const knownSipaFixture = (sipa: EthAddress, l2LogId: string): KnownSIPA => ({
   implementation: EthAddress.random(),
   intentHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   intentPayload: Buffer.from('abcdef', 'hex'),
-  recoveryAddress: EthAddress.random(),
+  recoveryCommitment: Buffer32.fromString(`0x00${'cd'.repeat(31)}`),
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
   resweepable: true,

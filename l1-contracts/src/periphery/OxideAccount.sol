@@ -104,7 +104,7 @@ contract OxideAccount is Account, ERC7821, ERC7739 {
     if (!decoded) return false;
 
     R1Key storage key = authKeys[keyIndex].key;
-    return WebAuthn.verify(abi.encodePacked(hash), auth, key.qx, key.qy, false);
+    return WebAuthn.verify(abi.encodePacked(hash), auth, key.qx, key.qy, true);
   }
 
   function _erc7821AuthorizedExecutor(address caller, bytes32 mode, bytes calldata executionData)

@@ -251,7 +251,7 @@ describe('resolver service e2e', () => {
           sipaFactoryAddress,
           broadcast.implementation.toString(),
           keccak256(broadcast.intentData),
-          broadcast.recoveryAddress.toString(),
+          broadcast.recoveryCommitment.toString(),
           ROLLUP_VERSION,
           broadcast.resweepable,
         );
@@ -311,7 +311,7 @@ describe('resolver service e2e', () => {
         sipaFactoryAddress,
         broadcast.implementation.toString(),
         keccak256(broadcast.intentData),
-        broadcast.recoveryAddress.toString(),
+        broadcast.recoveryCommitment.toString(),
         ROLLUP_VERSION,
         broadcast.resweepable,
       );

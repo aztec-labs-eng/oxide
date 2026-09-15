@@ -10,14 +10,13 @@ import { createSipaScreener } from './sipa_screening.js';
 
 const TOKEN = EthAddress.random();
 const SIPA = EthAddress.random();
-const RECOVERY = EthAddress.random();
 const FUNDER = EthAddress.random();
 const LISTED = EthAddress.random();
 
 const ANCHOR = 1_000_000n;
 const LOOKBACK = 50_400n;
 const TIP = ANCHOR + 500n;
-const ADDRESSES = { sipa: SIPA, recoveryAddress: RECOVERY };
+const TARGET = { sipa: SIPA };
 
 type ScannedRange = { fromBlock: bigint; toBlock: bigint };
 
@@ -95,7 +94,7 @@ describe('createSipaScreener', () => {
     // waits. A sweep cannot outlast the screen.
     const { client, ranges } = fakeClient([{ from: LISTED, block: ANCHOR - 100n }], ANCHOR + 900_000n);
 
-    await expect(screener({ client }).isSanctioned(ADDRESSES)).resolves.toBe(true);
+    await expect(screener({ client }).isSanctioned(TARGET)).resolves.toBe(true);
 
     expect(ranges[0].fromBlock).toBe(ANCHOR - LOOKBACK);
   });
@@ -105,10 +104,10 @@ describe('createSipaScreener', () => {
     const store = fakeStore({ discoveryL1Block: ANCHOR });
     const sipaScreener = screener({ client, store });
 
-    await expect(sipaScreener.isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(sipaScreener.isSanctioned(TARGET)).resolves.toBe(false);
     expect(ranges.splice(0)[0].fromBlock).toBe(ANCHOR - LOOKBACK);
 
-    await expect(sipaScreener.isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(sipaScreener.isSanctioned(TARGET)).resolves.toBe(false);
 
     expect(store.marks[0]).toBe(TIP - 64n);
     expect(ranges[0].fromBlock).toBe(TIP - 63n);
@@ -119,7 +118,7 @@ describe('createSipaScreener', () => {
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR - 100n }]);
     const store = fakeStore({ discoveryL1Block: ANCHOR });
 
-    await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(screener({ client, store }).isSanctioned(TARGET)).resolves.toBe(false);
 
     expect(store.calls).toEqual(['record', 'mark']);
   });
@@ -132,15 +131,11 @@ describe('createSipaScreener', () => {
     const listed = new Set<string>();
     const refreshableList: SanctionsList = { isListed: address => listed.has(address.toString()) };
 
-    await expect(screener({ client, store, sanctionsList: refreshableList }).isSanctioned(ADDRESSES)).resolves.toBe(
-      false,
-    );
+    await expect(screener({ client, store, sanctionsList: refreshableList }).isSanctioned(TARGET)).resolves.toBe(false);
 
     listed.add(FUNDER.toString());
 
-    await expect(screener({ client, store, sanctionsList: refreshableList }).isSanctioned(ADDRESSES)).resolves.toBe(
-      true,
-    );
+    await expect(screener({ client, store, sanctionsList: refreshableList }).isSanctioned(TARGET)).resolves.toBe(true);
   });
 
   it('advances the cursor even when it reads no funder, so a stuck SIPA does not re-read its whole history', async () => {
@@ -148,9 +143,9 @@ describe('createSipaScreener', () => {
     const store = fakeStore({ discoveryL1Block: ANCHOR });
     const sipaScreener = screener({ client, store });
 
-    await expect(sipaScreener.isSanctioned(ADDRESSES)).rejects.toThrow(UnscreenableSipaError);
+    await expect(sipaScreener.isSanctioned(TARGET)).rejects.toThrow(UnscreenableSipaError);
     const firstAttempt = ranges.splice(0);
-    await expect(sipaScreener.isSanctioned(ADDRESSES)).rejects.toThrow(UnscreenableSipaError);
+    await expect(sipaScreener.isSanctioned(TARGET)).rejects.toThrow(UnscreenableSipaError);
 
     expect(firstAttempt[0].fromBlock).toBe(ANCHOR - LOOKBACK);
     expect(ranges[0].fromBlock).toBe(TIP - 63n);
@@ -160,31 +155,31 @@ describe('createSipaScreener', () => {
     const { client } = fakeClient([{ from: LISTED, block: ANCHOR - 1n }]);
     const store = fakeStore({ discoveryL1Block: ANCHOR });
 
-    await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(true);
-    await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(true);
+    await expect(screener({ client, store }).isSanctioned(TARGET)).resolves.toBe(true);
+    await expect(screener({ client, store }).isSanctioned(TARGET)).resolves.toBe(true);
   });
 
   it('passes a re-screen that finds no new transfer, once a funder has been read', async () => {
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR - 1n }]);
     const store = fakeStore({ discoveryL1Block: ANCHOR });
 
-    await expect(screener({ client, store }).isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(screener({ client, store }).isSanctioned(TARGET)).resolves.toBe(false);
     const quiet = fakeClient([], TIP + 1_000n);
-    await expect(screener({ client: quiet.client, store }).isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(screener({ client: quiet.client, store }).isSanctioned(TARGET)).resolves.toBe(false);
   });
 
   it('follows the chain tip, so a deposit made after discovery is still attributed to its sender', async () => {
     const afterDiscovery = ANCHOR + 400n;
     const { client, ranges } = fakeClient([{ from: LISTED, block: afterDiscovery }]);
 
-    await expect(screener({ client }).isSanctioned(ADDRESSES)).resolves.toBe(true);
+    await expect(screener({ client }).isSanctioned(TARGET)).resolves.toBe(true);
     expect(ranges[ranges.length - 1].toBlock).toBe(TIP);
   });
 
   it('finds a funder at the oldest edge of the window', async () => {
     const { client, ranges } = fakeClient([{ from: FUNDER, block: ANCHOR - LOOKBACK }]);
 
-    await expect(screener({ client }).isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(screener({ client }).isSanctioned(TARGET)).resolves.toBe(false);
     expect(ranges[0].fromBlock).toBe(ANCHOR - LOOKBACK);
   });
 
@@ -193,22 +188,22 @@ describe('createSipaScreener', () => {
     // an unscreened funder; the screen refuses and the sweep defers instead.
     const { client } = fakeClient([{ from: LISTED, block: ANCHOR - LOOKBACK - 1n }]);
 
-    await expect(screener({ client }).isSanctioned(ADDRESSES)).rejects.toThrow(UnscreenableSipaError);
+    await expect(screener({ client }).isSanctioned(TARGET)).rejects.toThrow(UnscreenableSipaError);
   });
 
   it('keeps screening a SIPA whose tip has run far above its discovery block', async () => {
     // A late top-up, or a long deferral, must not make a SIPA permanently unsweepable: the scan widens.
     const { client } = fakeClient([{ from: FUNDER, block: ANCHOR + 200n }], ANCHOR + 100_000n);
 
-    await expect(screener({ client, lookbackBlocks: 100n }).isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(screener({ client, lookbackBlocks: 100n }).isSanctioned(TARGET)).resolves.toBe(false);
   });
 
   it('clamps the scan at the genesis block for a SIPA discovered inside the lookback', async () => {
     const { client, ranges } = fakeClient([{ from: FUNDER, block: 5n }], 10n);
 
-    await expect(
-      screener({ client, store: fakeStore({ discoveryL1Block: 10n }) }).isSanctioned(ADDRESSES),
-    ).resolves.toBe(false);
+    await expect(screener({ client, store: fakeStore({ discoveryL1Block: 10n }) }).isSanctioned(TARGET)).resolves.toBe(
+      false,
+    );
 
     expect(ranges).toEqual([{ fromBlock: 0n, toBlock: 10n }]);
   });
@@ -216,10 +211,10 @@ describe('createSipaScreener', () => {
   it('refuses to screen a SIPA with no recorded discovery block', async () => {
     const { client, ranges } = fakeClient();
 
-    await expect(screener({ client, store: fakeStore({}) }).isSanctioned(ADDRESSES)).rejects.toThrow(
+    await expect(screener({ client, store: fakeStore({}) }).isSanctioned(TARGET)).rejects.toThrow(
       UnscreenableSipaError,
     );
-    await expect(screener({ client, store: fakeStore(undefined) }).isSanctioned(ADDRESSES)).rejects.toThrow(
+    await expect(screener({ client, store: fakeStore(undefined) }).isSanctioned(TARGET)).rejects.toThrow(
       UnscreenableSipaError,
     );
     expect(ranges).toEqual([]);
@@ -229,15 +224,14 @@ describe('createSipaScreener', () => {
     const listed = fakeClient([{ from: LISTED, block: ANCHOR - 1n }]);
     const clean = fakeClient([{ from: FUNDER, block: ANCHOR - 1n }]);
 
-    await expect(screener({ client: listed.client }).isSanctioned(ADDRESSES)).resolves.toBe(true);
-    await expect(screener({ client: clean.client }).isSanctioned(ADDRESSES)).resolves.toBe(false);
+    await expect(screener({ client: listed.client }).isSanctioned(TARGET)).resolves.toBe(true);
+    await expect(screener({ client: clean.client }).isSanctioned(TARGET)).resolves.toBe(false);
   });
 
-  it('blocks a listed sipa or recovery address without reading the chain', async () => {
+  it('blocks a listed sipa without reading the chain', async () => {
     const { client, ranges } = fakeClient();
 
-    await expect(screener({ client }).isSanctioned({ sipa: LISTED, recoveryAddress: RECOVERY })).resolves.toBe(true);
-    await expect(screener({ client }).isSanctioned({ sipa: SIPA, recoveryAddress: LISTED })).resolves.toBe(true);
+    await expect(screener({ client }).isSanctioned({ sipa: LISTED })).resolves.toBe(true);
     expect(ranges).toEqual([]);
   });
 });

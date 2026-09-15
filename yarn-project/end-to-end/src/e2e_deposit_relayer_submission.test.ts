@@ -3,6 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
@@ -16,6 +17,7 @@ import {
   PoolContract,
   SIPAAbi,
   deployDepositSubsidyManager,
+  deployNameRegistryStack,
   deployOxidePortal,
   deployPool,
   deploySIPAImplementations,
@@ -34,6 +36,7 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
+import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -43,6 +46,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   type Address,
+  type Hex,
   type PublicClient,
   bytesToHex,
   createPublicClient,
@@ -69,7 +73,6 @@ import {
   getL1RpcUrl,
   waitForL1,
 } from './test_utils/l1.js';
-import { deployNameRegistryStack } from './test_utils/name_registry_stack.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
 import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
@@ -130,7 +133,7 @@ describe('e2e_deposit_relayer_submission', () => {
   let l1: DeployedDepositL1;
   let broadcaster: SIPABroadcasterContract;
   let recipient: AztecAddress;
-  let recoveryAddress: EthAddress;
+  let recoveryCommitment: Fr;
   let implementation: EthAddress;
   let rollupVersion: bigint;
   let l1PublicClient: PublicClient;
@@ -153,7 +156,7 @@ describe('e2e_deposit_relayer_submission', () => {
     readL1RpcUrl = getL1RpcUrl(rollupSetup);
     l1PublicClient = createPublicClient({ chain: foundry, transport: http(readL1RpcUrl), ccipRead: false });
     recipient = accounts[1];
-    recoveryAddress = EthAddress.fromString(l1Client.account.address);
+    recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.random());
 
     await deployMulticall3(l1Client, logger);
     await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
@@ -265,7 +268,7 @@ describe('e2e_deposit_relayer_submission', () => {
       l1.sipaFactory,
       implementation.toString() as Address,
       intentHash,
-      recoveryAddress.toString() as Address,
+      recoveryCommitment.toString() as Hex,
       rollupVersion,
       resweepable,
     );
@@ -292,7 +295,7 @@ describe('e2e_deposit_relayer_submission', () => {
       intentHashBig >> 128n,
       intentHashBig & ((1n << 128n) - 1n),
       implementation,
-      recoveryAddress,
+      recoveryCommitment,
       EthAddress.fromString(l1.depositPool),
       prepared.resweepable,
       bytesLen,
@@ -341,7 +344,7 @@ describe('e2e_deposit_relayer_submission', () => {
       // Resweepable: the warm re-sweep below is the cheapest-path regime, the one a farmer would operate in.
       const known = await broadcastSipa(await prepareSipa(true));
       expect(known.implementation.equals(implementation)).toBe(true);
-      expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
+      expect(known.recoveryCommitment.equals(Buffer32.fromField(recoveryCommitment))).toBe(true);
       expect(known.discoveryL1Block).toBeGreaterThan(0n);
       expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
       expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);

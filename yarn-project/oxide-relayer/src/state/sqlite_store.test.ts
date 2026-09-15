@@ -35,7 +35,7 @@ const KNOWN_SIPA: KnownSIPA = {
   implementation: EthAddress.fromString('0x0000000000000000000000000000000000000007'),
   intentHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   intentPayload: Buffer.from('abcdef', 'hex'),
-  recoveryAddress: EthAddress.fromString('0x0000000000000000000000000000000000000006'),
+  recoveryCommitment: Buffer32.fromString(`0x${'00'.repeat(31)}06`),
   rollupVersion: 4n,
   depositPool: DEPOSIT_POOL,
   resweepable: true,

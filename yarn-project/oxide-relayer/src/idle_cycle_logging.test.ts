@@ -227,7 +227,7 @@ function strandedSipa(): KnownSIPA {
     implementation: IMPLEMENTATION,
     intentHash: { toString: () => INTENT_HASH } as KnownSIPA['intentHash'],
     intentPayload: Buffer.from(encodeIntentPayload(INTENT_DATA, '0x').slice(2), 'hex'),
-    recoveryAddress: EthAddress.random(),
+    recoveryCommitment: { toString: () => `0x00${'cd'.repeat(31)}` } as KnownSIPA['recoveryCommitment'],
     rollupVersion: ROLLUP_VERSION,
     depositPool: STRANDED_POOL,
     resweepable: true,
