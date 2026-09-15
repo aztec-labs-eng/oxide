@@ -4,7 +4,7 @@ import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deplo
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { l1PriorityFeeWei, withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
-import { type RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -25,10 +25,12 @@ import { validateAztecDeployment } from '../resolve_aztec_deployment.js';
 import { readPricingConfigEnv } from './config.js';
 import { liveAztecDiscovery } from './deps.js';
 import {
+  type RecordedTuple,
   type VerifyManifest,
   assertImplementationsBlessed,
   assertTupleBindings,
   linkedLibraries,
+  readRecordedTuple,
   verifyTargets,
 } from './l1_verify.js';
 
@@ -418,84 +420,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   } finally {
     ks.cleanup();
   }
-}
-
-/** The addresses an earlier `01-l1` run recorded for this version; the manager is absent while its broadcast is not. */
-interface RecordedTuple {
-  portal: string;
-  pool: string;
-  depositSubsidyManager: string;
-  withdrawalSubsidyManager?: string;
-  operationExecutor: string;
-  firstProverProofSubmitter: string;
-  fpcFunder: string;
-  depositSIPAImplementation: string;
-  registrationSIPAImplementation: string;
-  verifiers: RefundVerifiers;
-}
-
-/**
- * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
- * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
- */
-async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
-  const [
-    portal,
-    pool,
-    depositSubsidyManager,
-    withdrawalSubsidyManager,
-    operationExecutor,
-    firstProverProofSubmitter,
-    fpcFunder,
-    depositSIPAImplementation,
-    registrationSIPAImplementation,
-    verifiers,
-  ] = await Promise.all([
-    state.getPortal(),
-    state.getPool(),
-    state.getDepositSubsidyManager(),
-    state.getWithdrawalSubsidyManager(),
-    state.getOperationExecutor(),
-    state.getFirstProverProofSubmitter(),
-    state.getFpcFunder(),
-    state.getDepositSIPAImplementation(),
-    state.getRegistrationSIPAImplementation(),
-    state.getVerifiers(),
-  ]);
-  if (!portal) {
-    return undefined;
-  }
-  const required = {
-    pool,
-    depositSubsidyManager,
-    operationExecutor,
-    firstProverProofSubmitter,
-    fpcFunder,
-    depositSIPAImplementation,
-    registrationSIPAImplementation,
-    verifiers,
-  };
-  const missing = Object.entries(required)
-    .filter(([, value]) => value === undefined)
-    .map(([name]) => name);
-  if (missing.length) {
-    throw new Error(
-      `'${state.version}' records portal ${portal} but no ${missing.join(', ')}. The record is partial; ` +
-        'check the chain for what landed, then re-run with --force to redeploy the tuple.',
-    );
-  }
-  return {
-    portal,
-    withdrawalSubsidyManager,
-    pool: pool!,
-    depositSubsidyManager: depositSubsidyManager!,
-    operationExecutor: operationExecutor!,
-    firstProverProofSubmitter: firstProverProofSubmitter!,
-    fpcFunder: fpcFunder!,
-    depositSIPAImplementation: depositSIPAImplementation!,
-    registrationSIPAImplementation: registrationSIPAImplementation!,
-    verifiers: verifiers!,
-  };
 }
 
 /** Every recorded address holds code on the chain the run broadcasts to; a record the chain denies stops the run. */

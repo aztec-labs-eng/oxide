@@ -1,4 +1,5 @@
 import { REGISTRATION_QUOTE, REGISTRATION_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/deploy-lib/deployment_env_profile.js';
+import type { RefundVerifiers, VersionState } from '@oxide/deploy-lib/state.js';
 import {
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyManagerAbi,
@@ -321,4 +322,82 @@ export async function assertTupleBindings(client: PublicClient, t: TupleBindings
       );
     }
   }
+}
+
+/** The addresses an earlier `01-l1` run recorded for this version; the manager is absent while its broadcast is not. */
+export interface RecordedTuple {
+  portal: string;
+  pool: string;
+  depositSubsidyManager: string;
+  withdrawalSubsidyManager?: string;
+  operationExecutor: string;
+  firstProverProofSubmitter: string;
+  fpcFunder: string;
+  depositSIPAImplementation: string;
+  registrationSIPAImplementation: string;
+  verifiers: RefundVerifiers;
+}
+
+/**
+ * The recorded tuple, or undefined while no portal is recorded. A recorded portal with any other address missing is
+ * a partial record the code cannot complete on its own; the operator redeploys with `--force`.
+ */
+export async function readRecordedTuple(state: VersionState): Promise<RecordedTuple | undefined> {
+  const [
+    portal,
+    pool,
+    depositSubsidyManager,
+    withdrawalSubsidyManager,
+    operationExecutor,
+    firstProverProofSubmitter,
+    fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    verifiers,
+  ] = await Promise.all([
+    state.getPortal(),
+    state.getPool(),
+    state.getDepositSubsidyManager(),
+    state.getWithdrawalSubsidyManager(),
+    state.getOperationExecutor(),
+    state.getFirstProverProofSubmitter(),
+    state.getFpcFunder(),
+    state.getDepositSIPAImplementation(),
+    state.getRegistrationSIPAImplementation(),
+    state.getVerifiers(),
+  ]);
+  if (!portal) {
+    return undefined;
+  }
+  const required = {
+    pool,
+    depositSubsidyManager,
+    operationExecutor,
+    firstProverProofSubmitter,
+    fpcFunder,
+    depositSIPAImplementation,
+    registrationSIPAImplementation,
+    verifiers,
+  };
+  const missing = Object.entries(required)
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => name);
+  if (missing.length) {
+    throw new Error(
+      `'${state.version}' records portal ${portal} but no ${missing.join(', ')}. The record is partial; ` +
+        'check the chain for what landed, then re-run with --force to redeploy the tuple.',
+    );
+  }
+  return {
+    portal,
+    withdrawalSubsidyManager,
+    pool: pool!,
+    depositSubsidyManager: depositSubsidyManager!,
+    operationExecutor: operationExecutor!,
+    firstProverProofSubmitter: firstProverProofSubmitter!,
+    fpcFunder: fpcFunder!,
+    depositSIPAImplementation: depositSIPAImplementation!,
+    registrationSIPAImplementation: registrationSIPAImplementation!,
+    verifiers: verifiers!,
+  };
 }

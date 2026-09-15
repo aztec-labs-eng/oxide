@@ -194,6 +194,10 @@ export class DeploymentEnvState {
   deploymentEnvManifestBucket(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-bucket'));
   }
+  /** Undefined on a deployment env whose bootstrap wrote no manifest handles; such an env advertises nothing. */
+  getDeploymentEnvManifestBucket(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('deployment-env-manifest-bucket'));
+  }
   deploymentEnvManifestCloudfrontId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('deployment-env-manifest-cloudfront-id'));
   }
