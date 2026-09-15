@@ -419,7 +419,6 @@ async function startL1OperationRelayer(
     await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
   }
   const portalToken = await new OxidePortalContract(publicClient, publicConfig.portal).getUnderlying();
-  // The tokens the balance watcher ingests `Transfer` logs for, so a Balance condition on one of them can fire.
   const supportedTokens = depositTokensFor(chainId, portalToken);
   const relayer = L1OperationRelayer.create({
     node,

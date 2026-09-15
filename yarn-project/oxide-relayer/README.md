@@ -22,7 +22,7 @@ oxide-relayer run \
   --signer keystore \
   --keystore /data/relayer.json \
   --keystore-password-file /run/secrets/relayer-keystore-password \
-  --modes withdrawals,l1-operations
+  --modes l1-operations,withdrawals
 ```
 
 Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag.
@@ -31,13 +31,7 @@ Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxi
 
 The relayer runs one or more modes, selected with `--modes`. Each mode is one user flow.
 
-### 1. Deposits (through `--modes l1-operations`)
-
-A user sends tokens to a SIPA (Segregated Incoming Payment Address) that a resolver gave them. The SIPA is a CREATE2 address that hides the L2 recipient from L1 observers, and it holds no code until somebody deploys it.
-
-The relayer knows nothing about SIPAs. The resolver watches the SIPA for the deposit and broadcasts the sweep on L2 as an L1 operation: `target` is Multicall3 with a deploy-and-sweep bundle (or the deposit subsidy manager for a SIPA that already has code), the calldata deploys the SIPA and calls `sweep(token, relayer, intentData, proofs)` on it through the subsidy manager, which moves the deposit into the pool and credits the L2 recipient, and the payout token is the token the sweep pays in. The sweep names the `OperationExecutor` as its relayer, so whichever relayer executes the operation is paid the deposit fee plus the subsidy the deposit subsidy manager pays for the sweep. A top-up of the same SIPA is rebroadcast as another operation. Everything else is the L1 operations flow below: discovery, the sanctions screen, and the payout floor.
-
-### 2. Withdrawals (`--modes withdrawals`)
+### 1. Withdrawals (`--modes withdrawals`)
 
 A user burns their L2 balance and asks to be paid on L1. The withdrawal message carries a processor tip and a prover tip, and the enclave signs the withdrawal content.
 
@@ -53,7 +47,7 @@ The selected deployment uses its configured withdrawal start checkpoint. A histo
 
 During a version cutover, keep the old relayer host active until the new host logs that its historical withdrawal processor started. Then stop the old host manually. The overlap is safe because the portal and outbox prevent a withdrawal from settling twice, but both hosts can do duplicate work during the overlap.
 
-### 3. Early epoch proofs and prover claims (`--modes epoch-proofs`)
+### 2. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 
 A withdrawal can only be finalized once the epoch that contains it is proven. Waiting for the full epoch delays every withdrawal in it.
 
@@ -63,7 +57,7 @@ The relayer watches the prover tips that accumulate in the current epoch and, wh
 
 The relayer then automatically claims the prover tips.
 
-### 4. L1 operations (`--modes l1-operations`)
+### 3. L1 operations (`--modes l1-operations`)
 
 A user needs an L1 call made from a rollup version that no longer has sequencers. This channel exists for withdrawals and refunds out of a frozen portal, but it carries an arbitrary L1 call: the user publishes `(target, payoutToken, l1Calldata)` on the canonical version as an L1 operation broadcast, and a relayer there can execute it without knowing anything about the old version. The relayer does not decode the call. It screens `target`, `payoutToken`, and every address the simulation's logs expose against the OFAC SDN list (and Predicate when configured); a match blocks the operation for good.
 
@@ -75,19 +69,10 @@ The relayer:
 
 The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer, and reverts when the payout is below `minPayout`, so a lost race or a garbage broadcast costs the relayer nothing but the simulation.
 
-The OFAC SDN list comes from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export), downloaded at startup and refreshed daily; the mode does not start while the list cannot be fetched, a failed daily refresh exits the process, and the `oxide.relayer.sdn_list.age` gauge reports the age of the loaded list. A match blocks the operation for good (a deposit's recipient then has the recovery kit); a screen that cannot complete defers it. When Predicate screening is on (`--predicate-*`), every screened party must also pass the Predicate policy.
-
 The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
 See [Relayer](../../engineering-design-docs/relayer.md).
 
-## L1 submission batches
-
-All modes share one L1 signer and one application-wide submission batcher. A batch is a collection of queued L1 transactions. The relayer sends retries first and everything else in arrival order. It broadcasts every transaction in the batch before it waits for the entire batch to settle.
-
-No new batch can broadcast while a transaction of the active batch can still land. On a network with Flashbots Protect a transaction is dead when the relay reports it terminal or the configured block range has passed. On a network without Protect nothing drops a transaction and a local expiry does not kill it, so the batch holds until the chain consumes every nonce the batch sent. A transaction the network never mines therefore holds the relayer's L1 work until an operator restarts the relayer. After a Protect window the relayer resets its cached nonce before the next batch, because a dropped transaction frees its nonce; after a public-mempool batch the cached nonce already points past the consumed ones. This bounds a nonce gap caused by a rejected transaction without reducing a batch to one transaction at a time, and it stops a poll from re-queuing work whose transaction is still pending.
-
-Mainnet submits through Flashbots Protect. Sepolia submits through the read RPC: a scan of its blocks found only locally built blocks, so a private submission is not included there. The block window sets the local expiry on both chains.
 
 ### Priority fee floor
 
@@ -101,18 +86,18 @@ The floor raises `maxFeePerGas` by the same amount, and every mode prices its pa
 
 The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal token.
 
-### Withdrawals and L1 operations (deposits included)
+### Withdrawals, L1 Operations
 
 An EIP-1559 transaction can never cost more than `gasLimit * maxFeePerGas`.
 The relayer therefore knows the worst-case cost of a transaction before it signs it.
 
-The gas limit is estimated using `eth_estimateGas`, priced at the fee the transaction is sent with so that an operation which pays itself on the transaction's own gas price (a subsidy manager metering a sweep) takes the same path in the estimate.
-Then based on that we can compute the minimum USD payout as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion), scaled to the payout token's decimals.
+The gas limit is estimated using `eth_estimateGas`.
+Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
-Both flows go through the `OperationExecutor` contract, which guarantees that the tx reverts if the min payout is not obtained.
+Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
 On mainnet this is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
-Neither flow knows its payout ahead of time: some of the withdrawals the relayer put into the batch might have already been relayed before and hence pay no tip, and an L1 operation is unauthenticated data whose payout only the execution reveals.
+In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.
 
 ### Early EpochProofs
 
