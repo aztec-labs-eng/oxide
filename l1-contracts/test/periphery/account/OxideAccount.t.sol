@@ -266,6 +266,13 @@ contract OxideAccountTest is Test {
     assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
   }
 
+  function test_isValidSignature_r1FailsWithoutUserVerification() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 hash = keccak256("message");
+    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP);
+    assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
+  }
+
   function test_isValidSignature_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
