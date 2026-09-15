@@ -2,6 +2,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
@@ -18,9 +19,10 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
+import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, bytesToHex, createPublicClient, getContract, http, keccak256 } from 'viem';
+import { type Address, type Hex, bytesToHex, createPublicClient, getContract, http, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
@@ -137,7 +139,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         const runningRelayer = relayer;
 
         const sharedSecretSalt = Fr.random();
-        const recoveryAddress = EthAddress.fromString(l1Client.account.address);
+        const recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.random());
         const expectedRecipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
         const implementation = depositPeriphery.depositSIPAImplementation;
         const intentData = encodeDepositIntentData(bytesToHex(expectedRecipientCommitment.toBuffer()));
@@ -151,7 +153,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           rollupSetup.sipaFactory.toString() as Address,
           implementation.toString() as Address,
           intentHash,
-          recoveryAddress.toString() as Address,
+          recoveryCommitment.toString() as Hex,
           BigInt(rollupVersion),
           false,
         );
@@ -166,7 +168,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
           intentHashBig >> 128n,
           intentHashBig & ((1n << 128n) - 1n),
           implementation,
-          recoveryAddress,
+          recoveryCommitment,
           portal.pool.address,
           false,
           bytesLen,
@@ -187,7 +189,7 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         expect(known.sipa.toString().toLowerCase()).toBe(sipa.toLowerCase());
         expect(known.implementation.equals(implementation)).toBe(true);
         expect(known.intentHash.toString().toLowerCase()).toBe(intentHash);
-        expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
+        expect(known.recoveryCommitment.equals(Buffer32.fromField(recoveryCommitment))).toBe(true);
         expect(known.depositPool.equals(portal.pool.address)).toBe(true);
 
         const sweep = await retryUntil(

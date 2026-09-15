@@ -41,7 +41,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   address internal relayer = makeAddr("relayer");
   address internal resolverOperatorAddr = makeAddr("resolverOperator");
-  address internal regRecovery = makeAddr("recovery");
+  bytes32 internal regRecovery = _recoveryCommitment("recovery");
 
   address internal regDomainOwner;
   uint256 internal regDomainOwnerKey;

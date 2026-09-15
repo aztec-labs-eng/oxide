@@ -27,7 +27,11 @@ contract PoolDepositSweepGasTest is OxidePortalBase {
 
     sipa = DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_depositIntent()), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_depositIntent()),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true
       )
     );
     underlying.mint(address(sipa), SWEEP_AMOUNT);

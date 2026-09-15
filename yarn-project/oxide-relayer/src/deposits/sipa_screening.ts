@@ -49,8 +49,7 @@ function predicateScreener(config: PredicateScreenerConfig): SipaScreener {
   const predicate = new PredicateScreener(config);
   const isSanctionedByPredicate = async (address: EthAddress) => !(await predicate.isCompliant(address));
   return {
-    isSanctioned: async ({ sipa, recoveryAddress }) =>
-      (await isSanctionedByPredicate(sipa)) || (await isSanctionedByPredicate(recoveryAddress)),
+    isSanctioned: ({ sipa }) => isSanctionedByPredicate(sipa),
   };
 }
 

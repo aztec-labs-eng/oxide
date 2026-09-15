@@ -6,9 +6,13 @@ import {Test} from "forge-std/Test.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Clones} from "@oz/proxy/Clones.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
+import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
+import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 
 import {SIPABase} from "@periphery/SIPABase.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
+import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
@@ -101,6 +105,14 @@ contract DepositSIPATest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 1000;
+  bytes32 internal constant SHARED_SECRET_SALT = keccak256("shared-secret-salt");
+  uint256 internal constant AUTH_KEY_INDEX = 0;
+
+  uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
+  address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
+  bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
+    keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+  bytes32 internal constant PERSONAL_SIGN_TYPEHASH = keccak256("PersonalSign(bytes prefixed)");
 
   TestERC20 internal token;
   MockDepositPool internal pool;
@@ -111,29 +123,101 @@ contract DepositSIPATest is Test {
   address internal relayer = makeAddr("relayer");
   address internal subsidyManager = makeAddr("subsidyManager");
 
+  OxideAccountFactory internal accountFactory;
+  OxideAccount internal account;
+  address internal bootstrap;
+  uint256 internal bootstrapKey;
+  uint256 internal p256Key;
+
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
     pool = new MockDepositPool(portal, IERC20(address(token)), ROLLUP_VERSION);
     implementation = new DepositSIPA(IDepositPool(address(pool)), fee);
+
+    accountFactory = new OxideAccountFactory();
+    (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
+    account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
+    p256Key = uint256(keccak256("p256-key")) % P256_N;
+  }
+
+  function _installPasskey() internal {
+    (uint256 x, uint256 y) = vm.publicKeyP256(p256Key);
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(OxideAccount.R1Key({qx: bytes32(x), qy: bytes32(y)}), "passkey:alice");
+  }
+
+  function _domainSeparator(address verifyingContract) internal view returns (bytes32) {
+    return keccak256(
+      abi.encode(EIP712_DOMAIN_TYPEHASH, keccak256("OxideAccount"), keccak256("1"), block.chainid, verifyingContract)
+    );
+  }
+
+  function _personalSignDigest(bytes32 hash) internal view returns (bytes32) {
+    bytes32 structHash = keccak256(abi.encode(PERSONAL_SIGN_TYPEHASH, hash));
+    return keccak256(abi.encodePacked("\x19\x01", _domainSeparator(address(account)), structHash));
+  }
+
+  function _k1Signature(uint256 privateKey, bytes32 digest) internal pure returns (bytes memory) {
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(privateKey, digest);
+    return abi.encodePacked(r, s, v);
+  }
+
+  function _r1Signature(uint256 privateKey, bytes32 challenge) internal pure returns (bytes memory) {
+    WebAuthn.WebAuthnAuth memory auth;
+    auth.clientDataJSON =
+      string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
+    auth.typeIndex = 1;
+    auth.challengeIndex = 23;
+    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x01), bytes4(0));
+
+    bytes32 messageHash = sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON))));
+    (bytes32 r, bytes32 s) = vm.signP256(privateKey, messageHash);
+    if (uint256(s) > P256_N / 2) {
+      s = bytes32(P256_N - uint256(s));
+    }
+    auth.r = r;
+    auth.s = s;
+
+    bytes memory encodedAuth =
+      abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON);
+    return abi.encodePacked(bytes32(AUTH_KEY_INDEX), encodedAuth);
+  }
+
+  function _erc20RecoveryDigest(address deposit, address target, address tkn, bytes32 nonce)
+    internal
+    view
+    returns (bytes32)
+  {
+    return keccak256(abi.encode(deposit, block.chainid, target, tkn, nonce));
+  }
+
+  function _ethRecoveryDigest(address deposit, address target, bytes32 nonce) internal view returns (bytes32) {
+    return keccak256(abi.encode(deposit, block.chainid, target, nonce));
   }
 
   function _intentData(bytes32 recipientCommitment) internal pure returns (bytes memory) {
     return abi.encode(recipientCommitment);
   }
 
-  function _deploy(address recoveryAddress) internal returns (DepositSIPA) {
-    return _deployWithArgs(recoveryAddress, ROLLUP_VERSION, true);
+  function _deploy(bytes32 recoveryCommitment) internal returns (DepositSIPA) {
+    return _deployWithArgs(recoveryCommitment, ROLLUP_VERSION, true);
   }
 
-  function _deployWithArgs(address recoveryAddress, uint256 rollupVersion, bool resweepable)
+  function _deployForAccount() internal returns (DepositSIPA) {
+    return _deployWithArgs(
+      RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, true
+    );
+  }
+
+  function _deployWithArgs(bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable)
     internal
     returns (DepositSIPA)
   {
     bytes memory args = abi.encode(
       SIPABase.Args({
         intentHash: keccak256(_intentData(RECIPIENT_HASH)),
-        recoveryAddress: recoveryAddress,
+        recoveryCommitment: recoveryCommitment,
         rollupVersion: rollupVersion,
         resweepable: resweepable
       })
@@ -146,7 +230,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_depositSweepIsEquivalentToPlainForward() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectEmit(true, true, true, true, address(deposit));
@@ -165,7 +249,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_sweepRevertsOnIntentDataMismatch() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
@@ -173,13 +257,13 @@ contract DepositSIPATest is Test {
   }
 
   function test_sweepRevertsOnEmptyBalance() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
     _sweep(deposit);
   }
 
   function test_resweepableSweepsTwice() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
 
@@ -191,7 +275,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_nonResweepableSecondSweepReverts() public {
-    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), ROLLUP_VERSION, false);
+    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), ROLLUP_VERSION, false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
     assertTrue(deposit.swept());
@@ -202,22 +286,25 @@ contract DepositSIPATest is Test {
   }
 
   function test_nonResweepableRecoverAfterSweep() public {
-    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deployWithArgs(recovery, ROLLUP_VERSION, false);
+    DepositSIPA deposit = _deployWithArgs(
+      RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, false
+    );
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
 
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signERC20Recovery(recoveryPk, address(deposit), target, address(token), nonce);
-    deposit.recoverERC20(sig, target, address(token), nonce);
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
 
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {
-    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), ROLLUP_VERSION + 1, true);
+    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), ROLLUP_VERSION + 1, true);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
@@ -225,7 +312,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_plumbingIsTheImplementationsNotTheClones() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     assertEq(address(deposit.depositPool()), address(pool));
     assertEq(deposit.depositFee(), fee);
     assertEq(address(implementation.DEPOSIT_POOL()), address(pool));
@@ -242,7 +329,7 @@ contract DepositSIPATest is Test {
         abi.encode(
           SIPABase.Args({
             intentHash: keccak256(intentData),
-            recoveryAddress: makeAddr("recovery"),
+            recoveryCommitment: keccak256("recovery"),
             rollupVersion: ROLLUP_VERSION,
             resweepable: true
           })
@@ -272,63 +359,140 @@ contract DepositSIPATest is Test {
   }
 
   function test_recoverERC20TransfersBalanceToTarget() public {
-    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deployForAccount();
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signERC20Recovery(recoveryPk, address(deposit), target, address(token), nonce);
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
 
     vm.expectEmit(true, true, true, true, address(deposit));
     emit SIPABase.Recovered(address(token), target, DEPOSIT_AMOUNT);
-    deposit.recoverERC20(sig, target, address(token), nonce);
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
 
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
     assertEq(token.balanceOf(address(deposit)), 0);
     assertTrue(deposit.usedNonces(nonce));
   }
 
-  function test_recoverERC20RevertsOnReusedNonce() public {
-    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deploy(recovery);
+  function test_recoverERC20SucceedsWithPasskey() public {
+    _installPasskey();
+    DepositSIPA deposit = _deployForAccount();
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signERC20Recovery(recoveryPk, address(deposit), target, address(token), nonce);
-    deposit.recoverERC20(sig, target, address(token), nonce);
+    bytes memory sig =
+      _r1Signature(p256Key, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce)));
+
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
+
+    assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
+  }
+
+  function test_recoverERC20RevertsOnBootstrapSigOncePasskeyInstalled() public {
+    _installPasskey();
+    DepositSIPA deposit = _deployForAccount();
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
+
+    vm.expectRevert(Errors.SIPA__InvalidSignature.selector);
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
+  }
+
+  function test_recoverERC20RevertsOnWrongAccount() public {
+    DepositSIPA deposit = _deployForAccount();
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+
+    OxideAccount other = OxideAccount(payable(accountFactory.deploy(makeAddr("otherBootstrap"))));
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
+
+    vm.expectRevert(Errors.SIPA__RecoveryCommitmentMismatch.selector);
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(other), sig, target, address(token), nonce);
+  }
+
+  function test_recoverERC20RevertsOnWrongSalt() public {
+    DepositSIPA deposit = _deployForAccount();
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
+
+    vm.expectRevert(Errors.SIPA__RecoveryCommitmentMismatch.selector);
+    deposit.recoverERC20(keccak256("wrong-salt"), address(account), sig, target, address(token), nonce);
+  }
+
+  function test_recoverERC20RevertsOnReusedNonce() public {
+    DepositSIPA deposit = _deployForAccount();
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
 
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     vm.expectRevert(Errors.SIPA__NonceAlreadyUsed.selector);
-    deposit.recoverERC20(sig, target, address(token), nonce);
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
   }
 
   function test_recoverERC20RevertsOnWrongSigner() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deployForAccount();
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     (, uint256 attackerPk) = makeAddrAndKey("attacker");
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signERC20Recovery(attackerPk, address(deposit), target, address(token), nonce);
+    bytes memory sig = _k1Signature(
+      attackerPk, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
 
     vm.expectRevert(Errors.SIPA__InvalidSignature.selector);
-    deposit.recoverERC20(sig, target, address(token), nonce);
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
+  }
+
+  function test_recoverERC20RevertsOnRedirectedTarget() public {
+    DepositSIPA deposit = _deployForAccount();
+    token.mint(address(deposit), DEPOSIT_AMOUNT);
+
+    address target = makeAddr("target");
+    bytes32 nonce = keccak256("nonce-1");
+    bytes memory sig = _k1Signature(
+      bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
+    );
+
+    vm.expectRevert(Errors.SIPA__InvalidSignature.selector);
+    deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, makeAddr("attacker"), address(token), nonce);
   }
 
   function test_recoverETHTransfersBalanceToTarget() public {
-    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deploy(recovery);
+    _installPasskey();
+    DepositSIPA deposit = _deployForAccount();
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signETHRecovery(recoveryPk, address(deposit), target, nonce);
+    bytes memory sig = _r1Signature(p256Key, _personalSignDigest(_ethRecoveryDigest(address(deposit), target, nonce)));
 
     vm.expectEmit(true, true, true, true, address(deposit));
     emit SIPABase.Recovered(address(0), target, DEPOSIT_AMOUNT);
-    deposit.recoverETH(sig, target, nonce);
+    deposit.recoverETH(SHARED_SECRET_SALT, address(account), sig, target, nonce);
 
     assertEq(target.balance, DEPOSIT_AMOUNT);
     assertEq(address(deposit).balance, 0);
@@ -336,65 +500,44 @@ contract DepositSIPATest is Test {
   }
 
   function test_recoverETHRevertsOnEmptyBalance() public {
-    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deployForAccount();
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signETHRecovery(recoveryPk, address(deposit), target, nonce);
+    bytes memory sig =
+      _k1Signature(bootstrapKey, _personalSignDigest(_ethRecoveryDigest(address(deposit), target, nonce)));
 
     vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
-    deposit.recoverETH(sig, target, nonce);
+    deposit.recoverETH(SHARED_SECRET_SALT, address(account), sig, target, nonce);
   }
 
   function test_recoverETHRevertsOnReusedNonce() public {
-    (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    DepositSIPA deposit = _deploy(recovery);
+    DepositSIPA deposit = _deployForAccount();
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signETHRecovery(recoveryPk, address(deposit), target, nonce);
-    deposit.recoverETH(sig, target, nonce);
+    bytes memory sig =
+      _k1Signature(bootstrapKey, _personalSignDigest(_ethRecoveryDigest(address(deposit), target, nonce)));
+    deposit.recoverETH(SHARED_SECRET_SALT, address(account), sig, target, nonce);
 
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
     vm.expectRevert(Errors.SIPA__NonceAlreadyUsed.selector);
-    deposit.recoverETH(sig, target, nonce);
+    deposit.recoverETH(SHARED_SECRET_SALT, address(account), sig, target, nonce);
   }
 
   function test_recoverETHRevertsOnWrongSigner() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deployForAccount();
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     (, uint256 attackerPk) = makeAddrAndKey("attacker");
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
-    bytes memory sig = _signETHRecovery(attackerPk, address(deposit), target, nonce);
+    bytes memory sig =
+      _k1Signature(attackerPk, _personalSignDigest(_ethRecoveryDigest(address(deposit), target, nonce)));
 
     vm.expectRevert(Errors.SIPA__InvalidSignature.selector);
-    deposit.recoverETH(sig, target, nonce);
-  }
-
-  function _signERC20Recovery(uint256 pk, address deposit, address target, address tkn, bytes32 nonce)
-    internal
-    view
-    returns (bytes memory)
-  {
-    bytes32 digest =
-      MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(deposit, block.chainid, target, tkn, nonce)));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
-    return abi.encodePacked(r, s, v);
-  }
-
-  function _signETHRecovery(uint256 pk, address deposit, address target, bytes32 nonce)
-    internal
-    view
-    returns (bytes memory)
-  {
-    bytes32 digest =
-      MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(deposit, block.chainid, target, nonce)));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
-    return abi.encodePacked(r, s, v);
+    deposit.recoverETH(SHARED_SECRET_SALT, address(account), sig, target, nonce);
   }
 }
 
@@ -527,7 +670,7 @@ contract DepositSIPAStableSettleTest is Test {
     bytes memory args = abi.encode(
       SIPABase.Args({
         intentHash: keccak256(_intent()),
-        recoveryAddress: makeAddr("recovery"),
+        recoveryCommitment: keccak256("recovery"),
         rollupVersion: ROLLUP_VERSION,
         resweepable: true
       })

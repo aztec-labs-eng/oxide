@@ -19,6 +19,7 @@ import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {IWithdrawalSubsidyManager} from "@periphery/interfaces/IWithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
@@ -214,6 +215,10 @@ abstract contract OxidePortalBase is Test {
     underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  function _recoveryCommitment(string memory label) internal pure returns (bytes32) {
+    return RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256(bytes(label)), address(0));
   }
 
   function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {

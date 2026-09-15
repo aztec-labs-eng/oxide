@@ -49,7 +49,7 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
  */
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -210,7 +210,7 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             sipa, registry, sipa_broadcaster, l2_log_id, resolver, implementation, intent_hash, intent_payload,
-            recovery_address, rollup_version, deposit_pool, resweepable, created_at, updated_at,
+            recovery_commitment, rollup_version, deposit_pool, resweepable, created_at, updated_at,
             discovery_l1_block
           )
         VALUES
@@ -223,7 +223,7 @@ export class SqliteStateStore implements StateStore {
           implementation = excluded.implementation,
           intent_hash = excluded.intent_hash,
           intent_payload = excluded.intent_payload,
-          recovery_address = excluded.recovery_address,
+          recovery_commitment = excluded.recovery_commitment,
           rollup_version = excluded.rollup_version,
           deposit_pool = excluded.deposit_pool,
           resweepable = excluded.resweepable,
@@ -238,7 +238,7 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(sipa.implementation),
       normalizeHash(sipa.intentHash),
       `0x${sipa.intentPayload.toString('hex')}`,
-      normalizeAddress(sipa.recoveryAddress),
+      normalizeHash(sipa.recoveryCommitment),
       sipa.rollupVersion.toString(),
       normalizeAddress(sipa.depositPool),
       sipa.resweepable ? 1 : 0,
@@ -806,7 +806,7 @@ export class SqliteStateStore implements StateStore {
         implementation TEXT NOT NULL,
         intent_hash TEXT NOT NULL,
         intent_payload TEXT NOT NULL,
-        recovery_address TEXT NOT NULL,
+        recovery_commitment TEXT NOT NULL,
         rollup_version TEXT NOT NULL,
         deposit_pool TEXT NOT NULL,
         resweepable INTEGER NOT NULL,
@@ -945,7 +945,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     implementation: EthAddress.fromString(stringField(row, 'implementation')),
     intentHash: Buffer32.fromString(stringField(row, 'intent_hash')),
     intentPayload: Buffer.from(stringField(row, 'intent_payload').slice(2), 'hex'),
-    recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
+    recoveryCommitment: Buffer32.fromString(stringField(row, 'recovery_commitment')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
     resweepable: numberField(row, 'resweepable') !== 0,

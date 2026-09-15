@@ -1,5 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import type { Tx } from '@aztec/stdlib/tx';
 
 import { encodeDepositIntentData, encodeIntentPayload } from '@oxide/l1-contracts';
@@ -16,7 +17,7 @@ import type { Hex } from 'viem';
 import { extractSipaBroadcasts, sipaBroadcastEventSelector } from './sipa_broadcast.js';
 
 const IMPLEMENTATION = EthAddress.random();
-const RECOVERY = EthAddress.random();
+const RECOVERY = Fr.random();
 const POOL = EthAddress.random();
 
 /** The largest `intentData` (with no proofs) whose frame still fits `tier`, so the packer cannot pick a smaller one. */
@@ -39,7 +40,7 @@ async function broadcastTx(payload: Hex): Promise<Tx> {
   const values = [
     selector.toField(),
     IMPLEMENTATION.toField(),
-    RECOVERY.toField(),
+    RECOVERY,
     POOL.toField(),
     new Fr(1n),
     new Fr(bytesLen),
@@ -73,7 +74,7 @@ describe('SIPA broadcast extraction', () => {
     const tx = await broadcastTx(encodeIntentPayload(intentData, '0x'));
     const [broadcast] = extractSipaBroadcasts(tx, await sipaBroadcastEventSelector());
     expect(broadcast.intentData).toBe(intentData);
-    expect(broadcast.recoveryAddress).toEqual(RECOVERY);
+    expect(broadcast.recoveryCommitment).toEqual(Buffer32.fromField(RECOVERY));
     expect(broadcast.depositPool).toEqual(POOL);
   });
 
