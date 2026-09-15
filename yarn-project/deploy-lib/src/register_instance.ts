@@ -31,8 +31,7 @@ import type { VersionState } from './state.js';
  * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
  * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
  *
- * Returns only after the signer's `approved_signers` entry reads 1 in two consecutive checkpointed blocks
- * (see `ensureSignerApproved`), so the caller can bind fleet admission to that state.
+ * Returns only after `ensureSignerApproved` sees the signer approved in two consecutive checkpointed blocks.
  */
 
 export interface RegisterInstanceOpts {

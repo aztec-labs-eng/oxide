@@ -4,12 +4,6 @@ import type { BlockNumber } from '@aztec/foundation/branded-types';
 import { sleep } from '@aztec/foundation/sleep';
 import type { BlockHash } from '@aztec/stdlib/block';
 
-/**
- * The L2 reads the fleet admission gate needs. `getBlock('checkpointed')` is the last block of the
- * newest checkpoint the node has read from L1; `getBlock(number)` is the block the node currently
- * holds at that height; `getPublicStorageAt` reads the token's public `approved_signers` map at a
- * block hash or at `latest`.
- */
 export interface CheckpointedBlock {
   number: BlockNumber;
   hash: BlockHash;
@@ -35,18 +29,15 @@ export interface SignerApprovalWaitOpts {
 const APPROVED = new Fr(1);
 
 /**
- * Make the token's `approved_signers` entry at `slot` read 1 in a checkpointed block that a later
- * checkpointed block still builds on, or throw.
+ * Wait until the token's `approved_signers` entry at `slot` reads 1 in a checkpointed block that a
+ * later checkpointed block builds on. Throw on timeout or on a failed consume.
  *
- * A consume receipt alone is not durable: the node reports a tx at `checkpointed` depth as soon as
- * its checkpoint appears on L1, and a shallow L1 reorg can remove that checkpoint and drop the tx
- * (prod v3, 2026-09-14). The gate therefore reads the slot at the hash of the checkpointed tip,
- * remembers the first tip that reads 1, and returns only once a later checkpointed tip also reads
- * 1 while the remembered block is still the node's block at its height. A block replaced at the
- * same height restarts the wait. Accepted risks: an L1 reorg deeper than the two checkpoints, a
- * `CheckpointInvalidated`, or a proof-expiry prune after the gate passed.
+ * A consume receipt at `checkpointed` depth is not durable: a shallow L1 reorg can drop the
+ * checkpoint and the tx with it. The wait reads the slot at the checkpointed tip's hash, keeps the
+ * first tip that reads 1, and returns when a later tip reads 1 while the kept block is still the
+ * node's block at its height. A block replaced at that height restarts the wait.
  *
- * `consume` runs only when `latest` still reads 0; its receipt must report a successful execution.
+ * `consume` runs only when `latest` reads 0.
  */
 export async function ensureSignerApproved(
   node: SignerApprovalNode,

@@ -19,11 +19,9 @@ interface FakeBlock extends CheckpointedBlock {
   value: Fr;
 }
 
-/** A node with an explicit checkpointed chain (one slot value per block) and an independent
- *  `latest` view. Each `getBlock('checkpointed')` call returns the current tip, then advances the
- *  tip by `advancePerPoll` blocks; a new block copies the value of the previous tip unless a
- *  scheduled override sets it. `replaceAt(number, value)` rewrites the block at that height with a
- *  new hash, as a reorg would. */
+/** A checkpointed chain with one slot value per block. Each `getBlock('checkpointed')` call returns
+ *  the tip, then advances it by `advancePerPoll` blocks. `replaceAt` gives a height a new hash, as a
+ *  reorg does. */
 class FakeNode implements SignerApprovalNode {
   latest = Fr.ZERO;
   advancePerPoll = 1;
