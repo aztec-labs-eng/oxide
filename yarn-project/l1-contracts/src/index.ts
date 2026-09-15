@@ -139,6 +139,7 @@ export {
   readIsBeneficiary,
   readRegistrationFee,
   readRegistrationMin,
+  readControllerAccountFactory,
 } from './registration_controller.js';
 export {
   buildNameClaimTypedData,

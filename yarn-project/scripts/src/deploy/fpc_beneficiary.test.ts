@@ -8,8 +8,9 @@ const A = `0x${'11'.repeat(32)}`;
 const B = `0x${'22'.repeat(32)}`;
 const REG = '0xreg1';
 const OWNER = '0xowner1';
+const FACTORY = '0xfactory1';
 
-const LIVE: ClaimFpcEligibility = { nameRegistry: REG, domainOwner: OWNER };
+const LIVE: ClaimFpcEligibility = { nameRegistry: REG, domainOwner: OWNER, accountFactory: FACTORY };
 
 function burn(over: Partial<FpcBeneficiaryBurn> = {}): FpcBeneficiaryBurn {
   return {
@@ -19,6 +20,7 @@ function burn(over: Partial<FpcBeneficiaryBurn> = {}): FpcBeneficiaryBurn {
     version: 'v3',
     nameRegistry: REG,
     domainOwner: OWNER,
+    accountFactory: FACTORY,
     ...over,
   };
 }
@@ -94,25 +96,55 @@ describe('assertFpcBeneficiaryFresh', () => {
   });
 
   it('refuses when the name registry moved', () => {
-    expect(() => check(A, [burn()], { nameRegistry: '0xreg2', domainOwner: OWNER })).toThrow(
+    expect(() => check(A, [burn()], { nameRegistry: '0xreg2', domainOwner: OWNER, accountFactory: FACTORY })).toThrow(
       /nameRegistry 0xreg1 -> 0xreg2/,
     );
   });
 
   it('refuses when the domain owner rotated under an unchanged registry', () => {
-    expect(() => check(A, [burn()], { nameRegistry: REG, domainOwner: '0xowner2' })).toThrow(
+    expect(() => check(A, [burn()], { nameRegistry: REG, domainOwner: '0xowner2', accountFactory: FACTORY })).toThrow(
       /domainOwner 0xowner1 -> 0xowner2/,
     );
   });
 
   it('names both when both moved', () => {
-    expect(() => check(A, [burn()], { nameRegistry: '0xreg2', domainOwner: '0xowner2' })).toThrow(
-      /nameRegistry .*, domainOwner /,
-    );
+    expect(() =>
+      check(A, [burn()], { nameRegistry: '0xreg2', domainOwner: '0xowner2', accountFactory: FACTORY }),
+    ).toThrow(/nameRegistry .*, domainOwner /);
   });
 
   it('fails closed on a record predating the eligibility fields', () => {
-    expect(() => check(A, [burn({ nameRegistry: undefined, domainOwner: undefined })])).toThrow(/\(unrecorded\)/);
+    expect(() =>
+      check(A, [burn({ nameRegistry: undefined, domainOwner: undefined, accountFactory: undefined })]),
+    ).toThrow(/\(unrecorded\)/);
+  });
+
+  it('refuses when the account factory rolled under an unchanged registry', () => {
+    expect(() => check(A, [burn()], { nameRegistry: REG, domainOwner: OWNER, accountFactory: '0xfactory2' })).toThrow(
+      /accountFactory 0xfactory1 -> 0xfactory2/,
+    );
+  });
+
+  it('fails closed on a record that predates the account factory field', () => {
+    expect(() => check(A, [burn({ accountFactory: undefined })])).toThrow(
+      /accountFactory \(unrecorded\) -> 0xfactory1/,
+    );
+  });
+
+  it('passes when an earlier bake names the live factory and a later record predates the field', () => {
+    expect(() =>
+      check(A, [burn({ portal: '0xp1' }), burn({ portal: '0xp2', accountFactory: undefined })]),
+    ).not.toThrow();
+  });
+
+  it('refuses when every bake names the previous factory', () => {
+    expect(() =>
+      check(A, [burn({ portal: '0xp1' }), burn({ portal: '0xp2' })], { ...LIVE, accountFactory: '0xfactory2' }),
+    ).toThrow(/accountFactory 0xfactory1 -> 0xfactory2/);
+  });
+
+  it('passes a reuse under the same factory', () => {
+    expect(() => check(A, [burn({ portal: '0xold', version: 'v2' })])).not.toThrow();
   });
 
   it('passes when any earlier bake matches the live constants', () => {
@@ -122,13 +154,13 @@ describe('assertFpcBeneficiaryFresh', () => {
 
   it('matches the beneficiary case-insensitively', () => {
     const upper = A.toUpperCase().replace('0X', '0x');
-    expect(() => check(upper, [burn()], { nameRegistry: '0xreg2', domainOwner: OWNER })).toThrow(
-      /was baked into portal/,
-    );
+    expect(() =>
+      check(upper, [burn()], { nameRegistry: '0xreg2', domainOwner: OWNER, accountFactory: FACTORY }),
+    ).toThrow(/was baked into portal/);
   });
 
   it('points at re-seeding the salt, and offers no override', () => {
-    expect(() => check(A, [burn()], { nameRegistry: '0xreg2', domainOwner: OWNER })).toThrow(
+    expect(() => check(A, [burn()], { nameRegistry: '0xreg2', domainOwner: OWNER, accountFactory: FACTORY })).toThrow(
       /seed --claim-fpc-salt 0x… --force/,
     );
   });

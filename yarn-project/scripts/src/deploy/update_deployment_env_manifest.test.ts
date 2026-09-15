@@ -3,7 +3,7 @@ import type { VersionDeployment } from '@oxide/deploy-lib/state.js';
 import { describe, expect, it } from '@jest/globals';
 
 import { deployment, shared } from '../lib/deployment_env_manifest.fixtures.js';
-import { composeDeployment, parseManifestMode } from './update_deployment_env_manifest.js';
+import { assertPublishedFactoryBound, composeDeployment, parseManifestMode } from './update_deployment_env_manifest.js';
 
 const NOW = '2026-09-03T21:00:00.000Z';
 
@@ -89,5 +89,32 @@ describe('parseManifestMode', () => {
   it('refuses a remove without a portal and two modes together', () => {
     expect(() => parseManifestMode(['--remove'])).toThrow(/--remove requires a portal/);
     expect(() => parseManifestMode(['--patch-endpoints', '--remove', '0x1'])).toThrow(/one of/);
+  });
+});
+
+describe('assertPublishedFactoryBound', () => {
+  const A = '0x00000000000000000000000000000000000000aa';
+  const B = '0x00000000000000000000000000000000000000bb';
+
+  it('passes when the burn, the controller and the record name one factory', () => {
+    expect(() =>
+      assertPublishedFactoryBound({ version: 'v2', published: A, burnFactory: A.toUpperCase(), controllerFactory: A }),
+    ).not.toThrow();
+  });
+
+  it('passes a burn that predates the factory field when the controller agrees', () => {
+    expect(() => assertPublishedFactoryBound({ version: 'v2', published: A, controllerFactory: A })).not.toThrow();
+  });
+
+  it('refuses a beneficiary derived against another factory', () => {
+    expect(() =>
+      assertPublishedFactoryBound({ version: 'v2', published: B, burnFactory: A, controllerFactory: B }),
+    ).toThrow(/derived against accountFactory 0x00000000000000000000000000000000000000aa/);
+  });
+
+  it('refuses a recorded factory the blessed controller does not bind', () => {
+    expect(() => assertPublishedFactoryBound({ version: 'v2', published: B, controllerFactory: A })).toThrow(
+      /binds accountFactory 0x00000000000000000000000000000000000000aa/,
+    );
   });
 });

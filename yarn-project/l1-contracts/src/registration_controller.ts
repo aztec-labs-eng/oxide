@@ -12,6 +12,15 @@ export async function readRegistrationFee(publicClient: PublicClient, controller
   })) as bigint;
 }
 
+/** The OxideAccountFactory a controller deploys owner accounts through, bound in its constructor. */
+export async function readControllerAccountFactory(publicClient: PublicClient, controller: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'ACCOUNT_FACTORY',
+  })) as Address;
+}
+
 export async function readRegistrationMin(publicClient: PublicClient, controller: Address): Promise<bigint> {
   return (await publicClient.readContract({
     address: controller,

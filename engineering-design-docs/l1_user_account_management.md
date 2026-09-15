@@ -80,6 +80,8 @@ The name portal sends an L1 -> L2 message that reports the name a user holds. `n
 
 The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
 
+The account factory is replaceable in the same way. The factory pins the `OxideAccount` implementation, and the registration controller binds the factory, so a change to the account contract needs a new factory and a new controller. The registries do not change, and every claimed name stays. The deployment-env deploy does this with `--preserve-legacy-settlement --roll-account-factory`. A ClaimFPC binds the factory, so a factory roll rolls the ClaimFPC salt, and every claimed account needs a new `notify` to the new FPC (`deploy/renotify-names`). A client derives an account address from one factory, so an account that an earlier factory deployed is found only through that factory.
+
 ## Other contracts
 
 A contract that needs an address the owner can change reads it through the NameRegistry at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.

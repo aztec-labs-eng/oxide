@@ -157,6 +157,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     etherscanKey,
     claimFpc,
     fpcBurns,
+    accountFactory,
   ] = await Promise.all([
     state.token(),
     state.certManager(),
@@ -172,6 +173,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.etherscanApiKey(),
     state.claimFpcInputs(),
     state.getFpcBeneficiaryBurns(),
+    state.accountFactory(),
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
@@ -185,7 +187,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // beneficiary whose ClaimFPC binds retired constants can be caught.
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
   const fpcSalt = claimFpc.salt;
-  const eligibility = await readClaimFpcEligibility(client, nameRegistry as Address);
+  const eligibility = await readClaimFpcEligibility(client, nameRegistry as Address, accountFactory);
   assertFpcBeneficiaryFresh(fpcBeneficiary, fpcBurns, { deploymentEnv, eligibility });
 
   console.error(
@@ -325,6 +327,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       version,
       nameRegistry: eligibility.nameRegistry,
       domainOwner: eligibility.domainOwner,
+      accountFactory: eligibility.accountFactory,
     });
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,

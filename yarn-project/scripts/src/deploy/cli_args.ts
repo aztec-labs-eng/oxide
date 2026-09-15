@@ -106,6 +106,7 @@ const DEPLOY_FLAGS: ReadonlySet<string> = new Set([
   '--unprocessed-deposit-refund-vk-sha256',
   '--preserve-legacy-settlement',
   '--retire-legacy-registrations',
+  '--roll-account-factory',
   '--patch-endpoints',
   '--remove',
 ]);

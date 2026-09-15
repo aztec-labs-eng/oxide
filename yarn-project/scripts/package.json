@@ -18,6 +18,7 @@
     "deploy:dump-deployment-env": "yarn build && node ./dest/deploy/dump_deployment_env.js",
     "deploy:seed-deployment-env-keys": "yarn build && node ./dest/deploy/seed_deployment_env_keys.js",
     "deploy:fund-paymaster": "yarn build && node ./dest/deploy/fund_paymaster.js",
+    "deploy:renotify-names": "yarn build && node ./dest/deploy/renotify_names.js",
     "smoke": "yarn build && node ./dest/post_deploy/smoke.js",
     "ops:mint-and-deposit": "yarn build && node ./dest/ops/mint_and_deposit.js",
     "ops:deposit-only": "yarn build && node ./dest/ops/deposit_only.js",

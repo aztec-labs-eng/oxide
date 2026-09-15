@@ -1,7 +1,8 @@
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
-import { type VersionDeployment, VersionState } from '@oxide/deploy-lib/state.js';
+import { type FpcBeneficiaryBurn, type VersionDeployment, VersionState } from '@oxide/deploy-lib/state.js';
+import { readControllerAccountFactory } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -149,6 +150,43 @@ export function composeDeployment(input: {
   return Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined)) as unknown as Deployment;
 }
 
+function burnOf(burns: readonly FpcBeneficiaryBurn[], tuple: VersionDeployment): FpcBeneficiaryBurn | undefined {
+  return burns.find(
+    b =>
+      b.beneficiary?.toLowerCase() === tuple.fpcBeneficiary?.toLowerCase() &&
+      b.portal?.toLowerCase() === tuple.portal.toLowerCase(),
+  );
+}
+
+/**
+ * Refuse to publish an account factory the version cannot serve. The ClaimFPC binds the factory at its one-shot
+ * configure, so a beneficiary baked against another factory would sponsor accounts the published factory never
+ * deploys; and the controller the registry names binds its factory immutably, so a recorded factory the controller
+ * does not carry means the deployment-env record and the chain disagree.
+ */
+export function assertPublishedFactoryBound(a: {
+  version: string;
+  published: string;
+  burnFactory?: string;
+  controllerFactory: string;
+}): void {
+  const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+  if (a.burnFactory !== undefined && !same(a.burnFactory, a.published)) {
+    throw new Error(
+      `05-manifest: the ClaimFPC of '${a.version}' was derived against accountFactory ${a.burnFactory}, but the ` +
+        `deployment env now records ${a.published}. That FPC's configure is one-shot, so it cannot follow the ` +
+        'factory. Seed a new salt and re-run 01-l1 --force for this version.',
+    );
+  }
+  if (!same(a.controllerFactory, a.published)) {
+    throw new Error(
+      `05-manifest: the RegistrationController the NameRegistry names binds accountFactory ${a.controllerFactory}, ` +
+        `but the deployment env records ${a.published}. Re-run the deployment-env contracts step so the record ` +
+        'and the chain agree before you publish.',
+    );
+  }
+}
+
 export async function run(opts?: StepOpts): Promise<void> {
   rejectUnknownFlags(process.argv);
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -193,12 +231,23 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const tuple = await state.readDeployment({ requireRelayer: profileFor(deploymentEnv).requiresRelayer });
   const shared = await readSharedConfig(envState);
-  const [l1RpcUrl, nameRegistry] = await Promise.all([state.l1RpcUrl(), state.nameRegistry()]);
+  const [l1RpcUrl, nameRegistry, burns] = await Promise.all([
+    state.l1RpcUrl(),
+    state.nameRegistry(),
+    state.getFpcBeneficiaryBurns(),
+  ]);
   await chainGuard(state, l1RpcUrl);
-  const { controller } = await assertFunderAllowlisted(createPublicClient({ transport: http(l1RpcUrl) }), {
+  const publicClient = createPublicClient({ transport: http(l1RpcUrl) });
+  const { controller } = await assertFunderAllowlisted(publicClient, {
     nameRegistry: nameRegistry as Address,
     fpcFunder: requireFunder(tuple, deploymentEnv, version),
     version,
+  });
+  assertPublishedFactoryBound({
+    version,
+    published: shared.accountFactory,
+    burnFactory: burnOf(burns, tuple)?.accountFactory,
+    controllerFactory: await readControllerAccountFactory(publicClient, controller),
   });
   const deployment = composeDeployment({
     tuple,

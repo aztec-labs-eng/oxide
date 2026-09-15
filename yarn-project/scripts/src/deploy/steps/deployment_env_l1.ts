@@ -2,7 +2,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { type DeploymentEnvContracts, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
@@ -69,6 +69,12 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
  * name payable and lets the existing ClaimFPC serve the new generation. It implies `--force`, because the whole
  * point is to redeploy a deployment env that already has contracts. A preserved registry carries live pointers,
  * so `planPointerUpdates` decides which of them this run may move.
+ *
+ * `--roll-account-factory`, together with the flag above, keeps the three registries but deploys a new
+ * OxideAccountFactory and a new RegistrationController bound to it. The factory pins the OxideAccount
+ * implementation, so an account change rolls the factory and the controller without moving a claimed name. The
+ * ClaimFPC binds the factory too, so the version's salt must roll and every claimed account needs a new
+ * `NamePortal.notify` (`deploy/renotify-names`).
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
@@ -78,6 +84,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const verify = process.argv.includes('--verify');
   const profile = profileFor(deploymentEnv);
   const state = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const survivors = selectPreserved(process.argv, await state.getContracts());
 
   if (!force && (await state.hasContracts())) {
     console.log('Env contracts already deployed (use --force to redeploy):', await state.getContracts());
@@ -129,12 +136,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     wallet,
     publicClient,
   );
-
-  // The contracts a wallet's ClaimFPC binds in its one-shot `configure` — the NameRegistry it signs NameClaims
-  // against, the NamePortal it relays through and the account factory it deploys owners with — plus the metadata
-  // registry that holds every user's resolution record. Keeping them keeps every claimed name payable and lets the
-  // existing ClaimFPC serve the new generation.
-  const survivors = await preservedContracts(state, process.argv);
 
   // The registration path deploys each owner's 4337 account through this factory and the RegistrationController's
   // constructor binds to it, so the factory is deployed first and on every profile — even where account abstraction
@@ -251,15 +252,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 }
 
-/** The contracts {@link PRESERVE_FLAG} keeps, read off the recorded deployment-env state. */
+/** The contracts {@link PRESERVE_FLAG} keeps, read off the recorded deployment-env state. The factory is absent
+ *  under {@link ROLL_ACCOUNT_FACTORY_FLAG}, so the run deploys a new one. */
 export interface PreservedContracts {
   nameRegistry: Address;
   namePortal: Address;
-  accountFactory: Address;
   accountMetadataRegistry: Address;
+  accountFactory?: Address;
 }
 
 export const PRESERVE_FLAG = '--preserve-legacy-settlement';
+export const ROLL_ACCOUNT_FACTORY_FLAG = '--roll-account-factory';
 
 /**
  * The contracts to keep, or `undefined` to deploy the whole set.
@@ -268,19 +271,28 @@ export const PRESERVE_FLAG = '--preserve-legacy-settlement';
  * deployment env missing any one of them has nothing to keep, and naming the flag there is a typo rather than a
  * request. Each address is checked on its own: `hasContracts` passes without a recorded NamePortal.
  */
-async function preservedContracts(state: DeploymentEnvState, argv: string[]): Promise<PreservedContracts | undefined> {
+export function selectPreserved(
+  argv: readonly string[],
+  contracts: DeploymentEnvContracts | undefined,
+): PreservedContracts | undefined {
+  const rollFactory = argv.includes(ROLL_ACCOUNT_FACTORY_FLAG);
   if (!argv.includes(PRESERVE_FLAG)) {
+    if (rollFactory) {
+      throw new Error(
+        `${ROLL_ACCOUNT_FACTORY_FLAG} rolls the factory of a preserved set, so it needs ${PRESERVE_FLAG}. Without ` +
+          'the preserve flag every contract rolls.',
+      );
+    }
     return undefined;
   }
-  const contracts = await state.getContracts();
   const kept = {
     nameRegistry: contracts?.nameRegistry,
     namePortal: contracts?.namePortal,
-    accountFactory: contracts?.accountFactory,
     accountMetadataRegistry: contracts?.accountMetadataRegistry,
+    ...(rollFactory ? {} : { accountFactory: contracts?.accountFactory }),
   };
   const missing = Object.entries(kept)
-    .filter(([, address]) => !address || address.toLowerCase() === ZERO_ADDRESS)
+    .filter(([, address]) => isUnset(address ?? ''))
     .map(([name]) => name);
   if (missing.length > 0) {
     throw new Error(

@@ -3,7 +3,13 @@ import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { describe, expect, it } from '@jest/globals';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
-import { planPointerUpdates, resolveRegistrationSchedule } from './deployment_env_l1.js';
+import {
+  PRESERVE_FLAG,
+  ROLL_ACCOUNT_FACTORY_FLAG,
+  planPointerUpdates,
+  resolveRegistrationSchedule,
+  selectPreserved,
+} from './deployment_env_l1.js';
 
 const ARGV0 = ['node', 'deployment_env_l1.js'];
 
@@ -127,5 +133,66 @@ describe('planPointerUpdates', () => {
   // The controller value the decision read is carried out, so the write can refuse state that moved under it.
   it('reports the controller the decision was made against', () => {
     expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).registrationControllerWas).toBe(CONTROLLER);
+  });
+});
+
+const RECORDED = {
+  nameRegistry: '0x4444444444444444444444444444444444444444',
+  namePortal: '0x5555555555555555555555555555555555555555',
+  accountFactory: '0x6666666666666666666666666666666666666666',
+  accountMetadataRegistry: METADATA,
+  paymaster: ZERO_ADDRESS,
+  resolverProofVerifier: ZERO_ADDRESS,
+  entryPoint: ZERO_ADDRESS,
+  sipaFactory: ZERO_ADDRESS,
+  sipaResolver: ZERO_ADDRESS,
+  registrationController: CONTROLLER,
+};
+
+describe('selectPreserved', () => {
+  it('keeps nothing without the preserve flag', () => {
+    expect(selectPreserved(ARGV0, RECORDED)).toBeUndefined();
+  });
+
+  it('keeps the registry, the portal, the metadata registry and the factory under the preserve flag', () => {
+    expect(selectPreserved([...ARGV0, PRESERVE_FLAG], RECORDED)).toEqual({
+      nameRegistry: RECORDED.nameRegistry,
+      namePortal: RECORDED.namePortal,
+      accountMetadataRegistry: METADATA,
+      accountFactory: RECORDED.accountFactory,
+    });
+  });
+
+  it('keeps the registry, the portal and the metadata registry but not the factory under the roll flag', () => {
+    expect(selectPreserved([...ARGV0, PRESERVE_FLAG, ROLL_ACCOUNT_FACTORY_FLAG], RECORDED)).toEqual({
+      nameRegistry: RECORDED.nameRegistry,
+      namePortal: RECORDED.namePortal,
+      accountMetadataRegistry: METADATA,
+    });
+  });
+
+  it('refuses the roll flag without the preserve flag', () => {
+    expect(() => selectPreserved([...ARGV0, ROLL_ACCOUNT_FACTORY_FLAG], RECORDED)).toThrow(
+      new RegExp(`${ROLL_ACCOUNT_FACTORY_FLAG} .*${PRESERVE_FLAG}`),
+    );
+  });
+
+  it('refuses to preserve a deployment env that recorded no contracts', () => {
+    expect(() => selectPreserved([...ARGV0, PRESERVE_FLAG], undefined)).toThrow(/has not recorded/);
+  });
+
+  it('refuses to preserve a deployment env whose recorded set has a gap', () => {
+    expect(() => selectPreserved([...ARGV0, PRESERVE_FLAG], { ...RECORDED, namePortal: undefined })).toThrow(
+      /has not recorded: namePortal/,
+    );
+  });
+
+  it('does not require a recorded factory when the factory rolls', () => {
+    expect(
+      selectPreserved([...ARGV0, PRESERVE_FLAG, ROLL_ACCOUNT_FACTORY_FLAG], {
+        ...RECORDED,
+        accountFactory: ZERO_ADDRESS,
+      })?.accountFactory,
+    ).toBeUndefined();
   });
 });

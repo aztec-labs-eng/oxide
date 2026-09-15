@@ -194,6 +194,8 @@ export interface FpcBeneficiaryBurn {
   nameRegistry?: string;
   /** `NameRegistry.domainOwner` at the bake. Rotatable in place, so it is read, not inferred. */
   domainOwner?: string;
+  /** The OxideAccountFactory live at the bake. ClaimFPC's configure binds it, so a factory roll rolls the FPC. */
+  accountFactory?: string;
 }
 
 /** Shared key holding the JSON `FpcBeneficiaryBurn[]`. A String param caps at 4096 chars, so this
@@ -440,6 +442,10 @@ export class VersionState {
   /** The deployment-env-level NameRegistry whose `resolver` authenticates the Pool's SIPA callers. */
   nameRegistry(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('name-registry'));
+  }
+  /** The deployment-env-level OxideAccountFactory the registration path deploys owners with. */
+  accountFactory(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('account-factory'));
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));

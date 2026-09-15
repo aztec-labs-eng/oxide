@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#
+# Re-send NamePortal.notify for every account that claimed a name on a kept NameRegistry, addressed to one
+# version's ClaimFPC. Needed after a version whose ClaimFPC salt rolled on a preserved registry. Execs
+# yarn-project/scripts/dest/deploy/renotify_names.js, which documents the flags.
+#
+# Usage: deploy/renotify-names --deployment-env <name> --version <label> --from-block <n> [--chunk-blocks <n>] [--plan]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
+export AWS_REGION="$AWS_DEFAULT_REGION"
+export AWS_PAGER=""
+
+CLI="${REPO_ROOT}/yarn-project/scripts/dest/deploy/renotify_names.js"
+
+if [ ! -f "$CLI" ]; then
+  echo "== renotify_names.js not built — running deploy/build.sh first ==" >&2
+  "${SCRIPT_DIR}/build.sh"
+fi
+
+exec node "$CLI" "$@"

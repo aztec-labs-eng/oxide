@@ -14,15 +14,17 @@ import type { Address, PublicClient } from 'viem';
 export interface ClaimFpcEligibility {
   nameRegistry: string;
   domainOwner: string;
+  accountFactory: string;
 }
 
-/** Read the eligibility pair off L1. `domainOwner` is mutable storage, so a rotation moves it without
- *  moving the registry address. */
+/** Read the eligibility triple off L1. `domainOwner` is mutable storage, so a rotation moves it without
+ *  moving the registry address. The factory is the recorded deployment-env handle the manifest publishes. */
 export async function readClaimFpcEligibility(
   publicClient: PublicClient,
   nameRegistry: Address,
+  accountFactory: string,
 ): Promise<ClaimFpcEligibility> {
-  return { nameRegistry, domainOwner: await readDomainOwner(publicClient, nameRegistry) };
+  return { nameRegistry, domainOwner: await readDomainOwner(publicClient, nameRegistry), accountFactory };
 }
 
 /** Only `name` and `parameters` feed `computeInitializationHash`; the ABI is not loaded from an artifact. */
@@ -65,23 +67,15 @@ export function assertFpcBeneficiaryFresh(
   if (prior.length === 0) {
     return;
   }
-  const live = prior.some(
-    b =>
-      sameAddress(b.nameRegistry, ctx.eligibility.nameRegistry) &&
-      sameAddress(b.domainOwner, ctx.eligibility.domainOwner),
-  );
+  const bound = ['nameRegistry', 'domainOwner', 'accountFactory'] as const;
+  const live = prior.some(b => bound.every(k => sameAddress(b[k], ctx.eligibility[k])));
   if (live) {
     return;
   }
   const last = prior[prior.length - 1];
-  const moved = [
-    sameAddress(last.nameRegistry, ctx.eligibility.nameRegistry)
-      ? undefined
-      : `nameRegistry ${last.nameRegistry ?? '(unrecorded)'} -> ${ctx.eligibility.nameRegistry}`,
-    sameAddress(last.domainOwner, ctx.eligibility.domainOwner)
-      ? undefined
-      : `domainOwner ${last.domainOwner ?? '(unrecorded)'} -> ${ctx.eligibility.domainOwner}`,
-  ].filter(Boolean);
+  const moved = bound
+    .filter(k => !sameAddress(last[k], ctx.eligibility[k]))
+    .map(k => `${k} ${last[k] ?? '(unrecorded)'} -> ${ctx.eligibility[k]}`);
   throw new Error(
     `FPC beneficiary ${beneficiary} was baked into portal ${last.portal} (version ${last.version}) on ` +
       `'${ctx.deploymentEnv}', and the constants its ClaimFPC binds have since moved: ${moved.join(', ')}. ` +
