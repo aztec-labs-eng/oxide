@@ -12,15 +12,11 @@ import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPASt
 type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'depositPool'> & {
   sipa: string;
   depositPool: string;
-  /** Migration: records written before the commitment replaced the recovery address carry this field instead. */
-  recoveryAddress?: string;
 };
 
-function resolutionFromStored({ recoveryAddress, ...stored }: StoredResolutionRecord): ResolutionRecord {
+function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
   return {
     ...stored,
-    // The address was deployed left-padded to the same word the commitment holds, so it reads as the commitment.
-    recoveryCommitment: stored.recoveryCommitment ?? (recoveryAddress as Hex),
     sipa: EthAddress.fromString(stored.sipa),
     depositPool: EthAddress.fromString(stored.depositPool),
   };
