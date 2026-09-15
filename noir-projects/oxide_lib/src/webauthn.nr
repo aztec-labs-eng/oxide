@@ -3,13 +3,16 @@
 //! A WebAuthn authenticator signs `sha256(authenticatorData || sha256(clientDataJSON))` and `clientDataJSON` carries
 //! the challenge the relying party supplied, base64url-encoded without padding. The caller gives the message it wants
 //! authorized as the challenge, so a valid assertion proves that the passkey holder approved that exact message.
+//!
+//! The verifier also requires the user-presence and the user-verification flags in `authenticatorData`. The assertion
+//! must therefore come from a ceremony that the authenticator gated behind a biometric or a PIN.
 
 use base64::BASE64_URL_ENCODER;
 use sha256::sha256_var;
 
 use crate::constants::{
-    WEBAUTHN_AUTHENTICATOR_DATA_LEN, WEBAUTHN_CHALLENGE_LEN, WEBAUTHN_CHALLENGE_OFFSET,
-    WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
+    WEBAUTHN_AUTHENTICATOR_DATA_LEN, WEBAUTHN_CHALLENGE_LEN, WEBAUTHN_CHALLENGE_OFFSET, WEBAUTHN_FLAG_USER_PRESENT,
+    WEBAUTHN_FLAG_USER_VERIFIED, WEBAUTHN_FLAGS_OFFSET, WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 };
 use crate::passkey::PasskeyPublicKey;
 
@@ -31,6 +34,16 @@ pub fn assert_valid_webauthn_signature(passkey: PasskeyPublicKey, challenge: Fie
     assert(
         auth.client_data_json_len >= WEBAUTHN_CHALLENGE_OFFSET + WEBAUTHN_CHALLENGE_LEN,
         "clientDataJSON is too short",
+    );
+
+    // The signature alone proves only that somebody holds the passkey. The user-verification flag proves that the
+    // authenticator released the assertion only after a biometric or a PIN check, and the user-presence flag proves
+    // that a person completed the ceremony.
+    let required_flags = WEBAUTHN_FLAG_USER_PRESENT | WEBAUTHN_FLAG_USER_VERIFIED;
+    assert_eq(
+        auth.authenticator_data[WEBAUTHN_FLAGS_OFFSET] & required_flags,
+        required_flags,
+        "WebAuthn assertion lacks user presence or user verification",
     );
 
     let challenge_bytes: [u8; 32] = challenge.to_be_bytes();
@@ -137,6 +150,22 @@ mod tests {
     fn rejects_tampered_authenticator_data() {
         let mut auth = test_auth();
         auth.authenticator_data[36] = 0x08;
+        assert_valid_webauthn_signature(TEST_PASSKEY, TEST_CHALLENGE, auth);
+    }
+
+    #[test(should_fail_with = "WebAuthn assertion lacks user presence or user verification")]
+    fn rejects_assertion_without_user_verification() {
+        let mut auth = test_auth();
+        // Pinned flags are 0x05 (user present and user verified). Keep user presence only.
+        auth.authenticator_data[32] = 0x01;
+        assert_valid_webauthn_signature(TEST_PASSKEY, TEST_CHALLENGE, auth);
+    }
+
+    #[test(should_fail_with = "WebAuthn assertion lacks user presence or user verification")]
+    fn rejects_assertion_without_user_presence() {
+        let mut auth = test_auth();
+        // Keep user verification only.
+        auth.authenticator_data[32] = 0x04;
         assert_valid_webauthn_signature(TEST_PASSKEY, TEST_CHALLENGE, auth);
     }
 

@@ -21,7 +21,7 @@ import { p256 } from '@noble/curves/nist.js';
 /** Fake relying party the stub signer pretends to be. Only the challenge binding is important to the circuits. */
 const RP_ID = 'stub.passkey.test';
 const ORIGIN = 'https://stub.passkey.test';
-/** authenticatorData flags: user present (0x01) and user verified (0x04). */
+/** authenticatorData flags: user present (0x01) and user verified (0x04). The verifier requires both bits. */
 const FLAGS_UP_UV = 0x05;
 
 /**

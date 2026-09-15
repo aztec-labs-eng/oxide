@@ -17,7 +17,13 @@ import {
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { computeSiloedNoteHash, computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
-import { TX_AMOUNT_CAP, WEBAUTHN_AUTHENTICATOR_DATA_LEN } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import {
+  TX_AMOUNT_CAP,
+  WEBAUTHN_AUTHENTICATOR_DATA_LEN,
+  WEBAUTHN_FLAGS_OFFSET,
+  WEBAUTHN_FLAG_USER_PRESENT,
+  WEBAUTHN_FLAG_USER_VERIFIED,
+} from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   type AccountInstancePreimage,
   type PasskeyPublicKey,
@@ -601,6 +607,8 @@ async function makeTestPasskey(): Promise<TestPasskey> {
         'utf8',
       );
       const authenticatorData = Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN, 1);
+      // The verifier requires the user-presence and the user-verification flags.
+      authenticatorData[WEBAUTHN_FLAGS_OFFSET] = WEBAUTHN_FLAG_USER_PRESENT | WEBAUTHN_FLAG_USER_VERIFIED;
       const signedData = Buffer.concat([authenticatorData, sha256(clientDataJSON)]);
       // WebCrypto emits the raw `r || s` encoding the circuits consume.
       const signature = Buffer.from(

@@ -19,6 +19,9 @@ import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_CHALLENGE_LEN,
   WEBAUTHN_CHALLENGE_OFFSET,
+  WEBAUTHN_FLAGS_OFFSET,
+  WEBAUTHN_FLAG_USER_PRESENT,
+  WEBAUTHN_FLAG_USER_VERIFIED,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
 
@@ -26,6 +29,9 @@ export {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_CHALLENGE_LEN,
   WEBAUTHN_CHALLENGE_OFFSET,
+  WEBAUTHN_FLAG_USER_PRESENT,
+  WEBAUTHN_FLAG_USER_VERIFIED,
+  WEBAUTHN_FLAGS_OFFSET,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 };
 
@@ -156,7 +162,9 @@ export function computeWebAuthnChallenge(message: Fr): string {
 
 /**
  * Check that `auth` is a valid WebAuthn assertion by `passkey` over `challenge`, with the same rules as
- * `oxide_lib::webauthn::assert_valid_webauthn_signature`. Never throws on malformed input; returns false instead.
+ * `oxide_lib::webauthn::assert_valid_webauthn_signature`. The `authenticatorData` flags must show user presence and
+ * user verification, so the authenticator gated the assertion behind a biometric or a PIN. Never throws on malformed
+ * input; returns false instead.
  */
 export async function verifyWebAuthnAuth(
   passkey: PasskeyPublicKey,
@@ -175,6 +183,13 @@ export async function verifyWebAuthnAuth(
   ) {
     return false;
   }
+  // The signature alone proves only that somebody holds the passkey. Both flags prove that a person completed the
+  // ceremony and that the authenticator checked a biometric or a PIN first.
+  const requiredFlags = WEBAUTHN_FLAG_USER_PRESENT | WEBAUTHN_FLAG_USER_VERIFIED;
+  if ((authenticatorData[WEBAUTHN_FLAGS_OFFSET] & requiredFlags) !== requiredFlags) {
+    return false;
+  }
+
   const expectedChallenge = Buffer.from(computeWebAuthnChallenge(challenge), 'utf8');
   const end = WEBAUTHN_CHALLENGE_OFFSET + WEBAUTHN_CHALLENGE_LEN;
   if (!clientDataJSON.subarray(WEBAUTHN_CHALLENGE_OFFSET, end).equals(expectedChallenge)) {

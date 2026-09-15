@@ -64,6 +64,24 @@ describe('verifyWebAuthnAuth', () => {
     );
   });
 
+  it('rejects an assertion without user verification', async () => {
+    const authenticatorData = Buffer.from(TEST_ASSERTION.authenticatorData);
+    // Pinned flags are 0x05 (user present and user verified). Keep user presence only.
+    authenticatorData[32] = 0x01;
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, { ...TEST_ASSERTION, authenticatorData })).toBe(
+      false,
+    );
+  });
+
+  it('rejects an assertion without user presence', async () => {
+    const authenticatorData = Buffer.from(TEST_ASSERTION.authenticatorData);
+    // Keep user verification only.
+    authenticatorData[32] = 0x04;
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, { ...TEST_ASSERTION, authenticatorData })).toBe(
+      false,
+    );
+  });
+
   it('rejects another passkey', async () => {
     const x = Buffer.from(TEST_PASSKEY.x);
     x[0] ^= 0x01;
