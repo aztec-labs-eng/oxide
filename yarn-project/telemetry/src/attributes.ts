@@ -85,14 +85,7 @@ export const RELAYER_DEFER_REASON = defineAttribute({
   name: 'oxide.relayer.defer_reason',
   description: 'Persisted reason a deferred relayer work item stayed pending.',
   valueType: 'string',
-  allowedValues: [
-    'unprofitable',
-    'screening_error',
-    'unscreenable',
-    'simulation_reverted',
-    'broadcast_failed',
-    'other',
-  ] as const,
+  allowedValues: ['unprofitable', 'screening_error', 'simulation_reverted', 'broadcast_failed', 'other'] as const,
   privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',
 });
 

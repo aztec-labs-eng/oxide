@@ -193,7 +193,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--log-scan-window <blocks>',
-    description: 'blocks per L1 eth_getLogs call of the funder screen',
+    description: "blocks per L1 eth_getLogs call of the balance watcher's transfer scan",
     env: 'OXIDE_RELAYER_LOG_SCAN_WINDOW',
     defaultValue: Number(DEFAULT_LOG_SCAN_WINDOW),
     parseVal: value => parsePositiveInteger(value, 'log scan window'),

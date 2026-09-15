@@ -11,7 +11,7 @@ import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 import type { Hex } from 'viem';
 
-import { type Row, bigintField, dateField, numberField, stringField } from './row_fields.js';
+import { type Row, dateField, numberField, stringField } from './row_fields.js';
 import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
 import { L1_OPERATION_STATUSES, PENDING_L1_OPERATION_REASONS } from './types.js';
 import type {
@@ -23,7 +23,6 @@ import type {
   PendingL1OperationFilter,
   PendingL1OperationRetry,
   RelayerDeployment,
-  ScreenedAddress,
   StateStore,
   WaitingBalanceOperation,
 } from './types.js';
@@ -207,8 +206,8 @@ export class SqliteStateStore implements StateStore {
 
   /**
    * A conflict is a re-sight of a known operation. A rebroadcast from a later L2 block reopens a settled row
-   * (`executed` or `dropped`) with a fresh retry budget, the rebroadcast condition, and the new discovery anchor;
-   * the same or an older broadcast changes nothing, and `pending`, `waiting` and `blocked` rows are left alone.
+   * (`executed` or `dropped`) with a fresh retry budget and the rebroadcast condition; the same or an older
+   * broadcast changes nothing, and `pending`, `waiting` and `blocked` rows are left alone.
    */
   async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
     const now = iso(operation.updatedAt ?? new Date());
@@ -219,9 +218,9 @@ export class SqliteStateStore implements StateStore {
           (
             operation_id, sipa_broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
             calldata, condition_kind, condition_token, condition_recipient, status, attempts, last_checked_at,
-            next_check_at, last_balance_check_at, last_reason, created_at, updated_at, discovery_l1_block
+            next_check_at, last_balance_check_at, last_reason, created_at, updated_at
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(operation_id) DO UPDATE SET
           l2_tx_hash = excluded.l2_tx_hash,
           l2_block_number = excluded.l2_block_number,
@@ -235,7 +234,6 @@ export class SqliteStateStore implements StateStore {
           next_check_at = NULL,
           last_balance_check_at = NULL,
           last_reason = NULL,
-          discovery_l1_block = excluded.discovery_l1_block,
           updated_at = excluded.updated_at
         WHERE pending_l1_operations.status IN ('executed', 'dropped')
           AND CAST(excluded.l2_block_number AS INTEGER) > CAST(pending_l1_operations.l2_block_number AS INTEGER)
@@ -259,7 +257,6 @@ export class SqliteStateStore implements StateStore {
       operation.lastReason ?? null,
       iso(operation.createdAt ?? new Date()),
       now,
-      operation.discoveryL1Block?.toString() ?? null,
     );
   }
 
@@ -443,60 +440,6 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  async getScreenedAddress(address: EthAddress, token: EthAddress): Promise<ScreenedAddress | undefined> {
-    const row = await this.db.get<Row>(
-      'SELECT * FROM screened_addresses WHERE address = ? AND token = ?',
-      normalizeAddress(address),
-      normalizeAddress(token),
-    );
-    return row ? screenedAddressFromRow(row) : undefined;
-  }
-
-  async markAddressScreenedThrough(
-    address: EthAddress,
-    token: EthAddress,
-    anchorBlock: bigint,
-    block: bigint,
-  ): Promise<void> {
-    await this.db.run(
-      `
-        INSERT INTO screened_addresses (address, token, anchor_block, screened_through_block)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(address, token) DO UPDATE SET
-          screened_through_block = CASE
-            WHEN screened_addresses.screened_through_block IS NULL
-              OR CAST(excluded.screened_through_block AS INTEGER) > CAST(screened_addresses.screened_through_block AS INTEGER)
-            THEN excluded.screened_through_block
-            ELSE screened_addresses.screened_through_block
-          END
-      `,
-      normalizeAddress(address),
-      normalizeAddress(token),
-      anchorBlock.toString(),
-      block.toString(),
-    );
-  }
-
-  async recordAddressFunders(address: EthAddress, token: EthAddress, funders: EthAddress[]): Promise<void> {
-    const key = [normalizeAddress(address), normalizeAddress(token)];
-    for (const funder of funders) {
-      await this.db.run(
-        'INSERT INTO address_funders (address, token, funder) VALUES (?, ?, ?) ON CONFLICT(address, token, funder) DO NOTHING',
-        ...key,
-        normalizeAddress(funder),
-      );
-    }
-  }
-
-  async listAddressFunders(address: EthAddress, token: EthAddress): Promise<EthAddress[]> {
-    const rows = await this.db.all<Row[]>(
-      'SELECT funder FROM address_funders WHERE address = ? AND token = ? ORDER BY funder ASC',
-      normalizeAddress(address),
-      normalizeAddress(token),
-    );
-    return rows.map(row => EthAddress.fromString(stringField(row, 'funder')));
-  }
-
   private async migrate(): Promise<void> {
     await this.db.exec('PRAGMA journal_mode = WAL');
     await this.dropTablesOfAnotherVersion();
@@ -537,27 +480,11 @@ export class SqliteStateStore implements StateStore {
         last_balance_check_at TEXT,
         last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        discovery_l1_block TEXT
+        updated_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_l2_tx_idx
         ON pending_l1_operations(sipa_broadcaster, l2_tx_hash);
-
-      CREATE TABLE IF NOT EXISTS screened_addresses (
-        address TEXT NOT NULL,
-        token TEXT NOT NULL,
-        anchor_block TEXT NOT NULL,
-        screened_through_block TEXT,
-        PRIMARY KEY (address, token)
-      );
-
-      CREATE TABLE IF NOT EXISTS address_funders (
-        address TEXT NOT NULL,
-        token TEXT NOT NULL,
-        funder TEXT NOT NULL,
-        PRIMARY KEY (address, token, funder)
-      );
 
       CREATE INDEX IF NOT EXISTS pending_l1_operations_condition_idx
         ON pending_l1_operations(status, condition_kind, condition_token, condition_recipient);
@@ -628,7 +555,6 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
     lastBalanceCheckAt: dateField(row, 'last_balance_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingL1Operation['lastReason'],
-    discoveryL1Block: bigintField(row, 'discovery_l1_block', { optional: true }),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
@@ -658,15 +584,6 @@ function optionalAddressField(row: Row, column: string): EthAddress | undefined 
 
 function addressField(row: Row, column: string): EthAddress {
   return EthAddress.fromString(stringField(row, column));
-}
-
-function screenedAddressFromRow(row: Row): ScreenedAddress {
-  return {
-    address: EthAddress.fromString(stringField(row, 'address')),
-    token: EthAddress.fromString(stringField(row, 'token')),
-    anchorBlock: BigInt(stringField(row, 'anchor_block')),
-    screenedThroughBlock: bigintField(row, 'screened_through_block', { optional: true }),
-  };
 }
 
 function pendingL1OperationReasonSql(): string {

@@ -27,7 +27,7 @@ resource "aws_cloudwatch_metric_alarm" "relayer_sdn_screener_down" {
 
 resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_blocked" {
   alarm_name        = "oxide-relayer-l1-operation-blocked-${var.deployment_env_name}"
-  alarm_description = "The relayer blocked an L1 operation: a sanctioned address is a party of its simulated execution, or funded an address it drains (a deposit sweep whose SIPA a sanctioned address paid). This is a compliance event, not a fault. Record it. The operation is blocked in the relayer store (pending_l1_operations, status blocked) and the relayer log names the listed addresses. This alarm can miss a block, so read the relayer store for the complete record."
+  alarm_description = "The relayer blocked an L1 operation: a sanctioned address is a party of its simulated execution. This is a compliance event, not a fault. Record it. The operation is blocked in the relayer store (pending_l1_operations, status blocked) and the relayer log names the listed addresses. This alarm can miss a block, so read the relayer store for the complete record."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
@@ -47,9 +47,9 @@ resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_blocked" {
   tags = var.tags
 }
 
-resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_unscreenable" {
-  alarm_name        = "oxide-relayer-l1-operation-unscreenable-${var.deployment_env_name}"
-  alarm_description = "The relayer cannot screen the funders of an address an L1 operation drains, so it defers the operation and retries it after the L1 operations retry backoff, 30 seconds by default. Two faults reach this state: the store holds no discovery block for the operation, or no funder reached the drained address at or after the start of the lookback window. That operation (a deposit sweep, usually) stops moving until an operator acts. This is a fault, not a compliance event. First, read the relayer host logs for the operation, then inspect its row in pending_l1_operations and the drained address in screened_addresses and address_funders in the relayer store."
+resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_screening_error" {
+  alarm_name        = "oxide-relayer-l1-operation-screening-error-${var.deployment_env_name}"
+  alarm_description = "The relayer cannot complete the screen of an L1 operation, so it defers the operation and retries it after the L1 operations retry backoff, 30 seconds by default. The Predicate policy call is the usual cause. That operation (a deposit sweep, usually) stops moving until the screen answers. This is a fault, not a compliance event. First, read the relayer host logs for the operation, then inspect its row in pending_l1_operations in the relayer store."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
@@ -57,8 +57,8 @@ resource "aws_cloudwatch_metric_alarm" "relayer_l1_operation_unscreenable" {
   treat_missing_data  = "notBreaching"
 
   metric_query {
-    id          = "unscreenable"
-    expression  = local.relayer_alarm_mi.l1_operation_unscreenable
+    id          = "screening_error"
+    expression  = local.relayer_alarm_mi.l1_operation_screening_error
     period      = 300
     return_data = true
   }

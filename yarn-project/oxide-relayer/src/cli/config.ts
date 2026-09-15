@@ -55,7 +55,7 @@ export interface RunConfig {
   workerId: string;
   leaseTtlMs: number;
   sdnUrl?: string;
-  /** Blocks per L1 `eth_getLogs` call of the funder screen. */
+  /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
   disableSubmission: boolean;
   /** Submit withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */

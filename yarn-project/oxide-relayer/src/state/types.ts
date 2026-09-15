@@ -58,11 +58,6 @@ export interface PendingL1Operation {
   status: L1OperationStatus;
   /** Consecutive failed executor simulations; the submitter drops the operation past its retry budget. */
   attempts: number;
-  /**
-   * L1 block observed when the operation was discovered (or last reopened). It anchors the source-of-funds screen:
-   * the funders of an address the operation drains are read from `lookback` blocks below it.
-   */
-  discoveryL1Block?: bigint;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
   /** When a waiting Balance operation's one-time `balanceOf` read ran; a set value stops it being read again. */
@@ -89,21 +84,6 @@ export interface PendingL1OperationRetry {
 export interface PendingL1OperationFilter {
   dueAt?: Date;
   limit?: number;
-}
-
-/**
- * How far the source-of-funds screen has read the funders of one `(address, token)` an L1 operation drains.
- * `anchorBlock` is the discovery block of the first operation that drained it, the fixed start (less the
- * configured lookback) of the range the screen reads; a later anchor never replaces it, because a late anchor
- * reads a range that can miss the funding. `screenedThroughBlock` is a scan cursor held below the tip so a reorg
- * cannot strand a transfer above it; whether a funder is listed is decided from the sanctions list on each
- * screen, never from this mark.
- */
-export interface ScreenedAddress {
-  address: EthAddress;
-  token: EthAddress;
-  anchorBlock: bigint;
-  screenedThroughBlock?: bigint;
 }
 
 /** Deployment-env manifest Oxide deployment coordinates persisted with relayer state. */
@@ -147,13 +127,6 @@ export interface StateStore {
   markL1OperationPending(operationId: Hex): Promise<boolean>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
-  getScreenedAddress(address: EthAddress, token: EthAddress): Promise<ScreenedAddress | undefined>;
-  /** Records how far the funder screen has read `(address, token)`. The anchor is kept from the first record; the mark never moves backwards. */
-  markAddressScreenedThrough(address: EthAddress, token: EthAddress, anchorBlock: bigint, block: bigint): Promise<void>;
-  /** Adds funders of `(address, token)` to the set the screen re-checks against the sanctions list. Repeats are ignored. */
-  recordAddressFunders(address: EthAddress, token: EthAddress, funders: EthAddress[]): Promise<void>;
-  /** Every address known to have funded `address` in `token`. */
-  listAddressFunders(address: EthAddress, token: EthAddress): Promise<EthAddress[]>;
   // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
   createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }

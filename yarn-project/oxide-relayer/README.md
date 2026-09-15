@@ -71,11 +71,11 @@ The relayer:
 
 1. Watches the small `L1Operation` public logs of the L2 SIPA broadcaster through the _pending_ L2 head,
 2. fetches `(target, payoutToken, l1Calldata)` from the broadcasting transaction, which the node only holds until the transaction finalizes,
-3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose and the funders of the addresses it drains, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
+3. screens, simulates the call with `eth_simulateV1`, screens the addresses its logs expose, and executes it through the `OperationExecutor` with its break-even point as `minPayout`.
 
 The `OperationExecutor` transfers the whole resulting `payoutToken` balance to the relayer, and reverts when the payout is below `minPayout`, so a lost race or a garbage broadcast costs the relayer nothing but the simulation.
 
-The OFAC SDN list comes from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export), downloaded at startup and refreshed daily; the mode does not start while the list cannot be fetched, a failed daily refresh exits the process, and the `oxide.relayer.sdn_list.age` gauge reports the age of the loaded list. The funder window starts `--funder-lookback-blocks` (`OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS`, default 50400, about 7 days) below the operation's discovery block and never moves, so delaying an execution cannot age the funding out of it. A match blocks the operation for good (a deposit's recipient then has the recovery kit); a screen that cannot complete defers it. When Predicate screening is on (`--predicate-*`), every screened party must also pass the Predicate policy.
+The OFAC SDN list comes from `--sdn-url` (`OXIDE_RELAYER_SDN_URL`, default: the OFAC Sanctions List Service export), downloaded at startup and refreshed daily; the mode does not start while the list cannot be fetched, a failed daily refresh exits the process, and the `oxide.relayer.sdn_list.age` gauge reports the age of the loaded list. A match blocks the operation for good (a deposit's recipient then has the recovery kit); a screen that cannot complete defers it. When Predicate screening is on (`--predicate-*`), every screened party must also pass the Predicate policy.
 
 The read RPC must answer `eth_simulateV1`; the mode probes it at startup. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 

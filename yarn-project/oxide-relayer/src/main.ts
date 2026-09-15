@@ -365,9 +365,9 @@ async function readSupportedTokens(
   publicClient: ViemPublicClient,
   portal: EthAddress,
   chainId: bigint,
-): Promise<{ supportedTokens: EthAddress[] }> {
+): Promise<EthAddress[]> {
   const portalToken = await new OxidePortalContract(publicClient, portal).getUnderlying();
-  return { supportedTokens: depositTokensFor(chainId, portalToken) };
+  return depositTokensFor(chainId, portalToken);
 }
 
 /** Tip amounts are denominated in the portal underlying; a failed read keeps the 18-decimals default. */
@@ -430,7 +430,7 @@ async function startL1OperationRelayer(
   if (config.l1OperationsSubmission) {
     await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
   }
-  const { supportedTokens } = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
+  const supportedTokens = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
   const relayer = L1OperationRelayer.create({
     node,
     publicClient,
