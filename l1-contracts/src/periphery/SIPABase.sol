@@ -52,6 +52,8 @@ abstract contract SIPABase {
 
   event Sweep(uint256 index, uint256 amount);
 
+  event Recovered(address indexed token, address indexed target, uint256 amount);
+
   function intentHash() external view returns (bytes32) {
     return _args().intentHash;
   }
@@ -129,6 +131,7 @@ abstract contract SIPABase {
 
     usedNonces[nonce] = true;
     IERC20(token).safeTransfer(target, balance);
+    emit Recovered(token, target, balance);
   }
 
   function recoverETH(bytes calldata signature, address target, bytes32 nonce) public {
@@ -143,6 +146,7 @@ abstract contract SIPABase {
     usedNonces[nonce] = true;
     (bool success,) = target.call{value: balance}("");
     require(success, Errors.SIPA__EthTransferFailed());
+    emit Recovered(address(0), target, balance);
   }
 
   function _args() internal view returns (Args memory) {
