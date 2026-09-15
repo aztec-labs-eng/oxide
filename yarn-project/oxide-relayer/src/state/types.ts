@@ -68,7 +68,7 @@ export interface KnownSIPA {
   intentHash: Buffer32;
   /** The opaque abi-encoded `(intentData, proofs)` the sweep reveals, recovered from the broadcast's public call args. */
   intentPayload: Buffer;
-  recoveryAddress: EthAddress;
+  recoveryCommitment: Buffer32;
   rollupVersion: bigint;
   depositPool: EthAddress;
   resweepable: boolean;

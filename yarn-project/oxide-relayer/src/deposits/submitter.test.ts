@@ -51,7 +51,7 @@ const KNOWN_SIPA: KnownSIPA = {
   implementation: EthAddress.random(),
   intentHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   intentPayload: INTENT_PAYLOAD,
-  recoveryAddress: EthAddress.random(),
+  recoveryCommitment: Buffer32.fromString(`0x00${'cd'.repeat(31)}`),
   rollupVersion: 4n,
   depositPool: POOL,
   resweepable: true,
@@ -1109,7 +1109,6 @@ describe('DepositSweepSubmitter', () => {
       expect(isSanctioned).toHaveBeenCalledTimes(1);
       const input = isSanctioned.mock.calls[0][0];
       expect(input.sipa.equals(SIPA)).toBe(true);
-      expect(input.recoveryAddress.equals(KNOWN_SIPA.recoveryAddress)).toBe(true);
     });
   });
 

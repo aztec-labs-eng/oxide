@@ -1,12 +1,10 @@
 import type { Fr } from '@aztec/aztec.js/fields';
 
-import type { K1PointArg, R1PublicKeyArg } from '@oxide/l1-contracts';
-import { secp256k1 as libsecp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
+import type { R1PublicKeyArg } from '@oxide/l1-contracts';
 
-import { p256 } from '@noble/curves/nist.js';
+import { p256 } from '@noble/curves/nist';
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { type Hex, type PrivateKeyAccount, bytesToHex, concat, hexToBytes, keccak256, toBytes } from 'viem';
+import { type Hex, type PrivateKeyAccount, bytesToHex, concat, keccak256, toBytes } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { bytes32, privateR1KeyToPublicKey } from './webauthn.js';
@@ -30,17 +28,4 @@ export function deriveBootstrapKey(masterSecret: Fr): PrivateKeyAccount {
 export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKeyArg } {
   const scalar = deriveScalar(masterSecret, 'oxide:webauthn-r1', p256.CURVE.n);
   return { scalar, key: privateR1KeyToPublicKey(scalar) };
-}
-
-/**
- * The user's secp256k1 key recorded in the AccountMetadataRegistry.
- *
- * One key per master secret, with no index. The scripts never read the recorded key: they assume it is this one
- * and derive every SIPA from it. A record that holds any other key, for example after a rotation through
- * `AccountMetadataRegistry.updatePublicKey`, breaks that assumption.
- */
-export function deriveUserKey(masterSecret: Fr): { scalar: bigint; publicKey: K1PointArg } {
-  const scalar = deriveScalar(masterSecret, 'oxide:user-registry', secp256k1.CURVE.n);
-  const point = Secp256k1Point.fromSec1(libsecp256k1.publicKeyCreate(hexToBytes(bytes32(scalar)), false));
-  return { scalar, publicKey: point.toCoordinates() };
 }

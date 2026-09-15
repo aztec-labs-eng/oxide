@@ -42,6 +42,7 @@ import {
   PoolContract,
   deployContract,
   deployFirstProverProofSubmitter,
+  deployNameRegistryStack,
   deployPool,
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
@@ -52,7 +53,6 @@ import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { deployNameRegistryStack } from './name_registry_stack.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 import { installPriceFeedStub } from './price_feed_stub.js';
 

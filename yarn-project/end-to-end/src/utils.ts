@@ -1,9 +1,11 @@
 import { callResolve } from '@oxide/l1-contracts';
 import type { R1PublicKeyArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
 
-import { p256 } from '@noble/curves/nist.js';
+import { p256 } from '@noble/curves/nist';
 import { createHash } from 'node:crypto';
 import { type Address, type Hex, type PublicClient, bytesToHex, hexToBytes, keccak256, toBytes } from 'viem';
+
+export const P256_N = p256.CURVE.n;
 
 export async function expectOffchainLookup(
   publicClient: PublicClient,
@@ -37,7 +39,7 @@ export function webAuthnSign(privateKey: bigint, challenge: Hex): WebAuthnAuthAr
     'base64url',
   )}"}`;
   const authenticatorData = bytesToHex(
-    Buffer.concat([Buffer.from(hexToBytes(keccak256(toBytes('rpIdHash')))), Buffer.from([0x01]), Buffer.alloc(4)]),
+    Buffer.concat([Buffer.from(hexToBytes(keccak256(toBytes('rpIdHash')))), Buffer.from([0x05]), Buffer.alloc(4)]),
   );
   const messageHash = sha256(
     Buffer.concat([Buffer.from(hexToBytes(authenticatorData)), sha256(Buffer.from(clientDataJSON))]),

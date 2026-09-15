@@ -55,7 +55,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     bytes memory intent = _depositIntent("shape");
     DepositSIPA sipa = _depositSIPA(intent);
 
-    assertEq(abi.encode(SIPABase.Args(keccak256(intent), makeAddr("recovery"), ROLLUP_VERSION, true)).length, 4 * 32);
+    assertEq(
+      abi.encode(SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true)).length, 4 * 32
+    );
     assertEq(address(sipa.depositPool()), address(pool));
     assertEq(sipa.depositFee(), DEPOSIT_FEE);
     assertEq(address(depositSIPAImplementation.DEPOSIT_POOL()), address(pool));
@@ -104,7 +106,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       sipaFactory.deploySIPA(
         address(registrationSIPAImplementation),
         keccak256(registrationData),
-        makeAddr("attackerRecovery"),
+        _recoveryCommitment("attackerRecovery"),
         ROLLUP_VERSION,
         true
       )
@@ -300,7 +302,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
     address clone = sipaFactory.deploySIPA(
-      address(depositSIPAImplementation), keccak256("offset"), makeAddr("r"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation), keccak256("offset"), _recoveryCommitment("r"), ROLLUP_VERSION, true
     );
     assertEq(
       sipaFactory.cloneImplementation(clone),
@@ -333,7 +335,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
       )
     );
   }
