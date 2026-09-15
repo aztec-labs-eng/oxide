@@ -176,7 +176,7 @@ export function loadConfig(): ResolverConfig {
     sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
-    logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
+    logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '20'),
     sdnUrl: optionalEnv('OXIDE_RESOLVER_SDN_URL') ?? OFAC_SDN_LIST_URL,
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
