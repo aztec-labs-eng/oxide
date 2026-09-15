@@ -343,7 +343,7 @@ describe.each([
     TIMEOUT,
   );
 
-  it('accounts for refund funding', async () => {
+  it('accounts for relayer refund funding', async () => {
     if (refundTip === 0n) {
       for (const refund of refunds.values()) {
         expect(await relayer!.store.getPendingL1Operation(refund.operationId)).toMatchObject({
