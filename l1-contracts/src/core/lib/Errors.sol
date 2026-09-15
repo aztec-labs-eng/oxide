@@ -60,7 +60,7 @@ library Errors {
   error TEERegistration__StaleTEEAttestation();
   error TEERegistration__InvalidTEERegistrationUserData();
 
-  error TeeRegistry__ZeroL2Mirror();
+  error TeeRegistry__ZeroL2Recipient();
   error TeeRegistry__ZeroCertManager();
   error TeeRegistry__ZeroNitroValidator();
   error TeeRegistry__ZeroInbox();

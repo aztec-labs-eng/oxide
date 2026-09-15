@@ -35,7 +35,7 @@ contract TeeRegistryRealNitroTest is Test {
 
   string internal constant ATTESTATION_PATH = "test/fixtures/sample_attestation/attestation.cose";
 
-  bytes32 internal constant L2_MIRROR = bytes32(uint256(0x4a12));
+  bytes32 internal constant L2_RECIPIENT = bytes32(uint256(0x4a12));
   uint256 internal constant ROLLUP_VERSION = 7;
 
   TeeRegistry internal registry;
@@ -60,7 +60,7 @@ contract TeeRegistryRealNitroTest is Test {
       nitroValidator,
       IRegistry(address(rollupRegistry)),
       ROLLUP_VERSION,
-      L2_MIRROR
+      L2_RECIPIENT
     );
 
     vm.warp(FIXTURE_TIMESTAMP_MILLIS / 1000);
