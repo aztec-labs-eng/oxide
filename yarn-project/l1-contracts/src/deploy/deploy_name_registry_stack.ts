@@ -1,20 +1,18 @@
-import {
-  deployAccountMetadataRegistry,
-  deployNameRegistry,
-  deploySIPAFactory,
-  deploySIPAResolver,
-  updateAccountMetadataRegistry,
-  updateResolver,
-} from '@oxide/l1-contracts';
-
 import type { Address, PublicClient, WalletClient } from 'viem';
 
+import { updateAccountMetadataRegistry, updateResolver } from '../name_registry.js';
+import { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
+import { deployNameRegistry } from './deploy_name_registry.js';
+import { deploySIPAFactory } from './deploy_sipa_factory.js';
+import { deploySIPAResolver } from './deploy_sipa_resolver.js';
+
 /**
- * A fresh name-resolution stack for a test: the `NameRegistry` and `SIPAFactory`, the `AccountMetadataRegistry` and
- * the `SIPAResolver` module bound to `verifier`, with the registry pointed at the last two.
+ * A fresh name-resolution stack: a new `NameRegistry` and a new `SIPAFactory`, the `AccountMetadataRegistry` and the
+ * `SIPAResolver` module bound to `verifier`, with the new registry pointed at the last two.
  *
- * A test starts from an empty chain, so every pointer is free to set. The deploy step is the opposite case — it can
- * meet a registry a previous generation still reads — so it owns that decision and does not come through here.
+ * Each pointer write goes to the registry this function deploys, and it goes unconditionally. A caller that must keep
+ * a registry which an earlier generation still reads cannot come through here, because it decides each pointer
+ * itself. The deployment-env step is that caller.
  */
 export async function deployNameRegistryStack(
   walletClient: WalletClient,
