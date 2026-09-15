@@ -15,7 +15,6 @@ import {
 } from '@oxide/l1-contracts';
 
 import { type ChildProcess, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { openSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, extname, join } from 'node:path';
@@ -30,6 +29,7 @@ import { chainGuard, requireTools } from './guards.js';
 import { PRICING_ENV, readPricingConfigEnv } from './steps/config.js';
 import type { AztecDiscovery, StepDeps } from './steps/deps.js';
 import { TESTNET_PRICING } from './steps/l1.js';
+import { TUPLE_DEFAULTS } from './steps/l1_tuple.js';
 import { assertImplementationsBlessed } from './steps/l1_verify.js';
 
 /**
@@ -97,18 +97,10 @@ const FIXTURE_KEYS = {
   aztecRegistry: '/rehearsal/aztec/registry',
   aztecRollupVersion: '/rehearsal/aztec/rollup-version',
   aztecProvenCheckpoint: '/rehearsal/aztec/proven-checkpoint',
-  runId: '/rehearsal/run/id',
 } as const;
 
 /** Forge inputs a live operator may set in the shell. A rehearsal is determined by its fixture, so they are removed. */
 const AMBIENT_FORGE_INPUTS = /^OXIDE_/;
-
-/** The forge scripts' defaults for the inputs no fixture or profile sets (`DeployOxide.s.sol` `_readInputs`, `run`). */
-const FORGE_DEFAULTS = {
-  rate: (50_000n * 10n ** 18n) / 86_400n,
-  globalLimit: 50_000n * 10n ** 18n,
-  depositConfig: { approximateMinProfit: 10n ** 17n, max: 12n * 10n ** 18n, minFee: 25n * 10n ** 16n },
-} as const;
 
 export interface RehearsalResult {
   deploymentEnv: DeploymentEnv;
@@ -117,7 +109,6 @@ export interface RehearsalResult {
   unchecked: string[];
   fork: { url: string; chainId: string; block: string; started: boolean };
   store: string;
-  forgeOutDir: string;
   removedEnv: string[];
   deployer: Address;
   outputs: Record<string, string>;
@@ -488,8 +479,8 @@ async function assertL1Postconditions(
     ['REGISTRY', a.aztec.registry],
     ['ROLLUP_VERSION', BigInt(a.aztec.rollupVersion)],
     ['FPC_FUNDING_CUT', BigInt(profile.fpcFundingCut)],
-    ['RATE', FORGE_DEFAULTS.rate],
-    ['GLOBAL_LIMIT', FORGE_DEFAULTS.globalLimit],
+    ['RATE', TUPLE_DEFAULTS.rate],
+    ['GLOBAL_LIMIT', TUPLE_DEFAULTS.globalLimit],
   ];
   for (const [name, expected] of pins) {
     expectSame(`portal ${name}`, (await portalRead(name)) as string | bigint, expected);
@@ -519,10 +510,10 @@ async function assertL1Postconditions(
   expectSame(
     'DepositSubsidyManager.$depositConfig.approximateMinProfit',
     depositConfig[0],
-    FORGE_DEFAULTS.depositConfig.approximateMinProfit,
+    TUPLE_DEFAULTS.depositConfig.approximateMinProfit,
   );
-  expectSame('DepositSubsidyManager.$depositConfig.max', depositConfig[1], FORGE_DEFAULTS.depositConfig.max);
-  expectSame('DepositSubsidyManager.$depositConfig.minFee', depositConfig[2], FORGE_DEFAULTS.depositConfig.minFee);
+  expectSame('DepositSubsidyManager.$depositConfig.max', depositConfig[1], TUPLE_DEFAULTS.depositConfig.max);
+  expectSame('DepositSubsidyManager.$depositConfig.minFee', depositConfig[2], TUPLE_DEFAULTS.depositConfig.minFee);
   const pricing = readPricingConfigEnv(a.stepArgv, profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined);
   for (const [field, envVar] of Object.entries(PRICING_ENV)) {
     expectSame(
@@ -547,19 +538,6 @@ async function assertL1Postconditions(
   return recorded;
 }
 
-/**
- * A store's forge outputs live under a directory named for its run id: fresh when the store is created, kept when it
- * is reopened. Two stores collide only when eight random hex digits do, an accepted risk.
- */
-function forgeOutDirFor(store: RehearsalStore, storePath: string, fresh: boolean): string {
-  let runId = fresh ? undefined : store.getParameter(FIXTURE_KEYS.runId)?.value;
-  if (!runId) {
-    runId = `${basename(storePath, extname(storePath))}-${randomBytes(4).toString('hex')}`;
-    store.setParameter(FIXTURE_KEYS.runId, runId);
-  }
-  return `rehearsal/${runId}`;
-}
-
 async function rehearse(args: readonly string[]): Promise<RehearsalResult> {
   const a = parseRehearseArgs(args);
   const { deploymentEnv, version } = a;
@@ -570,7 +548,6 @@ async function rehearse(args: readonly string[]): Promise<RehearsalResult> {
   assertFixtureComplete(store, deploymentEnv, version);
   const versionState = new VersionState(version, store.ssmClient(), store.secretsClient(), deploymentEnv);
   const envState = new DeploymentEnvState(deploymentEnv, store.ssmClient(), store.secretsClient());
-  const forgeOutDir = forgeOutDirFor(store, a.store, a.fixture !== undefined);
 
   const storeName = basename(a.store, extname(a.store));
   const anvil = a.forkUrl
@@ -595,7 +572,7 @@ async function rehearse(args: readonly string[]): Promise<RehearsalResult> {
     const deployer = privateKeyToAccount(store.getSecret(`oxide/${deploymentEnv}/portal-deployer-key`)! as Hex).address;
 
     const aztec = fixtureAztecDiscovery(store);
-    const deps: StepDeps = { versionState, envState, aztec, forgeOutDir };
+    const deps: StepDeps = { versionState, envState, aztec };
     const outputs: Record<string, string> = {};
     const checked: RehearsalStep[] = [];
     if (a.steps[0] === '01-l1') {
@@ -654,7 +631,6 @@ async function rehearse(args: readonly string[]): Promise<RehearsalResult> {
       unchecked,
       fork: { url: rpcUrl, chainId, block, started: anvil !== undefined },
       store: a.store,
-      forgeOutDir,
       removedEnv,
       deployer,
       outputs,

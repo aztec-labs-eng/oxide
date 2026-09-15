@@ -4,7 +4,7 @@ import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { type Step, parseDeployArgs, selectSteps } from './cli_args.js';
 import { runVersionStep } from './dispatch.js';
-import { CAST, FORGE } from './foundry.js';
+import { FORGE } from './foundry.js';
 import { accountGuard, requireTools } from './guards.js';
 import { importDeploymentEnv } from './import_deployment_env.js';
 import { rehearseCommand } from './rehearse.js';
@@ -53,8 +53,7 @@ function toolsFor(steps: readonly Step[]): string[] {
     tools.add('git');
   }
   if (has('01-l1')) {
-    tools.add(FORGE); // forge broadcast + keystore's `cast`
-    tools.add(CAST);
+    tools.add(FORGE); // explorer verification after the deploy
   }
   if (has('03-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover')) {
     for (const t of ['aws', 'docker', 'jq']) {

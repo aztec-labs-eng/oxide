@@ -11,16 +11,11 @@ export interface AztecDiscovery {
   provenCheckpoint(nodeUrl: string, apiKey?: string): Promise<number>;
 }
 
-/**
- * What the orchestrator builds once and hands to the L1 steps: the two state repositories, the Aztec node reads
- * and, for a rehearsal, a directory under `l1-contracts/out` and `l1-contracts/broadcast` that keeps its forge
- * outputs apart from a live run's.
- */
+/** What the orchestrator builds once and hands to the L1 steps: the two state repositories and the Aztec node reads. */
 export interface StepDeps {
   versionState?: VersionState;
   envState?: DeploymentEnvState;
   aztec?: AztecDiscovery;
-  forgeOutDir?: string;
 }
 
 export const liveAztecDiscovery: AztecDiscovery = {

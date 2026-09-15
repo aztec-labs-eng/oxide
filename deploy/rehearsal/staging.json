@@ -45,6 +45,14 @@
       "value": "1821665230",
       "type": "String"
     },
+    "/oxide/staging/versions/v10/aztec-node-url": {
+      "value": "http://aztec-node.rehearsal.invalid",
+      "type": "String"
+    },
+    "/oxide/staging/versions/v10/rollup-version": {
+      "value": "1821665230",
+      "type": "String"
+    },
     "/rehearsal/aztec/l1-chain-id": {
       "value": "11155111",
       "type": "String"
