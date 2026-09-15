@@ -52,6 +52,8 @@ abstract contract SIPABase {
 
   event Sweep(uint256 index, uint256 amount);
 
+  event Recovered(address indexed token, address indexed target, uint256 amount);
+
   function intentHash() external view returns (bytes32) {
     return _args().intentHash;
   }
@@ -130,6 +132,7 @@ abstract contract SIPABase {
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, target, token, nonce));
     _authorizeRecovery(sharedSecretSalt, account, signature, digest, nonce);
     IERC20(token).safeTransfer(target, balance);
+    emit Recovered(token, target, balance);
   }
 
   function recoverETH(
@@ -145,6 +148,7 @@ abstract contract SIPABase {
     _authorizeRecovery(sharedSecretSalt, account, signature, digest, nonce);
     (bool success,) = target.call{value: balance}("");
     require(success, Errors.SIPA__EthTransferFailed());
+    emit Recovered(address(0), target, balance);
   }
 
   function _args() internal view returns (Args memory) {

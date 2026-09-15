@@ -368,6 +368,8 @@ contract DepositSIPATest is Test {
       bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
     );
 
+    vm.expectEmit(true, true, true, true, address(deposit));
+    emit SIPABase.Recovered(address(token), target, DEPOSIT_AMOUNT);
     deposit.recoverERC20(SHARED_SECRET_SALT, address(account), sig, target, address(token), nonce);
 
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
@@ -488,6 +490,8 @@ contract DepositSIPATest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _r1Signature(p256Key, _personalSignDigest(_ethRecoveryDigest(address(deposit), target, nonce)));
 
+    vm.expectEmit(true, true, true, true, address(deposit));
+    emit SIPABase.Recovered(address(0), target, DEPOSIT_AMOUNT);
     deposit.recoverETH(SHARED_SECRET_SALT, address(account), sig, target, nonce);
 
     assertEq(target.balance, DEPOSIT_AMOUNT);
