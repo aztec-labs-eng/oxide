@@ -1,4 +1,5 @@
 export * from './archive_ref.js';
+export * from './assert_passkey_account_address.js';
 export * from './chain_data_source.js';
 export * from './capsules.js';
 export * from './errors.js';

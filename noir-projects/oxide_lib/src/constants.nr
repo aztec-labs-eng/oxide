@@ -7,10 +7,27 @@
 use aztec::hash::compute_secret_hash;
 use aztec::protocol::hash::sha256_to_field;
 
-// Domain separators for the per-flow refund authorization signatures (poseidon2 separators).
+// Domain separators for the per-flow refund authorization messages (poseidon2 separators). The owner's passkey signs
+// each message through a WebAuthn assertion that the refund circuits verify.
 pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+
+// Passkey binding. A zk.money account commits its single P-256 passkey in the `immutables_hash` of its address
+// preimage: `immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__PASSKEY_IMMUTABLES)`,
+// where `x_hi, x_lo, y_hi, y_lo` are the 128-bit big-endian limbs of the key coordinates. This is
+// `compute_key_commitment` in the wallet's alpha account library (obsidion-wallet, `contracts/alpha/lib/src/keys.nr`),
+// and the separator is that library's `DOM_SEP__ALPHA_KEY_ID` ("ALPHA_KEY" as bytes).
+pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = 0x414c5048415f4b4559;
+
+// WebAuthn assertion layout. `authenticatorData` is rpIdHash (32) + flags (1) + signCount (4) with no extensions.
+// `clientDataJSON` starts with `{"type":"webauthn.get","challenge":"` (36 bytes) followed by the base64url challenge
+// (43 bytes for a 32-byte challenge) and a closing quote. The maximum JSON length matches the alpha account contract:
+// it keeps `sha256_var` at the same block count and covers Chromium's anti-templating suffix on long origins.
+pub global WEBAUTHN_AUTHENTICATOR_DATA_LEN: u32 = 37;
+pub global WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN: u32 = 319;
+pub global WEBAUTHN_CHALLENGE_OFFSET: u32 = 36;
+pub global WEBAUTHN_CHALLENGE_LEN: u32 = 43;
 
 pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
 

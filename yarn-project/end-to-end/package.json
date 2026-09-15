@@ -33,6 +33,7 @@
     "@aztec/wallets": "5.2.0",
     "@noble/curves": "^1.9.0",
     "@oxide/atlatl-oxide": "workspace:^",
+    "@oxide/deploy-lib": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

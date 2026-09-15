@@ -6,27 +6,28 @@
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
-import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
-import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
+import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import { computeFrozenDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import { assertPasskeyAccountAddress } from './assert_passkey_account_address.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
-import { signFrozenDepositRefundAuth } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -41,19 +42,14 @@ export async function buildFrozenDepositRefundProof(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: PasskeyAccount;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
-  if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
-    throw new PermanentError(
-      `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
-    );
-  }
+  await assertPasskeyAccountAddress(args.l2Recipient);
+  const l2Recipient: AztecAddress = args.l2Recipient.address;
 
   const frozenTip = args.archive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();
@@ -90,7 +86,7 @@ export async function buildFrozenDepositRefundProof(
     },
     {
       sharedSecretSalt: args.sharedSecretSalt,
-      recipient: args.l2Recipient,
+      recipient: l2Recipient,
       amount: args.amount,
       messageLeafIndex: new Fr(args.messageLeafIndex),
     },
@@ -119,18 +115,11 @@ export async function buildFrozenDepositRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.archive.root}`);
   }
 
-  // 4. Second-authorization-factor signature under the L2 recipient's `fbpk_m`. The TEE and the
-  //    Noir circuit each recompute the same `messageHash` and the same `auth_message`, then verify
-  //    this signature. Without `fbsk_m`, knowledge of the deposit transcript alone is not enough to
-  //    mint a refund proof.
-  const l2RecipientFbpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterFallbackSecretKey);
-  const authSignature = await signFrozenDepositRefundAuth(
-    args.l2RecipientMasterFallbackSecretKey,
-    l2RecipientFbpkM,
-    messageHash,
-    args.l1Recipient,
-    args.processorTip,
-  );
+  // 4. Passkey authorization by the L2 recipient. The TEE and the Noir circuit each recompute the same `messageHash`
+  //    and the same auth message, then verify this assertion under the passkey the recipient's address commits to.
+  //    Without the passkey, knowledge of the deposit transcript alone is not enough to mint a refund proof.
+  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.l1Recipient, args.processorTip);
+  const auth = await args.l2Recipient.signer.sign(authMessage);
 
   // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
   //    bound portal context, so the digest is implicitly bound to the right portal.
@@ -140,15 +129,16 @@ export async function buildFrozenDepositRefundProof(
     processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
     sharedSecretSalt: args.sharedSecretSalt,
-    l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientFbpkM,
+    l2Recipient,
+    l2RecipientPublicKeys: args.l2Recipient.publicKeys,
+    l2RecipientInstance: args.l2Recipient.instance,
+    l2RecipientPasskey: args.l2Recipient.signer.publicKey,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     frozenTip,
     frozenTipMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
-    authSignature,
+    auth,
   });
 
   // 6. Noir proof over the same witness set.
@@ -166,15 +156,16 @@ export async function buildFrozenDepositRefundProof(
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecretSalt: args.sharedSecretSalt,
-      l2Recipient: args.l2Recipient,
-      l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+      l2Recipient,
+      l2RecipientPublicKeys: args.l2Recipient.publicKeys,
+      l2RecipientInstance: args.l2Recipient.instance,
+      l2RecipientPasskey: args.l2Recipient.signer.publicKey,
+      l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       messageLeafIndex: new Fr(args.messageLeafIndex),
       messageMembershipSiblingPath: msgSiblingPathTuple,
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
-      l2RecipientFbpkM,
-      l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
-      authSignature,
+      auth,
     },
     { logger },
   );

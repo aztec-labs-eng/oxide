@@ -4,7 +4,7 @@ import type { K1PointArg, R1PublicKeyArg } from '@oxide/l1-contracts';
 import { secp256k1 as libsecp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import { p256 } from '@noble/curves/p256';
+import { p256 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { type Hex, type PrivateKeyAccount, bytesToHex, concat, hexToBytes, keccak256, toBytes } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';

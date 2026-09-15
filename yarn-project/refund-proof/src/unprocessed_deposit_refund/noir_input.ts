@@ -7,6 +7,7 @@ import type { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
+import { mapAccountInstancePreimage, mapPasskeyPublicKey, mapWebAuthnAuth } from '../passkey_noir_input.js';
 import type { UnprocessedDepositRefundProofInput } from './types.js';
 
 /* eslint-disable camelcase */
@@ -29,16 +30,11 @@ export function buildUnprocessedDepositRefundNoirInput(
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
     shared_secret_salt: fieldStr(input.sharedSecretSalt),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
-    l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
-    l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
-    l2_recipient_fbpk_m: mapPoint(input.l2RecipientFbpkM),
+    l2_recipient_public_keys: mapPublicKeys(input.l2RecipientPublicKeys),
+    l2_recipient_instance: mapAccountInstancePreimage(input.l2RecipientInstance),
+    l2_recipient_passkey: mapPasskeyPublicKey(input.l2RecipientPasskey),
     l2_recipient_nhk_m: mapGrumpkinScalar(input.l2RecipientNhkM),
-    // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
-    // `{ lo, hi }` objects.
-    auth_signature: [
-      { lo: fieldStr(input.authSignature.sLo), hi: fieldStr(input.authSignature.sHi) },
-      { lo: fieldStr(input.authSignature.eLo), hi: fieldStr(input.authSignature.eHi) },
-    ],
+    auth: mapWebAuthnAuth(input.auth),
   };
 }
 

@@ -2,11 +2,12 @@
 // `@aztec/noir-noir_js`'s `Noir.execute` expects for the frozen_notes_refund circuit. Field
 // names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/frozen_notes_refund/src/main.nr`.
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
+import { mapAccountInstancePreimage, mapPasskeyPublicKey, mapWebAuthnAuth } from '../passkey_noir_input.js';
 import type { FrozenNotesRefundProofInput, RefundInputNote } from './types.js';
 
 /* eslint-disable camelcase */
@@ -24,6 +25,12 @@ export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<strin
     frozen_tip: mapBlockHeader(input.frozenTip),
     frozen_tip_sibling_path: input.frozenTipSiblingPath.map(fieldStr),
     notes: input.notes.map(mapInputNote),
+    owner: { inner: fieldStr(input.owner.toField()) },
+    owner_public_keys: mapPublicKeys(input.ownerPublicKeys),
+    owner_instance: mapAccountInstancePreimage(input.ownerInstance),
+    owner_passkey: mapPasskeyPublicKey(input.ownerPasskey),
+    owner_nhk_m: mapGrumpkinScalar(input.ownerNhkM),
+    auth: mapWebAuthnAuth(input.auth),
   };
 }
 
@@ -43,17 +50,6 @@ function mapInputNote(note: RefundInputNote): Record<string, unknown> {
       next_index: Number(note.lowNullifierPreimage.nextIndex).toString(),
     },
     low_nullifier_membership_witness: mapMembershipWitness(note.lowNullifierMembershipWitness),
-    owner: { inner: fieldStr(note.ownerCompleteAddress.address.toField()) },
-    public_keys: mapPublicKeys(note.ownerCompleteAddress.publicKeys),
-    partial_address: { inner: fieldStr(note.ownerCompleteAddress.partialAddress) },
-    nhk_m: mapGrumpkinScalar(note.nhkM),
-    owner_fbpk_m: mapPoint(note.fbpkM),
-    // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
-    // `{ lo, hi }` objects.
-    auth_signature: [
-      { lo: fieldStr(note.authSignature.sLo), hi: fieldStr(note.authSignature.sHi) },
-      { lo: fieldStr(note.authSignature.eLo), hi: fieldStr(note.authSignature.eHi) },
-    ],
   };
 }
 

@@ -19,9 +19,9 @@ import type {
   WithdrawalFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
 
+import { type SyntheticOwner, ownerPasskey } from './accounts.js';
 import type { HistoryFile, Variant } from './corpus.js';
 import type { DepositHistory, SpendHistory, SpendableNote } from './history.js';
-import { signGrumpkinPoseidon } from './schnorr.js';
 
 /** One request: which enclave RPC to call, and the params to send it. */
 export interface FabricatedRequest {
@@ -42,9 +42,13 @@ function pickDistinct(indexes: number[], poolSize: number): number[] {
 
 function spendValidationData(history: SpendHistory, note: SpendableNote): SpendValidationData {
   return {
-    note: { amount: note.amount.toBigInt(), owner: note.ownerAddressPreimage.address, randomness: note.randomness },
-    ownerAddressPreimage: note.ownerAddressPreimage,
-    masterNullifierHidingKey: note.masterNullifierHidingKey,
+    note: {
+      amount: note.amount.toBigInt(),
+      owner: note.owner.completeAddress.address,
+      randomness: note.randomness,
+    },
+    ownerAddressPreimage: note.owner.completeAddress,
+    masterNullifierHidingKey: note.owner.masterNullifierHidingKey,
     hints: {
       anchorRelation: { kind: 'txBlockIsAnchor' },
       txEffectsHints: { ...history.sharedHints, txIndexInBlock: note.txIndexInBlock },
@@ -118,25 +122,34 @@ export function buildNoopOperation(anchorBlockHeader: BlockHeader = BlockHeader.
   return { anchorBlockHeader, spentNotes: [], createdNotes: [], deposits: [], withdrawals: [] };
 }
 
+/** The public keys, instance preimage and passkey that hash to `owner`'s address. */
+function passkeyBinding(owner: SyntheticOwner) {
+  return {
+    publicKeys: owner.completeAddress.publicKeys,
+    instance: owner.instance,
+    passkey: ownerPasskey(owner).publicKey,
+  };
+}
+
 /**
- * Notes stranded by a freeze: spent against the frozen archive tip, each proven unspent there, each carrying its
- * owner's Schnorr authorisation over the payout.
+ * Notes stranded by a freeze: spent against the frozen archive tip, each proven unspent there, with one WebAuthn
+ * assertion by their owner's passkey over the payout.
  */
 export async function buildFrozenNotesRefund(
   history: SpendHistory,
   variant: Variant,
 ): Promise<FrozenNotesRefundFinalizationInput> {
   const spent = pickDistinct(variant.indexes, history.notes.length).map(i => history.notes[i]);
-  const authSignatures = await Promise.all(
-    spent.map(async note => {
-      const authMessage = await computeFrozenNotesRefundAuthMessage(
-        note.uniqueNoteHash,
-        variant.l1Recipient,
-        PROCESSOR_TIP,
-      );
-      return await signGrumpkinPoseidon(note.fallbackSecretKey, authMessage);
-    }),
+  const owner = spent[0].owner;
+  if (spent.some(note => !note.owner.completeAddress.address.equals(owner.completeAddress.address))) {
+    throw new Error('frozen-notes refund needs notes of a single owner');
+  }
+  const authMessage = await computeFrozenNotesRefundAuthMessage(
+    spent.map(note => note.uniqueNoteHash),
+    variant.l1Recipient,
+    PROCESSOR_TIP,
   );
+  const binding = passkeyBinding(owner);
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
@@ -146,8 +159,11 @@ export async function buildFrozenNotesRefund(
     l1Recipient: variant.l1Recipient,
     processorTip: PROCESSOR_TIP,
     lowNullifierMembershipWitnesses: spent.map(() => history.absentNullifierWitness),
-    fbpkMs: spent.map(note => note.fbpkM),
-    authSignatures,
+    owner: owner.completeAddress.address,
+    ownerPublicKeys: binding.publicKeys,
+    ownerInstance: binding.instance,
+    ownerPasskey: binding.passkey,
+    auth: await ownerPasskey(owner).sign(authMessage),
   };
 }
 
@@ -166,6 +182,7 @@ export async function buildFrozenDepositRefund(
     messageLeafIndex: new Fr(deposit.messageLeafIndex),
   });
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
+  const binding = passkeyBinding(recipient);
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
@@ -176,12 +193,13 @@ export async function buildFrozenDepositRefund(
     l1Recipient: variant.l1Recipient,
     sharedSecretSalt: deposit.sharedSecretSalt,
     l2Recipient: deposit.recipient,
-    l2RecipientAddressPreimage: deposit.recipientAddressPreimage,
-    l2RecipientFbpkM: recipient.fbpkM,
+    l2RecipientPublicKeys: binding.publicKeys,
+    l2RecipientInstance: binding.instance,
+    l2RecipientPasskey: binding.passkey,
     l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageMembershipWitness: history.depositMessageWitnesses[index],
     lowNullifierMembershipWitness: history.absentNullifierWitness,
-    authSignature: await signGrumpkinPoseidon(recipient.fallbackSecretKey, authMessage),
+    auth: await ownerPasskey(recipient).sign(authMessage),
   };
 }
 
@@ -201,6 +219,7 @@ export async function buildUnprocessedDepositRefund(
     messageLeafIndex,
   });
   const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
+  const binding = passkeyBinding(recipient);
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
@@ -211,11 +230,12 @@ export async function buildUnprocessedDepositRefund(
     l1Recipient: variant.l1Recipient,
     sharedSecretSalt: deposit.sharedSecretSalt,
     l2Recipient: deposit.recipient,
-    l2RecipientAddressPreimage: deposit.recipientAddressPreimage,
-    l2RecipientFbpkM: recipient.fbpkM,
+    l2RecipientPublicKeys: binding.publicKeys,
+    l2RecipientInstance: binding.instance,
+    l2RecipientPasskey: binding.passkey,
     l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageLeafIndex,
-    authSignature: await signGrumpkinPoseidon(recipient.fallbackSecretKey, authMessage),
+    auth: await ownerPasskey(recipient).sign(authMessage),
   };
 }
 

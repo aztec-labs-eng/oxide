@@ -50,13 +50,21 @@ export async function getFundedSponsoredFeePaymentMethod(
   return paymentMethod;
 }
 
-/** Deploy `account` with a sponsored fee when it is not initialized on the live rollup; no-op otherwise. */
+/**
+ * Deploy `account` with a sponsored fee when it is not initialized on the live rollup; no-op otherwise. An
+ * initializerless account (the passkey test account) has no deployment tx: the wallet registered it at creation and
+ * it is usable at once.
+ */
 export async function ensureAccountDeployedSponsored(
   alias: string,
   account: AccountManager,
   wallet: EmbeddedWallet,
   node: AztecNode,
 ): Promise<void> {
+  if (!(await account.hasInitializer())) {
+    console.log(`  ${alias} does not have an initializer; nothing to deploy.`);
+    return;
+  }
   const { initializationStatus } = await wallet.getContractMetadata(account.address);
   if (initializationStatus === ContractInitializationStatus.INITIALIZED) {
     console.log(`  ${alias} already deployed.`);

@@ -2,10 +2,10 @@
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
-import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
 import type { AztecNodeService } from '@aztec/aztec-node';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { waitForProven } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import {
   AUTOMINE_E2E_OPTS,
@@ -25,9 +25,14 @@ import type { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
-import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
-import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
+import { deriveKeys } from '@aztec/stdlib/keys';
+import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
+import {
+  type PasskeyTestAccountData,
+  buildPasskeyTestSpendMetadata,
+  generatePasskeyTestAccounts,
+} from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
@@ -36,12 +41,15 @@ import {
   deployFirstProverProofSubmitter,
   deployPool,
 } from '@oxide/l1-contracts';
+import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
+import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
 
 import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { deployNameRegistryStack } from './name_registry_stack.js';
+import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 import { installPriceFeedStub } from './price_feed_stub.js';
 
 /** How the suite mines L2 blocks and settles epochs. */
@@ -82,8 +90,11 @@ export class RollupSetup {
 
   private constructor(
     public readonly context: EndToEndContext,
-    /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
-    public readonly fundedAccounts: InitialAccountData[],
+    /**
+     * Genesis-funded passkey test accounts with their secrets, for spend-metadata resolution and refund
+     * authorization. Every entry is also in `context.accounts`.
+     */
+    public readonly fundedAccounts: PasskeyTestAccountData[],
     /** The suite's Pool; `PortalFactory` registers every portal on it. */
     public readonly pool: PoolContract,
     /** The NameRegistry the suite's Pools and record reads pin. */
@@ -102,11 +113,12 @@ export class RollupSetup {
    * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks, and
    * stubs the chain's ETH/USD feed so anything that prices gas finds an answer. Run this once per test suite.
    *
-   * The accounts are generated here rather than by upstream `setup` so their secrets stay available
-   * for spend-metadata resolution — `EndToEndContext` does not expose the data of accounts it creates.
+   * The accounts are passkey test accounts generated here rather than Schnorr accounts from upstream `setup`: the
+   * refund flows need the passkey their address commits to, and `EndToEndContext` does not expose the data of
+   * accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
+    const fundedAccounts = await generatePasskeyTestAccounts(opts.numberOfAccounts ?? 2);
     const mode = opts.mode ?? 'automine';
     const pipelined = mode !== 'automine';
     if (opts.setupOptions?.startProverNode !== undefined) {
@@ -132,9 +144,12 @@ export class RollupSetup {
     };
     const ctx = await setup(0, {
       ...setupOptions,
-      additionallyFundedAccounts: [...(setupOptions.additionallyFundedAccounts ?? []), ...fundedAccounts],
+      additionallyFundedAccounts: [
+        ...(setupOptions.additionallyFundedAccounts ?? []),
+        ...fundedAccounts.map(toGenesisFundedAccount),
+      ],
     });
-    await createFundedInitializerlessAccounts(ctx.wallet, fundedAccounts);
+    await createFundedPasskeyTestAccounts(ctx.wallet, fundedAccounts);
     // Consumers read accounts off the context; register the ones created here.
     ctx.accounts.push(...fundedAccounts.map(a => a.address));
     // setup() hands back the sequencer publisher's L1 account (anvil #0). The tests' L1 writes race
@@ -211,6 +226,33 @@ export class RollupSetup {
       nameRegistry,
     );
     return new PoolContract(l1Client, address);
+  }
+
+  /** The funded passkey test account at `address`, or throw. */
+  fundedAccount(address: AztecAddress): PasskeyTestAccountData {
+    return findPasskeyTestAccount(this.fundedAccounts, address);
+  }
+
+  /** The refund handle of the funded passkey test account at `address`. */
+  passkeyAccount(address: AztecAddress): PasskeyAccount {
+    return this.fundedAccount(address).account;
+  }
+
+  /**
+   * The L2 recipient arguments of a deposit refund: the passkey handle of the funded account at `l2Recipient` and
+   * its master nullifier hiding key. Spread into the `refundFrozenDeposit` / `refundUnprocessedDeposit` args.
+   */
+  async refundRecipient(
+    l2Recipient: AztecAddress,
+  ): Promise<{ l2Recipient: PasskeyAccount; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
+    const entry = this.fundedAccount(l2Recipient);
+    const { masterNullifierHidingSecretKey } = await deriveKeys(entry.secret);
+    return { l2Recipient: entry.account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
+  }
+
+  /** Spend metadata of a note or deposit that the funded account at `owner` holds. */
+  spendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
+    return buildPasskeyTestSpendMetadata(this.fundedAccount(owner), creationTxHash);
   }
 
   /**

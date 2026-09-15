@@ -6,24 +6,20 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
-import { type PublicKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
-import type {
-  FrozenNotesRefundFinalizationOutput,
-  GrumpkinPoseidonSignature,
-  SpendValidationData,
-  TeeSigner,
-} from '@oxide/oxide-lib/types.js';
+import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import { computeFrozenNotesRefundAuthMessage } from '@oxide/oxide-lib/refund_auth.js';
+import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
+import { assertPasskeyAccountAddress } from './assert_passkey_account_address.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
-import { signFrozenNotesRefundAuth } from './refund_signature.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
@@ -114,17 +110,22 @@ export async function buildFrozenNotesRefundProof(
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     notes: NullificationEffectData[];
+    owner: PasskeyAccount;
     /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
+  if (args.notes.length === 0) {
+    throw new PermanentError(`Cannot refund an empty set of notes`);
+  }
   if (args.notes.some(n => n.amount.toBigInt() === 0n)) {
     throw new PermanentError(`Cannot spend notes with amount 0`);
   }
   if (args.notes.length > MAX_FROZEN_NOTES_PER_REFUND) {
     throw new PermanentError(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
   }
+  await assertPasskeyAccountAddress(args.owner);
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
@@ -134,6 +135,13 @@ export async function buildFrozenNotesRefundProof(
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
+  for (const meta of spendMetadata) {
+    if (!meta.ownerAddressPreimage.address.equals(args.owner.address)) {
+      throw new PermanentError(
+        `Note owner ${meta.ownerAddressPreimage.address} does not match the refund owner ${args.owner.address}`,
+      );
+    }
+  }
   const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
     args.chain,
     args.l2Token,
@@ -170,22 +178,12 @@ export async function buildFrozenNotesRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${frozenArchiveRoot}`);
   }
 
-  // Sign the note refund requests by note owners' keys. `PublicKeys` only carries `fbpkMHash`, so
-  // derive each owner's full `fbpk_m` point from its fallback secret to sign with and pass along.
-  const fbpkMs = await Promise.all(
-    spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterFallbackSecretKey)),
-  );
-  const authSignatures = await Promise.all(
-    args.notes.map((note, i) =>
-      signFrozenNotesRefundAuth(
-        spendMetadata[i]!.masterFallbackSecretKey,
-        fbpkMs[i]!,
-        note.provenNoteHash,
-        args.l1Recipient,
-        args.processorTip,
-      ),
-    ),
-  );
+  // The owner signs one message for the whole refund. It commits to the unique note hash of every note in input
+  // order (settled notes have `provenNoteHash` equal to their unique note hash), the destination and the tip. The TEE
+  // and the Noir circuit each recompute the same message and verify this assertion under the owner's passkey.
+  const uniqueNoteHashes = args.notes.map(note => note.provenNoteHash);
+  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes, args.l1Recipient, args.processorTip);
+  const auth = await args.owner.signer.sign(authMessage);
 
   const finalization = await args.signer.signFrozenNotesRefundFinalization({
     frozenArchiveRoot,
@@ -195,18 +193,18 @@ export async function buildFrozenNotesRefundProof(
     frozenTip,
     frozenTipMembershipWitness,
     lowNullifierMembershipWitnesses,
-    fbpkMs,
-    authSignatures,
+    owner: args.owner.address,
+    ownerPublicKeys: args.owner.publicKeys,
+    ownerInstance: args.owner.instance,
+    ownerPasskey: args.owner.signer.publicKey,
+    auth,
   });
 
   const proofInputNotes = await buildProofInputNotes(
     args.chain,
     args.notes,
-    spentNotes,
     lowNullifierMembershipWitnesses,
     frozenTipHash,
-    fbpkMs,
-    authSignatures,
   );
 
   logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
@@ -223,6 +221,13 @@ export async function buildFrozenNotesRefundProof(
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       notes: proofInputNotes,
+      owner: args.owner.address,
+      ownerPublicKeys: args.owner.publicKeys,
+      ownerInstance: args.owner.instance,
+      ownerPasskey: args.owner.signer.publicKey,
+      // Every note has the same owner (asserted above). They all share one master nullifier hiding key.
+      ownerNhkM: spendMetadata[0]!.masterNullifierHidingKey,
+      auth,
     },
     { logger },
   );
@@ -234,11 +239,8 @@ export async function buildFrozenNotesRefundProof(
 async function buildProofInputNotes(
   chain: ChainDataSource,
   inputNotes: NullificationEffectData[],
-  inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   frozenTipHash: BlockHash,
-  fbpkMs: PublicKey[],
-  authSignatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
@@ -247,7 +249,6 @@ async function buildProofInputNotes(
         throw new Error(`Missing note hash membership witness for ${n.provenNoteHash} at block ${frozenTipHash}`);
       }
 
-      const spend = inputNotesSpendMetadata[i];
       const nmw = lowNullifierMembershipWitnesses[i];
       return new RefundInputNote(
         n.amount.toBigInt(),
@@ -256,17 +257,13 @@ async function buildProofInputNotes(
         noteMembershipWitness,
         nmw.leafPreimage,
         nmw.withoutPreimage(),
-        spend.ownerAddressPreimage,
-        spend.masterNullifierHidingKey,
-        fbpkMs[i]!,
-        authSignatures[i]!,
       );
     }),
   );
 
   // Reuse a single padding instance for every empty slot — the circuit ignores them since
   // `amount === 0n`.
-  const padding = await RefundInputNote.padding();
+  const padding = RefundInputNote.padding();
   const padded = [...active, ...Array(MAX_FROZEN_NOTES_PER_REFUND - active.length).fill(padding)];
   return padded as Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>;
 }

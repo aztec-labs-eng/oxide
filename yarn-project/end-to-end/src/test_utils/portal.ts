@@ -2,17 +2,19 @@
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
-import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec/aztec.js/fields';
 import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
+import {
+  type PasskeyTestAccountData,
+  buildPasskeyTestSpendMetadata,
+} from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { OxidePortalAbi, type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest } from '@oxide/l1-contracts/pool.js';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
@@ -24,7 +26,6 @@ import {
 } from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
-import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
@@ -32,33 +33,20 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 import { type GetContractReturnType, decodeEventLog } from 'viem';
 
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
+import { findPasskeyTestAccount } from './passkey_accounts.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 import { type TeeAttestationChain, registerTeeSigner } from './register_tee_signer.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
  * Build the `(nullified) => SpendMetadata` callback the portal ops + helpers expect. Looks the
- * note's owner up in `initialFundedAccounts` and delegates to oxide-client's `buildSpendMetadata`
- * with the nullification effect's `creationTxHash`. Bound to a fixed account list so tests just
- * pass the resolver around without re-doing the lookup boilerplate per call site.
+ * note's owner up in `accounts` and builds the passkey test account's spend metadata with the
+ * nullification effect's `creationTxHash`. Bound to a fixed account list so tests just pass the
+ * resolver around without re-doing the lookup boilerplate per call site.
  */
-export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountData[]): SpendMetadataResolver {
-  return async nullified => {
-    const entry = initialFundedAccounts.find(a => a.address.equals(nullified.owner));
-    if (!entry) {
-      throw new Error(`No initialFundedAccounts entry for owner ${nullified.owner}`);
-    }
-    return await buildSpendMetadata({
-      secret: entry.secret,
-      salt: entry.salt,
-      signingKey: entry.signingKey,
-      creationTxHash: nullified.creationTxHash,
-      // The funded accounts are v5 genesis `schnorr_initializerless` accounts; deriving their
-      // preimage through the constructor-based Schnorr class yields a different address and the
-      // TEE rejects the spend.
-      initializerless: entry.type === 'schnorr_initializerless',
-    });
-  };
+export function makeSpendMetadataResolver(accounts: PasskeyTestAccountData[]): SpendMetadataResolver {
+  return nullified =>
+    buildPasskeyTestSpendMetadata(findPasskeyTestAccount(accounts, nullified.owner), nullified.creationTxHash);
 }
 
 /**
@@ -202,9 +190,11 @@ export class Portal {
       teeUnsignedInteractions,
       resolveSpendMetadata: this.resolveSpendMetadata,
       resolveDepositSpendMetadata: async recipient => {
-        const { addressPreimage, masterNullifierHidingKey } =
-          await this.getFundedAccountsCompleteAddressAndFbsk(recipient);
-        return { ownerAddressPreimage: addressPreimage, masterNullifierHidingKey };
+        const { ownerAddressPreimage, masterNullifierHidingKey } = await this.rollupSetup.spendMetadataFor(
+          recipient,
+          TxHash.zero(),
+        );
+        return { ownerAddressPreimage, masterNullifierHidingKey };
       },
     });
   }
@@ -298,6 +288,7 @@ export class Portal {
     return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
   }
 
+  /** Frozen-notes refund of `owner`'s notes, authorized with the passkey of the funded account at `owner`. */
   async refundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
@@ -308,6 +299,7 @@ export class Portal {
       this.l1Ctx(),
       {
         ...args,
+        owner: this.rollupSetup.passkeyAccount(args.owner),
         resolveSpendMetadata: this.resolveSpendMetadata,
       },
       { waitForReceipt: true },
@@ -318,8 +310,8 @@ export class Portal {
    * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
    * `OxidePortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
-   * `l2Recipient`'s address preimage + master fallback secret key from `initialFundedAccounts` for
-   * the second-factor Schnorr signature the circuit verifies under `fbpk_m`.
+   * `l2Recipient`'s passkey handle + master nullifier hiding key from the funded accounts; the
+   * passkey signs the WebAuthn assertion the circuit verifies.
    */
   async refundFrozenDeposit(args: {
     l1Recipient: EthAddress;
@@ -330,17 +322,8 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
-    await l1Ops.refundFrozenDeposit(
-      this.l1Ctx(),
-      {
-        ...args,
-        l2RecipientAddressPreimage: recipient.addressPreimage,
-        l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
-        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
-      },
-      { waitForReceipt: true },
-    );
+    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
+    await l1Ops.refundFrozenDeposit(this.l1Ctx(), { ...args, ...recipient }, { waitForReceipt: true });
   }
 
   async refundUnprocessedDeposit(args: {
@@ -351,18 +334,12 @@ export class Portal {
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
+    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
     const inbox = this.inboxContract();
     const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Ctx(),
-      {
-        ...args,
-        l2RecipientAddressPreimage: recipient.addressPreimage,
-        l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
-        l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
-        inboxSiblingPath,
-      },
+      { ...args, ...recipient, inboxSiblingPath },
       { waitForReceipt: true },
     );
   }
@@ -378,6 +355,7 @@ export class Portal {
   }): Promise<void> {
     const request = await buildProcessRefundFrozenNotesRequest(this.l1Ctx(), {
       ...args,
+      owner: this.rollupSetup.passkeyAccount(args.owner),
       resolveSpendMetadata: this.resolveSpendMetadata,
     });
     await this.dispatchSingleWithdrawal(request);
@@ -393,13 +371,8 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
-    const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), {
-      ...args,
-      l2RecipientAddressPreimage: recipient.addressPreimage,
-      l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
-      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
-    });
+    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
+    const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), { ...args, ...recipient });
     await this.dispatchSingleWithdrawal(request);
   }
 
@@ -412,13 +385,11 @@ export class Portal {
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    const recipient = await this.getFundedAccountsCompleteAddressAndFbsk(args.l2Recipient);
+    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
     const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
     const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {
       ...args,
-      l2RecipientAddressPreimage: recipient.addressPreimage,
-      l2RecipientMasterFallbackSecretKey: recipient.masterFallbackSecretKey,
-      l2RecipientMasterNullifierHidingKey: recipient.masterNullifierHidingKey,
+      ...recipient,
       inboxSiblingPath,
     });
     await this.dispatchSingleWithdrawal(request);
@@ -464,29 +435,6 @@ export class Portal {
   private inboxContract(): InboxContract {
     const { l1Client, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
     return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
-  }
-
-  private async getFundedAccountsCompleteAddressAndFbsk(l2Recipient: AztecAddress): Promise<{
-    addressPreimage: CompleteAddress;
-    masterFallbackSecretKey: GrumpkinScalar;
-    masterNullifierHidingKey: GrumpkinScalar;
-  }> {
-    const entry = this.rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
-    if (!entry) {
-      throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
-    }
-    const meta = await buildSpendMetadata({
-      secret: entry.secret,
-      salt: entry.salt,
-      signingKey: entry.signingKey,
-      creationTxHash: TxHash.zero(),
-      initializerless: entry.type === 'schnorr_initializerless',
-    });
-    return {
-      addressPreimage: meta.ownerAddressPreimage,
-      masterFallbackSecretKey: meta.masterFallbackSecretKey,
-      masterNullifierHidingKey: meta.masterNullifierHidingKey,
-    };
   }
 
   /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */

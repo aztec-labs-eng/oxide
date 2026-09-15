@@ -11,7 +11,6 @@ import {
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { padArrayEnd } from '@aztec/foundation/collection';
-import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -20,7 +19,7 @@ import { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
-import type { PublicKey } from '@aztec/stdlib/keys';
+import { PublicKeys } from '@aztec/stdlib/keys';
 import {
   NullifierLeafPreimage,
   NullifierMembershipWitness,
@@ -32,7 +31,17 @@ import { BlockHeader } from '@aztec/stdlib/tx';
 import { z } from 'zod';
 
 import { P256PublicKey } from './encryption.js';
-import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
+import {
+  MAX_FROZEN_NOTES_PER_REFUND,
+  WEBAUTHN_AUTHENTICATOR_DATA_LEN,
+  WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
+} from './oxide_constants.gen.js';
+import {
+  type AccountInstancePreimage,
+  AccountInstancePreimageSchema,
+  type PasskeyPublicKey,
+  type WebAuthnAuth,
+} from './passkey.js';
 
 export { P256PublicKey } from './encryption.js';
 
@@ -107,6 +116,12 @@ function fixedSizeBufferSchema(expectedBytes: number, field: string) {
     .refine(buf => buf.length === expectedBytes, `${field} must be exactly ${expectedBytes} bytes`);
 }
 
+function boundedBufferSchema(maxBytes: number, field: string) {
+  return z
+    .preprocess(boundedBytes(maxBytes, base64CharsFor(maxBytes), 'base64', field), schemas.Buffer)
+    .refine(buf => buf.length <= maxBytes, `${field} must be at most ${maxBytes} bytes`);
+}
+
 const aztecAddressSchema = (field: string): ZodFor<AztecAddress> =>
   z.preprocess(
     boundedBytes(AztecAddress.SIZE_IN_BYTES, hexCharsFor(AztecAddress.SIZE_IN_BYTES), 'hex', field),
@@ -153,6 +168,25 @@ export const archiveMembershipWitnessSchema = membershipWitnessSchema(ARCHIVE_HE
 const completeAddressSchema = z
   .string()
   .transform(s => CompleteAddress.fromString(s)) as unknown as ZodFor<CompleteAddress>;
+
+// The passkey schemas in `passkey.ts` read hex buffers. The enclave RPC carries buffers as base64 (`jsonStringify`),
+// so the finalization inputs use these transport variants with the same size limits.
+const passkeyPublicKeySchema = (field: string) =>
+  zodFor<PasskeyPublicKey>()(
+    z.object({
+      x: fixedSizeBufferSchema(32, `${field}.x`),
+      y: fixedSizeBufferSchema(32, `${field}.y`),
+    }),
+  );
+
+const webAuthnAssertionSchema = (field: string) =>
+  zodFor<WebAuthnAuth>()(
+    z.object({
+      authenticatorData: fixedSizeBufferSchema(WEBAUTHN_AUTHENTICATOR_DATA_LEN, `${field}.authenticatorData`),
+      clientDataJSON: boundedBufferSchema(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN, `${field}.clientDataJSON`),
+      signature: fixedSizeBufferSchema(64, `${field}.signature`),
+    }),
+  );
 
 // ---------------------------------------------------------------------------
 // Types + their schemas.
@@ -250,22 +284,6 @@ export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
     sHi: schemas.Fr,
     rLo: schemas.Fr,
     rHi: schemas.Fr,
-  }),
-);
-
-export interface GrumpkinPoseidonSignature {
-  sLo: Fr;
-  sHi: Fr;
-  eLo: Fr;
-  eHi: Fr;
-}
-
-export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>()(
-  z.object({
-    sLo: schemas.Fr,
-    sHi: schemas.Fr,
-    eLo: schemas.Fr,
-    eHi: schemas.Fr,
   }),
 );
 
@@ -480,8 +498,11 @@ export interface FrozenNotesRefundFinalizationInput {
   l1Recipient: EthAddress;
   processorTip: bigint;
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-  fbpkMs: PublicKey[];
-  authSignatures: GrumpkinPoseidonSignature[];
+  owner: AztecAddress;
+  ownerPublicKeys: PublicKeys;
+  ownerInstance: AccountInstancePreimage;
+  ownerPasskey: PasskeyPublicKey;
+  auth: WebAuthnAuth;
 }
 
 export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
@@ -497,8 +518,11 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
       MAX_FROZEN_NOTES_PER_REFUND,
       'lowNullifierMembershipWitnesses',
     ),
-    fbpkMs: boundedArray(GrumpkinPoint.schema, MAX_FROZEN_NOTES_PER_REFUND, 'fbpkMs'),
-    authSignatures: boundedArray(GrumpkinPoseidonSignatureSchema, MAX_FROZEN_NOTES_PER_REFUND, 'authSignatures'),
+    owner: aztecAddressSchema('owner'),
+    ownerPublicKeys: PublicKeys.schema,
+    ownerInstance: AccountInstancePreimageSchema,
+    ownerPasskey: passkeyPublicKeySchema('ownerPasskey'),
+    auth: webAuthnAssertionSchema('auth'),
   }),
 );
 
@@ -531,12 +555,13 @@ export interface FrozenDepositRefundFinalizationInput {
   l1Recipient: EthAddress;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
-  l2RecipientAddressPreimage: CompleteAddress;
-  l2RecipientFbpkM: PublicKey;
+  l2RecipientPublicKeys: PublicKeys;
+  l2RecipientInstance: AccountInstancePreimage;
+  l2RecipientPasskey: PasskeyPublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierMembershipWitness: NullifierMembershipWitness;
-  authSignature: GrumpkinPoseidonSignature;
+  auth: WebAuthnAuth;
 }
 
 export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
@@ -549,12 +574,13 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
-    l2RecipientAddressPreimage: completeAddressSchema,
-    l2RecipientFbpkM: GrumpkinPoint.schema,
+    l2RecipientPublicKeys: PublicKeys.schema,
+    l2RecipientInstance: AccountInstancePreimageSchema,
+    l2RecipientPasskey: passkeyPublicKeySchema('l2RecipientPasskey'),
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageMembershipWitness: membershipWitnessSchema(L1_TO_L2_MSG_TREE_HEIGHT, 'messageMembershipWitness'),
     lowNullifierMembershipWitness: nullifierMembershipWitnessSchema,
-    authSignature: GrumpkinPoseidonSignatureSchema,
+    auth: webAuthnAssertionSchema('auth'),
   }),
 );
 
@@ -587,11 +613,12 @@ export interface UnprocessedDepositRefundFinalizationInput {
   l1Recipient: EthAddress;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
-  l2RecipientAddressPreimage: CompleteAddress;
-  l2RecipientFbpkM: PublicKey;
+  l2RecipientPublicKeys: PublicKeys;
+  l2RecipientInstance: AccountInstancePreimage;
+  l2RecipientPasskey: PasskeyPublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
-  authSignature: GrumpkinPoseidonSignature;
+  auth: WebAuthnAuth;
 }
 
 export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<UnprocessedDepositRefundFinalizationInput>()(
@@ -604,11 +631,12 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     l1Recipient: EthAddress.schema,
     sharedSecretSalt: schemas.Fr,
     l2Recipient: aztecAddressSchema('l2Recipient'),
-    l2RecipientAddressPreimage: completeAddressSchema,
-    l2RecipientFbpkM: GrumpkinPoint.schema,
+    l2RecipientPublicKeys: PublicKeys.schema,
+    l2RecipientInstance: AccountInstancePreimageSchema,
+    l2RecipientPasskey: passkeyPublicKeySchema('l2RecipientPasskey'),
     l2RecipientNhkM: GrumpkinScalar.schema,
     messageLeafIndex: schemas.Fr,
-    authSignature: GrumpkinPoseidonSignatureSchema,
+    auth: webAuthnAssertionSchema('auth'),
   }),
 );
 

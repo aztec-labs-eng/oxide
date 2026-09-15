@@ -1,6 +1,6 @@
 import type { R1PublicKeyArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
 
-import { p256 } from '@noble/curves/p256';
+import { p256 } from '@noble/curves/nist.js';
 import { createHash } from 'node:crypto';
 import { type Hex, bytesToHex, hexToBytes, keccak256, toBytes } from 'viem';
 

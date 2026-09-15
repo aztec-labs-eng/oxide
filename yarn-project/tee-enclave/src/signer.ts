@@ -8,7 +8,7 @@ import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
-import { type PublicKey, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
+import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
@@ -38,10 +38,16 @@ import {
 } from '@oxide/oxide-lib/membership.js';
 import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
+  type AccountInstancePreimage,
+  type PasskeyPublicKey,
+  type WebAuthnAuth,
+  computePasskeyAccountAddress,
+  verifyWebAuthnAuth,
+} from '@oxide/oxide-lib/passkey.js';
+import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
-  verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/refund_auth.js';
 import {
   FrozenDepositRefundFinalizationInput,
@@ -162,13 +168,14 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
+  /** Checks that `masterNullifierHidingKey` derives the `npk_m_hash` in `publicKeys`. */
   private async validateMasterNullifierHidingKey(
     masterNullifierHidingKey: GrumpkinScalar,
-    ownerAddressPreimage: CompleteAddress,
+    publicKeys: PublicKeys,
   ): Promise<void> {
     const derivedNpk = await derivePublicKeyFromSecretKey(masterNullifierHidingKey);
     const derivedNpkHash = await hashPublicKey(derivedNpk);
-    const committedNpkHash = ownerAddressPreimage.publicKeys.npkMHash;
+    const committedNpkHash = publicKeys.npkMHash;
     if (!derivedNpkHash.equals(committedNpkHash)) {
       throw new Error(
         `Master nullifier hiding key does not hash to the npk_m_hash committed to by ${committedNpkHash}`,
@@ -176,12 +183,31 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  // Checks the fbpkM is committed to in the address preimage.
-  private async validateFbpkM(fbpkM: PublicKey, ownerAddressPreimage: CompleteAddress): Promise<void> {
-    const expectedFbpkMHash = ownerAddressPreimage.publicKeys.fbpkMHash;
-    const actualFbpkMHash = await hashPublicKey(fbpkM);
-    if (!actualFbpkMHash.equals(expectedFbpkMHash)) {
-      throw new Error(`fbpk_m does not hash to its address-bound fbpk_m_hash`);
+  /**
+   * Checks that `publicKeys`, `instance` and `passkey` hash to `account`, so the passkey is the one the account's
+   * address commits to.
+   */
+  private async validatePasskeyAccount(
+    account: AztecAddress,
+    publicKeys: PublicKeys,
+    instance: AccountInstancePreimage,
+    passkey: PasskeyPublicKey,
+  ): Promise<void> {
+    const derived = await computePasskeyAccountAddress(publicKeys, instance, passkey);
+    if (!derived.equals(account)) {
+      throw new Error(`Passkey account preimage does not match ${account}: rederived ${derived}`);
+    }
+  }
+
+  /** Checks that `auth` is a WebAuthn assertion by `passkey` over `authMessage`. */
+  private async validateRefundAuthorization(
+    passkey: PasskeyPublicKey,
+    authMessage: Fr,
+    auth: WebAuthnAuth,
+    what: string,
+  ): Promise<void> {
+    if (!(await verifyWebAuthnAuth(passkey, authMessage, auth))) {
+      throw new Error(`${what} WebAuthn assertion does not verify under the account passkey`);
     }
   }
 
@@ -318,7 +344,10 @@ export class LocalTeeSigner implements TeeSigner {
       // Then we recompute the nullifier
       // - first we need to constrain that the provided nullifier hiding key matches the recipient
       await this.validateOwnerPreimage(deposit.recipient, deposit.recipientAddressPreimage);
-      await this.validateMasterNullifierHidingKey(deposit.masterNullifierHidingKey, deposit.recipientAddressPreimage);
+      await this.validateMasterNullifierHidingKey(
+        deposit.masterNullifierHidingKey,
+        deposit.recipientAddressPreimage.publicKeys,
+      );
 
       const nullifier = await computeSiloedDepositMessageNullifier(
         portal.l2Portal,
@@ -380,7 +409,10 @@ export class LocalTeeSigner implements TeeSigner {
       // Validate the owner preimage we got
       await this.validateOwnerPreimage(spend.note.owner, spend.ownerAddressPreimage);
       // Validate that the master nullifier hiding key matches the one in the owner address
-      await this.validateMasterNullifierHidingKey(spend.masterNullifierHidingKey, spend.ownerAddressPreimage);
+      await this.validateMasterNullifierHidingKey(
+        spend.masterNullifierHidingKey,
+        spend.ownerAddressPreimage.publicKeys,
+      );
 
       const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Portal: this.tokenAddress });
 
@@ -671,6 +703,17 @@ export class LocalTeeSigner implements TeeSigner {
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
     const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
+
+    // Every note must belong to the single owner whose passkey authorizes the refund. This is checked before the
+    // spends, so a mixed-owner note set is refused without the cost of validating it.
+    // TODO(leila): Refactor the input to have a smaller SpendValidationData without owner information for each note,
+    // and supply the single owner and check its NHK once.
+    for (const noteSpend of input.notes) {
+      if (!noteSpend.note.owner.equals(input.owner)) {
+        throw new Error(`Note owner ${noteSpend.note.owner} does not match the refund owner ${input.owner}`);
+      }
+    }
+
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(input.notes, frozenTip);
     if (input.processorTip > amountSpent) {
       throw new Error('Refund processorTip exceeds amount');
@@ -690,30 +733,16 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitnesses,
     );
 
-    // Verify the auth signature for each note.
-    if (input.authSignatures.length !== input.notes.length) {
-      throw new Error(
-        `Frozen-notes refund expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
-      );
-    }
-    if (input.fbpkMs.length !== input.notes.length) {
-      throw new Error(`Frozen-notes refund expected ${input.notes.length} fbpkMs, got ${input.fbpkMs.length}`);
-    }
-    for (let i = 0; i < input.notes.length; i++) {
-      const fbpkM = input.fbpkMs[i]!;
-      const noteSpend = input.notes[i]!;
-      await this.validateFbpkM(fbpkM, noteSpend.ownerAddressPreimage);
-      const authMessage = await computeFrozenNotesRefundAuthMessage(
-        uniqueNoteHashes[i]!,
-        input.l1Recipient,
-        input.processorTip,
-      );
-      if (!(await verifyGrumpkinPoseidonSignature(fbpkM, input.authSignatures[i]!, authMessage))) {
-        throw new Error(
-          `Frozen-notes refund auth signature ${i} does not verify under fbpk_m for ${noteSpend.note.owner}`,
-        );
-      }
-    }
+    // Bind the passkey to the owner.
+    await this.validatePasskeyAccount(input.owner, input.ownerPublicKeys, input.ownerInstance, input.ownerPasskey);
+
+    // Verify the owner's webauthn assertion over all notes (in nullifier order).
+    const authMessage = await computeFrozenNotesRefundAuthMessage(
+      uniqueNoteHashes,
+      input.l1Recipient,
+      input.processorTip,
+    );
+    await this.validateRefundAuthorization(input.ownerPasskey, authMessage, input.auth, 'Frozen-notes refund');
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
@@ -761,7 +790,7 @@ export class LocalTeeSigner implements TeeSigner {
     );
 
     // 3. Compute the siloed deposit-message nullifier and verify it is unspent at the frozen tip.
-    await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientAddressPreimage);
+    await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
       portal.l2Portal,
       messageHash,
@@ -771,13 +800,16 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitness,
     ]);
 
-    // 4. Verify the l2 recipient authorized this refund
-    await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
-    await this.validateFbpkM(input.l2RecipientFbpkM, input.l2RecipientAddressPreimage);
+    // 4. Verify the l2 recipient authorized this refund: the public keys, instance preimage and passkey must hash to
+    //    `l2Recipient`, and the passkey must have signed the auth message.
+    await this.validatePasskeyAccount(
+      input.l2Recipient,
+      input.l2RecipientPublicKeys,
+      input.l2RecipientInstance,
+      input.l2RecipientPasskey,
+    );
     const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
-    if (!(await verifyGrumpkinPoseidonSignature(input.l2RecipientFbpkM, input.authSignature, authMessage))) {
-      throw new Error(`Frozen-message refund auth signature does not verify under fbpk_m for ${input.l2Recipient}`);
-    }
+    await this.validateRefundAuthorization(input.l2RecipientPasskey, authMessage, input.auth, 'Frozen-deposit refund');
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
@@ -830,7 +862,7 @@ export class LocalTeeSigner implements TeeSigner {
       );
     }
 
-    // 2. VERIFYING L2_RECIPIENT SIGNATURE
+    // 2. VERIFYING L2_RECIPIENT AUTHORIZATION
 
     // 2.1 Recompute the deposit's L1->L2 message hash using the bound portal context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
@@ -841,30 +873,35 @@ export class LocalTeeSigner implements TeeSigner {
       messageLeafIndex: input.messageLeafIndex,
     });
 
-    // 2.2 Constrain that the provided public keys + partial address correspond to `l2Recipient`.
-    await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
+    // 2.2 Constrain that the provided public keys, instance preimage and passkey correspond to `l2Recipient`. The
+    // address commits to the passkey through its `immutables_hash`, so only the passkey holder can authorize.
+    await this.validatePasskeyAccount(
+      input.l2Recipient,
+      input.l2RecipientPublicKeys,
+      input.l2RecipientInstance,
+      input.l2RecipientPasskey,
+    );
 
-    // 2.3 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to
-    // `messageHash`, `l1Recipient`, and `processorTip` so the signature cannot be replayed nor repackaged with an
-    // inflated tip.
-    await this.validateFbpkM(input.l2RecipientFbpkM, input.l2RecipientAddressPreimage);
+    // 2.3 Verify the L2 recipient's passkey signed the auth message. The auth message commits to `messageHash`,
+    // `l1Recipient`, and `processorTip` so the assertion cannot be replayed nor repackaged with an inflated tip.
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(
       messageHash,
       input.l1Recipient,
       input.processorTip,
     );
-    if (!(await verifyGrumpkinPoseidonSignature(input.l2RecipientFbpkM, input.authSignature, authMessage))) {
-      throw new Error(
-        `Unprocessed-message refund auth signature does not verify under fbpk_m for ${input.l2Recipient}`,
-      );
-    }
+    await this.validateRefundAuthorization(
+      input.l2RecipientPasskey,
+      authMessage,
+      input.auth,
+      'Unprocessed-deposit refund',
+    );
 
     // 3. CONSTRUCT TEE SIGNATURE
 
     // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientAddressPreimage);
+    await this.validateMasterNullifierHidingKey(input.l2RecipientNhkM, input.l2RecipientPublicKeys);
     const siloedNullifier = await computeSiloedDepositMessageNullifier(
       portal.l2Portal,
       messageHash,

@@ -1,0 +1,80 @@
+import { Fr } from '@aztec/aztec.js/fields';
+
+import { describe, expect, it } from '@jest/globals';
+
+import {
+  type PasskeyPublicKey,
+  type WebAuthnAuth,
+  computePasskeyImmutablesHash,
+  computeWebAuthnChallenge,
+  verifyWebAuthnAuth,
+} from './passkey.js';
+
+// Vectors pinned in `noir-projects/oxide_lib/src/passkey.nr` and `webauthn.nr`, and in
+// `deploy-lib/src/passkey_test_account/stub_passkey_signer.test.ts`. If one of these tests fails, the TS and the Noir
+// implementations disagree.
+const PINNED_IMMUTABLES_HASH = Fr.fromString('0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49');
+
+const TEST_PASSKEY: PasskeyPublicKey = {
+  x: Buffer.from('d8cd12ea5c67f2f8a00c1124893edcfa6754c4d6cede6be13bdf2295c810a97f', 'hex'),
+  y: Buffer.from('a5a89d2d2a360c0ca9a4d6c7c9ed4b28d3e199d6627f2e696d689c310a5b0f48', 'hex'),
+};
+const TEST_CHALLENGE = Fr.fromString('0x18380a3a4dec4daa04fe30592fa1f43bce1fb7e07fbcf136954ce1d9ce76cf98');
+const TEST_ASSERTION: WebAuthnAuth = {
+  authenticatorData: Buffer.from('06cc72c2e66ce5754ea5792ba3919b3e4935e7019a1723e25cabde1134efc6f90500000007', 'hex'),
+  clientDataJSON: Buffer.from(
+    '{"type":"webauthn.get","challenge":"GDgKOk3sTaoE_jBZL6H0O84ft-B_vPE2lUzh2c52z5g","origin":"https://stub.passkey.test","crossOrigin":false}',
+    'utf8',
+  ),
+  signature: Buffer.from(
+    'cc373c505a3e689a64d0548f0766e6f5f368d1570fe03819d818b9eeb077531a61e59a8c9c0c7e38cbee296f44df3be18dec796c3c0123edc9d1ee8992f003d9',
+    'hex',
+  ),
+};
+
+describe('computePasskeyImmutablesHash', () => {
+  it('matches the vector pinned in oxide_lib::passkey', async () => {
+    const x = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1));
+    const y = Buffer.from(Array.from({ length: 32 }, (_, i) => 0xff - i));
+    expect(await computePasskeyImmutablesHash({ x, y })).toEqual(PINNED_IMMUTABLES_HASH);
+  });
+});
+
+describe('verifyWebAuthnAuth', () => {
+  it('accepts the vector pinned in oxide_lib::webauthn', async () => {
+    expect(computeWebAuthnChallenge(TEST_CHALLENGE)).toEqual('GDgKOk3sTaoE_jBZL6H0O84ft-B_vPE2lUzh2c52z5g');
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, TEST_ASSERTION)).toBe(true);
+  });
+
+  it('rejects another challenge', async () => {
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE.add(Fr.ONE), TEST_ASSERTION)).toBe(false);
+  });
+
+  it('rejects a tampered signature', async () => {
+    const signature = Buffer.from(TEST_ASSERTION.signature);
+    signature[0] ^= 0x01;
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, { ...TEST_ASSERTION, signature })).toBe(false);
+  });
+
+  it('rejects tampered authenticator data', async () => {
+    const authenticatorData = Buffer.from(TEST_ASSERTION.authenticatorData);
+    authenticatorData[36] = 0x08;
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, { ...TEST_ASSERTION, authenticatorData })).toBe(
+      false,
+    );
+  });
+
+  it('rejects another passkey', async () => {
+    const x = Buffer.from(TEST_PASSKEY.x);
+    x[0] ^= 0x01;
+    expect(await verifyWebAuthnAuth({ ...TEST_PASSKEY, x }, TEST_CHALLENGE, TEST_ASSERTION)).toBe(false);
+  });
+
+  it('rejects a clientDataJSON with a different type', async () => {
+    const clientDataJSON = Buffer.from(
+      TEST_ASSERTION.clientDataJSON.toString('utf8').replace('webauthn.get', 'webauthn.cre'),
+      'utf8',
+    );
+    expect(await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, { ...TEST_ASSERTION, clientDataJSON })).toBe(false);
+  });
+});

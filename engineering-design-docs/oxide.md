@@ -382,7 +382,9 @@ There are three refund paths for the stuck funds, shown in the following graphic
 
 ![Flows of funds](./flows_of_funds.svg)
 
-Each refund requires a second authorization factor on top of the proof of stuck funds: a signature under the owner's `fbpk_m` (the master fallback key) over the message, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
+Each refund requires a second authorization factor on top of the proof of stuck funds: a WebAuthn assertion by the account's P-256 passkey over a refund authorization message. The message commits to the funds under refund, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
+
+Every key derived from the account's master secret key is a hot software key. The passkey is hardware-bound, and the authenticator releases an assertion only after a biometric or PIN check. Recovery to an arbitrary L1 address therefore needs the same authority as ordinary spending. The Noir circuit verifies the assertion, and the TEE mirrors the check. Verification stays inside the proof because it would otherwise link a private note to the user's public L1 identity.
 
 #### 1. Unprocessed Deposit Refund
 
@@ -401,7 +403,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
-3. **Recipient authorization.** The TEE and the circuit recompute the deposit message hash and verifies it has been signed by the recipient using a key included in the recipient address preimage.
+3. **Recipient authorization.** The TEE and the circuit recompute the deposit message hash, open the recipient's address preimage down to its passkey, and verify a WebAuthn assertion by that passkey over the message hash.
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
@@ -456,27 +458,30 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
            recipient
               ║
               ║  H(publicKeys, partialAddress)
-              ▼
-          publicKeys
-             ┌┴────────┐
-             ▼         ▼
-         npkMHash   fbpkMHash
-             ▲         ║
-             ║         ║  H(FBPK)
-   H(derive(NHK))      ▼
-             ║        FBPK
-            NHK        │
-                       │  verifies
-                       ▼
-              signature over
-              H(messageHash, l1Recipient°, processorTip°)
+        ┌─────╨───────────┐
+        ▼                 ▼
+    publicKeys      partialAddress
+        ║                 ║
+        ║                 ║  H(contractClassId, H(salt, initHash,
+        ▼                 ║    deployer, immutablesHash))
+    npkMHash              ▼
+        ▲           immutablesHash
+        ║                 ║
+        ║  H(derive(NHK)) ║  H(passkey)
+        ║                 ▼
+       NHK             passkey
+                          │
+                          │  verifies
+                          ▼
+                 WebAuthn assertion over
+                 H(messageHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
-The key branches tie the L2 `recipient` opened from the message preimage to both `FBPK` (verifying the authorization signature, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier).
+The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier).
 
 #### 2. Frozen Deposit Refund
 
@@ -492,7 +497,7 @@ A Noir circuit and the TEE perform these 3 checks:
 2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient authorization.** The circuit and the TEE each verify a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
+3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to its passkey and verify a WebAuthn assertion by that passkey over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
    A leak of the full deposit message preimage is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
@@ -546,25 +551,28 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                recipient
                   ║
                   ║  H(publicKeys, partialAddress)
-                  ▼
-              publicKeys
-                 ┌┴────────┐
-                 ▼         ▼
-             npkMHash   fbpkMHash
-                 ▲         ║
-                 ║         ║  H(FBPK)
-       H(derive(NHK))      ▼
-                 ║        FBPK
-                NHK        │
-                           │  verifies
-                           ▼
-                  signature over
-                  H(messageHash, l1Recipient°, processorTip°)
+            ┌─────╨───────────┐
+            ▼                 ▼
+        publicKeys      partialAddress
+            ║                 ║
+            ║                 ║  H(contractClassId, H(salt, initHash,
+            ▼                 ║    deployer, immutablesHash))
+        npkMHash              ▼
+            ▲           immutablesHash
+            ║                 ║
+            ║  H(derive(NHK)) ║  H(passkey)
+            ║                 ▼
+           NHK             passkey
+                              │
+                              │  verifies
+                              ▼
+                     WebAuthn assertion over
+                     H(messageHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree).
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The passkey branch is the same as in the unprocessed deposit refund: `recipient` opens to `partialAddress`, `partialAddress` opens to `immutablesHash`, and `immutablesHash` opens to the passkey that verifies the assertion.
 
 #### 3. Frozen Notes Refund
 
@@ -583,8 +591,8 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-4. **Owner authorization.** The circuit and the TEE each verify a per-note signature under a key from the note owner's address preimage over $(\texttt{uniqueNoteHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
-   Every per-note signature in a batch binds the same `processorTip`, so the owner authorizes one tip across the whole refund. A leak of the note material is not enough to steal the funds.
+4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to its passkey and verify one WebAuthn assertion by that passkey over $(\texttt{l1Recipient}, \texttt{processorTip}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
+   One assertion covers the whole batch, so one biometric confirmation authorizes every note and one tip across the whole refund. A leak of the note material is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
@@ -611,47 +619,53 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                          │  archive sibling path
                          ▼
                     blockHeader
-                  ┌──────┴──────┐
-                  ▼             ▼
-        noteHashTreeRoot   nullifierTreeRoot
-                  │             │
-            (membership)   (non-membership)
-                  │             │
-                  ▼             ▼
-          siloedNoteHash   ╔═════════════════╗
-                  ║        ║ siloedNullifier ║
-                  ║        ╚═════════════════╝
-                  ║             ║
-                  ║  H(amount°, ║  silo(l2Token°,
-                  ║   owner,    ║       H(siloedNoteHash, NHK_app))
-                  ║   slot,     ║
-                  ║   rand)     ║  NHK_app = derive(NHK, l2Token°)
-                  ▼             ║
-                owner           ║
-                  ║             ║
+                  ┌──────┴──────────────────┐
+                  ▼                         ▼
+        noteHashTreeRoot               nullifierTreeRoot
+                  │                         │
+            (membership)              (non-membership)
+                  │                         │
+                  ▼                         ▼
+           uniqueNoteHash              ╔═════════════════╗
+                  ║                    ║ siloedNullifier ║
+                  ║                    ╚═════════════════╝
+                  ║  H(noteNonce,               ║
+                  ║   silo(l2Token°,            ║  silo(l2Token°,
+                  ║    H(amount°, owner,        ║       H(uniqueNoteHash, NHK_app))
+                  ║      slot, rand)))          ║
+                  ▼                             ║  NHK_app = derive(NHK, l2Token°)
+                owner                           ║
+                  ║                             ║
                   ║  H(publicKeys, partialAddress)
-                  ▼             ║
-             publicKeys         ║
-             ┌────┴────┐        ║
-             ▼         ▼        ║
-         npkMHash   fbpkMHash    ║
-             ▲         ║        ║
-             ║         ║   H(FBPK)
-   H(derive(NHK))      ▼        ║
-             ║        FBPK       ║
-            NHK ═══════╪════════╝
-                       │
-                       │  verifies
-                       ▼
-              signature over
-              H(uniqueNoteHash, l1Recipient°, processorTip°)
+            ┌─────╨───────────┐                 ║
+            ▼                 ▼                 ║
+        publicKeys      partialAddress          ║
+            ║                 ║                 ║
+            ║                 ║  H(contractClassId, H(salt, initHash,
+            ▼                 ║    deployer, immutablesHash))
+        npkMHash              ▼                 ║
+            ▲           immutablesHash          ║
+            ║                 ║                 ║
+            ║  H(derive(NHK)) ║  H(passkey)     ║
+            ║                 ▼                 ║
+           NHK             passkey              ║
+            ║                 │                 ║
+            ╚═════════════════╪═════════════════╝
+                              │  verifies
+                              ▼
+                     WebAuthn assertion over
+                     H(l1Recipient°, processorTip°, uniqueNoteHash[0..n])
+
+   owner, publicKeys, partialAddress, npkMHash, NHK, immutablesHash and passkey
+   are one input each for the whole proof. Only the part of the left chain above
+   owner repeats per note: amount, rand, noteNonce and the two tree witnesses.
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key. The signature branch reuses the same binding via `FBPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, and the passkey, with `l1Recipient` and `processorTip` pinned as public inputs.
 
 ### Reading the frozen chain
 

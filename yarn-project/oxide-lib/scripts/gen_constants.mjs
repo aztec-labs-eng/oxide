@@ -7,11 +7,15 @@
 // Supported `global` initializers: integer / hex literals (with `_` separators), `[u8; N]` byte
 // arrays, `NAME + n` / `NAME - n` arithmetic over an earlier constant, `sha256_to_field("s".as_bytes())`,
 // and `compute_secret_hash([NAME])` (single-element secret only). Any other expression aborts the build.
+//
+// The TypeScript mirror carries every constant. The Solidity mirror carries only the constants the
+// Solidity sources reference as `OxideConstants.NAME`, so the L1 library does not grow with every
+// Noir-only or TS-only value.
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { computeSecretHash } from '@aztec/stdlib/hash';
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +25,9 @@ const SRC = join(REPO, 'noir-projects', 'oxide_lib', 'src', 'constants.nr');
 const TS_OUT = join(REPO, 'yarn-project', 'oxide-lib', 'src', 'oxide_constants.gen.ts');
 const SOL_OUT = join(REPO, 'l1-contracts', 'src', 'generated', 'OxideConstants.gen.sol');
 const SOL_LIB = 'OxideConstants';
+// Solidity trees scanned for `OxideConstants.NAME` references. `src/generated` is skipped: it holds the output.
+const SOL_SCAN_DIRS = ['src', 'test', 'script'].map(d => join(REPO, 'l1-contracts', d));
+const SOL_SKIP_DIR = join(REPO, 'l1-contracts', 'src', 'generated');
 
 const GLOBAL_RE = /pub\s+global\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=]+?)\s*=\s*([\s\S]*?);/g;
 
@@ -108,12 +115,41 @@ const ts = `/* eslint-disable */
 ${tsBody}
 `;
 
-const solBody = consts.map(solDecl).filter(Boolean).join('\n');
+// Collect the constant names the Solidity sources reference and emit only those. Constant names are upper case, so
+// the pattern skips the `OxideConstants.gen.sol` import paths.
+function solFiles(dir) {
+  if (dir === SOL_SKIP_DIR) return [];
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap(e => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return solFiles(path);
+    return e.name.endsWith('.sol') ? [path] : [];
+  });
+}
+const solRefs = new Set();
+for (const file of SOL_SCAN_DIRS.flatMap(solFiles)) {
+  for (const m of readFileSync(file, 'utf8').matchAll(new RegExp(`\\b${SOL_LIB}\\.([A-Z][A-Z0-9_]*)\\b`, 'g'))) {
+    solRefs.add(m[1]);
+  }
+}
+const known = new Set(consts.map(c => c.name));
+const unknownRefs = [...solRefs].filter(n => !known.has(n));
+if (unknownRefs.length > 0) {
+  throw new Error(`Solidity references constants missing from ${SRC}: ${unknownRefs.join(', ')}`);
+}
+const solConsts = consts.filter(c => solRefs.has(c.name));
+if (solConsts.length === 0) throw new Error(`No Solidity references to ${SOL_LIB} found under l1-contracts`);
+const solBody = solConsts.map(solDecl).filter(Boolean).join('\n');
 const sol = `// SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
 // GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib/scripts/gen_constants.mjs.
-// Do not edit by hand.
+// Do not edit by hand. Only the constants the Solidity sources reference are mirrored here.
 library ${SOL_LIB} {
 ${solBody}
 }
@@ -123,6 +159,5 @@ mkdirSync(dirname(TS_OUT), { recursive: true });
 mkdirSync(dirname(SOL_OUT), { recursive: true });
 writeFileSync(TS_OUT, ts);
 writeFileSync(SOL_OUT, sol);
-console.log(`gen_constants: wrote ${consts.length} constants to`);
-console.log(`  ${TS_OUT}`);
-console.log(`  ${SOL_OUT}`);
+console.log(`gen_constants: wrote ${consts.length} constants to ${TS_OUT}`);
+console.log(`gen_constants: wrote ${solConsts.length} Solidity-referenced constants to ${SOL_OUT}`);

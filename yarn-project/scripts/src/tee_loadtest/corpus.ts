@@ -1,6 +1,5 @@
 import { type Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
-import { Point } from '@aztec/foundation/curves/grumpkin';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { type ZodFor, schemas } from '@aztec/foundation/schemas';
 import { MembershipWitness } from '@aztec/foundation/trees';
@@ -10,6 +9,7 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
+import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/passkey.js';
 import {
   K1NoteSignatureSchema,
   OutboxWithdrawalSchema,
@@ -53,15 +53,19 @@ const completeAddressSchema = z
   .string()
   .transform(s => CompleteAddress.fromString(s)) as unknown as ZodFor<CompleteAddress>;
 
+const SyntheticOwnerSchema = z.object({
+  completeAddress: completeAddressSchema,
+  masterNullifierHidingKey: GrumpkinScalar.schema,
+  instance: AccountInstancePreimageSchema,
+  passkeyPrivateKey: schemas.BigInt,
+});
+
 const SpendableNoteSchema = z.object({
   txIndexInBlock: z.number().int().nonnegative(),
   amount: schemas.Fr,
   randomness: schemas.Fr,
   uniqueNoteHash: schemas.Fr,
-  ownerAddressPreimage: completeAddressSchema,
-  masterNullifierHidingKey: GrumpkinScalar.schema,
-  fallbackSecretKey: GrumpkinScalar.schema,
-  fbpkM: Point.schema,
+  owner: SyntheticOwnerSchema,
   signature: K1NoteSignatureSchema,
 });
 
@@ -69,13 +73,6 @@ const FabricatedWithdrawalSchema = z.object({
   withdrawal: OutboxWithdrawalSchema,
   messageHash: schemas.Fr,
   signature: K1NoteSignatureSchema,
-});
-
-const SyntheticOwnerSchema = z.object({
-  completeAddress: completeAddressSchema,
-  masterNullifierHidingKey: GrumpkinScalar.schema,
-  fallbackSecretKey: GrumpkinScalar.schema,
-  fbpkM: Point.schema,
 });
 
 /** Frozen-tip artifacts shared by every refund flow. */

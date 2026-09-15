@@ -1,20 +1,20 @@
-import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
-import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
+import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth.js';
 import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/oxide-lib/types.js';
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import { assertPasskeyAccountAddress } from './assert_passkey_account_address.js';
 import type { ChainDataSource } from './chain_data_source.js';
-import { PermanentError } from './errors.js';
-import { signUnprocessedDepositRefundAuth } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:unprocessed_deposit');
 
@@ -29,18 +29,13 @@ export async function buildUnprocessedDepositRefundProof(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: PasskeyAccount;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
-  if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
-    throw new PermanentError(
-      `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
-    );
-  }
+  await assertPasskeyAccountAddress(args.l2Recipient);
+  const l2Recipient: AztecAddress = args.l2Recipient.address;
 
   const frozenTip = args.frozenArchive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();
@@ -66,19 +61,17 @@ export async function buildUnprocessedDepositRefundProof(
   };
   const messageHash = await computeDepositMessageHash(portalContext, {
     sharedSecretSalt: args.sharedSecretSalt,
-    recipient: args.l2Recipient,
+    recipient: l2Recipient,
     amount: args.amount,
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
 
-  const l2RecipientFbpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterFallbackSecretKey);
-  const authSignature = await signUnprocessedDepositRefundAuth(
-    args.l2RecipientMasterFallbackSecretKey,
-    l2RecipientFbpkM,
+  const authMessage = await computeUnprocessedDepositRefundAuthMessage(
     messageHash,
     args.l1Recipient,
     args.processorTip,
   );
+  const auth = await args.l2Recipient.signer.sign(authMessage);
 
   const finalization = await args.signer.signUnprocessedDepositRefundFinalization({
     frozenArchiveRoot: args.frozenArchive.root,
@@ -86,14 +79,15 @@ export async function buildUnprocessedDepositRefundProof(
     processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
     sharedSecretSalt: args.sharedSecretSalt,
-    l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientFbpkM,
+    l2Recipient,
+    l2RecipientPublicKeys: args.l2Recipient.publicKeys,
+    l2RecipientInstance: args.l2Recipient.instance,
+    l2RecipientPasskey: args.l2Recipient.signer.publicKey,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     frozenTip,
     frozenTipMembershipWitness,
-    authSignature,
+    auth,
   });
 
   logger.info(`Generating real unprocessed-deposit-refund Noir proof`);
@@ -112,11 +106,12 @@ export async function buildUnprocessedDepositRefundProof(
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecretSalt: args.sharedSecretSalt,
-      l2Recipient: args.l2Recipient,
-      l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-      l2RecipientFbpkM,
+      l2Recipient,
+      l2RecipientPublicKeys: args.l2Recipient.publicKeys,
+      l2RecipientInstance: args.l2Recipient.instance,
+      l2RecipientPasskey: args.l2Recipient.signer.publicKey,
       l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
-      authSignature,
+      auth,
     },
     { logger },
   );
