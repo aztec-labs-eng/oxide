@@ -145,6 +145,20 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const pricingConfigEnv = readPricingConfigEnv(argv, profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined);
 
+  // The node check runs before every path that can send a transaction, the existing-portal allowlist included: the
+  // node settles on this deployment env's L1, the rollup-version pin holds when set, and the registry is non-zero.
+  const [chainId, aztecNodeUrl, aztecNodeApiKey, pin] = await Promise.all([
+    state.chainId(),
+    state.aztecNodeUrl(),
+    state.aztecNodeApiKey(),
+    state.rollupVersionPin(),
+  ]);
+  const aztecDeployment = validateAztecDeployment(await aztec.nodeInfo(aztecNodeUrl, aztecNodeApiKey), {
+    deploymentEnv,
+    chainId,
+    rollupVersionPin: pin || undefined,
+  });
+
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
     console.log('Re-deploy with --force, or re-run explorer verification with --verify.');
@@ -158,7 +172,7 @@ export async function run(opts?: StepOpts): Promise<void> {
         console.error(`No fpc-funder recorded for '${version}'; nothing to allowlist.`);
         return;
       }
-      const chainId = await chainGuard(state, l1RpcUrl);
+      await chainGuard(state, l1RpcUrl);
       await allowlistRecordedFunder(envState, { l1RpcUrl, chainId, nameRegistry, fpcFunder });
     } catch (err: unknown) {
       console.error(`WARNING: could not check the FPC funder allowlist: ${(err as Error).message}`);
@@ -176,10 +190,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     priceFeed,
     nameRegistry,
     sipaFactory,
-    chainId,
-    aztecNodeUrl,
-    aztecNodeApiKey,
-    pin,
     l1RpcUrl,
     etherscanKey,
     claimFpc,
@@ -191,21 +201,11 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.priceFeed(),
     state.nameRegistry(),
     state.sipaFactory(),
-    state.chainId(),
-    state.aztecNodeUrl(),
-    state.aztecNodeApiKey(),
-    state.rollupVersionPin(),
     state.l1RpcUrl(),
     state.etherscanApiKey(),
     state.claimFpcInputs(),
     state.getFpcBeneficiaryBurns(),
   ]);
-
-  // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
-  const aztecDeployment = validateAztecDeployment(
-    await aztec.nodeInfo(aztecNodeUrl, aztecNodeApiKey),
-    pin || undefined,
-  );
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);

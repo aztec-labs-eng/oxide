@@ -1,13 +1,13 @@
 import type { DeploymentEnv } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
-import { type AztecDeployment, VersionState } from '@oxide/deploy-lib/state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
-import { readAztecNodeInfo } from '../resolve_aztec_deployment.js';
+import { type AztecNodeInfo, readAztecNodeInfo } from '../resolve_aztec_deployment.js';
 
 /** The reads a deploy makes against the Aztec node. A rehearsal answers them from its fixture. */
 export interface AztecDiscovery {
-  nodeInfo(nodeUrl: string, apiKey?: string): Promise<AztecDeployment>;
+  nodeInfo(nodeUrl: string, apiKey?: string): Promise<AztecNodeInfo>;
   provenCheckpoint(nodeUrl: string, apiKey?: string): Promise<number>;
 }
 

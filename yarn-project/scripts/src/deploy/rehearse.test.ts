@@ -29,6 +29,7 @@ describe('rehearse argument rules', () => {
     expect(requiredFixtureEntries('staging', 'v9').secrets).toHaveLength(4);
     expect(requiredFixtureEntries('prod', 'v3').secrets).toHaveLength(2);
     expect(requiredFixtureEntries('prod', 'v3').parameters).toContain('/oxide/prod/versions/v3/aztec-node-url');
+    expect(requiredFixtureEntries('prod', 'v3').parameters).toContain('/rehearsal/aztec/l1-chain-id');
   });
 
   it('requires exactly one chain source and a store, and passes step flags after --', () => {
@@ -111,8 +112,8 @@ function expectExit(run: Run, status: number): void {
 }
 
 /** The anvil test deployer is a public account with a Sepolia history, so every count is a delta from this. */
-function nonce(url: string): Promise<number> {
-  return createPublicClient({ transport: http(url) }).getTransactionCount({ address: DEPLOYER });
+function nonce(url: string, address: Address = DEPLOYER): Promise<number> {
+  return createPublicClient({ transport: http(url) }).getTransactionCount({ address });
 }
 
 async function hasCode(url: string, address: string): Promise<boolean> {
@@ -218,7 +219,7 @@ describeFork('rehearse on a Sepolia fork', () => {
     }
   });
 
-  it('characterizes the late schedule check: nine transactions land before an invalid --registration-min is refused', async () => {
+  it('refuses an invalid --registration-min before any transaction', async () => {
     const dir = workDir();
     const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
     try {
@@ -237,7 +238,7 @@ describeFork('rehearse on a Sepolia fork', () => {
       ]);
       expectExit(run, 1);
       expect(run.stderr).toMatch(/--registration-min 1 disagrees with the 'staging' profile/);
-      expect((await nonce(anvil.url)) - nonceBefore).toBe(9);
+      expect(await nonce(anvil.url)).toBe(nonceBefore);
       expect(storeParameters(store)[`/oxide/${ENV}/shared/name-registry`]).toBeUndefined();
     } finally {
       anvil.child.kill();
@@ -283,6 +284,53 @@ describeFork('rehearse on a Sepolia fork', () => {
       expect(await hasCode(anvil.url, firstPool)).toBe(true);
     } finally {
       await proxy.stop();
+      anvil.child.kill();
+    }
+  });
+
+  it('refuses a version deploy whose Aztec node settles on another L1 before any transaction', async () => {
+    const dir = workDir();
+    const anvil = await startAnvil(FORK_URL!, undefined, join(dir, 'anvil.log'));
+    try {
+      const fixture = join(dir, 'fixture.json');
+      copyFileSync(FIXTURE, fixture);
+      const doc = JSON.parse(readFileSync(fixture, 'utf8'));
+      doc.parameters['/rehearsal/aztec/l1-chain-id'].value = '1';
+      writeFileSync(fixture, JSON.stringify(doc));
+
+      const store = join(dir, 'store.json');
+      const envRun = await runRehearse([
+        '--rpc-url',
+        anvil.url,
+        '--fixture',
+        fixture,
+        '--store',
+        store,
+        '--to',
+        '01-contracts',
+      ]);
+      expectExit(envRun, 0);
+      const nonceBefore = await nonce(anvil.url);
+      const run = await runRehearse(['--rpc-url', anvil.url, '--store', store, '--only', '01-l1']);
+      expectExit(run, 1);
+      expect(run.stderr).toMatch(/Aztec node reports L1 chain id 1, but staging expects 11155111/);
+      expect(await nonce(anvil.url)).toBe(nonceBefore);
+      expect(storeParameters(store)[`/oxide/${ENV}/versions/${VERSION}/portal`]).toBeUndefined();
+
+      // The existing-portal path can send the FPC funder allowlist transaction; the node check precedes it too.
+      const domainOwnerKey = JSON.parse(readFileSync(FIXTURE, 'utf8')).secrets[`oxide/${ENV}/domain-owner-key`] as Hex;
+      const domainOwner = privateKeyToAccount(domainOwnerKey).address;
+      const ownerNonceBefore = await nonce(anvil.url, domainOwner);
+      const stored = JSON.parse(readFileSync(store, 'utf8'));
+      stored.parameters[`/oxide/${ENV}/versions/${VERSION}/portal`] =
+        stored.parameters[`/oxide/${ENV}/shared/name-registry`];
+      writeFileSync(store, JSON.stringify(stored));
+      const rerun = await runRehearse(['--rpc-url', anvil.url, '--store', store, '--only', '01-l1']);
+      expectExit(rerun, 1);
+      expect(rerun.stderr).toMatch(/Aztec node reports L1 chain id 1, but staging expects 11155111/);
+      expect(await nonce(anvil.url)).toBe(nonceBefore);
+      expect(await nonce(anvil.url, domainOwner)).toBe(ownerNonceBefore);
+    } finally {
       anvil.child.kill();
     }
   });

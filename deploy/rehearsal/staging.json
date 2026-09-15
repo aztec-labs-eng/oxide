@@ -45,6 +45,10 @@
       "value": "1821665230",
       "type": "String"
     },
+    "/rehearsal/aztec/l1-chain-id": {
+      "value": "11155111",
+      "type": "String"
+    },
     "/rehearsal/aztec/registry": {
       "value": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
       "type": "String"

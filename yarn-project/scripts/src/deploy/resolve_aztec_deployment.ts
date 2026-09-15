@@ -1,29 +1,47 @@
 import { waitForNode } from '@aztec/aztec.js/node';
 
-import { nodeApiKey, requireEnv } from '@oxide/deploy-lib/env.js';
 import type { AztecDeployment } from '@oxide/deploy-lib/state.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
-import { runAsScript } from '../lib/entrypoint.js';
+/** What the node reports before validation: its L1 chain id, registry address and rollup version. */
+export interface AztecNodeInfo extends AztecDeployment {
+  l1ChainId: string;
+}
 
-/** The network read: the node's registry address and rollup version, unvalidated. */
-export async function readAztecNodeInfo(nodeUrl: string, apiKey?: string): Promise<AztecDeployment> {
+/** The network read: the node's L1 chain id, registry address and rollup version, unvalidated. */
+export async function readAztecNodeInfo(nodeUrl: string, apiKey?: string): Promise<AztecNodeInfo> {
   console.error(`Resolving Aztec deployment from ${nodeUrl}`);
   const node = createNodeClient({ url: nodeUrl, apiKey });
   await waitForNode(node);
   const info = await node.getNodeInfo();
   return {
+    l1ChainId: String(info.l1ChainId),
     registry: info.l1ContractAddresses.registryAddress?.toString() ?? '',
     rollupVersion: String(info.rollupVersion),
   };
 }
 
+/** What the deployment env expects of the node: its own L1 chain and, when set, the rollup-version pin. */
+export interface AztecNodeExpectation {
+  deploymentEnv: string;
+  chainId: string;
+  rollupVersionPin?: string;
+}
+
 /**
- * The checks every deploy applies to what the node reported: the rollup-version pin, when set, and a non-zero
- * registry. A rehearsal answers the read from its fixture and runs the same checks.
+ * The checks every deploy applies to what the node reported, before any transaction: the node settles on this
+ * deployment env's L1, the rollup-version pin holds when set, and the registry is non-zero. A rehearsal answers
+ * the read from its fixture and runs the same checks.
  */
-export function validateAztecDeployment(info: AztecDeployment, pin?: string): AztecDeployment {
-  console.error(`  rollupVersion=${info.rollupVersion} registry=${info.registry}`);
+export function validateAztecDeployment(info: AztecNodeInfo, expected: AztecNodeExpectation): AztecDeployment {
+  console.error(`  l1ChainId=${info.l1ChainId} rollupVersion=${info.rollupVersion} registry=${info.registry}`);
+  if (info.l1ChainId !== expected.chainId) {
+    throw new Error(
+      `Aztec node reports L1 chain id ${info.l1ChainId}, but ${expected.deploymentEnv} expects ${expected.chainId}. ` +
+        'The node settles on another chain than this deployment env; fix the aztec-node-url before any broadcast.',
+    );
+  }
+  const pin = expected.rollupVersionPin;
   if (pin && pin !== info.rollupVersion) {
     throw new Error(
       `Aztec node rollupVersion=${info.rollupVersion} ≠ pin ${pin}. A testnet reset bumps the rollup version ` +
@@ -37,18 +55,3 @@ export function validateAztecDeployment(info: AztecDeployment, pin?: string): Az
   }
   return { registry: info.registry, rollupVersion: info.rollupVersion };
 }
-
-export async function resolveAztecDeployment(nodeUrl: string, pin?: string, apiKey?: string): Promise<AztecDeployment> {
-  return validateAztecDeployment(await readAztecNodeInfo(nodeUrl, apiKey), pin);
-}
-
-async function main(): Promise<void> {
-  const d = await resolveAztecDeployment(
-    requireEnv('AZTEC_NODE_URL'),
-    process.env.OXIDE_ROLLUP_VERSION_PIN,
-    nodeApiKey(),
-  );
-  process.stdout.write([`OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join('\n'));
-}
-
-runAsScript(import.meta.url, main);

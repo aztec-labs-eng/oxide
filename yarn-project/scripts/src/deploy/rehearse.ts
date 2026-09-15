@@ -93,6 +93,7 @@ function flagsFor(argv: readonly string[], known: ReadonlySet<string>): string[]
 
 /** Parameters the fixture and the store carry under a prefix no deploy state uses. */
 const FIXTURE_KEYS = {
+  aztecL1ChainId: '/rehearsal/aztec/l1-chain-id',
   aztecRegistry: '/rehearsal/aztec/registry',
   aztecRollupVersion: '/rehearsal/aztec/rollup-version',
   aztecProvenCheckpoint: '/rehearsal/aztec/proven-checkpoint',
@@ -214,6 +215,7 @@ export function requiredFixtureEntries(
       shared('claim-fpc/password-hash'),
       shared('claim-fpc/salt'),
       `/oxide/${deploymentEnv}/versions/${version}/aztec-node-url`,
+      FIXTURE_KEYS.aztecL1ChainId,
       FIXTURE_KEYS.aztecRegistry,
       FIXTURE_KEYS.aztecRollupVersion,
       FIXTURE_KEYS.aztecProvenCheckpoint,
@@ -277,6 +279,7 @@ function fixtureAztecDiscovery(store: RehearsalStore): AztecDiscovery {
   return {
     nodeInfo: () =>
       Promise.resolve({
+        l1ChainId: readParam(store, FIXTURE_KEYS.aztecL1ChainId),
         registry: readParam(store, FIXTURE_KEYS.aztecRegistry),
         rollupVersion: readParam(store, FIXTURE_KEYS.aztecRollupVersion),
       }),

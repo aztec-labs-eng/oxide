@@ -88,6 +88,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
+  // Argument validation runs before the first read of chain state: a schedule the profile disagrees with is refused
+  // here, not after the registries have landed. The no-op return above keeps a populated env rerunnable without flags.
+  const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, argv);
+
   const [chainId, l1RpcUrl, deployerKey, domainOwnerKey] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
@@ -161,7 +165,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   // funder's input token); the beneficiary allowlist is seeded with the domain owner as id 0, and 01-l1 adds each
   // version's FPC funder via `addBeneficiary` once it exists (05-manifest refuses a funder that is not listed).
   const feeToken = (await state.token()) as Address;
-  const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, argv);
   const registrationController = await deployRegistrationController(
     wallet,
     publicClient,
