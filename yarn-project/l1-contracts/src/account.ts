@@ -5,6 +5,7 @@ import {
   type PublicClient,
   type WalletClient,
   concatHex,
+  domainSeparator,
   encodeAbiParameters,
   encodeFunctionData,
   getContractAddress,
@@ -138,6 +139,24 @@ export async function getAccountData(publicClient: PublicClient, account: Addres
     functionName: 'getData',
     args: [key],
   } as any)) as Hex;
+}
+
+// ---------------------------------------------------------------------------
+// ERC-1271
+// ---------------------------------------------------------------------------
+
+const PERSONAL_SIGN_TYPEHASH = keccak256(toBytes('PersonalSign(bytes prefixed)'));
+
+/// The ERC-7739 PersonalSign digest the account validates through `isValidSignature(hash, signature)`: the
+/// signer signs this, not `hash`.
+export function accountPersonalSignHash(account: Address, chainId: number, hash: Hex): Hex {
+  const separator = domainSeparator({
+    domain: { name: 'OxideAccount', version: '1', chainId, verifyingContract: account },
+  });
+  const structHash = keccak256(
+    encodeAbiParameters(parseAbiParameters('bytes32, bytes32'), [PERSONAL_SIGN_TYPEHASH, hash]),
+  );
+  return keccak256(concatHex(['0x1901', separator, structHash]));
 }
 
 // ---------------------------------------------------------------------------

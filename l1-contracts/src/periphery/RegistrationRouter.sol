@@ -28,6 +28,7 @@ contract RegistrationRouter {
     uint256 amount;
     bytes registrationData;
     bytes consentSig;
+    address bootstrap;
     DomainAuth domainAuth;
     SignedTerms signedTerms;
     R1Install r1Install;
@@ -51,7 +52,10 @@ contract RegistrationRouter {
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
     SIPABase(sipa)
       .sweep(
-        p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms, p.r1Install)
+        p.token,
+        msg.sender,
+        p.registrationData,
+        abi.encode(p.consentSig, p.bootstrap, p.domainAuth, p.signedTerms, p.r1Install)
       );
   }
 }

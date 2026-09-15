@@ -33,6 +33,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     p.amount = amount;
     p.registrationData = registrationData;
     p.consentSig = _consentSig(bootstrapKey, registrationData);
+    p.bootstrap = bootstrap;
     p.domainAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
     p.signedTerms = _noTerms();
     p.r1Install = _r1Install(bootstrapKey, defaultOwner);

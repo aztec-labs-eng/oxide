@@ -51,6 +51,7 @@ const INTENT: RegistrationIntent = {
 
 const PROOFS: RegistrationProofs = {
   consentSig: `0x${'cd'.repeat(65)}`,
+  bootstrap: '0x4444444444444444444444444444444444444444',
   domainAuth: { nonce: 7n, deadline: 111n, signature: `0x${'ef'.repeat(65)}` },
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
   r1Install: {
@@ -144,10 +145,10 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the payload shows up here rather than as an unbroadcastable registration.
-  test('the largest registration payload measures 1600 bytes, 52 of the large tier 80 fields', () => {
+  test('the largest registration payload measures 1632 bytes, 53 of the large tier 80 fields', () => {
     const payload = registrationPayload(INTENT, SIGNED_TERMS_PROOFS);
-    expect(payload.length).toBe(1600);
-    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(52);
+    expect(payload.length).toBe(1632);
+    expect(Math.ceil(payload.length / BYTES_PER_FIELD)).toBe(53);
     expect(LARGE_TIER.fields).toBe(80);
   });
 

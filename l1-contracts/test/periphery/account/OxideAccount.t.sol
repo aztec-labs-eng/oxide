@@ -3,8 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 
-import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
-import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Account as OZAccount} from "@openzeppelin/contracts/account/Account.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
@@ -13,6 +11,7 @@ import {PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract OxideAccountTest is Test {
   uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
@@ -47,29 +46,11 @@ contract OxideAccountTest is Test {
   }
 
   function _r1Signature(uint256 keyIndex, uint256 privateKey, bytes32 challenge) internal pure returns (bytes memory) {
-    WebAuthn.WebAuthnAuth memory auth;
-    auth.clientDataJSON =
-      string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
-    auth.typeIndex = 1;
-    auth.challengeIndex = 23;
-    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x01), bytes4(0));
-
-    bytes32 messageHash = sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON))));
-    (bytes32 r, bytes32 s) = vm.signP256(privateKey, messageHash);
-    if (uint256(s) > P256_N / 2) {
-      s = bytes32(P256_N - uint256(s));
-    }
-    auth.r = r;
-    auth.s = s;
-
-    bytes memory encodedAuth =
-      abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON);
-    return abi.encodePacked(bytes32(keyIndex), encodedAuth);
+    return AccountSignatures.r1(keyIndex, privateKey, challenge);
   }
 
   function _k1Signature(uint256 privateKey, bytes32 hash) internal pure returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(privateKey, hash);
-    return abi.encodePacked(r, s, v);
+    return AccountSignatures.k1(privateKey, hash);
   }
 
   function _deploy() internal returns (OxideAccount) {
@@ -211,7 +192,6 @@ contract OxideAccountTest is Test {
 
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
-  bytes32 internal constant PERSONAL_SIGN_TYPEHASH = keccak256("PersonalSign(bytes prefixed)");
 
   function _domainSeparator(string memory name, address verifyingContract) internal view returns (bytes32) {
     return keccak256(
@@ -220,8 +200,7 @@ contract OxideAccountTest is Test {
   }
 
   function _personalSignDigest(OxideAccount account, bytes32 hash) internal view returns (bytes32) {
-    bytes32 structHash = keccak256(abi.encode(PERSONAL_SIGN_TYPEHASH, hash));
-    return keccak256(abi.encodePacked("\x19\x01", _domainSeparator("OxideAccount", address(account)), structHash));
+    return AccountSignatures.personalSignDigest(address(account), hash);
   }
 
   function test_isValidSignature_k1SucceedsWhileNoR1Key() public {

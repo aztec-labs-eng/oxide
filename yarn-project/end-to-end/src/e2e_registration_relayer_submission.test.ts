@@ -18,6 +18,7 @@ import {
   SIPAAbi,
   SIPAFactoryAbi,
   type UserRecordArg,
+  accountPersonalSignHash,
   buildNameClaimTypedData,
   buildR1InstallUserOp,
   deployDepositSubsidyManager,
@@ -298,16 +299,16 @@ describe('e2e_registration_relayer_submission', () => {
     );
 
     // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
-    // signature authorizes one address.
+    // signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap key signs
+    // the account's ERC-7739 PersonalSign wrapper of the digest.
     const recordData = encodeRegistrationRecord(owner, nameHash, record);
-    const consentSig = await bootstrap.sign({
-      hash: keccak256(
-        encodeAbiParameters(
-          [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
-          [recordData, BigInt(l1Client.chain.id), accountMetadataRegistry, sipa],
-        ),
+    const consentDigest = keccak256(
+      encodeAbiParameters(
+        [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
+        [recordData, BigInt(l1Client.chain.id), accountMetadataRegistry, sipa],
       ),
-    });
+    );
+    const consentSig = await bootstrap.sign({ hash: accountPersonalSignHash(owner, l1Client.chain.id, consentDigest) });
 
     const nonce = nextDomainNonce++;
     const deadline = (await publicClient.getBlock()).timestamp + 3_600n;
@@ -342,7 +343,13 @@ describe('e2e_registration_relayer_submission', () => {
       }),
     };
 
-    const proofs = encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS, r1Install });
+    const proofs = encodeRegistrationProofs({
+      consentSig,
+      bootstrap: bootstrap.address,
+      domainAuth,
+      signedTerms: EMPTY_SIGNED_TERMS,
+      r1Install,
+    });
 
     return {
       bootstrap,
@@ -442,7 +449,7 @@ describe('e2e_registration_relayer_submission', () => {
         rollupSetup.context.accounts[1].toString(),
       );
 
-      // (b) the owner's 4337 account is deployed, on the bootstrap key the consent signature recovered to
+      // (b) the owner's 4337 account is deployed, on the bootstrap key the proofs named
       await expectContractCode(l1Client, fixture.owner);
       expect(await getBootstrapOwner(publicClient, fixture.owner)).toBe(fixture.bootstrap.address);
 

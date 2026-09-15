@@ -121,8 +121,11 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     _warmInbox(8);
     _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
 
-    bytes memory cd =
-      _cd(address(regCheapestSipa), rdCheapest, _proofsFor(kCheapest, rdCheapest, keccak256("gas.cheapest")));
+    bytes memory cd = _cd(
+      address(regCheapestSipa),
+      rdCheapest,
+      _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, rdCheapest, keccak256("gas.cheapest"))
+    );
     uint256 fee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 priced = _pricedGas(_submit(cd), fee);
     uint256 cheapest = _lastCallCost(cd);
@@ -188,8 +191,16 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   }
 
   function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash) internal returns (bytes memory) {
+    return _proofsWithConsent(_consentSig(_key, _rd), _key, _rd, _nameHash);
+  }
+
+  function _proofsWithConsent(bytes memory _consent, uint256 _key, bytes memory _rd, bytes32 _nameHash)
+    internal
+    returns (bytes memory)
+  {
     return _regProofs(
-      _consentSig(_key, _rd),
+      vm.addr(_key),
+      _consent,
       _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
       _noTerms(),
       _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())

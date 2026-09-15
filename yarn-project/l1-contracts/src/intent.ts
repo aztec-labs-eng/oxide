@@ -131,8 +131,11 @@ export interface R1InstallArg {
 
 /** The registration intent's `proofs`: the authorizations the controller and registries verify but the intent hash does not commit. */
 export interface RegistrationProofs {
-  /** Owner bootstrap-key signature over the consent digest. */
+  /** The owner account's ERC-1271 signature over the consent digest, wrapped as an ERC-7739 PersonalSign
+   *  (see `accountPersonalSignHash`). The bootstrap key signs while the account holds no r1 key; an r1 key signs after. */
   consentSig: Hex;
+  /** The bootstrap key of the account contract. */
+  bootstrap: Address;
   /** The NameClaim the domain owner signed. */
   domainAuth: DomainAuthArg;
   /** Operator-signed terms; an empty `signature` reads as "no terms" and the immutable schedule applies. */
@@ -180,11 +183,18 @@ const R1_INSTALL_TUPLE = {
   ],
 } as const;
 
-const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, R1_INSTALL_TUPLE] as const;
+const REGISTRATION_PROOFS_ABI = [
+  { type: 'bytes' },
+  { type: 'address' },
+  SWEEP_SIG_TUPLE,
+  SIGNED_TERMS_TUPLE,
+  R1_INSTALL_TUPLE,
+] as const;
 
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [
     proofs.consentSig,
+    proofs.bootstrap,
     proofs.domainAuth,
     proofs.signedTerms ?? EMPTY_SIGNED_TERMS,
     proofs.r1Install,
@@ -192,6 +202,9 @@ export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, domainAuth, signedTerms, r1Install] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
-  return { consentSig, domainAuth, signedTerms, r1Install } as RegistrationProofs;
+  const [consentSig, bootstrap, domainAuth, signedTerms, r1Install] = decodeAbiParameters(
+    REGISTRATION_PROOFS_ABI,
+    proofs,
+  );
+  return { consentSig, bootstrap, domainAuth, signedTerms, r1Install } as RegistrationProofs;
 }

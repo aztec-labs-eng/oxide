@@ -182,6 +182,7 @@ export {
   predictAccountAddressLocally,
   DUMMY_K1_SIGNATURE,
   deployAccount,
+  accountPersonalSignHash,
   dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,

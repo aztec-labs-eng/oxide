@@ -86,7 +86,8 @@ library Errors {
   error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
   error RegistrationController__ZeroNamePortal();
-  error RegistrationController__InvalidConsent(address recovered, address owner);
+  error RegistrationController__InvalidConsent(address owner);
+  error RegistrationController__AccountMismatch(address account, address owner);
   error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotDomainOwner();
   error RegistrationController__CallerNotSIPA(address caller);
