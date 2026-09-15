@@ -172,6 +172,20 @@ contract DeployFoo is Script {
     expect: ["oxide/env-reads-in-oxide-script"],
   },
   {
+    name: "cheatcodes stored as function references",
+    file: "script/DeployFoo.s.sol",
+    body: `import {Script} from "forge-std/Script.sol";
+contract DeployFoo is Script {
+  function run() external returns (uint256) {
+    function(string memory, string memory) external setter = vm.setEnv;
+    setter("OXIDE_OWNER", "");
+    function(string memory) external view returns (uint256) reader = vm.envUint;
+    return reader("OXIDE_ROLLUP_VERSION");
+  }
+}`,
+    expect: ["oxide/env-reads-in-oxide-script", "oxide/no-set-env"],
+  },
+  {
     name: "a comment in the body",
     file: "src/Foo.sol",
     body: `contract Foo {

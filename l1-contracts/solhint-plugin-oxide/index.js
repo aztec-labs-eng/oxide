@@ -35,16 +35,10 @@ function packageRelative(fileName) {
   return path.relative(PACKAGE_ROOT, path.resolve(normalized)).replace(/\\/g, "/");
 }
 
-// The name of the method a call expression invokes on some receiver, or null for a plain call.
-// The check is syntactic: it does not resolve the receiver's type, so `cheats.setEnv(...)` and
-// `Vm(addr).setEnv(...)` are caught, and so would be an unrelated method that reuses one of the
-// reserved cheatcode names.
-function calledMethod(node) {
-  const callee = node.expression;
-  if (!callee || callee.type !== "MemberAccess") return null;
-  return callee.memberName;
-}
-
+// Both rules match on the member name of every member access, so `vm.setEnv(...)`,
+// `cheats.setEnv(...)`, `Vm(addr).setEnv(...)` and a stored reference `f = vm.setEnv` are all caught.
+// The check is syntactic: it does not resolve the receiver's type, so an unrelated method that reuses
+// one of the reserved cheatcode names is rejected too.
 // Forge runs test contracts and their test functions in parallel, and `vm.setEnv` writes the one
 // process environment they all share. A test that needs script inputs drives a FakeEnv harness.
 class NoSetEnv {
@@ -53,8 +47,8 @@ class NoSetEnv {
     this.reporter = reporter;
   }
 
-  FunctionCall(node) {
-    if (calledMethod(node) === "setEnv") {
+  MemberAccess(node) {
+    if (node.memberName === "setEnv") {
       this.reporter.error(
         node,
         this.ruleId,
@@ -78,10 +72,10 @@ class EnvReadsInOxideScript {
     this.exempt = relative === ENV_BASE || relative.startsWith("test/");
   }
 
-  FunctionCall(node) {
+  MemberAccess(node) {
     if (this.exempt) return;
-    const member = calledMethod(node);
-    if (member && ENV_READ.test(member)) {
+    const member = node.memberName;
+    if (ENV_READ.test(member)) {
       this.reporter.error(
         node,
         this.ruleId,
