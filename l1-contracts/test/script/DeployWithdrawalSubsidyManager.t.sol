@@ -13,10 +13,6 @@ contract DeployHarness is DeployWithdrawalSubsidyManager, FakeEnv {
     return FakeEnv._envRaw(_name);
   }
 
-  function pricing() external view returns (WithdrawalSubsidyManager.Pricing memory) {
-    return _readBusinessParams(msg.sender).pricing;
-  }
-
   function businessParams(address _deployer) external view returns (BusinessParams memory) {
     return _readBusinessParams(_deployer);
   }
@@ -32,7 +28,7 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
   }
 
   function test_GivenPricingEnv_ThenDefaultsApplyUntilOverridden() public {
-    WithdrawalSubsidyManager.Pricing memory p = harness.pricing();
+    WithdrawalSubsidyManager.Pricing memory p = harness.businessParams(address(this)).pricing;
 
     assertEq(p.withdrawalSubsidyStartPriceWei, 0, "an unset kick-in price subsidizes from 0");
     assertEq(p.refundSubsidyStartPriceWei, 0);
@@ -46,7 +42,7 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
     harness.withEnv("OXIDE_MAX_SUBSIDY_PER_REFUND", "90000000000000000000");
     harness.withEnv("OXIDE_SUBSIDY_PER_PROVER_CLAIM", "75000000000000000000");
 
-    p = harness.pricing();
+    p = harness.businessParams(address(this)).pricing;
 
     assertEq(p.withdrawalSubsidyStartPriceWei, 2 gwei);
     assertEq(p.refundSubsidyStartPriceWei, 3 gwei);
@@ -64,8 +60,14 @@ contract DeployWithdrawalSubsidyManagerTest is Test {
     harness.withoutEnv("OXIDE_POST_DEPLOY_OWNER");
     assertEq(harness.businessParams(deployer).postDeployOwner, deployer, "unset owners fall back to the deployer");
 
+    harness.withEnv("OXIDE_POST_DEPLOY_OWNER", "");
+    assertEq(harness.businessParams(deployer).postDeployOwner, deployer, "an empty owner counts as unset");
+
     harness.withEnv("OXIDE_OWNER", vm.toString(address(0xA11CE)));
     assertEq(harness.businessParams(deployer).postDeployOwner, address(0xA11CE), "OXIDE_OWNER beats the deployer");
+
+    harness.withEnv("OXIDE_POST_DEPLOY_OWNER", vm.toString(address(0xB0B)));
+    assertEq(harness.businessParams(deployer).postDeployOwner, address(0xB0B), "OXIDE_POST_DEPLOY_OWNER beats both");
   }
 
   function test_GivenMissingPortal_ThenReadingParamsReverts() public {

@@ -3,14 +3,10 @@
 const assert = require("node:assert/strict");
 const { processStr } = require("solhint");
 
-const config = {
-  plugins: ["oxide"],
-  rules: {
-    "oxide/no-comments": "error",
-    "oxide/no-set-env": "error",
-    "oxide/env-reads-in-oxide-script": "error",
-  },
-};
+const path = require("node:path");
+
+const config = require("../.solhint.json");
+const ROOT = path.resolve(__dirname, "..");
 
 const HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n";
 
@@ -103,6 +99,77 @@ contract DeployFooTest is Test {
   }
 }`,
     expect: [],
+  },
+  {
+    name: "setEnv through an aliased cheatcode receiver",
+    file: "test/script/DeployFoo.t.sol",
+    body: `import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
+contract DeployFooTest is Test {
+  Vm internal cheats = vm;
+  function setUp() public {
+    cheats.setEnv("OXIDE_OWNER", "");
+    Vm(address(vm)).setEnv("OXIDE_OWNER", "");
+  }
+}`,
+    expect: ["oxide/no-set-env", "oxide/no-set-env"],
+  },
+  {
+    name: "an environment read through an aliased receiver in a script",
+    file: "script/DeployFoo.s.sol",
+    body: `import {Script} from "forge-std/Script.sol";
+import {VmSafe} from "forge-std/Vm.sol";
+contract DeployFoo is Script {
+  VmSafe internal vmSafe = vm;
+  function run() external view returns (uint256) {
+    return vmSafe.envUint("OXIDE_ROLLUP_VERSION");
+  }
+}`,
+    expect: ["oxide/env-reads-in-oxide-script"],
+  },
+  {
+    name: "a script given by absolute path",
+    file: path.join(ROOT, "script/DeployFoo.s.sol"),
+    body: `import {Script} from "forge-std/Script.sol";
+contract DeployFoo is Script {
+  function run() external view returns (address) {
+    return vm.envAddress("OXIDE_PORTAL");
+  }
+}`,
+    expect: ["oxide/env-reads-in-oxide-script"],
+  },
+  {
+    name: "a script given with Windows separators",
+    file: "script\\DeployFoo.s.sol",
+    body: `import {Script} from "forge-std/Script.sol";
+contract DeployFoo is Script {
+  function run() external view returns (address) {
+    return vm.envAddress("OXIDE_PORTAL");
+  }
+}`,
+    expect: ["oxide/env-reads-in-oxide-script"],
+  },
+  {
+    name: "a test given by absolute path",
+    file: path.join(ROOT, "test/core/Foo.t.sol"),
+    body: `import {Test} from "forge-std/Test.sol";
+contract FooTest is Test {
+  function test_gasGuard() public view {
+    if (!vm.envOr("FORGE_COVERAGE", false)) {}
+  }
+}`,
+    expect: [],
+  },
+  {
+    name: "a script outside the package under a directory named test",
+    file: "/tmp/test/elsewhere/script/DeployFoo.s.sol",
+    body: `import {Script} from "forge-std/Script.sol";
+contract DeployFoo is Script {
+  function run() external view returns (address) {
+    return vm.envAddress("OXIDE_PORTAL");
+  }
+}`,
+    expect: ["oxide/env-reads-in-oxide-script"],
   },
   {
     name: "a comment in the body",

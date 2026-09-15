@@ -24,11 +24,24 @@ class NoComments {
   }
 }
 
-// `vm.<member>(...)` calls: the cheatcode member name, or null for any other call expression.
-function vmCheatcode(node) {
+const path = require("node:path");
+
+// The l1-contracts package root: this plugin lives in l1-contracts/solhint-plugin-oxide/. File names
+// arrive relative to solhint's working directory or absolute, and a fixture may use Windows separators.
+const PACKAGE_ROOT = path.resolve(__dirname, "..");
+
+function packageRelative(fileName) {
+  const normalized = (fileName || "").replace(/\\/g, "/");
+  return path.relative(PACKAGE_ROOT, path.resolve(normalized)).replace(/\\/g, "/");
+}
+
+// The name of the method a call expression invokes on some receiver, or null for a plain call.
+// The check is syntactic: it does not resolve the receiver's type, so `cheats.setEnv(...)` and
+// `Vm(addr).setEnv(...)` are caught, and so would be an unrelated method that reuses one of the
+// reserved cheatcode names.
+function calledMethod(node) {
   const callee = node.expression;
   if (!callee || callee.type !== "MemberAccess") return null;
-  if (!callee.expression || callee.expression.type !== "Identifier" || callee.expression.name !== "vm") return null;
   return callee.memberName;
 }
 
@@ -41,11 +54,11 @@ class NoSetEnv {
   }
 
   FunctionCall(node) {
-    if (vmCheatcode(node) === "setEnv") {
+    if (calledMethod(node) === "setEnv") {
       this.reporter.error(
         node,
         this.ruleId,
-        "vm.setEnv writes the process environment shared by parallel forge tests; use a FakeEnv harness",
+        "setEnv writes the process environment shared by parallel forge tests; use a FakeEnv harness",
       );
     }
   }
@@ -55,25 +68,24 @@ class NoSetEnv {
 // a test harness can substitute values without touching the process environment. Tests read the
 // ambient environment freely (they never write it, see NoSetEnv).
 const ENV_READ = /^env[A-Z]/;
-const ENV_BASE = /(^|\/)script\/OxideScript\.sol$/;
-const TEST_DIR = /(^|\/)test\//;
+const ENV_BASE = "script/OxideScript.sol";
 
 class EnvReadsInOxideScript {
   constructor(reporter, config, inputSrc, fileName) {
     this.ruleId = "env-reads-in-oxide-script";
     this.reporter = reporter;
-    const normalized = (fileName || "").replace(/\\/g, "/");
-    this.exempt = ENV_BASE.test(normalized) || TEST_DIR.test(normalized);
+    const relative = packageRelative(fileName);
+    this.exempt = relative === ENV_BASE || relative.startsWith("test/");
   }
 
   FunctionCall(node) {
     if (this.exempt) return;
-    const member = vmCheatcode(node);
+    const member = calledMethod(node);
     if (member && ENV_READ.test(member)) {
       this.reporter.error(
         node,
         this.ruleId,
-        `vm.${member} outside OxideScript.sol; read the environment through the OxideScript _env helpers`,
+        `${member} outside OxideScript.sol; read the environment through the OxideScript _env helpers`,
       );
     }
   }
