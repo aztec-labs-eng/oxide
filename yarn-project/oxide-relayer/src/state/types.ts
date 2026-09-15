@@ -37,12 +37,6 @@ export interface L2LogCursor extends BaseLogCursor {
   address: AztecAddress;
 }
 
-/**
- * An L1 operation recovered from a broadcast tx's public call arguments. Keyed by the content hash of
- * `(target, payoutToken, calldata)` so rebroadcasts collapse into one work item. A rebroadcast from a later L2
- * block reopens an `executed` or `dropped` row (a top-up asks for the same sweep again); a `blocked` row stays
- * blocked.
- */
 export interface PendingL1Operation {
   operationId: Hex;
   sipaBroadcaster: AztecAddress;
@@ -103,11 +97,6 @@ export interface StateStore {
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined>;
-  /**
-   * Insert-if-absent, except that a broadcast from a later L2 block than the stored row reopens an `executed` or
-   * `dropped` row as `pending` with a fresh retry budget. A re-scan of the same or an older broadcast changes
-   * nothing, and a `blocked` row is never reopened.
-   */
   upsertPendingL1Operation(operation: PendingL1Operation): Promise<void>;
   getPendingL1Operation(operationId: Hex): Promise<PendingL1Operation | undefined>;
   /** The L2 block the operations of this broadcast tx are recorded at, or undefined if the tx is unknown. */

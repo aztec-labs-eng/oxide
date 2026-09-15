@@ -113,8 +113,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     );
   }
 
-  // The list screens L1 operations when they are executed. Sync-only L1 operations execute nothing, so they
-  // screen nothing.
   const needsSdn = config.modes.includes('l1-operations') && !config.disableSubmission;
   const sdn = needsSdn ? await OfacSdnList.start(config.sdnUrl) : undefined;
   if (sdn) {
@@ -360,16 +358,6 @@ export async function assertSimulateV1Supported(
   }
 }
 
-/** The tokens the balance watcher ingests `Transfer` logs for, so a Balance condition on one of them can fire. */
-async function readSupportedTokens(
-  publicClient: ViemPublicClient,
-  portal: EthAddress,
-  chainId: bigint,
-): Promise<EthAddress[]> {
-  const portalToken = await new OxidePortalContract(publicClient, portal).getUnderlying();
-  return depositTokensFor(chainId, portalToken);
-}
-
 /** Tip amounts are denominated in the portal underlying; a failed read keeps the 18-decimals default. */
 async function readPortalTokenDecimals(publicClient: ViemPublicClient, portal: EthAddress): Promise<number> {
   try {
@@ -430,7 +418,9 @@ async function startL1OperationRelayer(
   if (config.l1OperationsSubmission) {
     await assertSimulateV1Supported(publicClient, config.readL1RpcUrl);
   }
-  const supportedTokens = await readSupportedTokens(publicClient, publicConfig.portal, chainId);
+  const portalToken = await new OxidePortalContract(publicClient, publicConfig.portal).getUnderlying();
+  // The tokens the balance watcher ingests `Transfer` logs for, so a Balance condition on one of them can fire.
+  const supportedTokens = depositTokensFor(chainId, portalToken);
   const relayer = L1OperationRelayer.create({
     node,
     publicClient,

@@ -31,12 +31,7 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
-/**
- * Relayer state is disposable: a competing relayer relays what this one loses, and a fresh store starts at the proven
- * tip anyway. So a schema change is never migrated. A database at another version is emptied and rebuilt from the
- * current DDL, which drops every operation it holds. Bump this with any change to a table.
- */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 3;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -115,10 +110,6 @@ export class SqliteStateStore implements StateStore {
     return row ? l2CursorFromRow(row) : undefined;
   }
 
-  /**
-   * `last_polled_at` is bumped on every write so it doubles as a watcher heartbeat. L2 cursors track the proven
-   * (final) tip, so a lower block number can only be a stale node read and is ignored.
-   */
   private async upsertCursorRow(
     source: string,
     address: string,
@@ -205,9 +196,9 @@ export class SqliteStateStore implements StateStore {
   }
 
   /**
-   * A conflict is a re-sight of a known operation. A rebroadcast from a later L2 block reopens a settled row
-   * (`executed` or `dropped`) with a fresh retry budget and the rebroadcast condition; the same or an older
-   * broadcast changes nothing, and `pending`, `waiting` and `blocked` rows are left alone.
+   * A rebroadcast from a later L2 block reopens a settled row (`executed` or `dropped`) with a fresh retry budget and
+   * the rebroadcast condition; the same or an older broadcast changes nothing, and `pending`, `waiting` and `blocked`
+   * rows are left alone.
    */
   async upsertPendingL1Operation(operation: PendingL1Operation): Promise<void> {
     const now = iso(operation.updatedAt ?? new Date());
