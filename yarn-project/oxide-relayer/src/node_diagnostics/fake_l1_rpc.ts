@@ -8,9 +8,20 @@ export interface FakeL1Contract {
   answers: Record<string, unknown>;
 }
 
+export interface FakeL1Log {
+  address: Hex;
+  topics: Hex[];
+  data: Hex;
+  blockNumber: number;
+  transactionHash: Hex;
+  logIndex: number;
+}
+
 export interface FakeL1Options {
   chainId?: number;
   blockNumber?: number;
+  hashAt?: (blockNumber: number) => Hex;
+  logs?: FakeL1Log[];
   contracts: Record<string, FakeL1Contract>;
 }
 
@@ -19,7 +30,10 @@ export interface FakeL1Rpc {
   unknownCalls: string[];
   methods: string[];
   contractCalls: string[];
+  counts(): Record<string, number>;
+  reset(): void;
   advanceBlock(): void;
+  setBlockNumber(blockNumber: number): void;
   stop(): Promise<void>;
 }
 
@@ -29,11 +43,24 @@ interface JsonRpcRequest {
   params?: unknown[];
 }
 
+interface LogFilter {
+  address?: string | string[];
+  fromBlock?: string;
+  toBlock?: string;
+  topics?: unknown;
+}
+
 const GWEI = 1_000_000_000n;
 const ZERO_HASH = `0x${'0'.repeat(64)}` as Hex;
 
+export function defaultBlockHash(blockNumber: number): Hex {
+  return `0x${blockNumber.toString(16).padStart(64, '0')}`;
+}
+
 export async function startFakeL1Rpc(options: FakeL1Options): Promise<FakeL1Rpc> {
   const chainId = options.chainId ?? 31337;
+  const hashAt = options.hashAt ?? (() => ZERO_HASH);
+  const logs = options.logs ?? [];
   let blockNumber = options.blockNumber ?? 100;
   const unknownCalls: string[] = [];
   const methods: string[] = [];
@@ -71,6 +98,55 @@ export async function startFakeL1Rpc(options: FakeL1Options): Promise<FakeL1Rpc>
     >[0]);
   };
 
+  const resolveBlockNumber = (tag: unknown): number | undefined => {
+    if (typeof tag !== 'string' || tag === 'latest' || tag === 'pending' || tag === 'safe' || tag === 'finalized') {
+      return blockNumber;
+    }
+    if (tag === 'earliest') {
+      return 0;
+    }
+    const value = Number(BigInt(tag));
+    return value > blockNumber ? undefined : value;
+  };
+
+  const matchesTopics = (log: FakeL1Log, topics: unknown): boolean =>
+    !Array.isArray(topics) ||
+    topics.every((topic, index) => {
+      if (topic === null || topic === undefined) {
+        return true;
+      }
+      const wanted = (Array.isArray(topic) ? topic : [topic]).map(t => String(t).toLowerCase());
+      return wanted.includes((log.topics[index] ?? '').toLowerCase());
+    });
+
+  const getLogs = (filter: LogFilter) => {
+    const addresses =
+      filter.address === undefined
+        ? undefined
+        : new Set((Array.isArray(filter.address) ? filter.address : [filter.address]).map(a => a.toLowerCase()));
+    const from = resolveBlockNumber(filter.fromBlock ?? 'earliest') ?? 0;
+    const to = resolveBlockNumber(filter.toBlock ?? 'latest') ?? blockNumber;
+    return logs
+      .filter(
+        log =>
+          log.blockNumber >= from &&
+          log.blockNumber <= to &&
+          (addresses === undefined || addresses.has(log.address.toLowerCase())) &&
+          matchesTopics(log, filter.topics),
+      )
+      .map(log => ({
+        address: log.address,
+        topics: log.topics,
+        data: log.data,
+        blockNumber: numberToHex(log.blockNumber),
+        blockHash: hashAt(log.blockNumber),
+        transactionHash: log.transactionHash,
+        transactionIndex: '0x0',
+        logIndex: numberToHex(log.logIndex),
+        removed: false,
+      }));
+  };
+
   const handle = (request: JsonRpcRequest): { result?: unknown; error?: { code: number; message: string } } => {
     methods.push(request.method);
     const params = request.params ?? [];
@@ -81,14 +157,16 @@ export async function startFakeL1Rpc(options: FakeL1Options): Promise<FakeL1Rpc>
         return { result: String(chainId) };
       case 'eth_blockNumber':
         return { result: numberToHex(blockNumber) };
-      case 'eth_getBlockByNumber':
-        return { result: fakeBlock(blockNumber) };
+      case 'eth_getBlockByNumber': {
+        const number = resolveBlockNumber(params[0]);
+        return { result: number === undefined ? null : fakeBlock(number, hashAt) };
+      }
       case 'eth_getLogs':
-        return { result: [] };
+        return { result: getLogs((params[0] ?? {}) as LogFilter) };
       case 'eth_simulateV1': {
         const blocks = ((params[0] as { blockStateCalls?: { calls?: unknown[] }[] })?.blockStateCalls ?? []).map(
           (block, index) => ({
-            ...fakeBlock(blockNumber + index + 1),
+            ...fakeBlock(blockNumber + index + 1, hashAt),
             calls: (block.calls ?? []).map(() => ({ status: '0x1', returnData: '0x', gasUsed: '0x5208', logs: [] })),
           }),
         );
@@ -157,18 +235,37 @@ export async function startFakeL1Rpc(options: FakeL1Options): Promise<FakeL1Rpc>
     unknownCalls,
     methods,
     contractCalls,
+    counts: () => {
+      const counts: Record<string, number> = {};
+      for (const method of methods) {
+        counts[method] = (counts[method] ?? 0) + 1;
+      }
+      return counts;
+    },
+    reset: () => {
+      methods.length = 0;
+      contractCalls.length = 0;
+      unknownCalls.length = 0;
+    },
     advanceBlock: () => {
       blockNumber += 1;
     },
-    stop: () => new Promise<void>((resolve, reject) => server.close(err => (err ? reject(err) : resolve()))),
+    setBlockNumber: next => {
+      blockNumber = next;
+    },
+    stop: () =>
+      new Promise<void>((resolve, reject) => {
+        server.closeAllConnections();
+        server.close(err => (err ? reject(err) : resolve()));
+      }),
   };
 }
 
-function fakeBlock(number: number) {
+function fakeBlock(number: number, hashAt: (blockNumber: number) => Hex) {
   return {
     number: numberToHex(number),
-    hash: ZERO_HASH,
-    parentHash: ZERO_HASH,
+    hash: hashAt(number),
+    parentHash: number === 0 ? ZERO_HASH : hashAt(number - 1),
     timestamp: numberToHex(Math.floor(Date.now() / 1000)),
     baseFeePerGas: numberToHex(GWEI),
     gasLimit: numberToHex(30_000_000),

@@ -113,6 +113,10 @@ export class SqliteStateStore implements StateStore {
     return row ? l1CursorFromRow(row) : undefined;
   }
 
+  async deleteL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<void> {
+    await this.db.run('DELETE FROM log_cursors WHERE source = ? AND address = ?', key.source, key.address.toString());
+  }
+
   async upsertL2Cursor(cursor: L2LogCursor): Promise<void> {
     await this.upsertCursorRow(
       cursor.source,

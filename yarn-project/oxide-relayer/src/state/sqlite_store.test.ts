@@ -159,6 +159,18 @@ describe('SqliteStateStore', () => {
     });
   });
 
+  it('deletes an L1 cursor, and deleting an absent one is a no-op', async () => {
+    await withStore(async store => {
+      const key = { source: LogCursorSources.l1OperationTransferDiscovery, address: EthAddress.ZERO };
+      await store.upsertL1Cursor({ ...key, blockNumber: 42n, blockHash: `0x${'ab'.repeat(32)}` });
+
+      await store.deleteL1Cursor(key);
+      await expect(store.getL1Cursor(key)).resolves.toBeUndefined();
+
+      await expect(store.deleteL1Cursor(key)).resolves.toBeUndefined();
+    });
+  });
+
   it('round-trips an L1 cursor with a domain-typed address', async () => {
     await withStore(async store => {
       const address = EthAddress.fromString(PORTAL_ADDRESS);

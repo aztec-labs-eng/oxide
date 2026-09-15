@@ -35,12 +35,24 @@ export class BalanceWatcher {
 
   /** Returns how many waiting operations this poll woke. */
   async runOnce(): Promise<number> {
-    const markedByBalance = await this.#readInitialBalances();
+    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.Balance, 1);
+    if (waiting.length === 0) {
+      await this.deps.store.deleteL1Cursor(this.#cursorKey());
+      return 0;
+    }
+
+    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
+    const cursorStore = this.#cursorStore();
+    const seeded = (await cursorStore.get()) === undefined;
+    if (seeded) {
+      await cursorStore.set({ block: chainTip, hash: chainTipHash });
+    }
+    const markedByBalance = await this.#readBalances(seeded, chainTip);
 
     let markedByTransfer = 0;
     const ingester = new TransferIngester({
       publicClient: this.deps.publicClient,
-      cursorStore: this.#cursorStore(),
+      cursorStore,
       tokens: this.deps.tokens,
       window: this.deps.logWindow,
       maxReorgDepth: this.deps.maxReorgDepth,
@@ -49,7 +61,6 @@ export class BalanceWatcher {
         markedByTransfer += await this.#recordMatches(events);
       },
     });
-    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
     await ingester.ingestUpTo(chainTip, chainTipHash);
 
     return markedByBalance + markedByTransfer;
@@ -85,19 +96,29 @@ export class BalanceWatcher {
     return markedPending;
   }
 
-  async #readInitialBalances(): Promise<number> {
+  async #readBalances(everyWaiting: boolean, blockNumber: bigint): Promise<number> {
+    const operations = everyWaiting
+      ? await this.#waitingBalanceOperations()
+      : await this.deps.store.listUncheckedBalanceOperations(50);
     let markedPending = 0;
-    // Intentionally not `Promise.all`ing this to not kill the RPC.
-    for (const operation of await this.deps.store.listUncheckedBalanceOperations(50)) {
-      const balance = await this.#readBalance(operation.token, operation.recipient);
-      // Mark checked either way: an empty recipient is not read again, it waits for its transfer log.
+    for (const operation of operations) {
+      const balance = await this.#readBalance(operation.token, operation.recipient, blockNumber);
       await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
       if (balance === 0n) {
         continue;
       }
-      markedPending += await this.#markPending(operation, 'balance');
+      markedPending += await this.#markPending(operation, 'balance', blockNumber);
     }
     return markedPending;
+  }
+
+  async #waitingBalanceOperations(): Promise<WaitingBalanceOperation[]> {
+    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.Balance);
+    return waiting.map(({ operationId, condition }) => ({
+      operationId,
+      token: condition.token,
+      recipient: condition.recipient,
+    }));
   }
 
   async #markPending(
@@ -120,12 +141,13 @@ export class BalanceWatcher {
     return 1;
   }
 
-  #readBalance(token: EthAddress, recipient: EthAddress): Promise<bigint> {
+  #readBalance(token: EthAddress, recipient: EthAddress, blockNumber: bigint): Promise<bigint> {
     return this.deps.publicClient.readContract({
       address: token.toString(),
       abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [recipient.toString()],
+      blockNumber,
     }) as Promise<bigint>;
   }
 
