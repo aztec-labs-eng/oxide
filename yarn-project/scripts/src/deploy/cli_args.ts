@@ -1,6 +1,8 @@
 import { type DeploymentEnv, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import type { DeploymentEnvProfile } from '@oxide/deploy-lib/deployment_env_profile.js';
 
+import type { StepDeps } from './steps/deps.js';
+
 /**
  * Pure argument parsing for the per-version deploy orchestrator (`deploy/deploy`). Kept free of the
  * heavy step-module imports so it can be unit-tested in isolation.
@@ -251,10 +253,16 @@ export function parseTeardownArgs(args: readonly string[]): TeardownArgs {
 
 // ── shared step invocation shape ──────────────────────────────────────────────
 
-/** What the orchestrator passes to an in-process step's `run`. Absent → step reads `process.argv`. */
+/**
+ * What the orchestrator passes to an in-process step's `run`. Absent → step reads `process.argv`. `argv` is the
+ * argument list the step parses its own flags from; `deps` carries the state repositories and node reads the
+ * orchestrator built once.
+ */
 export interface StepOpts {
   deploymentEnv: DeploymentEnv;
   version?: string;
   force?: boolean;
   plan?: boolean;
+  argv?: readonly string[];
+  deps?: StepDeps;
 }

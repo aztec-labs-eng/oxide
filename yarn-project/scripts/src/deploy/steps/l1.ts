@@ -1,14 +1,13 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { type DeploymentEnv, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { l1PriorityFeeWei, withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
-import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -22,8 +21,9 @@ import { assertFpcBeneficiaryFresh, deriveClaimFpcAddress, readClaimFpcEligibili
 import { allowlistFunder } from '../fpc_funder_allowlist.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
-import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
+import { validateAztecDeployment } from '../resolve_aztec_deployment.js';
 import { readPricingConfigEnv } from './config.js';
+import { liveAztecDiscovery } from './deps.js';
 import { type VerifyManifest, assertImplementationsBlessed, linkedLibraries, verifyTargets } from './l1_verify.js';
 
 /**
@@ -57,15 +57,41 @@ import { type VerifyManifest, assertImplementationsBlessed, linkedLibraries, ver
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 /** Pricing preset test deployment envs deploy with when no --pricing-config is passed. */
-const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
+export const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
-/** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
-const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
-/** Where forge records the DeployOxide broadcast, including the libraries it linked (relative to L1_DIR). */
-const BROADCAST_RECORD_REL = 'broadcast/DeployOxide.s.sol';
-/** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
-const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
+/** The subdirectory of the forge broadcast directory that records the DeployOxide broadcast and its linked libraries. */
+const BROADCAST_RECORD_REL = 'DeployOxide.s.sol';
+
+/**
+ * Where forge writes this run's address manifests and broadcast records, relative to `l1-contracts`. A live run
+ * uses the project defaults. A rehearsal names a directory so its records never replace a live run's
+ * (`fs_permissions` in foundry.toml limits script writes to `out`).
+ */
+function forgeOutputs(outDir?: string): {
+  manifestRel: string;
+  subsidyManagerManifestRel: string;
+  broadcastRel: string;
+  broadcastEnv?: { FOUNDRY_BROADCAST: string };
+} {
+  if (!outDir) {
+    return {
+      manifestRel: 'out/oxide-deploy-manifest.json',
+      subsidyManagerManifestRel: 'out/oxide-subsidy-manager-manifest.json',
+      broadcastRel: 'broadcast',
+    };
+  }
+  if (path.isAbsolute(outDir) || outDir.split(/[\\/]/).includes('..')) {
+    throw new Error(`forge output directory must be a relative name without '..', got '${outDir}'.`);
+  }
+  mkdirSync(path.join(L1_DIR, 'out', outDir), { recursive: true });
+  return {
+    manifestRel: path.posix.join('out', outDir, 'oxide-deploy-manifest.json'),
+    subsidyManagerManifestRel: path.posix.join('out', outDir, 'oxide-subsidy-manager-manifest.json'),
+    broadcastRel: path.posix.join('broadcast', outDir),
+    broadcastEnv: { FOUNDRY_BROADCAST: path.posix.join('broadcast', outDir) },
+  };
+}
 
 interface DeployManifest {
   portal: string;
@@ -88,11 +114,15 @@ interface DeployManifest {
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
-  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(process.argv);
-  const version = opts?.version ?? parseStringFlag(process.argv, 'version');
-  const force = opts?.force ?? process.argv.includes('--force');
-  const plan = opts?.plan ?? process.argv.includes('--plan');
-  const autoYes = process.argv.includes('--yes');
+  const argv = opts?.argv ?? process.argv;
+  const deploymentEnv = opts?.deploymentEnv ?? parseDeploymentEnvFlag(argv);
+  const version = opts?.version ?? parseStringFlag(argv, 'version');
+  const force = opts?.force ?? argv.includes('--force');
+  const plan = opts?.plan ?? argv.includes('--plan');
+  const autoYes = argv.includes('--yes');
+  const aztec = opts?.deps?.aztec ?? liveAztecDiscovery;
+  const envState = opts?.deps?.envState ?? DeploymentEnvState.forDeploymentEnv(deploymentEnv);
+  const out = forgeOutputs(opts?.deps?.forgeOutDir);
 
   if (!version) {
     throw new Error(
@@ -100,23 +130,20 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   const profile = profileFor(deploymentEnv);
-  const state = VersionState.forDeploymentEnv(deploymentEnv, version);
+  const state = opts?.deps?.versionState ?? VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  if (process.argv.includes('--verify')) {
+  if (argv.includes('--verify')) {
     ensureBuilt();
-    await verifyRecorded(state, version);
+    await verifyRecorded(state, version, out);
     return;
   }
 
-  if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
+  if (profile.l1Token === 'seeded' && !parseStringFlag(argv, 'pricing-config')) {
     throw new Error(
       `01-l1: --pricing-config is required on '${deploymentEnv}' — subsidy pricing is a governance choice.`,
     );
   }
-  const pricingConfigEnv = readPricingConfigEnv(
-    process.argv,
-    profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
-  );
+  const pricingConfigEnv = readPricingConfigEnv(argv, profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined);
 
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
@@ -132,7 +159,7 @@ export async function run(opts?: StepOpts): Promise<void> {
         return;
       }
       const chainId = await chainGuard(state, l1RpcUrl);
-      await allowlistRecordedFunder(deploymentEnv, { l1RpcUrl, chainId, nameRegistry, fpcFunder });
+      await allowlistRecordedFunder(envState, { l1RpcUrl, chainId, nameRegistry, fpcFunder });
     } catch (err: unknown) {
       console.error(`WARNING: could not check the FPC funder allowlist: ${(err as Error).message}`);
     }
@@ -175,7 +202,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
-  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined, aztecNodeApiKey);
+  const aztecDeployment = validateAztecDeployment(
+    await aztec.nodeInfo(aztecNodeUrl, aztecNodeApiKey),
+    pin || undefined,
+  );
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
@@ -211,7 +241,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_SIPA_FACTORY: sipaFactory,
     OXIDE_FPC_BENEFICIARY: fpcBeneficiary,
     OXIDE_FPC_FUNDING_CUT: profile.fpcFundingCut,
-    OXIDE_MANIFEST_PATH: MANIFEST_REL,
+    OXIDE_MANIFEST_PATH: out.manifestRel,
+    ...(out.broadcastEnv ?? {}),
   };
   if (etherscanKey) {
     forgeEnv.ETHERSCAN_API_KEY = etherscanKey;
@@ -295,17 +326,17 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     console.error('== Broadcast: portal ==');
     broadcastArgs(FORGE_SCRIPT, forgeEnv);
-    const manifest = readManifest();
-    const libraries = readBroadcastLibraries(chainId);
+    const manifest = readManifest(out.manifestRel);
+    const libraries = readBroadcastLibraries(out.broadcastRel, chainId);
 
     console.error('== Broadcast: withdrawal subsidy manager ==');
     broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
-      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
+      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: out.subsidyManagerManifestRel,
     });
-    const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
+    const withdrawalSubsidyManager = readWithdrawalSubsidyManager(out.subsidyManagerManifestRel);
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
@@ -338,9 +369,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     // Pin the proven L2 checkpoint at deploy time so a watcher on a fresh state database can start here.
     // Skip while nothing is proven.
-    const provenCheckpoint = Number(
-      await createNodeClient({ url: aztecNodeUrl, apiKey: aztecNodeApiKey }).getCheckpointNumber('proven'),
-    );
+    const provenCheckpoint = await aztec.provenCheckpoint(aztecNodeUrl, aztecNodeApiKey);
     if (provenCheckpoint >= 1) {
       await state.setDeploymentStartCheckpoint(provenCheckpoint);
     }
@@ -366,7 +395,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     });
     console.error(`Blessed on SIPAFactory ${sipaFactory} for pool ${manifest.pool}.`);
 
-    await allowlistRecordedFunder(deploymentEnv, { l1RpcUrl, chainId, nameRegistry, fpcFunder: manifest.fpcFunder });
+    await allowlistRecordedFunder(envState, { l1RpcUrl, chainId, nameRegistry, fpcFunder: manifest.fpcFunder });
 
     if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, { ...manifest, withdrawalSubsidyManager }, libraries);
@@ -379,7 +408,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 async function allowlistRecordedFunder(
-  deploymentEnv: DeploymentEnv,
+  envState: DeploymentEnvState,
   a: { l1RpcUrl: string; chainId: string; nameRegistry: string; fpcFunder: string },
 ): Promise<void> {
   const chain = withL1PriorityFee(createEthereumChain([a.l1RpcUrl], Number(a.chainId)).chainInfo);
@@ -388,9 +417,7 @@ async function allowlistRecordedFunder(
     nameRegistry: a.nameRegistry as Address,
     fpcFunder: a.fpcFunder as Address,
     hotDomainOwner: async () => {
-      const account = privateKeyToAccount(
-        (await DeploymentEnvState.forDeploymentEnv(deploymentEnv).domainOwnerKey()) as Hex,
-      );
+      const account = privateKeyToAccount((await envState.domainOwnerKey()) as Hex);
       return {
         address: account.address,
         walletClient: createWalletClient({ account, chain, transport: http(a.l1RpcUrl) }),
@@ -410,8 +437,8 @@ function ensureBuilt(): void {
   }
 }
 
-function readManifest(): DeployManifest {
-  const manifestPath = path.join(L1_DIR, MANIFEST_REL);
+function readManifest(manifestRel: string): DeployManifest {
+  const manifestPath = path.join(L1_DIR, manifestRel);
   let parsed: Partial<DeployManifest>;
   try {
     parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as Partial<DeployManifest>;
@@ -438,8 +465,8 @@ function readManifest(): DeployManifest {
 }
 
 /** The libraries forge linked during the DeployOxide broadcast, from its run record; empty when the record is absent. */
-function readBroadcastLibraries(chainId: string): string[] {
-  const recordPath = path.join(L1_DIR, BROADCAST_RECORD_REL, chainId, 'run-latest.json');
+function readBroadcastLibraries(broadcastRel: string, chainId: string): string[] {
+  const recordPath = path.join(L1_DIR, broadcastRel, BROADCAST_RECORD_REL, chainId, 'run-latest.json');
   if (!existsSync(recordPath)) {
     return [];
   }
@@ -452,8 +479,8 @@ function readBroadcastLibraries(chainId: string): string[] {
 }
 
 /** Read the withdrawal subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
-function readWithdrawalSubsidyManager(): string {
-  const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
+function readWithdrawalSubsidyManager(manifestRel: string): string {
+  const manifestPath = path.join(L1_DIR, manifestRel);
   let manager: string | undefined;
   try {
     manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { withdrawalSubsidyManager?: string })
@@ -470,7 +497,11 @@ function readWithdrawalSubsidyManager(): string {
 }
 
 /** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
-async function verifyRecorded(state: VersionState, version: string): Promise<void> {
+async function verifyRecorded(
+  state: VersionState,
+  version: string,
+  out: ReturnType<typeof forgeOutputs>,
+): Promise<void> {
   const [
     chainId,
     l1RpcUrl,
@@ -516,7 +547,7 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
   const recordedLibraries = verifiers?.libraries ?? [];
-  const broadcastLibraries = recordedLibraries.length ? [] : readBroadcastLibraries(chainId);
+  const broadcastLibraries = recordedLibraries.length ? [] : readBroadcastLibraries(out.broadcastRel, chainId);
   const libraries = recordedLibraries.length ? recordedLibraries : broadcastLibraries;
   console.error(
     recordedLibraries.length

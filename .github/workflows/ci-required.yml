@@ -64,6 +64,7 @@ jobs:
               // as passing, so without this a broken bootstrap would slip
               // through.
               { name: 'e2e build (bootstrap)' },
+              { name: 'deploy rehearsal: staging L1 on a Sepolia fork' },
               { name: 'e2e: account' },
               { name: 'e2e: e2e_deposit_l1_operation_relayer' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
