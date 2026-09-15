@@ -1,5 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -44,6 +46,8 @@ async function main() {
     l2Token: true,
   });
   const owner = accounts[ownerAlias];
+  const stored = loadAccount(ownerAlias);
+  const { account: ownerAccount } = await getPasskeyTestAccountData(stored.secret, stored.salt);
 
   if (!(await portal.isFrozen())) {
     throw new Error(`Portal ${portal.address} is not frozen; the frozen-notes path is only available after freeze.`);
@@ -70,7 +74,7 @@ async function main() {
     console.log(`  batch ${i + 1}/${batches.length}: ${notesToRefund.length} note(s), total ${amount}`);
     const { txHash } = await l1Ops.refundFrozenNotes(
       { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-      { l1Recipient, notesToRefund, resolveSpendMetadata },
+      { owner: ownerAccount, l1Recipient, notesToRefund, resolveSpendMetadata },
       { waitForReceipt: true },
     );
     console.log(`  batch ${i + 1} done: ${txHash}`);

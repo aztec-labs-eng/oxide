@@ -5,11 +5,11 @@ import type { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import type { PublicKey } from '@aztec/stdlib/keys';
+import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 
 export interface UnprocessedDepositRefundProofInput {
   chainId: bigint;
@@ -26,10 +26,10 @@ export interface UnprocessedDepositRefundProofInput {
   frozenTipSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
-  l2RecipientAddressPreimage: CompleteAddress;
-  l2RecipientFbpkM: PublicKey;
+  l2RecipientPublicKeys: PublicKeys;
+  l2RecipientInstance: AccountInstancePreimage;
   l2RecipientNhkM: GrumpkinScalar;
-  authSignature: GrumpkinPoseidonSignature;
+  auth: RefundAuthorization;
 }
 
 export interface UnprocessedDepositRefundProofOptions {

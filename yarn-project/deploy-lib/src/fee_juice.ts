@@ -9,7 +9,8 @@ import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { createLogger } from '@aztec/foundation/log';
-import type { EmbeddedWallet } from '@aztec/wallets/embedded';
+
+import type { PasskeyTestEmbeddedWallet } from './passkey_test_account/index.js';
 
 /**
  * Fee-juice provisioning. Every L2 tx oxide sends is paid from the sender's own fee-juice balance,
@@ -56,7 +57,7 @@ export interface ClaimStore {
 /** The pieces of a `ScriptContext` the funding helpers need. Requires `setupContext({ l1: true })`. */
 export interface FundingContext {
   node: AztecNode;
-  wallet: EmbeddedWallet;
+  wallet: PasskeyTestEmbeddedWallet;
   l1Client: ExtendedViemWalletClient;
 }
 
@@ -158,6 +159,10 @@ export async function feeJuiceBridgeAmount(state: {
  * fails private execution with `Failed to get a note`. Gating on the live initialization status keeps
  * provisioning idempotent: bridge and deploy claim-and-pay when UNINITIALIZED, no-op when INITIALIZED.
  *
+ * An initializerless account (the passkey test account) has no deployment tx and is never INITIALIZED. It counts as
+ * deployed, and its fee-juice balance decides whether the bridge runs: a fresh alias has none and gets funded, a
+ * funded one is left alone.
+ *
  * An already-deployed account is only reported on, never re-funded, unless `topUp` is set: the deploy
  * path must not spend L1 funds on an account that is already working. `ops:fund-l2-account` passes
  * `topUp` to do it deliberately.
@@ -169,19 +174,23 @@ export async function ensureAccountFunded(
   claims: ClaimStore,
   opts: { bridgeAmount?: bigint; topUp?: boolean } = {},
 ): Promise<void> {
+  const hasInitializer = await account.hasInitializer();
   const { initializationStatus } = await ctx.wallet.getContractMetadata(account.address);
-  const deployed = initializationStatus === ContractInitializationStatus.INITIALIZED;
+  const deployed = !hasInitializer || initializationStatus === ContractInitializationStatus.INITIALIZED;
 
   if (deployed && !opts.topUp) {
     const balance = await getFeeJuiceBalance(account.address, ctx.node);
-    console.log(`  ${alias} already deployed (fee-juice balance ${balance}).`);
-    if (balance < DEFAULT_FEE_JUICE_MIN_BALANCE) {
-      console.log(
-        `  WARNING: balance is below ${DEFAULT_FEE_JUICE_MIN_BALANCE} — top it up with ` +
-          `\`yarn workspace @oxide/scripts ops:fund-l2-account\`.`,
-      );
+    if (hasInitializer || balance >= DEFAULT_FEE_JUICE_MIN_BALANCE) {
+      console.log(`  ${alias} already deployed (fee-juice balance ${balance}).`);
+      if (balance < DEFAULT_FEE_JUICE_MIN_BALANCE) {
+        console.log(
+          `  WARNING: balance is below ${DEFAULT_FEE_JUICE_MIN_BALANCE} — top it up with ` +
+            `\`yarn workspace @oxide/scripts ops:fund-l2-account\`.`,
+        );
+      }
+      return;
     }
-    return;
+    console.log(`  ${alias} is an initializerless account with fee-juice balance ${balance}; funding it.`);
   }
 
   const claimMethod = await ensureFeeJuice(claims, ctx.node, ctx.l1Client, account.address, {
