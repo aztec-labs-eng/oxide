@@ -58,7 +58,7 @@ import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
-import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -250,6 +250,7 @@ describe('e2e_update_metadata_sipa', () => {
     expect(expectedStateHash).toBe(zeroHash);
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
+    const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
     const intentData = encodeMetadataUpdateIntentData({
       owner,
       metadataRegistry: destinationRegistry,
@@ -266,7 +267,7 @@ describe('e2e_update_metadata_sipa', () => {
       sipaFactory,
       implementation,
       keccak256(intentData),
-      bootstrap.address,
+      recoveryCommitment.toString() as Hex,
       rollupVersion,
       false,
     );
@@ -286,7 +287,7 @@ describe('e2e_update_metadata_sipa', () => {
       intentHash >> 128n,
       intentHash & ((1n << 128n) - 1n),
       EthAddress.fromString(implementation),
-      EthAddress.fromString(bootstrap.address),
+      recoveryCommitment,
       destination.pool.address,
       false,
       bytesLen,
@@ -537,7 +538,7 @@ describe('e2e_update_metadata_sipa', () => {
       sipaFactory,
       implementations.depositSIPAImplementation,
       keccak256(encodeDepositIntentData(commitment)),
-      deriveRecoveryAddress(USER_PUBLIC_KEY, salt).toString() as Address,
+      deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
       rollupVersion,
       true,
     );
