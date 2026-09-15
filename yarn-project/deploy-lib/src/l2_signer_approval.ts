@@ -32,10 +32,10 @@ const APPROVED = new Fr(1);
  * Wait until the token's `approved_signers` entry at `slot` reads 1 in a checkpointed block that a
  * later checkpointed block builds on. Throw on timeout or on a failed consume.
  *
- * A consume receipt at `checkpointed` depth is not durable: a shallow L1 reorg can drop the
- * checkpoint and the tx with it. The wait reads the slot at the checkpointed tip's hash, keeps the
- * first tip that reads 1, and returns when a later tip reads 1 while the kept block is still the
- * node's block at its height. A block replaced at that height restarts the wait.
+ * A consume receipt is a claim from the node's tx index, and that index can name a block that L1
+ * did not checkpoint. The wait reads the slot at the checkpointed tip's hash, keeps the first tip
+ * that reads 1, and returns when a later tip reads 1 while the kept block is still the node's block
+ * at its height. A block replaced at that height restarts the wait.
  *
  * `consume` runs only when `latest` reads 0.
  */
