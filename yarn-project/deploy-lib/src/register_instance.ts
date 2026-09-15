@@ -205,7 +205,9 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     console.log('Waiting for L1->L2 message to become consumable...');
     await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
     const sender = await getOperatorAccount(version, ctx, state);
-    console.log('Calling consume_signer_registration on L2 (real proof, ~10s, then up to two slots for the checkpoint)...');
+    console.log(
+      'Calling consume_signer_registration on L2 (real proof, ~10s, then up to two slots for the checkpoint)...',
+    );
     const { receipt } = await l2Token.methods
       .consume_signer_registration(x.hi, x.lo, y.hi, y.lo, new Fr(leafIndex))
       .send({ from: sender.address, wait: { waitForStatus: TxStatus.CHECKPOINTED, timeout: 10 * 60 } });
