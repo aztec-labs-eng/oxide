@@ -280,6 +280,8 @@ contract DepositSIPATest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signERC20Recovery(recoveryPk, address(deposit), target, address(token), nonce);
 
+    vm.expectEmit(true, true, true, true, address(deposit));
+    emit SIPABase.Recovered(address(token), target, DEPOSIT_AMOUNT);
     deposit.recoverERC20(sig, target, address(token), nonce);
 
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
@@ -324,6 +326,8 @@ contract DepositSIPATest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signETHRecovery(recoveryPk, address(deposit), target, nonce);
 
+    vm.expectEmit(true, true, true, true, address(deposit));
+    emit SIPABase.Recovered(address(0), target, DEPOSIT_AMOUNT);
     deposit.recoverETH(sig, target, nonce);
 
     assertEq(target.balance, DEPOSIT_AMOUNT);
