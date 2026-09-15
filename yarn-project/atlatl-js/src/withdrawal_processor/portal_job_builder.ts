@@ -38,6 +38,8 @@ export class PortalJobBuilder {
   private stopped = false;
   private readonly queue = new SerialQueue();
   private provenInFlight?: Promise<void>;
+  private provenTip?: BlockNumber;
+  private firstProvenRead?: Promise<BlockNumber>;
   private retryLoop?: RunningPromise;
 
   constructor(private readonly options: PortalJobBuilderOptions) {
@@ -145,21 +147,30 @@ export class PortalJobBuilder {
     }
   }
 
-  // Re-process discovered jobs up to the current proven tip. Triggered by new blocks and by the
-  // processor's periodic retry loop: a job whose build returned 'retry' must be retried even when
-  // no further block event arrives.
+  // Re-process discovered jobs up to the proven tip. Triggered by new blocks and by the processor's
+  // periodic retry loop: a job whose build returned 'retry' must be retried even when no further block
+  // event arrives. The tip is the one the last `chain-proven` event delivered; only before the first
+  // event does it come from the node.
   async processDiscovered(): Promise<void> {
     if (this.stopped) {
       return;
     }
-    const lastProvenBlock = await this.options.node.getBlockNumber('proven');
-    await this.processProven({ toBlock: lastProvenBlock });
+    if (this.provenTip === undefined) {
+      this.firstProvenRead ??= this.options.node.getBlockNumber('proven').catch(error => {
+        this.firstProvenRead = undefined;
+        throw error;
+      });
+      const fromNode = await this.firstProvenRead;
+      this.provenTip ??= fromNode;
+    }
+    await this.processProven({ toBlock: this.provenTip });
   }
 
   async processProven({ toBlock }: { toBlock: BlockNumber }): Promise<void> {
     if (this.stopped) {
       return;
     }
+    this.provenTip = BlockNumber(Math.max(this.provenTip ?? 0, toBlock));
     // Coalesce concurrent triggers (block-added, block-proven, retry loop) onto one queued run so we
     // don't stack redundant scans; callers await the same promise.
     if (this.provenInFlight) {
@@ -252,9 +263,14 @@ export class PortalJobBuilder {
     return { ...job, status: 'failed', failureReason: reason };
   }
 
-  async processPruned(agreedBlock: { number: BlockNumber }): Promise<void> {
+  async processPruned(agreedBlock: { number: BlockNumber }, provenBlock?: { number: BlockNumber }): Promise<void> {
     if (this.stopped) {
       return;
+    }
+    if (provenBlock) {
+      this.provenTip = provenBlock.number;
+    } else if (this.provenTip !== undefined) {
+      this.provenTip = BlockNumber(Math.min(this.provenTip, agreedBlock.number));
     }
     await this.queue.put(() => this.options.store.pruneJobs({ blockNumber: agreedBlock.number }));
   }

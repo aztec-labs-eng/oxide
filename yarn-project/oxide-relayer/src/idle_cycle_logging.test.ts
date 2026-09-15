@@ -154,7 +154,6 @@ function fakePublicClient() {
     getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
     getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
     getLogs: jest.fn(() => Promise.resolve([])),
-    getContractEvents: jest.fn(() => Promise.resolve([])),
     getCode: jest.fn(() => Promise.resolve('0x')),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),

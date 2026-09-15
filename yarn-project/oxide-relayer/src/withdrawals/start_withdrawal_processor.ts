@@ -7,7 +7,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
-import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
+import type { BlockStreamTicker, ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
@@ -15,6 +15,8 @@ import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 
 /** Start the Atlatl withdrawal processor for the configured portal and enclave. */
+export const DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS = 12_000;
+
 export async function startWithdrawalProcessor(
   config: RunConfig,
   publicConfig: DeploymentEnvManifestPublicConfig,
@@ -22,6 +24,7 @@ export async function startWithdrawalProcessor(
   l1TxUtils: RelayerL1TxUtils,
   l1SubmissionBatcher: L1SubmissionBatcher,
   node: AztecNode,
+  clock: BlockStreamTicker,
   priceOracle: ChainlinkPriceOracle,
   telemetry?: RelayerTelemetry,
   teeSigner?: TeeSigner,
@@ -58,7 +61,7 @@ export async function startWithdrawalProcessor(
       minBatchProfitMarginBps: config.withdrawalMinBatchProfitMarginBps,
     },
     allowUnprofitable: config.allowUnprofitable,
-    txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
+    txSourceOptions: { fromBlock, clock },
     sanctionsScreening: config.predicate,
     maxRetries: config.withdrawalMaxRetries,
     deferralBackoffMs: config.withdrawalDeferralBackoffMs,

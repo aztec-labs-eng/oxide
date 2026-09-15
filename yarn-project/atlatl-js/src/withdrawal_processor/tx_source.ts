@@ -18,6 +18,7 @@ import {
   getFullCheckpoints,
   getInitialBlockHash,
 } from '../node_block_stream_source.js';
+import type { BlockStreamTicker } from './block_stream_clock.js';
 import type { Binding, DiscoveryCursor, ObservedTx } from './types.js';
 
 export interface TxSourceOptions {
@@ -29,7 +30,8 @@ export interface TxSourceOptions {
   // downtime re-scans any blocks that finalized while the processor was down. Only set true if some external
   // record already guarantees finalized blocks were handled.
   skipFinalized?: boolean;
-  pollingIntervalMS: number;
+  /** Drives every pass of the block stream; one clock is shared by every stream of a process. */
+  clock: BlockStreamTicker;
   log?: Logger;
 }
 
@@ -44,11 +46,12 @@ export interface TxHandlers {
   onObservedTxs(cursor: DiscoveryCursor, txs: ObservedTx[]): void | Promise<void>;
   onBlocksProven(range: BlockRange): void | Promise<void>;
   // A re-org: `agreedBlock` is the last block that survived; jobs and discovery coverage beyond it are orphaned.
-  onChainPruned(agreedBlock: L2BlockId): void | Promise<void>;
+  onChainPruned(agreedBlock: L2BlockId, provenBlock: L2BlockId): void | Promise<void>;
 }
 
 export class TxSource implements L2BlockStreamEventHandler {
   private blockStream?: L2BlockStream;
+  private unsubscribe?: () => Promise<void>;
   private readonly eventQueue = new SerialQueue();
   private tipsStore?: L2TipsMemoryStore;
   private handlers?: TxHandlers;
@@ -80,16 +83,18 @@ export class TxSource implements L2BlockStreamEventHandler {
       this,
       this.log,
       {
-        pollIntervalMS: this.options.pollingIntervalMS,
         startingBlock: this.options.fromBlock,
         skipFinalized: this.options.skipFinalized ?? false,
       },
     );
     this.eventQueue.start();
-    this.blockStream.start();
+    const stream = this.blockStream;
+    this.unsubscribe = this.options.clock.subscribe(() => stream.sync());
   }
 
   async stop(): Promise<void> {
+    await this.unsubscribe?.();
+    this.unsubscribe = undefined;
     await this.blockStream?.stop();
     await this.eventQueue.end();
     this.handlers = undefined;
@@ -119,7 +124,7 @@ export class TxSource implements L2BlockStreamEventHandler {
         // `event.block` is the last block in a checkpoint (reorgs replace whole checkpoints) that local and
         //  source agree on; everything above it may have been replaced.
         // `event.proven` is the source's final tip — a reorg can never reach below it.
-        await this.processChainPruned(event.block, event.proven.checkpoint.number);
+        await this.processChainPruned(event.block, event.proven);
         break;
     }
   }
@@ -199,9 +204,13 @@ export class TxSource implements L2BlockStreamEventHandler {
     this.lastProcessedProvenBlock = provenTip;
   }
 
-  private async processChainPruned(agreedBlock: L2BlockId, provenCheckpoint: CheckpointNumber): Promise<void> {
-    await this.handlers!.onChainPruned(agreedBlock);
-    this.lastProcessedProvenBlock = BlockNumber(Math.min(agreedBlock.number, this.lastProcessedProvenBlock));
+  private async processChainPruned(
+    agreedBlock: L2BlockId,
+    proven: { block: L2BlockId; checkpoint: { number: CheckpointNumber } },
+  ): Promise<void> {
+    const provenCheckpoint = proven.checkpoint.number;
+    await this.handlers!.onChainPruned(agreedBlock, proven.block);
+    this.lastProcessedProvenBlock = BlockNumber(Math.min(proven.block.number, this.lastProcessedProvenBlock));
     // If the prune replaced blocks we already observed, the checkpoint numbers above the fork can no longer be
     // trusted: Rewind the discovery walk to the fork's checkpoint.
     if (agreedBlock.number < this.lastProcessedBlock) {

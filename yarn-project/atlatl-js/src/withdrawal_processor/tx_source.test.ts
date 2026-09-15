@@ -69,7 +69,7 @@ describe('TxSource', () => {
     txSource = new TxSource({
       binding: { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 },
       node,
-      pollingIntervalMS: 1_000_000,
+      clock: { subscribe: () => () => Promise.resolve() },
     });
     await txSource.start({
       onBlocksAdded: () => {},
@@ -79,8 +79,6 @@ describe('TxSource', () => {
       onBlocksProven: () => {},
       onChainPruned: () => {},
     });
-    // Halt the polling stream: these tests drive block-stream events directly.
-    await (txSource as any).blockStream.stop();
   });
 
   afterEach(async () => {
@@ -190,7 +188,7 @@ describe('TxSource', () => {
     const resumed = new TxSource({
       binding: { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 },
       node,
-      pollingIntervalMS: 1_000_000,
+      clock: { subscribe: () => () => Promise.resolve() },
       fromBlock: BlockNumber(4),
     });
     const resumedObserved: { cursor: DiscoveryCursor; txs: ObservedTx[] }[] = [];
@@ -219,6 +217,42 @@ describe('TxSource', () => {
     expect(resumedObserved.map(o => o.cursor.checkpointNumber)).toEqual([2, 3, 4, 5]);
 
     await resumed.stop();
+  });
+
+  it('forwards a proven tip below the agreed block after a prune that lowered the proven frontier', async () => {
+    const proven: Array<{ fromBlock: number; toBlock: number }> = [];
+    const source = new TxSource({
+      binding: { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 },
+      node,
+      clock: { subscribe: () => () => Promise.resolve() },
+    });
+    await source.start({
+      onBlocksAdded: () => {},
+      onObservedTxs: () => {},
+      onBlocksProven: range => {
+        proven.push(range);
+      },
+      onChainPruned: () => {},
+    });
+    await source.handleBlockStreamEvent({
+      type: 'chain-proven',
+      block: blockId(40),
+      checkpoint: { number: CheckpointNumber(40), hash: '0x00' },
+    } as any);
+    await source.handleBlockStreamEvent({
+      type: 'chain-pruned',
+      block: blockId(25),
+      checkpointed: { block: blockId(25), checkpoint: { number: CheckpointNumber(25), hash: '0x00' } },
+      proven: { block: blockId(10), checkpoint: { number: CheckpointNumber(10), hash: '0x00' } },
+    } as any);
+    await source.handleBlockStreamEvent({
+      type: 'chain-proven',
+      block: blockId(15),
+      checkpoint: { number: CheckpointNumber(15), hash: '0x00' },
+    } as any);
+    await source.stop();
+    expect(proven.map(range => range.toBlock)).toEqual([40, 15]);
+    expect(proven[1].fromBlock).toBe(11);
   });
 
   it('skips the event when the node no longer serves a promised checkpoint', async () => {

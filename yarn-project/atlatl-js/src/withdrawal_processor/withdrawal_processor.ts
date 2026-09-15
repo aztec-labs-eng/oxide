@@ -11,6 +11,7 @@ import { ChainlinkPriceOracle } from '../chainlink_price_oracle.js';
 import type { L1SubmissionBatcher } from '../l1_submission_batcher.js';
 import type { RelayerL1TxUtils } from '../relayer_l1_tx_utils.js';
 import { BatchPublisher, type BatchPublisherOptions } from './batch_publisher.js';
+import { BlockStreamClock } from './block_stream_clock.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobBatchSubmitter, ProfitableJobBatchSubmitterOptions } from './profitable_job_batch_submitter.js';
@@ -20,7 +21,7 @@ import { Binding, PortalConfig } from './types.js';
 import { InMemoryWithdrawalJobStore, WithdrawalJobStore } from './withdrawal_job_store.js';
 
 export type TxSourceOptions = Partial<
-  Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'pollingIntervalMS' | 'log'>
+  Pick<FullTxSourceOptions, 'fromBlock' | 'skipFinalized' | 'log'> & { clock?: FullTxSourceOptions['clock'] }
 >;
 export type JobBatchSubmitterOptions = Partial<Pick<ProfitableJobBatchSubmitterOptions, 'intervalMs' | 'log'>>;
 
@@ -57,6 +58,7 @@ export interface WithdrawalProcessorOptions extends WithdrawalProcessorCreateOpt
 
 export class WithdrawalProcessor {
   readonly txSource: TxSource;
+  private readonly ownClock?: BlockStreamClock;
   readonly jobBuilder: PortalJobBuilder;
   readonly submitter: ProfitableJobBatchSubmitter;
   readonly publisher: BatchPublisher;
@@ -68,10 +70,13 @@ export class WithdrawalProcessor {
     this.log = createLogger('atlatl:withdrawal-processor');
     this.userOnError = options.onError;
 
+    this.ownClock = options.txSourceOptions?.clock
+      ? undefined
+      : new BlockStreamClock(config.TX_SOURCE__POLLING_INTERVAL_MS);
     this.txSource = new TxSource({
-      pollingIntervalMS: config.TX_SOURCE__POLLING_INTERVAL_MS,
       skipFinalized: false,
       ...options.txSourceOptions,
+      clock: options.txSourceOptions?.clock ?? this.ownClock!,
       node: options.node,
       binding: options.binding,
     });
@@ -194,7 +199,7 @@ export class WithdrawalProcessor {
       onBlocksProven: async range => {
         await this.jobBuilder.processProven(range);
       },
-      onChainPruned: agreedBlock => this.jobBuilder.processPruned(agreedBlock),
+      onChainPruned: (agreedBlock, provenBlock) => this.jobBuilder.processPruned(agreedBlock, provenBlock),
     });
   }
 
@@ -206,6 +211,7 @@ export class WithdrawalProcessor {
 
     try {
       await this.txSource.stop();
+      await this.ownClock?.stop();
       await this.jobBuilder.stop();
       await this.submitter.stop();
       await this.publisher.stop();

@@ -92,6 +92,7 @@ export interface RunConfig {
   depositSubmission?: DepositSubmissionConfig;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
+  withdrawalPollIntervalMs?: number;
   /** Present only when the l1-operations mode is enabled and submission is not disabled. */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
@@ -163,6 +164,7 @@ export interface CommanderRunOptions {
   withdrawalMinBatchProfit?: string;
   withdrawalMinBatchProfitMarginBps?: number;
   l1OperationsPollIntervalMs?: number;
+  withdrawalPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;
   l1OperationsMaxRetries?: number;

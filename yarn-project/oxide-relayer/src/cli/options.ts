@@ -15,6 +15,7 @@ import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_
 import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
+import { DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS } from '../withdrawals/start_withdrawal_processor.js';
 import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
@@ -65,6 +66,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
   'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
+  'OXIDE_RELAYER_WITHDRAWAL_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
@@ -290,6 +292,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parsePositiveInteger(value, 'L1 operations poll interval'),
   },
   {
+    flags: '--withdrawal-poll-interval-ms <ms>',
+    description: 'interval between block-stream polls of the Aztec node; one poll serves every withdrawal processor',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_POLL_INTERVAL_MS',
+    defaultValue: DEFAULT_WITHDRAWAL_POLL_INTERVAL_MS,
+    parseVal: value => parseTimerMs(value, 'withdrawal poll interval'),
+  },
+  {
     flags: '--fpc-funding-poll-interval-ms <ms>',
     description: 'interval between FPC funder bounty checks',
     env: 'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
@@ -425,6 +434,16 @@ function parsePositiveGwei(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive decimal gwei amount of at least one wei.`);
   }
   return gwei;
+}
+
+const MAX_TIMER_MS = 2_147_483_647;
+
+function parseTimerMs(value: string | boolean, label: string): number {
+  const ms = parsePositiveInteger(value, label);
+  if (ms > MAX_TIMER_MS) {
+    throw new InvalidArgumentError(`${label} must be at most ${MAX_TIMER_MS} ms.`);
+  }
+  return ms;
 }
 
 function parseNonNegativeInteger(value: string | boolean, label: string): number {

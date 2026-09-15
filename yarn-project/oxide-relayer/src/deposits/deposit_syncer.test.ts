@@ -64,7 +64,7 @@ function balanceKey(token: EthAddress, sipa: EthAddress | string): string {
 
 /**
  * A fake L1 client: `getBlock` serves both the chain-tip read and the reorg cursor's per-block hash check,
- * `getContractEvents` serves the unfiltered per-token `TransferIngester` scan, and `readContract` serves `balanceOf`.
+ * `getLogs` serves the unfiltered all-token `TransferIngester` scan, and `readContract` serves `balanceOf`.
  */
 function fakeClient(opts: {
   head: bigint;
@@ -82,16 +82,17 @@ function fakeClient(opts: {
     readContract: jest.fn(({ address, args }: { address: string; args: [string] }) =>
       Promise.resolve(opts.balances?.[`${address.toLowerCase()}:${args[0].toLowerCase()}`] ?? 0n),
     ),
-    getContractEvents: jest.fn(
-      ({ address, fromBlock, toBlock }: { address: string; fromBlock: bigint; toBlock: bigint; args?: unknown }) => {
+    getLogs: jest.fn(
+      ({ address, fromBlock, toBlock }: { address: string[]; fromBlock: bigint; toBlock: bigint; args?: unknown }) => {
         opts.onScan?.({ fromBlock, toBlock });
+        const watched = new Set(address.map(a => a.toLowerCase()));
         return Promise.resolve(
-          (opts.logs ?? []).filter(
-            l =>
-              l.token.toString().toLowerCase() === address.toLowerCase() &&
-              l.blockNumber >= fromBlock &&
-              l.blockNumber <= toBlock,
-          ),
+          (opts.logs ?? [])
+            .filter(
+              l =>
+                watched.has(l.token.toString().toLowerCase()) && l.blockNumber >= fromBlock && l.blockNumber <= toBlock,
+            )
+            .map(l => ({ ...l, address: l.token.toString() })),
         );
       },
     ),
@@ -287,7 +288,7 @@ describe('DepositSyncer', () => {
       await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
         { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
       ]);
-      expect(client.getContractEvents.mock.calls[0][0].args).toBeUndefined();
+      expect(client.getLogs.mock.calls[0][0].args).toBeUndefined();
       await expect(store.getL1Cursor(cursorKey)).resolves.toMatchObject({ blockNumber: 12n });
     });
   });
