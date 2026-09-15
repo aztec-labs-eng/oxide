@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Script} from "forge-std/Script.sol";
+import {OxideScript} from "./OxideScript.sol";
 import {console} from "forge-std/console.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
@@ -34,16 +34,16 @@ import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesR
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
-contract DeployOxide is Script {
+contract DeployOxide is OxideScript {
   function deployVersionIndependentContracts()
     external
     returns (address token, address certManager, address nitroValidator)
   {
     vm.startBroadcast();
 
-    address owner = vm.envOr("OXIDE_OWNER", msg.sender);
+    address owner = _envOr("OXIDE_OWNER", msg.sender);
 
-    if (vm.envOr("OXIDE_DEPLOY_TOKEN", true)) {
+    if (_envOr("OXIDE_DEPLOY_TOKEN", true)) {
       token = address(new TestERC20("Test", "TST", owner));
     }
     CertManager cm = new CertManager();
@@ -73,20 +73,20 @@ contract DeployOxide is Script {
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
-    i.owner = vm.envOr("OXIDE_OWNER", address(0xA11CE));
-    i.postDeployOwner = vm.envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
-    i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
-    i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
-    i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
-    i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
-    i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
-    i.nameRegistry = vm.envAddress("OXIDE_NAME_REGISTRY");
-    i.sipaFactory = vm.envAddress("OXIDE_SIPA_FACTORY");
-    i.rate = vm.envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
-    i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
-    i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
-    i.fpcBeneficiary = vm.envBytes32("OXIDE_FPC_BENEFICIARY");
-    i.fpcFundingCut = vm.envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
+    i.owner = _envOr("OXIDE_OWNER", address(0xA11CE));
+    i.postDeployOwner = _envOr("OXIDE_POST_DEPLOY_OWNER", i.owner);
+    i.token = IERC20(_envOr("OXIDE_TOKEN", address(0x70CE)));
+    i.certManager = ICertManager(_envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
+    i.nitroValidator = INitroValidator(_envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
+    i.registry = IRegistry(_envAddress("OXIDE_REGISTRY"));
+    i.rollupVersion = _envUint("OXIDE_ROLLUP_VERSION");
+    i.nameRegistry = _envAddress("OXIDE_NAME_REGISTRY");
+    i.sipaFactory = _envAddress("OXIDE_SIPA_FACTORY");
+    i.rate = _envOr("OXIDE_RATE", uint256(50_000e18) / 86_400);
+    i.globalLimit = _envOr("OXIDE_GLOBAL_LIMIT", uint256(50_000e18));
+    i.priceFeed = AggregatorV3Interface(_envAddress("OXIDE_PRICE_FEED"));
+    i.fpcBeneficiary = _envBytes32("OXIDE_FPC_BENEFICIARY");
+    i.fpcFundingCut = _envOr("OXIDE_FPC_FUNDING_CUT", uint256(10e16));
   }
 
   struct Deployment {
@@ -148,9 +148,9 @@ contract DeployOxide is Script {
       DepositSubsidyManager depositSubsidyManagerContract =
         new DepositSubsidyManager(i.owner, d.portal, i.priceFeed, SIPAFactory(i.sipaFactory));
       depositSubsidyManagerContract.setDepositConfig(
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
-        uint128(vm.envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
+        uint128(_envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
+        uint128(_envOr("OXIDE_DEPOSIT_MAX", uint256(12e18))),
+        uint128(_envOr("OXIDE_DEPOSIT_MIN_FEE", DEPOSIT_FEE))
       );
       if (i.postDeployOwner != i.owner) {
         depositSubsidyManagerContract.transferOwnership(i.postDeployOwner);
@@ -187,7 +187,7 @@ contract DeployOxide is Script {
   }
 
   function _writeManifest(Deployment memory d) internal {
-    string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
+    string memory manifestPath = _envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", d.portal);
     vm.serializeAddress(obj, "pool", d.pool);

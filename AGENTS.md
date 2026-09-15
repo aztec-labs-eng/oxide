@@ -34,6 +34,13 @@ Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolch
 
 Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
 
+## Forge environment variables
+
+Do not call `vm.setEnv` in a test. Forge runs test contracts and test functions in parallel, and they share one process environment, so a write in one test changes what another test reads at the same time.
+Deploy scripts inherit `script/OxideScript.sol` and read the environment only through its `_envOr`, `_envAddress`, `_envUint` and `_envBytes32` helpers.
+A test of a deploy script declares a harness that inherits the script and `test/helpers/FakeEnv.sol`, overrides `_envRaw` to select the fake, then sets inputs with `withEnv` and removes them with `withoutEnv`.
+`./l1-contracts/bootstrap.sh lint` fails on `vm.setEnv` anywhere and on a `vm.env*` read in a script outside `OxideScript.sol`.
+
 ## Documentation style
 
 Use ASD-STE100 (Simplified Technical English).

@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {DeployOxide} from "../../script/DeployOxide.s.sol";
+import {OxideScript} from "../../script/OxideScript.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -17,20 +18,28 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "../core/OxidePortalBase.t.sol";
+import {FakeEnv} from "../helpers/FakeEnv.sol";
+
+contract DeployOxideHarness is DeployOxide, FakeEnv {
+  function _envRaw(string memory _name) internal view override(OxideScript, FakeEnv) returns (bool, string memory) {
+    return FakeEnv._envRaw(_name);
+  }
+}
 
 contract DeployOxideTest is OxidePortalBase {
-  function _prepareRun() internal returns (TestERC20 feeAsset) {
-    vm.setEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
-    vm.setEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
-    vm.setEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
-    vm.setEnv("OXIDE_NITRO_VALIDATOR", vm.toString(address(nitroValidator)));
-    vm.setEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
-    vm.setEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
-    vm.setEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
-    vm.setEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
-    vm.setEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
-    vm.setEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
-    vm.setEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
+  function _prepareRun() internal returns (DeployOxideHarness deploy, TestERC20 feeAsset) {
+    deploy = new DeployOxideHarness();
+    deploy.withEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
+    deploy.withEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
+    deploy.withEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));
+    deploy.withEnv("OXIDE_NITRO_VALIDATOR", vm.toString(address(nitroValidator)));
+    deploy.withEnv("OXIDE_REGISTRY", vm.toString(address(registry)));
+    deploy.withEnv("OXIDE_ROLLUP_VERSION", vm.toString(ROLLUP_VERSION));
+    deploy.withEnv("OXIDE_NAME_REGISTRY", vm.toString(address(nameRegistry)));
+    deploy.withEnv("OXIDE_SIPA_FACTORY", vm.toString(address(sipaFactory)));
+    deploy.withEnv("OXIDE_PRICE_FEED", vm.toString(address(ethUsdFeed)));
+    deploy.withEnv("OXIDE_MANIFEST_PATH", "out/test-oxide-deploy-manifest.json");
+    deploy.withEnv("OXIDE_FPC_BENEFICIARY", vm.toString(bytes32(uint256(0xFBC))));
     feeAsset = new TestERC20("Fee", "FEE", address(this));
     rollup.setFeeAsset(IERC20(address(feeAsset)));
     rollup.setFeeAssetPortal(IFeeJuicePortal(address(0xFEEB)));
@@ -39,9 +48,9 @@ contract DeployOxideTest is OxidePortalBase {
   }
 
   function test_runSetsDepositConfig() public {
-    TestERC20 feeAsset = _prepareRun();
+    (DeployOxideHarness deploy, TestERC20 feeAsset) = _prepareRun();
 
-    DeployOxide.Deployment memory d = new DeployOxide().run();
+    DeployOxide.Deployment memory d = deploy.run();
 
     assertEq(address(OxidePortal(d.portal).UNDERLYING()), address(underlying));
     assertEq(OxidePortal(d.portal).FPC_FUNDER(), d.fpcFunder);
@@ -60,15 +69,14 @@ contract DeployOxideTest is OxidePortalBase {
   }
 
   function test_runMovesDepositSubsidyManagerToPostDeployOwner() public {
-    _prepareRun();
+    (DeployOxideHarness deploy,) = _prepareRun();
 
-    vm.setEnv("OXIDE_POST_DEPLOY_OWNER", "");
-    DeployOxide.Deployment memory kept = new DeployOxide().run();
+    DeployOxide.Deployment memory kept = deploy.run();
     assertEq(DepositSubsidyManager(kept.depositSubsidyManager).owner(), DEFAULT_SENDER);
 
     address postDeployOwner = address(0xB0B);
-    vm.setEnv("OXIDE_POST_DEPLOY_OWNER", vm.toString(postDeployOwner));
-    DeployOxide.Deployment memory moved = new DeployOxide().run();
+    deploy.withEnv("OXIDE_POST_DEPLOY_OWNER", vm.toString(postDeployOwner));
+    DeployOxide.Deployment memory moved = deploy.run();
 
     DepositSubsidyManager manager = DepositSubsidyManager(moved.depositSubsidyManager);
     assertEq(manager.owner(), postDeployOwner);
@@ -77,9 +85,9 @@ contract DeployOxideTest is OxidePortalBase {
   }
 
   function test_runBlessesIntentImplementationsAgainstTheVersionsPool() public {
-    _prepareRun();
+    (DeployOxideHarness deploy,) = _prepareRun();
 
-    DeployOxide.Deployment memory d = new DeployOxide().run();
+    DeployOxide.Deployment memory d = deploy.run();
 
     assertTrue(sipaFactory.intentOf(d.depositSIPAImplementation) == SIPABase.Intent.Deposit);
     assertTrue(sipaFactory.intentOf(d.registrationSIPAImplementation) == SIPABase.Intent.Registration);
@@ -93,9 +101,9 @@ contract DeployOxideTest is OxidePortalBase {
   }
 
   function test_runRegistersPortalThenRenouncesPoolOwnership() public {
-    _prepareRun();
+    (DeployOxideHarness deploy,) = _prepareRun();
 
-    DeployOxide.Deployment memory d = new DeployOxide().run();
+    DeployOxide.Deployment memory d = deploy.run();
 
     Pool pool = Pool(d.pool);
     assertEq(address(pool.$portalFor(IERC20(address(underlying)))), d.portal);
@@ -104,15 +112,15 @@ contract DeployOxideTest is OxidePortalBase {
   }
 
   function test_versionIndependentDeploySkipsTokenWhenGatedOff() public {
-    vm.setEnv("OXIDE_DEPLOY_TOKEN", "false");
-    (address token, address certManagerAddr, address nitroValidatorAddr) =
-      new DeployOxide().deployVersionIndependentContracts();
+    DeployOxideHarness deploy = new DeployOxideHarness();
+    deploy.withEnv("OXIDE_DEPLOY_TOKEN", "false");
+    (address token, address certManagerAddr, address nitroValidatorAddr) = deploy.deployVersionIndependentContracts();
     assertEq(token, address(0));
     assertTrue(certManagerAddr.code.length > 0);
     assertTrue(nitroValidatorAddr.code.length > 0);
 
-    vm.setEnv("OXIDE_DEPLOY_TOKEN", "true");
-    (token,,) = new DeployOxide().deployVersionIndependentContracts();
+    deploy.withEnv("OXIDE_DEPLOY_TOKEN", "true");
+    (token,,) = deploy.deployVersionIndependentContracts();
     assertTrue(token.code.length > 0);
   }
 }

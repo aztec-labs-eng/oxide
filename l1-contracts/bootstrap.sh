@@ -11,7 +11,7 @@
 #   ./bootstrap.sh generate         # regenerate src/generated/*Verifier.sol only
 #   ./bootstrap.sh format           # `aztec-forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check   # `aztec-forge fmt --check` — exits non-zero if anything is unformatted
-#   ./bootstrap.sh lint             # `solhint` — the rules in .solhint.json, exits non-zero on an error
+#   ./bootstrap.sh lint             # solhint-plugin-oxide self-test, then `solhint` — the rules in .solhint.json
 #   ./bootstrap.sh test             # `aztec-forge test` — runs every Solidity test under test/
 #   ./bootstrap.sh clean            # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
 #   ./bootstrap.sh clean-lite       # remove forge artifacts + generated verifiers (no git, no submodules)
@@ -125,8 +125,12 @@ format() {
   fi
 }
 
+# The self-test lints small fixtures through the oxide rules first, so a rule that stops firing is caught
+# before the real sources are linted.
 lint() {
   ensure_node_modules
+  echo "==> solhint-plugin-oxide self-test"
+  node solhint-plugin-oxide/test.js
   echo "==> solhint"
   ./node_modules/.bin/solhint --disc '{src,script,test}/**/*.sol'
 }
