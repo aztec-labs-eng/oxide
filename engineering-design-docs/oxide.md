@@ -177,7 +177,9 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 3. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
 4. A single inline `registerTee` call ties everything together: it reparses the attestation, asserts the PCR0 is allow-listed and recent, recomputes the `user_data` preimage from the caller-supplied keys and checks it against the attestation, verifies the secp256k1 pubkey is on-curve so the L2 verification wrapper's preconditions hold, derives the enclave's L1 eth address from the pubkey via keccak (used as the storage key for the binding and as the ECDSA-recover identity for L1 withdrawal signatures), stores the binding, and emits an L1→L2 message announcing the new signer
 
-On L2, anyone can then consume that L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves.
+The same `registerTee` call is then repeated on the version's `TeeRegistry`: a per-version contract that accepts one PCR0, fixed at deployment, and shares the portal's cert manager and Nitro validator, so the certs and attestation halves cached in steps 2 and 3 satisfy it without a second staging round. It stores the same binding and emits its own L1→L2 message. The portal's binding map is the registration that L1 verification and L2 read. The registry's message is not consumed.
+
+On L2, anyone can then consume the portal's L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves.
 
 ### TEE signature verification on L1
 

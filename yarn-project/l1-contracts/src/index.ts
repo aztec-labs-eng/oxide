@@ -25,6 +25,8 @@ export {
   WithdrawalSubsidyManagerBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
+  TeeRegistryAbi,
+  TeeRegistryBytecode,
   TestCertManagerAbi,
   TestCertManagerBytecode,
 } from './artifacts.js';
@@ -39,8 +41,11 @@ export {
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
   deployOxidePortal,
+  type DeployTeeRegistryArgs,
+  TEE_REGISTRY_L2_RECIPIENT,
+  deployTeeRegistry,
 } from './deploy/index.js';
-export { OxidePortalEventsAbi } from './events.js';
+export { OxidePortalEventsAbi, TeeRegistryEventsAbi } from './events.js';
 export {
   type DepositEvent,
   type TEEAddedEvent,
@@ -50,6 +55,7 @@ export {
   type ProverClaimArgs,
   OxidePortalContract,
 } from './oxide_portal.js';
+export { type TeeRegistryKeys, type TeeRegistryTeeAddedEvent, TeeRegistryContract } from './tee_registry.js';
 export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

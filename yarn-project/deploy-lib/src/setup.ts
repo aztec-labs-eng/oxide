@@ -10,6 +10,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -31,6 +32,8 @@ export interface ScriptContext {
   teeSigner: TeeSigner;
   /** OxidePortal handle (set when `portal: true`). */
   portal: OxidePortalContract;
+  /** TeeRegistry handle (set when `teeRegistry: true`). */
+  teeRegistry: TeeRegistryContract;
   /** Oxide-token L2 contract registered with the wallet (set when `l2Token: true`). */
   l2Token: Contract;
 }
@@ -44,6 +47,8 @@ export interface SetupOptions {
   tee?: boolean;
   /** Build a `OxidePortalContract` handle from `env.portalAddress()`. Implies `l1: true`. */
   portal?: boolean;
+  /** Build a `TeeRegistryContract` handle from `env.teeRegistryAddress()`. Implies `l1: true`. */
+  teeRegistry?: boolean;
   /** Register the L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
 }
@@ -90,7 +95,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   let l1Client: ExtendedViemWalletClient | undefined;
   // `portal` needs the L1 client; `tee` needs the portal (the signer validates its attestation
   // against the on-chain binding). Auto-imply rather than make callers thread three flags.
-  if (opts.l1 || opts.portal || opts.tee) {
+  if (opts.l1 || opts.portal || opts.tee || opts.teeRegistry) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
     l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), withL1PriorityFee(chain.chainInfo));
@@ -98,10 +103,16 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   }
 
   let portal: OxidePortalContract | undefined;
+  let teeRegistry: TeeRegistryContract | undefined;
   if (opts.portal || opts.tee) {
     const portalAddr = env.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
+  }
+  if (opts.teeRegistry) {
+    const teeRegistryAddr = env.teeRegistryAddress();
+    teeRegistry = new TeeRegistryContract(l1Client!, teeRegistryAddr);
+    console.log(`L1 TeeRegistry: ${teeRegistryAddr}`);
   }
 
   let teeSigner: TeeSigner | undefined;
@@ -134,6 +145,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     accounts,
     teeSigner: teeSigner!,
     portal: portal!,
+    teeRegistry: teeRegistry!,
     l2Token: l2Token!,
   };
 }

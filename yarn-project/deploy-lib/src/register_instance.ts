@@ -51,8 +51,8 @@ export interface RegisteredInstance {
 
 export async function registerTeeInstance(url: string, opts: RegisterInstanceOpts): Promise<RegisteredInstance> {
   const { version, state } = opts;
-  const ctx = await setupContext({ l1: true, portal: true, l2Token: true });
-  const { node, portal, l2Token, l1Client } = ctx;
+  const ctx = await setupContext({ l1: true, portal: true, teeRegistry: true, l2Token: true });
+  const { node, portal, teeRegistry, l2Token, l1Client } = ctx;
 
   console.log(`Fetching boot attestation from ${url}...`);
   const { attestation, userData } = await fetchUnverifiedAttestation(url);
@@ -81,12 +81,18 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     );
   }
 
+  const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
   const existingBinding = await portal.getTeeBinding(ethAddress);
   let messageKey: Fr;
   let leafIndex: bigint;
 
   if (!existingBinding.pcr0Hash.isZero()) {
     console.log(`Enclave ${ethAddress} already bound on L1; resuming.`);
+    if (!(await teeRegistry.isTeeRegistered(ethAddress))) {
+      // The enclave serves its boot attestation only, and the registry rejects one older than
+      // TEE_ATTESTATION_MAX_AGE. A resume must not let that revert block the L2 consume below.
+      console.warn(`  not on the TeeRegistry and the boot attestation may be stale. Skipping teeRegistry.registerTee.`);
+    }
     if (!publicKeyX.equals(existingBinding.keys.pubKeyX) || !publicKeyY.equals(existingBinding.keys.pubKeyY)) {
       throw new Error(
         `On-chain binding for ${ethAddress} has different signing keys than the live enclave attestation — ` +
@@ -133,7 +139,6 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
         console.log(`  leaf staged (tx=${txHash}, leafHash=${leafCertHash.toString()})`);
       }
 
-      const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
       console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
       if (await portal.isTeeAttestationHashStaged(attestationTbsKeccak)) {
         console.log('  attestation hash already staged; skipping');
@@ -192,6 +197,18 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
       messageKey = teeAddedEvent.messageKey;
       leafIndex = teeAddedEvent.leafIndex;
       console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
+
+      // Register on the version's TeeRegistry too. The portal's message is the one consumed on L2. No staging is
+      // repeated here: the registry shares the portal's cert manager and nitro validator, so the certs and attestation
+      // halves cached above already satisfy it.
+      console.log('Calling teeRegistry.registerTee on L1...');
+      const { txHash: registryTxHash } = await expectL1Success(
+        'teeRegistry.registerTee',
+        teeRegistry.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
+          waitForReceipt: true,
+        }),
+      );
+      console.log(`  teeRegistry.registerTee tx: ${registryTxHash}`);
     } finally {
       await opts.l1Lock.release();
     }

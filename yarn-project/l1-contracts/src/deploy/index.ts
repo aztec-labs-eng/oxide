@@ -6,6 +6,7 @@ export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_sub
 export { deployDepositSubsidyManager } from './deploy_deposit_subsidy_manager.js';
 export { deployWithdrawalSubsidyManager } from './deploy_withdrawal_subsidy_manager.js';
 export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
+export { type DeployTeeRegistryArgs, TEE_REGISTRY_L2_RECIPIENT, deployTeeRegistry } from './deploy_tee_registry.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export { deployContract } from './deploy_contract.js';

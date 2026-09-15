@@ -32,6 +32,7 @@ function positiveInteger(value: string, name: string): number {
 /** Per-version deploy outputs that downstream steps consume. Each is optional until its step runs. */
 export interface VersionOutputs {
   portal?: string;
+  teeRegistry?: string;
   verifiers?: RefundVerifiers;
   aztecDeployment?: AztecDeployment;
   l2Token?: string;
@@ -128,6 +129,7 @@ export const L2_ACCOUNT_KEYS = [
 ] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
+  'tee-registry',
   // Retired keys of versions deployed before the deposit gateway was purged; cleared so a stale
   // address cannot resolve on a later deploy of the same version.
   'deposit-gateway',
@@ -252,6 +254,8 @@ export interface VersionDeployment {
   fpcBeneficiary?: string;
   /** ClaimFPC salt `fpcBeneficiary` was derived with; zkmoney deploys ClaimFPC at it. Absent before derivation. */
   fpcBeneficiarySalt?: string;
+  /** The version's TeeRegistry. Enclaves register on it. Absent on versions that predate it. */
+  teeRegistry?: string;
   /** The L1 `SwapEscrowFactory` wallets route swap-on-withdraw through. Seeded after the standalone forge
    *  deploy (`seed --swap-escrow-factory`); absent until then, which the wallet reads as swaps off. */
   swapEscrowFactory?: string;
@@ -815,6 +819,14 @@ export class VersionState {
     return this.put(this.versionParam('portal'), address);
   }
 
+  /** The version's TeeRegistry. Absent on versions that predate it. */
+  getTeeRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('tee-registry'));
+  }
+  setTeeRegistry(address: string): Promise<void> {
+    return this.put(this.versionParam('tee-registry'), address);
+  }
+
   async getVerifiers(): Promise<RefundVerifiers | undefined> {
     const raw = await this.getOptional(this.versionParam('verifiers'));
     return raw ? (JSON.parse(raw) as RefundVerifiers) : undefined;
@@ -1033,6 +1045,7 @@ export class VersionState {
     const fpcBeneficiary = await this.getFpcBeneficiary();
     const fpcBeneficiarySalt = await this.getFpcBeneficiarySalt();
     const swapEscrowFactory = await this.getSwapEscrowFactory();
+    const teeRegistry = await this.getTeeRegistry();
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
@@ -1056,6 +1069,7 @@ export class VersionState {
       ...(fpcBeneficiary ? { fpcBeneficiary } : {}),
       ...(fpcBeneficiarySalt ? { fpcBeneficiarySalt } : {}),
       ...(swapEscrowFactory ? { swapEscrowFactory } : {}),
+      ...(teeRegistry ? { teeRegistry } : {}),
     };
   }
 }

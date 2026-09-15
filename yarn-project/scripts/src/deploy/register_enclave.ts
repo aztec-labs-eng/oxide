@@ -6,6 +6,7 @@ import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { expectL1Success } from '@oxide/deploy-lib/l1_tx.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { TEE_REGISTRY_L2_RECIPIENT, deployTeeRegistry } from '@oxide/l1-contracts';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
 import { privateKeyToAccount } from 'viem/accounts';
@@ -28,10 +29,11 @@ import type { StepOpts } from './cli_args.js';
  *   1. Approve the version's locally-measured PCR0 on the portal (owner-only, from SSM — no live
  *      enclave involved), then renounce ownership, locking the acceptable-image set. Everything a
  *      fleet instance does afterwards (cert staging, registerTee, L2 consume) is permissionless.
- *   2. Check the registrar EOA is funded — it pays every per-instance registration.
- *   3. Raise the ASG minimum to the deployment env profile's floor. New instances freeze in Pending:Wait until
+ *   2. Deploy the version's TeeRegistry, pinned to that same PCR0. Enclaves register on it.
+ *   3. Check the registrar EOA is funded — it pays every per-instance registration.
+ *   4. Raise the ASG minimum to the deployment env profile's floor. New instances freeze in Pending:Wait until
  *      the per-version registrar Lambda registers them and releases the launch hook.
- *   4. Wait until the floor is InService and Cloud Map-healthy.
+ *   5. Wait until the floor is InService and Cloud Map-healthy.
  */
 
 export async function run(opts?: StepOpts): Promise<void> {
@@ -88,6 +90,35 @@ export async function run(opts?: StepOpts): Promise<void> {
     await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
   } else {
     console.log(`Portal ownership already renounced / not held by us (owner=${currentOwner}); skipping.`);
+  }
+
+  // ── TeeRegistry: one per version, pinned to the same PCR0 ───────────────────
+  //
+  // The registry fixes its PCR0 at construction. 03-enclave-fleet measures the PCR0, so this is the
+  // first step that can deploy the registry.
+  const recordedTeeRegistry = await state.getTeeRegistry();
+  if (recordedTeeRegistry) {
+    console.log(`TeeRegistry for '${version}' already deployed: ${recordedTeeRegistry}`);
+  } else {
+    const [certManager, nitroValidator, aztecDeployment] = await Promise.all([
+      state.certManager(),
+      state.nitroValidator(),
+      state.getAztecDeployment(),
+    ]);
+    if (!aztecDeployment) {
+      throw new Error(`no aztec-deployment for '${version}' — run the 01-l1 step first.`);
+    }
+    console.log(`Deploying the TeeRegistry for PCR0 ${pcr0Hex}...`);
+    const teeRegistry = await deployTeeRegistry(l1Client, {
+      pcr0Hash,
+      certManager: EthAddress.fromString(certManager),
+      nitroValidator: EthAddress.fromString(nitroValidator),
+      registry: EthAddress.fromString(aztecDeployment.registry),
+      rollupVersion: BigInt(aztecDeployment.rollupVersion),
+      l2Recipient: TEE_REGISTRY_L2_RECIPIENT,
+    });
+    await state.setTeeRegistry(teeRegistry.address.toString());
+    console.log(`Recorded TeeRegistry: ${state.versionParam('tee-registry')} = ${teeRegistry.address}`);
   }
 
   // ── Registrar funding gate ───────────────────────────────────────────────────

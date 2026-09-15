@@ -6,6 +6,8 @@ import type { Logger } from '@aztec/foundation/log';
 
 import {
   OxidePortalContract,
+  TEE_REGISTRY_L2_RECIPIENT,
+  TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
   WithdrawalSubsidyManagerAbi,
@@ -14,10 +16,12 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
+import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -122,6 +126,7 @@ export interface DeployedPortalL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
+  teeRegistry: TeeRegistryContract;
   depositSubsidyManagerAddress: EthAddress;
   withdrawalSubsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -162,9 +167,10 @@ export class PortalFactory {
    *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
    *   2. Deploys the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
-   *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
-   *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
-   *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
+   *   4. Deploys the `TeeRegistry` pinned to the local PCR0.
+   *   5. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee` plus `teeRegistry.registerTee`),
+   *      waits for the L1 -> L2 message to be indexed, and consumes it on L2 (`consume_signer_registration`).
+   *   6. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
    * After this returns the test can call `portal.deposit(...)` straight away. The returned `Portal` is
    * also appended to `factory.portals`.
@@ -314,6 +320,16 @@ export class PortalFactory {
     logger.info('Initializing portal with the L2 portal address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });
 
+    const teeRegistry = await deployTeeRegistry(l1Client, {
+      pcr0Hash: hashPcr0(LOCAL_DEV_PCR0),
+      certManager: certManagerAddress,
+      nitroValidator: nitroValidatorAddress,
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+      l2Recipient: TEE_REGISTRY_L2_RECIPIENT,
+    });
+    logger.info(`Deployed TeeRegistry: ${teeRegistry.address}`);
+
     // Reify the signer with the real portal context now that we know the portal + l2Portal.
     const portalContext: PortalContext = {
       l1Portal: portal.address,
@@ -325,6 +341,7 @@ export class PortalFactory {
 
     await registerTeeSigner({
       portal,
+      teeRegistry,
       l2Token: contract,
       rollupSetup: this.rollupSetup,
       deployer,
@@ -349,6 +366,7 @@ export class PortalFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
+      teeRegistry,
       depositSubsidyManagerAddress,
       withdrawalSubsidyManagerAddress,
       token,
