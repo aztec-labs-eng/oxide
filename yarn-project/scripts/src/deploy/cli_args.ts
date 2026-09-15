@@ -97,7 +97,6 @@ const DEPLOY_FLAGS: ReadonlySet<string> = new Set([
   '--yes',
   '--pricing-config',
   '--verify',
-  '--portal',
   '--role',
   '--key',
   '--bucket',

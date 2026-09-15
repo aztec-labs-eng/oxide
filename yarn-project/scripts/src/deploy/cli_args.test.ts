@@ -264,7 +264,6 @@ describe('rejectUnknownFlags', () => {
     const stepFlags = [
       ['--pricing-config', 'deploy/pricing/prod.json'],
       ['--verify'],
-      ['--portal', '0x' + '1'.repeat(40)],
       ['--role', 'relayer'],
       ['--key', 'dev.v4.json'],
       ['--bucket', 'oxide-deployment-env-manifest-dev'],
