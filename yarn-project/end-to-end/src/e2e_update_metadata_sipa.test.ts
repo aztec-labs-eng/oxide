@@ -90,7 +90,6 @@ import {
   USER_PUBLIC_KEY,
 } from './test_utils/name_resolution.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
-import { recipientPreimageAndFbsk } from './test_utils/proof_validation.js';
 import { RelayerHarness } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -317,7 +316,7 @@ describe('e2e_update_metadata_sipa', () => {
         1,
       );
       await source.freeze();
-      const preimage = await recipientPreimageAndFbsk(setup, recipient);
+      const refundRecipient = await setup.refundRecipient(recipient);
       const request = await buildProcessRefundUnprocessedDepositRequest(
         {
           portal: source.portal,
@@ -330,11 +329,8 @@ describe('e2e_update_metadata_sipa', () => {
           amount: AMOUNT,
           processorTip: REFUND_TIP,
           sharedSecretSalt: depositSecret,
-          l2Recipient: recipient,
+          ...refundRecipient,
           messageLeafIndex: leafIndex,
-          l2RecipientAddressPreimage: preimage.addressPreimage,
-          l2RecipientMasterFallbackSecretKey: preimage.masterFallbackSecretKey,
-          l2RecipientMasterNullifierHidingKey: preimage.masterNullifierHidingKey,
           inboxSiblingPath: await buildInboxSiblingPath(
             new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
             leafIndex,
