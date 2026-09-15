@@ -1,8 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { deriveStorageSlotInMap } from '@aztec/stdlib/hash';
 
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
@@ -10,11 +8,14 @@ import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_t
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { getPcr0, getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { computeSignerApprovalStorageSlot } from '@oxide/oxide-lib/hash.js';
+import { splitSecpCoord } from '@oxide/oxide-lib/types.js';
 
 import { readDevL2AccountAddress, readDevL2AccountSecret } from './deployment_env.js';
 import { ensureAccountFunded } from './fee_juice.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
+import { ensureSignerApproved } from './l2_signer_approval.js';
 import { type ScriptContext, setupContext } from './setup.js';
 import type { VersionState } from './state.js';
 
@@ -29,14 +30,10 @@ import type { VersionState } from './state.js';
  *
  * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
  * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
+ *
+ * Returns only after the signer's `approved_signers` entry reads 1 in two consecutive checkpointed blocks
+ * (see `ensureSignerApproved`), so the caller can bind fleet admission to that state.
  */
-
-interface SignerCoords {
-  xHi: Fr;
-  xLo: Fr;
-  yHi: Fr;
-  yLo: Fr;
-}
 
 export interface RegisterInstanceOpts {
   version: string;
@@ -197,28 +194,24 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
     }
   }
 
-  // The L2 contract takes each secp256k1 coordinate as (hi, lo) field pairs — big-endian halves —
-  // matching the L1->L2 mirror message and the in-circuit [u128; 2] layout.
-  const coords: SignerCoords = {
-    xHi: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyX.toBuffer().subarray(0, 16)])),
-    xLo: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyX.toBuffer().subarray(16, 32)])),
-    yHi: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyY.toBuffer().subarray(0, 16)])),
-    yLo: Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyY.toBuffer().subarray(16, 32)])),
-  };
-
-  if (await isSignerApprovedOnL2(node, l2Token, coords)) {
-    console.log('Signer already approved on L2; skipping L1->L2 wait + consume.');
-  } else {
-    console.log('Waiting for L1->L2 message to become consumable...');
-    await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
-
-    const sender = await getOperatorAccount(version, ctx, state);
-    console.log(`Calling consume_signer_registration on L2 (real proof, ~10s)...`);
-    const consumeReceipt = await l2Token.methods
-      .consume_signer_registration(coords.xHi, coords.xLo, coords.yHi, coords.yLo, new Fr(leafIndex))
-      .send({ from: sender.address });
-    console.log(`  consume tx: ${consumeReceipt.receipt.txHash.toString()}`);
-  }
+  const x = splitSecpCoord(publicKeyX);
+  const y = splitSecpCoord(publicKeyY);
+  const slot = await computeSignerApprovalStorageSlot({ x: publicKeyX, y: publicKeyY });
+  await ensureSignerApproved(
+    node,
+    l2Token.address,
+    slot,
+    async () => {
+      console.log('Waiting for L1->L2 message to become consumable...');
+      await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
+      const sender = await getOperatorAccount(version, ctx, state);
+      console.log('Calling consume_signer_registration on L2 (real proof, ~10s)...');
+      return await l2Token.methods
+        .consume_signer_registration(x.hi, x.lo, y.hi, y.lo, new Fr(leafIndex))
+        .send({ from: sender.address });
+    },
+    { timeoutMs: 10 * 60 * 1000, pollMs: 5_000 },
+  );
 
   return { ethAddress: ethAddress.toString() };
 }
@@ -244,21 +237,4 @@ async function getOperatorAccount(version: string, ctx: ScriptContext, state: Ve
   );
   await ensureAccountFunded(`operator-${version}`, account, ctx, state.claimStore('operator'));
   return account;
-}
-
-/** Whether the signer is already in the L2 token's public `approved_signers` map — i.e. a prior
- *  run's consume already landed. Key mirrors the contract: `poseidon2_hash([x_hi, x_lo, y_hi, y_lo])`. */
-async function isSignerApprovedOnL2(
-  node: ScriptContext['node'],
-  l2Token: ScriptContext['l2Token'],
-  coords: SignerCoords,
-): Promise<boolean> {
-  const mapSlot = l2Token.artifact.storageLayout['approved_signers']?.slot;
-  if (mapSlot === undefined) {
-    return false;
-  }
-  const key = await poseidon2Hash([coords.xHi, coords.xLo, coords.yHi, coords.yLo]);
-  const slot = await deriveStorageSlotInMap(mapSlot, key);
-  const value = await node.getPublicStorageAt('latest', l2Token.address, slot);
-  return !value.isZero();
 }
