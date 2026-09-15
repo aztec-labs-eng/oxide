@@ -51,9 +51,10 @@ export interface L1OperationRunSummary {
 /**
  * Polls due L1 operations, quotes each through the executor, and submits the profitable ones.
  *
- * An `eth_simulateV1` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields
- * right now, plus the logs of the execution. Every address the tuple and the logs expose is screened after the
- * simulation (`l1_operation_screener.ts`); a listed address blocks the operation for good.
+ * An `eth_simulateV1` of `OperationExecutor.execute` with `minPayout = 0` at the intended gas price returns the
+ * payout the operation yields right now, plus the logs of the execution. Every address the tuple and the logs
+ * expose is screened after the simulation (`l1_operation_screener.ts`); a listed address blocks the operation for
+ * good.
  *
  * The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is sent
  * with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss when raced
@@ -117,8 +118,11 @@ export class L1OperationSubmitter {
     summary: L1OperationRunSummary,
   ): Promise<void> {
     let quote: Quote;
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
-      quote = await this.quotePayout(operation);
+      const price = await this.deps.l1TxUtils.getGasPrice();
+      gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
+      quote = await this.quotePayout(operation, gasPrice.maxFeePerGas);
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
       this.log.warn('L1 operation simulation failed; deferring', {
@@ -155,12 +159,9 @@ export class L1OperationSubmitter {
     }
 
     let gasLimit: bigint;
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let minPayout: bigint;
     try {
-      const price = await this.deps.l1TxUtils.getGasPrice();
-      gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
-      // Require the quoted payout during estimation. A pool can skip an inner call when gas is insufficient;
+      // Require the quoted payout during estimation. The Pool can skip an inner call when gas is insufficient;
       // a zero minimum would let that cheaper path produce an estimate that cannot execute the operation.
       // Use the submitted prices because subsidy calculation can take a different path at zero gas price.
       // Keep the calldata buffer because the submitted minimum can have more non-zero bytes than the quote.
@@ -380,12 +381,13 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * `eth_simulateV1` the exact execution with `minPayout = 0`: the return value is the payout the operation yields
-   * now, and the logs expose the addresses the execution touches. `traceTransfers` adds a synthetic `Transfer` log
-   * for every ETH move. One block with one call is a thin wrapper over the RPC method; `simulateCalls` would append
-   * extra calls. The split transport routes the method to the read RPC, never to the Flashbots endpoint.
+   * `eth_simulateV1` the exact execution with `minPayout = 0` at `gasPriceWei`: the return value is the payout the
+   * operation yields now, including a gas-price-dependent subsidy, and the logs expose the addresses the execution
+   * touches. `traceTransfers` adds a synthetic `Transfer` log for every ETH move. One block with one call is a thin
+   * wrapper over the RPC method; `simulateCalls` would append extra calls. The split transport routes the method to
+   * the read RPC, never to the Flashbots endpoint.
    */
-  private async quotePayout(operation: PendingL1Operation): Promise<Quote> {
+  private async quotePayout(operation: PendingL1Operation, gasPriceWei: bigint): Promise<Quote> {
     const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
       blocks: [
         {
@@ -401,6 +403,7 @@ export class L1OperationSubmitter {
                 0n,
               ],
               from: this.deps.l1TxUtils.getSenderAddress().toString(),
+              gasPrice: gasPriceWei,
             },
           ],
         },

@@ -115,7 +115,7 @@ function buildSubmitter(
   store: StateStore,
   overrides: {
     /** The simulated call each quote resolves with; a successful `PAYOUT` quote when omitted. */
-    quote?: () => Promise<SimulatedCall>;
+    quote?: (request: unknown) => Promise<SimulatedCall>;
     /** Addresses the fake SDN list holds. */
     listed?: EthAddress[];
     predicate?: { isCompliant: (address: EthAddress) => Promise<boolean> };
@@ -126,7 +126,7 @@ function buildSubmitter(
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
-  const simulateBlocks = jest.fn(async (_args: unknown) => [{ calls: [await quote()] }]);
+  const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)] }]);
   (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateBlocks };
   const listed = overrides.listed ?? [];
   const screener = new L1OperationScreener(
@@ -166,6 +166,31 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it('prices a subsidy-only payout before using it as the estimation floor', async () => {
+    await withStore(async store => {
+      const gasPrice = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
+      const quote = jest.fn((request: unknown) => {
+        const args = request as { blocks: Array<{ calls: Array<{ gasPrice?: bigint }> }> };
+        // A zero-tip refund earns only the gas-price-dependent withdrawal subsidy. An unpriced quote returns zero.
+        const payout = args.blocks[0].calls[0].gasPrice === gasPrice.maxFeePerGas ? PAYOUT : 0n;
+        return Promise.resolve({ status: 'success' as const, result: payout });
+      });
+      const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
+      jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation((_from, request) => {
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+        // The zero floor admits the Pool's caught-out-of-gas path; the subsidy quote must make this floor nonzero.
+        return Promise.resolve(args[3] === 0n ? 10_000n : 100_000n);
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
+      expect(quote).toHaveBeenCalledTimes(1);
+      expect(sendTransaction).toHaveBeenCalledTimes(1);
+      const estimateRequest = jest.mocked(l1TxUtils.estimateGas).mock.calls[0][1];
+      const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
+      expect(estimated.args[3]).toBe(PAYOUT);
+    });
+  });
+
   it('submits with break-even pinned as minPayout', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction, simulateBlocks, l1TxUtils } = buildSubmitter(store);
@@ -178,7 +203,12 @@ describe('L1OperationSubmitter', () => {
         blocks: [
           {
             calls: [
-              expect.objectContaining({ to: EXECUTOR.toString(), functionName: 'execute', from: SENDER.toString() }),
+              expect.objectContaining({
+                to: EXECUTOR.toString(),
+                functionName: 'execute',
+                from: SENDER.toString(),
+                gasPrice: 1n,
+              }),
             ],
           },
         ],
