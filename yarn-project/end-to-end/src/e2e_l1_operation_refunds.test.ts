@@ -32,7 +32,6 @@ import { getL1PrivateKey, getL1RpcUrl } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
-import { recipientPreimageAndFbsk } from './test_utils/proof_validation.js';
 import { RelayerHarness } from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -130,8 +129,8 @@ describe.each([
     );
     expect(notesToRefund).toHaveLength(1);
 
-    const carolPreimage = await recipientPreimageAndFbsk(rollupSetup, carol);
-    const davePreimage = await recipientPreimageAndFbsk(rollupSetup, dave);
+    const carolRefundRecipient = await rollupSetup.refundRecipient(carol);
+    const daveRefundRecipient = await rollupSetup.refundRecipient(dave);
     const requests: Array<{ kind: RefundKind; recipient: EthAddress; request: ProcessWithdrawalRequest }> = [
       {
         kind: 'frozen notes',
@@ -139,6 +138,7 @@ describe.each([
         request: await buildProcessRefundFrozenNotesRequest(l1Context, {
           l1Recipient: frozenNotesRecipient,
           notesToRefund,
+          owner: rollupSetup.passkeyAccount(bob),
           processorTip: refundTip,
           resolveSpendMetadata: portal.resolveSpendMetadata,
         }),
@@ -151,10 +151,7 @@ describe.each([
           amount: REFUND_AMOUNT,
           processorTip: refundTip,
           sharedSecretSalt: frozenDepositSecret,
-          l2Recipient: carol,
-          l2RecipientAddressPreimage: carolPreimage.addressPreimage,
-          l2RecipientMasterFallbackSecretKey: carolPreimage.masterFallbackSecretKey,
-          l2RecipientMasterNullifierHidingKey: carolPreimage.masterNullifierHidingKey,
+          ...carolRefundRecipient,
           messageKey: frozenDeposit.event!.messageKey,
           messageLeafIndex: frozenDeposit.event!.leafIndex,
         }),
@@ -167,10 +164,7 @@ describe.each([
           amount: REFUND_AMOUNT,
           processorTip: refundTip,
           sharedSecretSalt: unprocessedDepositSecret,
-          l2Recipient: dave,
-          l2RecipientAddressPreimage: davePreimage.addressPreimage,
-          l2RecipientMasterFallbackSecretKey: davePreimage.masterFallbackSecretKey,
-          l2RecipientMasterNullifierHidingKey: davePreimage.masterNullifierHidingKey,
+          ...daveRefundRecipient,
           messageLeafIndex: unprocessedDeposit.event!.leafIndex,
           inboxSiblingPath: await buildInboxSiblingPath(
             new InboxContract(l1Client, l1ContractAddresses.inboxAddress),
