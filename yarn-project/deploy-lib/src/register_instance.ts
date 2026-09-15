@@ -1,5 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
+import { TxStatus } from '@aztec/aztec.js/tx';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
 
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
@@ -15,7 +16,6 @@ import { readDevL2AccountAddress, readDevL2AccountSecret } from './deployment_en
 import { ensureAccountFunded } from './fee_juice.js';
 import type { L1Lock } from './l1_lock.js';
 import { expectL1Success } from './l1_tx.js';
-import { ensureSignerApproved } from './l2_signer_approval.js';
 import { type ScriptContext, setupContext } from './setup.js';
 import type { VersionState } from './state.js';
 
@@ -31,7 +31,9 @@ import type { VersionState } from './state.js';
  * Idempotent/resumable at every stage: an enclave already bound on L1 skips to the L2 consume; a
  * signer already approved on L2 skips that too. Safe to re-invoke after a timeout.
  *
- * Returns only after `ensureSignerApproved` sees the signer approved in two consecutive checkpointed blocks.
+ * Returns only after the consume is in a checkpointed L2 block, or after `approved_signers` already reads 1 at
+ * the `checkpointed` tag. A proposed block whose slot never checkpoints on L1 is pruned with its txs, so neither
+ * the default `proposed` wait nor a `latest` read is enough.
  */
 
 export interface RegisterInstanceOpts {
@@ -196,21 +198,19 @@ export async function registerTeeInstance(url: string, opts: RegisterInstanceOpt
   const x = splitSecpCoord(publicKeyX);
   const y = splitSecpCoord(publicKeyY);
   const slot = await computeSignerApprovalStorageSlot({ x: publicKeyX, y: publicKeyY });
-  await ensureSignerApproved(
-    node,
-    l2Token.address,
-    slot,
-    async () => {
-      console.log('Waiting for L1->L2 message to become consumable...');
-      await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
-      const sender = await getOperatorAccount(version, ctx, state);
-      console.log('Calling consume_signer_registration on L2 (real proof, ~10s)...');
-      return await l2Token.methods
-        .consume_signer_registration(x.hi, x.lo, y.hi, y.lo, new Fr(leafIndex))
-        .send({ from: sender.address });
-    },
-    { timeoutMs: 10 * 60 * 1000, pollMs: 5_000 },
-  );
+  const approved = await node.getPublicStorageAt('checkpointed', l2Token.address, slot);
+  if (approved.equals(new Fr(1))) {
+    console.log('Signer already approved on L2 at a checkpointed block; skipping L1->L2 wait + consume.');
+  } else {
+    console.log('Waiting for L1->L2 message to become consumable...');
+    await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 10 * 60 });
+    const sender = await getOperatorAccount(version, ctx, state);
+    console.log('Calling consume_signer_registration on L2 (real proof, ~10s, then up to two slots for the checkpoint)...');
+    const { receipt } = await l2Token.methods
+      .consume_signer_registration(x.hi, x.lo, y.hi, y.lo, new Fr(leafIndex))
+      .send({ from: sender.address, wait: { waitForStatus: TxStatus.CHECKPOINTED, timeout: 10 * 60 } });
+    console.log(`  consume tx: ${receipt.txHash.toString()} (${receipt.status})`);
+  }
 
   return { ethAddress: ethAddress.toString() };
 }
