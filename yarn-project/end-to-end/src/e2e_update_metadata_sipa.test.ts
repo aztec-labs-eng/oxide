@@ -56,6 +56,11 @@ import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { buildProcessRefundUnprocessedDepositRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import {
+  type BroadcastL1Operation,
+  L1OperationCondition,
+  computeL1OperationId,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
@@ -70,7 +75,6 @@ import {
   createPublicClient,
   decodeAbiParameters,
   encodeAbiParameters,
-  encodePacked,
   getContract,
   http,
   keccak256,
@@ -344,17 +348,14 @@ describe('e2e_update_metadata_sipa', () => {
         subsidyManager: source.withdrawalSubsidyManagerAddress.toString() as Address,
         withdrawals: [request],
       });
-      calls.unshift(
-        broadcastL1Operation(
-          broadcaster,
-          EthAddress.fromString(operation.target),
-          EthAddress.fromString(operation.payoutToken),
-          Buffer.from(operation.calldata.slice(2), 'hex'),
-        ),
-      );
-      operationId = keccak256(
-        encodePacked(['address', 'address', 'bytes'], [operation.target, operation.payoutToken, operation.calldata]),
-      );
+      const refundOperation: BroadcastL1Operation = {
+        target: EthAddress.fromString(operation.target),
+        payoutToken: EthAddress.fromString(operation.payoutToken),
+        calldata: Buffer.from(operation.calldata.slice(2), 'hex'),
+        condition: L1OperationCondition.immediate(),
+      };
+      calls.unshift(broadcastL1Operation(broadcaster, refundOperation));
+      operationId = computeL1OperationId(refundOperation);
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
     } else {
       await waitForL1(l1Client, await source.token.write.transfer([sipa, AMOUNT]));
