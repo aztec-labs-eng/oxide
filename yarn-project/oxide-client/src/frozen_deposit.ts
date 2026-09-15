@@ -19,15 +19,15 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
-import { computeFrozenDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth.js';
+import { computeFrozenDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
+import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
-import { assertPasskeyAccountAddress } from './assert_passkey_account_address.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
+import { buildRefundAuthorization } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -42,14 +42,19 @@ export async function buildFrozenDepositRefundProof(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: PasskeyAccount;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
-  await assertPasskeyAccountAddress(args.l2Recipient);
   const l2Recipient: AztecAddress = args.l2Recipient.address;
+  const derived = await deriveRefundOwnerAddress(args.l2Recipient);
+  if (!derived.equals(l2Recipient)) {
+    throw new PermanentError(
+      `Refund owner preimage hashes to ${derived}, expected ${l2Recipient}: the public keys, instance or authorization mode do not belong to this account`,
+    );
+  }
 
   const frozenTip = args.archive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();
@@ -115,11 +120,12 @@ export async function buildFrozenDepositRefundProof(
     throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.archive.root}`);
   }
 
-  // 4. Passkey authorization by the L2 recipient. The TEE and the Noir circuit each recompute the same `messageHash`
-  //    and the same auth message, then verify this assertion under the passkey the recipient's address commits to.
-  //    Without the passkey, knowledge of the deposit transcript alone is not enough to mint a refund proof.
+  // 4. Authorization by the L2 recipient. The TEE and the Noir circuit each recompute the same `messageHash` and the
+  //    same auth message, then verify this authorization in the mode the recipient's address selects. Without the
+  //    passkey (or the master fallback key), knowledge of the deposit transcript alone is not enough to mint a refund
+  //    proof.
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.l1Recipient, args.processorTip);
-  const auth = await args.l2Recipient.signer.sign(authMessage);
+  const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
   // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
   //    bound portal context, so the digest is implicitly bound to the right portal.
@@ -132,7 +138,6 @@ export async function buildFrozenDepositRefundProof(
     l2Recipient,
     l2RecipientPublicKeys: args.l2Recipient.publicKeys,
     l2RecipientInstance: args.l2Recipient.instance,
-    l2RecipientPasskey: args.l2Recipient.signer.publicKey,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     frozenTip,
     frozenTipMembershipWitness,
@@ -159,7 +164,6 @@ export async function buildFrozenDepositRefundProof(
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,
       l2RecipientInstance: args.l2Recipient.instance,
-      l2RecipientPasskey: args.l2Recipient.signer.publicKey,
       l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       messageLeafIndex: new Fr(args.messageLeafIndex),
       messageMembershipSiblingPath: msgSiblingPathTuple,

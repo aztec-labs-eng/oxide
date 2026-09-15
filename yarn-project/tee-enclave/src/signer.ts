@@ -12,6 +12,7 @@ import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPubl
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib/constrained.js';
 import {
   extractMetadata,
@@ -38,17 +39,11 @@ import {
 } from '@oxide/oxide-lib/membership.js';
 import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
-  type AccountInstancePreimage,
-  type PasskeyPublicKey,
-  type WebAuthnAuth,
-  computePasskeyAccountAddress,
-  verifyWebAuthnAuth,
-} from '@oxide/oxide-lib/passkey.js';
-import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
-} from '@oxide/oxide-lib/refund_auth.js';
+} from '@oxide/oxide-lib/refund_auth_message.js';
+import { type RefundAuthorization, verifyRefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import {
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
@@ -184,30 +179,20 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Checks that `publicKeys`, `instance` and `passkey` hash to `account`, so the passkey is the one the account's
-   * address commits to.
+   * Checks that the owner of `account` authorized `authMessage`: `publicKeys` and `instance` must hash to `account`
+   * under the immutables hash of the authorization mode, and that mode's authorization must verify. Mirrors
+   * `refund_lib::assert_refund_authorized`, which covers both the passkey mode and the fallback-key mode.
    */
-  private async validatePasskeyAccount(
+  private async validateRefundAuthorization(
     account: AztecAddress,
     publicKeys: PublicKeys,
     instance: AccountInstancePreimage,
-    passkey: PasskeyPublicKey,
-  ): Promise<void> {
-    const derived = await computePasskeyAccountAddress(publicKeys, instance, passkey);
-    if (!derived.equals(account)) {
-      throw new Error(`Passkey account preimage does not match ${account}: rederived ${derived}`);
-    }
-  }
-
-  /** Checks that `auth` is a WebAuthn assertion by `passkey` over `authMessage`. */
-  private async validateRefundAuthorization(
-    passkey: PasskeyPublicKey,
     authMessage: Fr,
-    auth: WebAuthnAuth,
+    auth: RefundAuthorization,
     what: string,
   ): Promise<void> {
-    if (!(await verifyWebAuthnAuth(passkey, authMessage, auth))) {
-      throw new Error(`${what} WebAuthn assertion does not verify under the account passkey`);
+    if (!(await verifyRefundAuthorization(publicKeys, instance, account, authMessage, auth))) {
+      throw new Error(`${what} authorization does not verify for account ${account}`);
     }
   }
 
@@ -733,16 +718,21 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitnesses,
     );
 
-    // Bind the passkey to the owner.
-    await this.validatePasskeyAccount(input.owner, input.ownerPublicKeys, input.ownerInstance, input.ownerPasskey);
-
-    // Verify the owner's webauthn assertion over all notes (in nullifier order).
+    // Verify the owner's authorization over all notes (in nullifier order). This also binds the owner's public keys
+    // and instance preimage to its address, under the immutables hash of the authorization mode.
     const authMessage = await computeFrozenNotesRefundAuthMessage(
       uniqueNoteHashes,
       input.l1Recipient,
       input.processorTip,
     );
-    await this.validateRefundAuthorization(input.ownerPasskey, authMessage, input.auth, 'Frozen-notes refund');
+    await this.validateRefundAuthorization(
+      input.owner,
+      input.ownerPublicKeys,
+      input.ownerInstance,
+      authMessage,
+      input.auth,
+      'Frozen-notes refund',
+    );
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
@@ -800,16 +790,17 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitness,
     ]);
 
-    // 4. Verify the l2 recipient authorized this refund: the public keys, instance preimage and passkey must hash to
-    //    `l2Recipient`, and the passkey must have signed the auth message.
-    await this.validatePasskeyAccount(
+    // 4. Verify the l2 recipient authorized this refund: the public keys and instance preimage must hash to
+    //    `l2Recipient` under the immutables hash of the authorization mode, and that mode's authorization must verify.
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
+    await this.validateRefundAuthorization(
       input.l2Recipient,
       input.l2RecipientPublicKeys,
       input.l2RecipientInstance,
-      input.l2RecipientPasskey,
+      authMessage,
+      input.auth,
+      'Frozen-deposit refund',
     );
-    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
-    await this.validateRefundAuthorization(input.l2RecipientPasskey, authMessage, input.auth, 'Frozen-deposit refund');
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
@@ -873,24 +864,18 @@ export class LocalTeeSigner implements TeeSigner {
       messageLeafIndex: input.messageLeafIndex,
     });
 
-    // 2.2 Constrain that the provided public keys, instance preimage and passkey correspond to `l2Recipient`. The
-    // address commits to the passkey through its `immutables_hash`, so only the passkey holder can authorize.
-    await this.validatePasskeyAccount(
-      input.l2Recipient,
-      input.l2RecipientPublicKeys,
-      input.l2RecipientInstance,
-      input.l2RecipientPasskey,
-    );
-
-    // 2.3 Verify the L2 recipient's passkey signed the auth message. The auth message commits to `messageHash`,
-    // `l1Recipient`, and `processorTip` so the assertion cannot be replayed nor repackaged with an inflated tip.
+    // 2.2 Verify the L2 recipient authorized this refund. The address commits to the passkey through its
+    // `immutables_hash`, or - when that hash is zero - to the master fallback key through its public keys, so only
+    // the holder of the key the address pins can authorize.
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(
       messageHash,
       input.l1Recipient,
       input.processorTip,
     );
     await this.validateRefundAuthorization(
-      input.l2RecipientPasskey,
+      input.l2Recipient,
+      input.l2RecipientPublicKeys,
+      input.l2RecipientInstance,
       authMessage,
       input.auth,
       'Unprocessed-deposit refund',

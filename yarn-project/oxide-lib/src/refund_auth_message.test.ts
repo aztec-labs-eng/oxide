@@ -5,7 +5,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { describe, expect, it } from '@jest/globals';
 
 import { DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
-import { computeFrozenNotesRefundAuthMessage } from './refund_auth.js';
+import { computeFrozenNotesRefundAuthMessage } from './refund_auth_message.js';
 
 describe('computeFrozenNotesRefundAuthMessage', () => {
   const l1Recipient = EthAddress.fromField(new Fr(0xabcd));

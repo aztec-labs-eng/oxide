@@ -2,14 +2,14 @@ import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { deriveKeys } from '@aztec/aztec.js/keys';
 
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 /**
  * The L2 recipient arguments of a deposit refund for a stored alias: the passkey handle of its passkey test account
  * and its master nullifier hiding key. Spread into the `refundFrozenDeposit` / `refundUnprocessedDeposit` args.
  */
 export async function recipientKeysFor(stored: { secret: Fr; salt: Fr }): Promise<{
-  l2Recipient: PasskeyAccount;
+  l2Recipient: RefundOwner;
   l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
 }> {
   const { account } = await getPasskeyTestAccountData(stored.secret, stored.salt);

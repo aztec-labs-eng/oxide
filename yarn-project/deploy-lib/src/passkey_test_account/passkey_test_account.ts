@@ -25,7 +25,8 @@ import { type AccountType, EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { PasskeyTestAccountContractArtifact } from '@oxide/noir-contracts.js/PasskeyTestAccount';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import { type PasskeyAccount, computePasskeyImmutablesHash } from '@oxide/oxide-lib/passkey.js';
+import { computePasskeyImmutablesHash } from '@oxide/oxide-lib/account_address.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { StubPasskeySigner } from './stub_passkey_signer.js';
 
@@ -90,7 +91,7 @@ export interface PasskeyTestAccountData {
   /** The contract instance the address derives from. */
   instance: ContractInstanceWithAddress;
   /** The handle the refund flows take. */
-  account: PasskeyAccount;
+  account: RefundOwner;
 }
 
 /** Derive the passkey test account with `secret` and `salt`, without touching a wallet. */
@@ -117,7 +118,7 @@ export async function getPasskeyTestAccountData(secret: Fr, salt: Fr): Promise<P
         initializationHash: instance.initializationHash,
         deployer: instance.deployer,
       },
-      signer,
+      authorizer: { kind: 'passkey', signer },
     },
   };
 }

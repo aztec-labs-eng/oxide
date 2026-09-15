@@ -1,10 +1,10 @@
 //! Test-only stand-in for the wallet's passkey account.
 //!
 //! The account has exactly one P-256 passkey and commits it in the `immutables_hash` of its address preimage with
-//! `oxide_lib::passkey::compute_passkey_immutables_hash`, the recipe the refund circuits open. This is the only property the
-//! refund tests need. The account is initializerless: no deployment transaction runs, the wallet stores the passkey
-//! in a PXE capsule with the utility `constructor`, and `is_valid_impl` checks the stored key against the
-//! `immutables_hash` on every use.
+//! `oxide_lib::account_address::compute_passkey_immutables_hash`, the recipe the refund circuits open. This is the
+//! only property the refund tests need. The account is initializerless: no deployment transaction runs, the wallet
+//! stores the passkey in a PXE capsule with the utility `constructor`, and `is_valid_impl` checks the stored key
+//! against the `immutables_hash` on every use.
 //!
 //! Transactions are authorized with a plain ECDSA signature over `sha256(outer_hash)`, as in the upstream
 //! `EcdsaRAccount`. Only the refund circuits verify a full WebAuthn assertion.
@@ -23,7 +23,7 @@ pub contract PasskeyTestAccount {
         },
         protocol::hash::poseidon2_hash_bytes,
     };
-    use oxide_lib::passkey::{compute_passkey_immutables_hash, PasskeyPublicKey};
+    use oxide_lib::account_address::{compute_passkey_immutables_hash, PasskeyPublicKey};
 
     global PASSKEY_SLOT: Field = comptime { poseidon2_hash_bytes("PASSKEY_TEST_ACCOUNT_PASSKEY".as_bytes()) };
 

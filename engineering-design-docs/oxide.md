@@ -382,9 +382,14 @@ There are three refund paths for the stuck funds, shown in the following graphic
 
 ![Flows of funds](./flows_of_funds.svg)
 
-Each refund requires a second authorization factor on top of the proof of stuck funds: a WebAuthn assertion by the account's P-256 passkey over a refund authorization message. The message commits to the funds under refund, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
+Each refund requires a second authorization factor on top of the proof of stuck funds. The authorization is over a authorization message that commits to the funds, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
 
-Every key derived from the account's master secret key is a hot software key. The passkey is hardware-bound, and the authenticator releases an assertion only after a biometric or PIN check. Recovery to an arbitrary L1 address therefore needs the same authority as ordinary spending. The Noir circuit verifies the assertion, and the TEE mirrors the check. Verification stays inside the proof because it would otherwise link a private note to the user's public L1 identity.
+There are two authorization modes, and the owner's address indicates which one applies. The circuit recomputes the address from the mode's `immutablesHash`, so an account cannot use the mode its address does not pin:
+
+- **Passkey mode**, for an account that commits a passkey. The address preimage commits to the account's P-256 passkey through `immutablesHash = H(passkey)`, and the owner authorizes with a WebAuthn assertion by that passkey.
+- **Fallback-key mode**, for a **fallback-key owner**: an owner whose address preimage has `immutablesHash = 0`, so the address commits to no passkey. An escrow contract whose keys derive from a shared secret is of this kind. The owner authorizes with a Grumpkin-Schnorr signature under the master fallback key `fbsk_m` that the address commits to through its `publicKeys`, so whoever knows the secret can recover the funds.
+
+Every key derived from the account's master secret key is a hot software key. In passkey mode the passkey is hardware-bound, and the authenticator releases an assertion only after a biometric or PIN check, so recovery to an arbitrary L1 address needs the same authority as ordinary spending. In fallback-key mode `fbsk_m` is the one address-preimage key the key store and the TEE never hold, so it is still a factor neither of them can supply. The Noir circuit verifies the authorization, and the TEE mirrors the check. Verification stays inside the proof because it would otherwise link a private note to the user's public L1 identity.
 
 #### 1. Unprocessed Deposit Refund
 
@@ -403,7 +408,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
-3. **Recipient authorization.** The TEE and the circuit recompute the deposit message hash, open the recipient's address preimage down to its passkey, and verify a WebAuthn assertion by that passkey over the message hash.
+3. **Recipient authorization.** The TEE and the circuit recompute the deposit message hash, open the recipient's address preimage down to the key of the authorization mode, and verify the authorization over the message hash.
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
@@ -481,7 +486,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
-The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier).
+The key branches tie the L2 `recipient` opened from the message preimage to both the passkey (verifying the WebAuthn assertion, with `l1Recipient` and `processorTip` pinned as public inputs) and `NHK` (used to compute the nullifier). In fallback-key mode the passkey branch is replaced: `immutablesHash` is zero, and the Grumpkin-Schnorr signature is verified against the `fbpk_m` that `publicKeys` commits to.
 
 #### 2. Frozen Deposit Refund
 
@@ -497,7 +502,7 @@ A Noir circuit and the TEE perform these 3 checks:
 2. **Non-spend.** The circuit derives the per-deposit siloed nullifier that an L2 spend would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been spent on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to its passkey and verify a WebAuthn assertion by that passkey over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
+3. **Recipient authorization.** The circuit and the TEE each open the L2 recipient's address preimage down to the key of the authorization mode and verify the authorization over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
    A leak of the full deposit message preimage is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
@@ -572,7 +577,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The passkey branch is the same as in the unprocessed deposit refund: `recipient` opens to `partialAddress`, `partialAddress` opens to `immutablesHash`, and `immutablesHash` opens to the passkey that verifies the assertion.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree). The passkey branch is the same as in the unprocessed deposit refund: `recipient` opens to `partialAddress`, `partialAddress` opens to `immutablesHash`, and `immutablesHash` opens to the passkey that verifies the assertion. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
 
 #### 3. Frozen Notes Refund
 
@@ -591,7 +596,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to its passkey and verify one WebAuthn assertion by that passkey over $(\texttt{l1Recipient}, \texttt{processorTip}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
+4. **Owner authorization.** A proof refunds the notes of one owner. The owner, the owner's `publicKeys` and the owner's `NHK` are one circuit input each for the whole proof. The circuit and the TEE each open the owner's address preimage down to the key of the authorization mode and verify one authorization over $(\texttt{l1Recipient}, \texttt{processorTip}, \texttt{uniqueNoteHash}_1, \ldots, \texttt{uniqueNoteHash}_n)$, where a padding slot contributes zero.
    One assertion covers the whole batch, so one biometric confirmation authorizes every note and one tip across the whole refund. A leak of the note material is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
@@ -665,7 +670,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, and the passkey, with `l1Recipient` and `processorTip` pinned as public inputs.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key, which the circuit checks once before it loops over the notes. The authorization branch reuses the same `owner` binding through `partialAddress`, `immutablesHash`, and the passkey, with `l1Recipient` and `processorTip` pinned as public inputs. In fallback-key mode the passkey branch is replaced by the fallback-key branch: `immutablesHash` is zero and `publicKeys` commits to the `fbpk_m` that verifies the signature.
 
 ### Reading the frozen chain
 

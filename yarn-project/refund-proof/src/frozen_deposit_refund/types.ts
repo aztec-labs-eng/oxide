@@ -10,7 +10,8 @@ import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { AccountInstancePreimage, PasskeyPublicKey, WebAuthnAuth } from '@oxide/oxide-lib/passkey.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 
 /**
  * Witnesses + public inputs the `frozen_deposit_refund` Noir circuit needs to refund a
@@ -34,13 +35,12 @@ export interface FrozenDepositRefundProofInput {
   l2Recipient: AztecAddress;
   l2RecipientPublicKeys: PublicKeys;
   l2RecipientInstance: AccountInstancePreimage;
-  l2RecipientPasskey: PasskeyPublicKey;
   l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
   messageMembershipSiblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierPreimage: NullifierLeafPreimage;
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
-  auth: WebAuthnAuth;
+  auth: RefundAuthorization;
 }
 
 export interface FrozenDepositRefundProofOptions {

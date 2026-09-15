@@ -2,6 +2,8 @@
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
+import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
+import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
 import type { AztecNodeService } from '@aztec/aztec-node';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { waitForProven } from '@aztec/aztec.js/contracts';
@@ -25,6 +27,7 @@ import type { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import { deriveKeys } from '@aztec/stdlib/keys';
 import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
@@ -41,8 +44,9 @@ import {
   deployFirstProverProofSubmitter,
   deployPool,
 } from '@oxide/l1-contracts';
+import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
@@ -95,6 +99,12 @@ export class RollupSetup {
      * authorization. Every entry is also in `context.accounts`.
      */
     public readonly fundedAccounts: PasskeyTestAccountData[],
+    /**
+     * One genesis-funded upstream Schnorr account, constructor-based, so its address preimage commits to no passkey
+     * (`immutables_hash` is zero). It stands in for the fallback-key owners of production - shared-secret escrow
+     * contracts, say - whose refunds go through the fallback-key mode. Not in `context.accounts`.
+     */
+    public readonly schnorrAccount: InitialAccountData,
     /** The suite's Pool; `PortalFactory` registers every portal on it. */
     public readonly pool: PoolContract,
     /** The NameRegistry the suite's Pools and record reads pin. */
@@ -119,6 +129,10 @@ export class RollupSetup {
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
     const fundedAccounts = await generatePasskeyTestAccounts(opts.numberOfAccounts ?? 2);
+    // The constructor-based flavour keeps the signing key in a private note, so the address preimage has a zero
+    // immutables hash. The initializerless flavour would commit the key in the immutables hash instead, and then the
+    // fallback-key refund mode would not apply.
+    const [schnorrAccount] = await generateSchnorrAccounts(1, 'schnorr');
     const mode = opts.mode ?? 'automine';
     const pipelined = mode !== 'automine';
     if (opts.setupOptions?.startProverNode !== undefined) {
@@ -147,6 +161,7 @@ export class RollupSetup {
       additionallyFundedAccounts: [
         ...(setupOptions.additionallyFundedAccounts ?? []),
         ...fundedAccounts.map(toGenesisFundedAccount),
+        schnorrAccount,
       ],
     });
     await createFundedPasskeyTestAccounts(ctx.wallet, fundedAccounts);
@@ -193,7 +208,15 @@ export class RollupSetup {
     const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
     const pool = await RollupSetup.deployPoolFor(ctx, nameRegistry);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, pool, nameRegistry, sipaFactory, priceFeed);
+    const rollupSetup = new RollupSetup(
+      ctx,
+      fundedAccounts,
+      schnorrAccount,
+      pool,
+      nameRegistry,
+      sipaFactory,
+      priceFeed,
+    );
     if (mode === 'prover') {
       await rollupSetup.startProverWithSubmitter();
     }
@@ -234,8 +257,58 @@ export class RollupSetup {
   }
 
   /** The refund handle of the funded passkey test account at `address`. */
-  passkeyAccount(address: AztecAddress): PasskeyAccount {
+  passkeyAccount(address: AztecAddress): RefundOwner {
     return this.fundedAccount(address).account;
+  }
+
+  /**
+   * The refund handle of {@link schnorrAccount}. Its address commits to no passkey, so it authorizes refunds with its
+   * master fallback key.
+   */
+  async schnorrRefundOwner(): Promise<RefundOwner> {
+    const { secret, salt, signingKey, address } = this.schnorrAccount;
+    const keys = await deriveKeys(secret);
+    const accountContract = new SchnorrAccountContract(signingKey);
+    const init = await accountContract.getInitializationFunctionAndArgs();
+    const instance = await getContractInstanceFromInstantiationParams(await accountContract.getContractArtifact(), {
+      constructorArtifact: init?.constructorName,
+      constructorArgs: init?.constructorArgs,
+      salt,
+      publicKeys: keys.publicKeys,
+      immutablesHash: await accountContract.getImmutablesHash(),
+    });
+    if (!instance.address.equals(address)) {
+      throw new Error(`Schnorr account preimage hashes to ${instance.address}, expected ${address}`);
+    }
+    return {
+      address,
+      publicKeys: keys.publicKeys,
+      instance: {
+        contractClassId: instance.originalContractClassId,
+        salt: instance.salt,
+        initializationHash: instance.initializationHash,
+        deployer: instance.deployer,
+      },
+      authorizer: { kind: 'fallbackKey', masterFallbackSecretKey: keys.masterFallbackSecretKey },
+    };
+  }
+
+  /** The L2 recipient arguments of a deposit refund for {@link schnorrAccount}, in fallback-key mode. */
+  async schnorrRefundRecipient(): Promise<{
+    l2Recipient: RefundOwner;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
+  }> {
+    const [l2Recipient, { masterNullifierHidingSecretKey }] = await Promise.all([
+      this.schnorrRefundOwner(),
+      deriveKeys(this.schnorrAccount.secret),
+    ]);
+    return { l2Recipient, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
+  }
+
+  /** Spend metadata of a note or deposit that {@link schnorrAccount} holds. */
+  schnorrSpendMetadata(creationTxHash: TxHash): Promise<SpendMetadata> {
+    const { secret, salt, signingKey } = this.schnorrAccount;
+    return buildSpendMetadata({ secret, salt, signingKey, creationTxHash });
   }
 
   /**
@@ -244,7 +317,7 @@ export class RollupSetup {
    */
   async refundRecipient(
     l2Recipient: AztecAddress,
-  ): Promise<{ l2Recipient: PasskeyAccount; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
+  ): Promise<{ l2Recipient: RefundOwner; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
     const entry = this.fundedAccount(l2Recipient);
     const { masterNullifierHidingSecretKey } = await deriveKeys(entry.secret);
     return { l2Recipient: entry.account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };

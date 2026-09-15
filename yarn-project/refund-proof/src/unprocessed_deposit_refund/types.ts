@@ -8,7 +8,8 @@ import type { Tuple } from '@aztec/foundation/serialize';
 import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { AccountInstancePreimage, PasskeyPublicKey, WebAuthnAuth } from '@oxide/oxide-lib/passkey.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 
 export interface UnprocessedDepositRefundProofInput {
   chainId: bigint;
@@ -27,9 +28,8 @@ export interface UnprocessedDepositRefundProofInput {
   l2Recipient: AztecAddress;
   l2RecipientPublicKeys: PublicKeys;
   l2RecipientInstance: AccountInstancePreimage;
-  l2RecipientPasskey: PasskeyPublicKey;
   l2RecipientNhkM: GrumpkinScalar;
-  auth: WebAuthnAuth;
+  auth: RefundAuthorization;
 }
 
 export interface UnprocessedDepositRefundProofOptions {

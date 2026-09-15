@@ -10,11 +10,11 @@
 use base64::BASE64_URL_ENCODER;
 use sha256::sha256_var;
 
+use crate::account_address::PasskeyPublicKey;
 use crate::constants::{
     WEBAUTHN_AUTHENTICATOR_DATA_LEN, WEBAUTHN_CHALLENGE_LEN, WEBAUTHN_CHALLENGE_OFFSET, WEBAUTHN_FLAG_USER_PRESENT,
     WEBAUTHN_FLAG_USER_VERIFIED, WEBAUTHN_FLAGS_OFFSET, WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 };
-use crate::passkey::PasskeyPublicKey;
 
 pub struct WebAuthnAuth {
     pub authenticator_data: [u8; WEBAUTHN_AUTHENTICATOR_DATA_LEN],
@@ -74,8 +74,8 @@ pub fn assert_valid_webauthn_signature(passkey: PasskeyPublicKey, challenge: Fie
 }
 
 mod tests {
+    use crate::account_address::PasskeyPublicKey;
     use crate::constants::WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN;
-    use crate::passkey::PasskeyPublicKey;
     use super::{assert_valid_webauthn_signature, WebAuthnAuth};
 
     // Pinned vector made with the stub P-256 passkey (`@noble/curves`) in `yarn-project/deploy-lib`, see

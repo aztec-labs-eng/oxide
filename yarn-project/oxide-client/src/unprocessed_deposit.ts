@@ -7,14 +7,15 @@ import type { Tuple } from '@aztec/foundation/serialize';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeDepositMessageHash } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
-import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth.js';
+import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
+import { type RefundOwner, deriveRefundOwnerAddress } from '@oxide/oxide-lib/refund_authorization.js';
 import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/oxide-lib/types.js';
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
-import { assertPasskeyAccountAddress } from './assert_passkey_account_address.js';
 import type { ChainDataSource } from './chain_data_source.js';
+import { PermanentError } from './errors.js';
+import { buildRefundAuthorization } from './refund_signature.js';
 
 const logger = createLogger('oxide-client:unprocessed_deposit');
 
@@ -29,13 +30,18 @@ export async function buildUnprocessedDepositRefundProof(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: PasskeyAccount;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
-  await assertPasskeyAccountAddress(args.l2Recipient);
   const l2Recipient: AztecAddress = args.l2Recipient.address;
+  const derived = await deriveRefundOwnerAddress(args.l2Recipient);
+  if (!derived.equals(l2Recipient)) {
+    throw new PermanentError(
+      `Refund owner preimage hashes to ${derived}, expected ${l2Recipient}: the public keys, instance or authorization mode do not belong to this account`,
+    );
+  }
 
   const frozenTip = args.frozenArchive.checkpointEndBlockHeader;
   const frozenTipHash = await frozenTip.hash();
@@ -71,7 +77,7 @@ export async function buildUnprocessedDepositRefundProof(
     args.l1Recipient,
     args.processorTip,
   );
-  const auth = await args.l2Recipient.signer.sign(authMessage);
+  const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
   const finalization = await args.signer.signUnprocessedDepositRefundFinalization({
     frozenArchiveRoot: args.frozenArchive.root,
@@ -82,7 +88,6 @@ export async function buildUnprocessedDepositRefundProof(
     l2Recipient,
     l2RecipientPublicKeys: args.l2Recipient.publicKeys,
     l2RecipientInstance: args.l2Recipient.instance,
-    l2RecipientPasskey: args.l2Recipient.signer.publicKey,
     l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     frozenTip,
@@ -109,7 +114,6 @@ export async function buildUnprocessedDepositRefundProof(
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,
       l2RecipientInstance: args.l2Recipient.instance,
-      l2RecipientPasskey: args.l2Recipient.signer.publicKey,
       l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
       auth,
     },

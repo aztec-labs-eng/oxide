@@ -7,7 +7,7 @@ import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
-} from '@oxide/oxide-lib/refund_auth.js';
+} from '@oxide/oxide-lib/refund_auth_message.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenNotesRefundFinalizationInput,
@@ -122,12 +122,17 @@ export function buildNoopOperation(anchorBlockHeader: BlockHeader = BlockHeader.
   return { anchorBlockHeader, spentNotes: [], createdNotes: [], deposits: [], withdrawals: [] };
 }
 
-/** The public keys, instance preimage and passkey that hash to `owner`'s address. */
-function passkeyBinding(owner: SyntheticOwner) {
+/** The public keys and instance preimage that hash to `owner`'s address, with its passkey authorization. */
+async function passkeyBinding(owner: SyntheticOwner, authMessage: Fr) {
+  const passkey = ownerPasskey(owner);
   return {
     publicKeys: owner.completeAddress.publicKeys,
     instance: owner.instance,
-    passkey: ownerPasskey(owner).publicKey,
+    auth: {
+      kind: 'passkey' as const,
+      passkey: passkey.publicKey,
+      webauthn: await passkey.sign(authMessage),
+    },
   };
 }
 
@@ -149,7 +154,7 @@ export async function buildFrozenNotesRefund(
     variant.l1Recipient,
     PROCESSOR_TIP,
   );
-  const binding = passkeyBinding(owner);
+  const binding = await passkeyBinding(owner, authMessage);
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
@@ -162,8 +167,7 @@ export async function buildFrozenNotesRefund(
     owner: owner.completeAddress.address,
     ownerPublicKeys: binding.publicKeys,
     ownerInstance: binding.instance,
-    ownerPasskey: binding.passkey,
-    auth: await ownerPasskey(owner).sign(authMessage),
+    auth: binding.auth,
   };
 }
 
@@ -182,7 +186,7 @@ export async function buildFrozenDepositRefund(
     messageLeafIndex: new Fr(deposit.messageLeafIndex),
   });
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
-  const binding = passkeyBinding(recipient);
+  const binding = await passkeyBinding(recipient, authMessage);
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
@@ -195,11 +199,10 @@ export async function buildFrozenDepositRefund(
     l2Recipient: deposit.recipient,
     l2RecipientPublicKeys: binding.publicKeys,
     l2RecipientInstance: binding.instance,
-    l2RecipientPasskey: binding.passkey,
     l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageMembershipWitness: history.depositMessageWitnesses[index],
     lowNullifierMembershipWitness: history.absentNullifierWitness,
-    auth: await ownerPasskey(recipient).sign(authMessage),
+    auth: binding.auth,
   };
 }
 
@@ -219,7 +222,7 @@ export async function buildUnprocessedDepositRefund(
     messageLeafIndex,
   });
   const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, variant.l1Recipient, PROCESSOR_TIP);
-  const binding = passkeyBinding(recipient);
+  const binding = await passkeyBinding(recipient, authMessage);
 
   return {
     frozenArchiveRoot: history.frozenArchiveRoot,
@@ -232,10 +235,9 @@ export async function buildUnprocessedDepositRefund(
     l2Recipient: deposit.recipient,
     l2RecipientPublicKeys: binding.publicKeys,
     l2RecipientInstance: binding.instance,
-    l2RecipientPasskey: binding.passkey,
     l2RecipientNhkM: deposit.masterNullifierHidingKey,
     messageLeafIndex,
-    auth: await ownerPasskey(recipient).sign(authMessage),
+    auth: binding.auth,
   };
 }
 

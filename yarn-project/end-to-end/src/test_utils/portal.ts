@@ -55,6 +55,9 @@ export function makeSpendMetadataResolver(accounts: PasskeyTestAccountData[]): S
  */
 const REFUND_DISPATCH_GAS_LIMIT = 8_000_000n;
 
+/** The L2 recipient arguments of a deposit refund: the owner handle and its master nullifier hiding key. */
+type RefundRecipientArgs = Awaited<ReturnType<RollupSetup['refundRecipient']>>;
+
 export interface FreezeResult {
   /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
   checkpointNumber: CheckpointNumber;
@@ -333,8 +336,10 @@ export class Portal {
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
+    /** Refund handle to authorize with. Defaults to the passkey handle of the funded account at `l2Recipient`. */
+    recipient?: RefundRecipientArgs;
   }): Promise<void> {
-    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
+    const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
     const inbox = this.inboxContract();
     const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
     await l1Ops.refundUnprocessedDeposit(

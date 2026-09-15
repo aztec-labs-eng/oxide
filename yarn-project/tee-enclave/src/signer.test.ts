@@ -1,21 +1,31 @@
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
+import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
-import { type PublicKeys, computeAddress, deriveKeys } from '@aztec/stdlib/keys';
+import { type PublicKeys, computeAddress, deriveKeys, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import { BlockHeader, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
 import {
+  type AccountInstancePreimage,
+  type PasskeyPublicKey,
+  type WebAuthnAuth,
+  computeAccountAddress,
+  computePasskeyAccountAddress,
+  computeWebAuthnChallenge,
+} from '@oxide/oxide-lib/account_address.js';
+import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
+import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
 import { computeSiloedNoteHash, computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import {
   TX_AMOUNT_CAP,
@@ -24,14 +34,8 @@ import {
   WEBAUTHN_FLAG_USER_PRESENT,
   WEBAUTHN_FLAG_USER_VERIFIED,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import {
-  type AccountInstancePreimage,
-  type PasskeyPublicKey,
-  type WebAuthnAuth,
-  computePasskeyAccountAddress,
-  computeWebAuthnChallenge,
-} from '@oxide/oxide-lib/passkey.js';
-import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth.js';
+import { computeUnprocessedDepositRefundAuthMessage } from '@oxide/oxide-lib/refund_auth_message.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenNotesRefundFinalizationInput,
@@ -442,8 +446,7 @@ describe('LocalTeeSigner frozen-notes refund', () => {
         owner: owner.address,
         ownerPublicKeys: owner.publicKeys,
         ownerInstance: owner.instance,
-        ownerPasskey: owner.passkey.publicKey,
-        auth: await owner.passkey.sign(Fr.random()),
+        auth: await owner.authorize(Fr.random()),
       }),
     ).rejects.toThrow(`Note owner ${other.address} does not match the refund owner ${owner.address}`);
   });
@@ -458,7 +461,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
   // The frozen tip has absorbed no message, so any leaf index is unprocessed.
   const messageLeafIndex = new Fr(5);
 
-  async function refundInput(account: PasskeyAccountFixture): Promise<{
+  async function refundInput(account: RefundAccountFixture): Promise<{
     input: UnprocessedDepositRefundFinalizationInput;
     messageHash: Fr;
   }> {
@@ -481,10 +484,9 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
       l2Recipient: account.address,
       l2RecipientPublicKeys: account.publicKeys,
       l2RecipientInstance: account.instance,
-      l2RecipientPasskey: account.passkey.publicKey,
       l2RecipientNhkM: account.masterNullifierHidingKey,
       messageLeafIndex,
-      auth: await account.passkey.sign(authMessage),
+      auth: await account.authorize(authMessage),
     };
     return { input, messageHash };
   }
@@ -505,10 +507,14 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const account = await makePasskeyAccount();
     const other = await makePasskeyAccount();
     const { input } = await refundInput(account);
+    const auth = input.auth as Extract<RefundAuthorization, { kind: 'passkey' }>;
 
     await expect(
-      signer.signUnprocessedDepositRefundFinalization({ ...input, l2RecipientPasskey: other.passkey.publicKey }),
-    ).rejects.toThrow(/Passkey account preimage does not match/);
+      signer.signUnprocessedDepositRefundFinalization({
+        ...input,
+        auth: { ...auth, passkey: other.passkey.publicKey },
+      }),
+    ).rejects.toThrow(/authorization does not verify/);
   });
 
   it('rejects an assertion over a different tip', async () => {
@@ -517,7 +523,7 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
 
     await expect(
       signer.signUnprocessedDepositRefundFinalization({ ...input, processorTip: processorTip + 1n }),
-    ).rejects.toThrow(/WebAuthn assertion does not verify/);
+    ).rejects.toThrow(/authorization does not verify/);
   });
 
   it('rejects an assertion by another passkey', async () => {
@@ -525,10 +531,14 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     const other = await makePasskeyAccount();
     const { input, messageHash } = await refundInput(account);
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
+    const auth = input.auth as Extract<RefundAuthorization, { kind: 'passkey' }>;
 
     await expect(
-      signer.signUnprocessedDepositRefundFinalization({ ...input, auth: await other.passkey.sign(authMessage) }),
-    ).rejects.toThrow(/WebAuthn assertion does not verify/);
+      signer.signUnprocessedDepositRefundFinalization({
+        ...input,
+        auth: { ...auth, webauthn: await other.passkey.sign(authMessage) },
+      }),
+    ).rejects.toThrow(/authorization does not verify/);
   });
 
   it('rejects a nullifier hiding key of another account', async () => {
@@ -539,6 +549,35 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     await expect(
       signer.signUnprocessedDepositRefundFinalization({ ...input, l2RecipientNhkM: other.masterNullifierHidingKey }),
     ).rejects.toThrow(/Master nullifier hiding key does not hash/);
+  });
+
+  // A fallback-key owner - an address that commits to no passkey, such as a shared-secret escrow - authorizes with
+  // its master fallback key instead.
+  it('signs a refund the recipient master fallback key authorized', async () => {
+    const account = await makeFallbackKeyAccount();
+    const { input, messageHash } = await refundInput(account);
+
+    const output = await signer.signUnprocessedDepositRefundFinalization(input);
+
+    expect(output.messageHash).toEqual(messageHash);
+    expect(output.siloedNullifier).toEqual(
+      await computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHash, account.masterNullifierHidingKey),
+    );
+  });
+
+  it('rejects a fallback-key authorization by a passkey-bound owner', async () => {
+    const account = await makePasskeyAccount();
+    const { input, messageHash } = await refundInput(account);
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
+
+    // The signature is the account's own, but its address commits to a passkey, so it does not derive from the zero
+    // immutables hash the fallback-key mode uses.
+    await expect(
+      signer.signUnprocessedDepositRefundFinalization({
+        ...input,
+        auth: await fallbackKeyAuthorization(account.masterFallbackSecretKey, authMessage),
+      }),
+    ).rejects.toThrow(/authorization does not verify/);
   });
 });
 
@@ -588,12 +627,41 @@ interface TestPasskey {
   sign(authMessage: Fr): Promise<WebAuthnAuth>;
 }
 
-interface PasskeyAccountFixture {
+/** An account whose funds a refund recovers, with the authorizer of the mode its address selects. */
+interface RefundAccountFixture {
   address: AztecAddress;
   publicKeys: PublicKeys;
   instance: AccountInstancePreimage;
-  passkey: TestPasskey;
   masterNullifierHidingKey: GrumpkinScalar;
+  masterFallbackSecretKey: GrumpkinScalar;
+  authorize(authMessage: Fr): Promise<RefundAuthorization>;
+}
+
+interface PasskeyAccountFixture extends RefundAccountFixture {
+  passkey: TestPasskey;
+}
+
+/**
+ * Grumpkin-Schnorr-Poseidon2 signature over `authMessage`, matching `schnorr::assert_valid_signature`. Mirrors
+ * `signRefundAuthMessageWithFallbackKey` of `@oxide/oxide-client`, which the enclave may not depend on.
+ */
+async function fallbackKeyAuthorization(
+  masterFallbackSecretKey: GrumpkinScalar,
+  authMessage: Fr,
+): Promise<RefundAuthorization> {
+  const fbpkM = await derivePublicKeyFromSecretKey(masterFallbackSecretKey);
+  const k = GrumpkinScalar.random();
+  const R = await Grumpkin.mul(Grumpkin.generator, k);
+  const e = await poseidon2Hash([SCHNORR_CHALLENGE_DST, R.x, fbpkM.x, fbpkM.y, authMessage]);
+  const order = GrumpkinScalar.MODULUS;
+  const eBig = e.toBigInt();
+  const sBig = (((k.toBigInt() - ((eBig * masterFallbackSecretKey.toBigInt()) % order)) % order) + order) % order;
+  const s = new GrumpkinScalar(sBig);
+  return {
+    kind: 'fallbackKey',
+    fbpkM,
+    signature: { sLo: s.lo, sHi: s.hi, eLo: new Fr(eBig & ((1n << 128n) - 1n)), eHi: new Fr(eBig >> 128n) },
+  };
 }
 
 async function makeTestPasskey(): Promise<TestPasskey> {
@@ -619,21 +687,45 @@ async function makeTestPasskey(): Promise<TestPasskey> {
   };
 }
 
-async function makePasskeyAccount(): Promise<PasskeyAccountFixture> {
-  const { masterNullifierHidingSecretKey, publicKeys } = await deriveKeys(Fr.random());
-  const passkey = await makeTestPasskey();
-  const instance: AccountInstancePreimage = {
+function randomInstance(): AccountInstancePreimage {
+  return {
     contractClassId: Fr.random(),
     salt: Fr.random(),
     initializationHash: Fr.random(),
     deployer: AztecAddress.ZERO,
   };
+}
+
+async function makePasskeyAccount(): Promise<PasskeyAccountFixture> {
+  const { masterNullifierHidingSecretKey, masterFallbackSecretKey, publicKeys } = await deriveKeys(Fr.random());
+  const passkey = await makeTestPasskey();
+  const instance = randomInstance();
   return {
     address: await computePasskeyAccountAddress(publicKeys, instance, passkey.publicKey),
     publicKeys,
     instance,
     passkey,
     masterNullifierHidingKey: masterNullifierHidingSecretKey,
+    masterFallbackSecretKey,
+    authorize: async (authMessage: Fr) => ({
+      kind: 'passkey',
+      passkey: passkey.publicKey,
+      webauthn: await passkey.sign(authMessage),
+    }),
+  };
+}
+
+/** An account whose address commits to no passkey, so its immutables hash is zero and it authorizes with `fbsk_m`. */
+async function makeFallbackKeyAccount(): Promise<RefundAccountFixture> {
+  const { masterNullifierHidingSecretKey, masterFallbackSecretKey, publicKeys } = await deriveKeys(Fr.random());
+  const instance = randomInstance();
+  return {
+    address: await computeAccountAddress(publicKeys, instance, Fr.ZERO),
+    publicKeys,
+    instance,
+    masterNullifierHidingKey: masterNullifierHidingSecretKey,
+    masterFallbackSecretKey,
+    authorize: (authMessage: Fr) => fallbackKeyAuthorization(masterFallbackSecretKey, authMessage),
   };
 }
 

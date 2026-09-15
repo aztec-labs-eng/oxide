@@ -14,7 +14,7 @@ import {
   type PasskeySigner,
   type WebAuthnAuth,
   computeWebAuthnChallenge,
-} from '@oxide/oxide-lib/passkey.js';
+} from '@oxide/oxide-lib/account_address.js';
 
 import { p256 } from '@noble/curves/nist.js';
 

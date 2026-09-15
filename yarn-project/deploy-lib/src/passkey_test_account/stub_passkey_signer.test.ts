@@ -1,13 +1,13 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { verifyWebAuthnAuth } from '@oxide/oxide-lib/passkey.js';
+import { verifyWebAuthnAuth } from '@oxide/oxide-lib/account_address.js';
 
 import { describe, expect, it } from '@jest/globals';
 
 import { StubPasskeySigner } from './stub_passkey_signer.js';
 
 // The same vector is pinned in `noir-projects/oxide_lib/src/webauthn.nr` (`ts_assertion_verifies`) and in
-// `oxide-lib/src/passkey.test.ts`. Regenerate all three together if the assertion layout changes.
+// `oxide-lib/src/account_address.test.ts`. Regenerate all three together if the assertion layout changes.
 // A counting pattern, repeated four times. It is a dummy scalar, not a key with value.
 const TEST_PRIVATE_KEY = BigInt(`0x${'0123456789abcdef'.repeat(4)}`);
 const TEST_CHALLENGE = Fr.fromString('0x18380a3a4dec4daa04fe30592fa1f43bce1fb7e07fbcf136954ce1d9ce76cf98');

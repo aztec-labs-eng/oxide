@@ -15,11 +15,10 @@ use aztec::protocol::{
     scalar::Scalar,
     traits::ToField,
 };
+use oxide_lib::account_address::AccountInstancePreimage;
 use oxide_lib::constants::{BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND};
-use oxide_lib::passkey::{AccountInstancePreimage, compute_passkey_account_address, PasskeyPublicKey};
-use oxide_lib::webauthn::{assert_valid_webauthn_signature, WebAuthnAuth};
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
-use refund_lib::assert_is_frozen_tip;
+use refund_lib::{assert_is_frozen_tip, assert_refund_authorized, RefundAuthorization};
 
 pub struct InputNote {
     pub amount: u128,
@@ -30,7 +29,7 @@ pub struct InputNote {
     pub low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
 }
 
-/// The message the owner's passkey signs for the whole refund. `unique_note_hashes` holds the unique note hash of every
+/// The message the owner authorizes for the whole refund. `unique_note_hashes` holds the unique note hash of every
 /// active note and zero in every padding slot, in circuit input order. The message commits to `l1_recipient` and
 /// `processor_tip`, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination
 /// nor repackaged with an inflated tip. Mirrored by `computeFrozenNotesRefundAuthMessage` in `yarn-project/oxide-lib`.
@@ -68,10 +67,9 @@ fn main(
     owner: AztecAddress,
     owner_public_keys: PublicKeys,
     owner_instance: AccountInstancePreimage,
-    owner_passkey: PasskeyPublicKey,
     owner_nhk_m: Scalar,
-    // WebAuthn assertion by `owner_passkey` over the refund auth message.
-    auth: WebAuthnAuth,
+    // The owner's authorization of the refund auth message.
+    auth: RefundAuthorization,
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
@@ -81,12 +79,9 @@ fn main(
     let note_hash_tree_root = frozen_tip.state.partial.note_hash_tree.root;
     let nullifier_tree_root = frozen_tip.state.partial.nullifier_tree.root;
 
-    // 2. BINDING THE PASSKEY TO THE OWNER.
-    assert_eq(
-        compute_passkey_account_address(owner_public_keys, owner_instance, owner_passkey),
-        owner,
-        "owner passkey does not match owner address",
-    );
+    // 2. BINDING THE NULLIFIER HIDING KEY TO THE OWNER.
+    //
+    // The rest of the owner's address preimage is opened in step 4, once the auth message is known.
 
     // Constrain that the provided nhk_m belongs to the owner, then silo it to the token once for every note.
     assert_eq(
@@ -153,9 +148,10 @@ fn main(
 
     assert_eq(sum, amount, "amount does not match sum of notes");
 
-    // 4. VERIFYING THE OWNER'S AUTHORIZATION over every active note, the destination and the tip.
+    // 4. VERIFYING THE OWNER'S AUTHORIZATION
+
     let auth_message = compute_frozen_notes_refund_auth_message(authorized_note_hashes, l1_recipient, processor_tip);
-    assert_valid_webauthn_signature(owner_passkey, auth_message, auth);
+    assert_refund_authorized(owner, owner_public_keys, owner_instance, auth_message, auth);
 
     siloed_nullifiers
 }

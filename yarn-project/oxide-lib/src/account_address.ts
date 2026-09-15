@@ -1,8 +1,9 @@
 /**
- * Passkey authorization: the P-256 passkey of an account, its binding to the account address through the
- * `immutables_hash`, and the WebAuthn assertion a verifier checks.
+ * Account address preimage helpers: the instance fields an account address commits to, the passkey commitment that
+ * binds the P-256 passkey of an account to its address through the `immutables_hash`, and the WebAuthn assertion a
+ * verifier checks.
  *
- * This module mirrors `noir-projects/oxide_lib/src/passkey.nr` and `webauthn.nr` exactly.
+ * This module mirrors `noir-projects/oxide_lib/src/account_address.nr` and `webauthn.nr` exactly.
  */
 import { Fr } from '@aztec/aztec.js/fields';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
@@ -117,7 +118,7 @@ function limb(bytes: Buffer, offset: number): Fr {
 /**
  * The `immutables_hash` a passkey account commits in its address preimage.
  *
- * Mirrors `oxide_lib::passkey::compute_passkey_immutables_hash`.
+ * Mirrors `oxide_lib::account_address::compute_passkey_immutables_hash`.
  */
 export function computePasskeyImmutablesHash(passkey: PasskeyPublicKey): Promise<Fr> {
   assertPasskeyShape(passkey);
@@ -143,12 +144,32 @@ export async function computePasskeyPartialAddress(
   });
 }
 
+/**
+ * The address an account instance has when its preimage commits to `immutablesHash`.
+ *
+ * Mirrors `oxide_lib::account_address::compute_account_address`.
+ */
+export async function computeAccountAddress(
+  publicKeys: PublicKeys,
+  instance: AccountInstancePreimage,
+  immutablesHash: Fr,
+): Promise<AztecAddress> {
+  const partialAddress = await computePartialAddress({
+    originalContractClassId: instance.contractClassId,
+    salt: instance.salt,
+    initializationHash: instance.initializationHash,
+    deployer: instance.deployer,
+    immutablesHash,
+  });
+  return computeAddress(publicKeys, partialAddress);
+}
+
 export async function computePasskeyAccountAddress(
   publicKeys: PublicKeys,
   instance: AccountInstancePreimage,
   passkey: PasskeyPublicKey,
 ): Promise<AztecAddress> {
-  return computeAddress(publicKeys, await computePasskeyPartialAddress(instance, passkey));
+  return computeAccountAddress(publicKeys, instance, await computePasskeyImmutablesHash(passkey));
 }
 
 // ---------------------------------------------------------------------------
@@ -224,19 +245,4 @@ function assertPasskeyShape(passkey: PasskeyPublicKey): void {
   if (passkey.x.length !== 32 || passkey.y.length !== 32) {
     throw new Error(`Passkey coordinates must be 32 bytes each, got x=${passkey.x.length} y=${passkey.y.length}`);
   }
-}
-
-// ---------------------------------------------------------------------------
-// Account handle.
-// ---------------------------------------------------------------------------
-
-/**
- * Everything a caller needs to prove that a passkey holder owns an account: the address, the public keys and instance
- * preimage that hash to it, and a signer for the passkey the preimage commits to.
- */
-export interface PasskeyAccount {
-  address: AztecAddress;
-  publicKeys: PublicKeys;
-  instance: AccountInstancePreimage;
-  signer: PasskeySigner;
 }

@@ -8,9 +8,9 @@ import {
   computePasskeyImmutablesHash,
   computeWebAuthnChallenge,
   verifyWebAuthnAuth,
-} from './passkey.js';
+} from './account_address.js';
 
-// Vectors pinned in `noir-projects/oxide_lib/src/passkey.nr` and `webauthn.nr`, and in
+// Vectors pinned in `noir-projects/oxide_lib/src/account_address.nr` and `webauthn.nr`, and in
 // `deploy-lib/src/passkey_test_account/stub_passkey_signer.test.ts`. If one of these tests fails, the TS and the Noir
 // implementations disagree.
 const PINNED_IMMUTABLES_HASH = Fr.fromString('0x2ec7aa3dafb41e9b61288d8d83d3e22f82b044ac7ad4ad606f1bf7a110e3dc49');
@@ -33,7 +33,7 @@ const TEST_ASSERTION: WebAuthnAuth = {
 };
 
 describe('computePasskeyImmutablesHash', () => {
-  it('matches the vector pinned in oxide_lib::passkey', async () => {
+  it('matches the vector pinned in oxide_lib::account_address', async () => {
     const x = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1));
     const y = Buffer.from(Array.from({ length: 32 }, (_, i) => 0xff - i));
     expect(await computePasskeyImmutablesHash({ x, y })).toEqual(PINNED_IMMUTABLES_HASH);

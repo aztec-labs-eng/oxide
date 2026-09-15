@@ -1,13 +1,3 @@
-//! Binding of a P-256 passkey to an Aztec account address.
-//!
-//! A zk.money account has exactly one passkey and commits it in the `immutables_hash` of its address preimage:
-//!
-//!     address         = H(public_keys, partial_address)
-//!     partial_address = H(contract_class_id, H(salt, initialization_hash, deployer, immutables_hash))
-//!     immutables_hash = compute_passkey_immutables_hash(passkey)
-//!
-//! The account does not need to be deployed or initialized for this binding to hold.
-
 use crate::constants::DOM_SEP__PASSKEY_IMMUTABLES;
 use aztec::protocol::{
     address::{AztecAddress, PartialAddress},
@@ -55,17 +45,17 @@ pub fn compute_passkey_immutables_hash(passkey: PasskeyPublicKey) -> Field {
     )
 }
 
-pub fn compute_passkey_account_address(
+pub fn compute_account_address(
     public_keys: PublicKeys,
     instance: AccountInstancePreimage,
-    passkey: PasskeyPublicKey,
+    immutables_hash: Field,
 ) -> AztecAddress {
     let partial_address = PartialAddress::compute(
         instance.contract_class_id,
         instance.salt,
         instance.initialization_hash,
         instance.deployer,
-        compute_passkey_immutables_hash(passkey),
+        immutables_hash,
     );
     AztecAddress::compute(public_keys, partial_address)
 }
@@ -73,8 +63,8 @@ pub fn compute_passkey_account_address(
 mod tests {
     use super::{compute_passkey_immutables_hash, PasskeyPublicKey};
 
-    // Pinned vector shared with `yarn-project/oxide-lib/src/passkey.test.ts`. If this test fails, the Noir and the TS
-    // implementations of the passkey immutables hash disagree.
+    // Pinned vector shared with `yarn-project/oxide-lib/src/account_address.test.ts`. If this test fails, the Noir
+    // and the TS implementations of the passkey immutables hash disagree.
     #[test]
     fn immutables_hash_matches_ts() {
         let mut x: [u8; 32] = [0; 32];

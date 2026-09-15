@@ -9,6 +9,7 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
+import { Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { MembershipWitness } from '@aztec/foundation/trees';
@@ -29,6 +30,7 @@ import {
   OutboxWithdrawalSchema,
   TokenOperationSchema,
   TxEffectsHintsSchema,
+  UnprocessedDepositRefundFinalizationInputSchema,
   WithdrawalFinalizationInputSchema,
   archiveMembershipWitnessSchema,
   nullifierMembershipWitnessSchema,
@@ -243,47 +245,72 @@ describe('u128 amounts and tips', () => {
 });
 
 // The passkey and the WebAuthn assertion are byte buffers. `jsonStringify` sends them as base64, every buffer is capped
-// on size, and the encoding a real client sends still round-trips.
-describe('attacker-controlled passkey material', () => {
+// on size, and the encoding a real client sends still round-trips. The fallback-key mode of the authorization carries
+// a point and four field halves instead.
+describe('attacker-controlled authorization material', () => {
   const b64 = (buf: Buffer) => buf.toString('base64');
 
   it('caps the assertion buffers before decoding them', async () => {
     const overlong = b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 4 * 1024 * 1024));
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({ auth: { clientDataJSON: overlong } }),
-    ).rejects.toThrow(`auth.clientDataJSON is ${overlong.length} base64 chars`);
+      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+        auth: { kind: 'passkey', webauthn: { clientDataJSON: overlong } },
+      }),
+    ).rejects.toThrow(`auth.webauthn.clientDataJSON is ${overlong.length} base64 chars`);
 
     await expect(
       FrozenDepositRefundFinalizationInputSchema.parseAsync({
-        auth: { clientDataJSON: b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 1)) },
+        auth: {
+          kind: 'passkey',
+          webauthn: { clientDataJSON: b64(Buffer.alloc(WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN + 1)) },
+        },
       }),
-    ).rejects.toThrow(`auth.clientDataJSON must be at most ${WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN} bytes`);
+    ).rejects.toThrow(`auth.webauthn.clientDataJSON must be at most ${WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN} bytes`);
 
     await expect(
       FrozenNotesRefundFinalizationInputSchema.parseAsync({
-        auth: { authenticatorData: b64(Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN + 1)) },
+        auth: {
+          kind: 'passkey',
+          webauthn: { authenticatorData: b64(Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN + 1)) },
+        },
       }),
-    ).rejects.toThrow(`auth.authenticatorData must be exactly ${WEBAUTHN_AUTHENTICATOR_DATA_LEN} bytes`);
+    ).rejects.toThrow(`auth.webauthn.authenticatorData must be exactly ${WEBAUTHN_AUTHENTICATOR_DATA_LEN} bytes`);
 
     await expect(
-      FrozenDepositRefundFinalizationInputSchema.parseAsync({ l2RecipientPasskey: { x: b64(Buffer.alloc(33)) } }),
-    ).rejects.toThrow('l2RecipientPasskey.x must be exactly 32 bytes');
+      FrozenDepositRefundFinalizationInputSchema.parseAsync({
+        auth: { kind: 'passkey', passkey: { x: b64(Buffer.alloc(33)) } },
+      }),
+    ).rejects.toThrow('auth.passkey.x must be exactly 32 bytes');
   });
 
   it('still accepts passkey material encoded the way the client sends them', async () => {
-    const passkey = { x: Buffer.alloc(32, 1), y: Buffer.alloc(32, 2) };
     const auth = {
-      authenticatorData: Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN, 3),
-      clientDataJSON: Buffer.from('{"type":"webauthn.get","challenge":"x"}', 'utf8'),
-      signature: Buffer.alloc(64, 4),
+      kind: 'passkey',
+      passkey: { x: Buffer.alloc(32, 1), y: Buffer.alloc(32, 2) },
+      webauthn: {
+        authenticatorData: Buffer.alloc(WEBAUTHN_AUTHENTICATOR_DATA_LEN, 3),
+        clientDataJSON: Buffer.from('{"type":"webauthn.get","challenge":"x"}', 'utf8'),
+        signature: Buffer.alloc(64, 4),
+      },
     };
-    const result = await FrozenDepositRefundFinalizationInputSchema.safeParseAsync(
-      JSON.parse(jsonStringify({ l2RecipientPasskey: passkey, auth })),
-    );
-    // Every other field is missing, so the parse fails; the passkey fields must not be among the issues.
+    const result = await FrozenDepositRefundFinalizationInputSchema.safeParseAsync(JSON.parse(jsonStringify({ auth })));
+    // Every other field is missing, so the parse fails; the authorization fields must not be among the issues.
     expect(result.success).toBe(false);
     const paths = result.error!.issues.map(issue => String(issue.path[0]));
-    expect(paths).not.toContain('l2RecipientPasskey');
+    expect(paths).not.toContain('auth');
+  });
+
+  it('still accepts a fallback-key authorization encoded the way the client sends it', async () => {
+    const auth = {
+      kind: 'fallbackKey',
+      fbpkM: await Point.random(),
+      signature: { sLo: new Fr(1), sHi: new Fr(2), eLo: new Fr(3), eHi: new Fr(4) },
+    };
+    const result = await UnprocessedDepositRefundFinalizationInputSchema.safeParseAsync(
+      JSON.parse(jsonStringify({ auth })),
+    );
+    expect(result.success).toBe(false);
+    const paths = result.error!.issues.map(issue => String(issue.path[0]));
     expect(paths).not.toContain('auth');
   });
 });

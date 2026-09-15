@@ -28,6 +28,7 @@
 
 - Frozen recovery trusts only proven archive state.
 - The account passkey authorizes frozen-fund recovery.
+- Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
 - Portal freeze is a rare terminal event.
 - Recovery-kit builds refund proofs locally.

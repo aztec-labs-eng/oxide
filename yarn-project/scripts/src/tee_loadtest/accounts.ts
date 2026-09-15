@@ -4,7 +4,7 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeAddress, deriveKeys } from '@aztec/stdlib/keys';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { type AccountInstancePreimage, computePasskeyPartialAddress } from '@oxide/oxide-lib/passkey.js';
+import { type AccountInstancePreimage, computePasskeyPartialAddress } from '@oxide/oxide-lib/account_address.js';
 
 /**
  * Synthetic L2 account. Carries the two secrets the enclave demands proof of: the nullifier-hiding key (spend and

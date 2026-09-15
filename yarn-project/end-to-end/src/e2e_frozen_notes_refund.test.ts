@@ -21,7 +21,7 @@ import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
@@ -108,7 +108,7 @@ describe('e2e_frozen_notes_refund', () => {
       notes?: NullificationEffectData[];
       signer?: TeeSigner;
       resolveSpendMetadata?: SpendMetadataResolver;
-      ownerAccount?: PasskeyAccount;
+      ownerAccount?: RefundOwner;
       expectedAmount?: bigint;
     } = {},
   ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
@@ -443,7 +443,10 @@ describe('e2e_frozen_notes_refund', () => {
         // refund before the TEE or the circuit sees it; the TEE and the circuit make the same check. A leak of
         // `nhk_m` alone is not enough to escape a note — the prover must additionally hold the passkey.
         const otherPasskey = StubPasskeySigner.random();
-        const tamperedOwner: PasskeyAccount = { ...rollupSetup.passkeyAccount(alice), signer: otherPasskey };
+        const tamperedOwner: RefundOwner = {
+          ...rollupSetup.passkeyAccount(alice),
+          authorizer: { kind: 'passkey', signer: otherPasskey },
+        };
 
         await expect(
           buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
@@ -451,7 +454,7 @@ describe('e2e_frozen_notes_refund', () => {
             notes: aliceNotesOnPortalA,
             ownerAccount: tamperedOwner,
           }),
-        ).rejects.toThrow(/passkey do not belong to this account/);
+        ).rejects.toThrow(/authorization mode do not belong to this account/);
       },
       TIMEOUT,
     );

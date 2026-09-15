@@ -9,8 +9,9 @@ import type { PublicKeys } from '@aztec/stdlib/keys';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import type { AccountInstancePreimage, PasskeyPublicKey, WebAuthnAuth } from '@oxide/oxide-lib/passkey.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 
 export { MAX_FROZEN_NOTES_PER_REFUND };
 
@@ -67,9 +68,8 @@ export interface FrozenNotesRefundProofInput {
   owner: AztecAddress;
   ownerPublicKeys: PublicKeys;
   ownerInstance: AccountInstancePreimage;
-  ownerPasskey: PasskeyPublicKey;
   ownerNhkM: GrumpkinScalar;
-  auth: WebAuthnAuth;
+  auth: RefundAuthorization;
 }
 
 export interface FrozenNotesRefundProofOptions {

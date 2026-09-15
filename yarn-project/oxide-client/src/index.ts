@@ -1,5 +1,4 @@
 export * from './archive_ref.js';
-export * from './assert_passkey_account_address.js';
 export * from './chain_data_source.js';
 export * from './capsules.js';
 export * from './errors.js';
@@ -12,6 +11,7 @@ export * from './enclave_transport.js';
 export * from './fleet_signer.js';
 export * from './pinned_enclave.js';
 export * from './signer_approval.js';
+export * from './refund_signature.js';
 export * from './spend_metadata.js';
 export * from './produce_tx_effects_hints.js';
 export * from './published_withdrawal.js';

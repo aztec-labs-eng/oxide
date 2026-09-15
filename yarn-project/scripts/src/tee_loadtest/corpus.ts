@@ -9,7 +9,7 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
-import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/passkey.js';
+import { AccountInstancePreimageSchema } from '@oxide/oxide-lib/account_address.js';
 import {
   K1NoteSignatureSchema,
   OutboxWithdrawalSchema,

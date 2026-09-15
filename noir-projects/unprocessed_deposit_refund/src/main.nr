@@ -11,13 +11,12 @@ use aztec::protocol::{
     scalar::Scalar,
     traits::ToField,
 };
+use oxide_lib::account_address::AccountInstancePreimage;
 use oxide_lib::constants::DOM_SEP__UNPROCESSED_DEPOSIT_AUTH;
-use oxide_lib::passkey::{AccountInstancePreimage, compute_passkey_account_address, PasskeyPublicKey};
-use oxide_lib::webauthn::{assert_valid_webauthn_signature, WebAuthnAuth};
 use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-use refund_lib::assert_is_frozen_tip;
+use refund_lib::{assert_is_frozen_tip, assert_refund_authorized, RefundAuthorization};
 
-/// The message the recipient's passkey signs. It commits to the deposit message, `l1_recipient` and `processor_tip`,
+/// The message the recipient authorizes. It commits to the deposit message, `l1_recipient` and `processor_tip`,
 /// so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged
 /// with an inflated tip. Mirrored by `computeUnprocessedDepositRefundAuthMessage` in `yarn-project/oxide-lib`.
 pub fn compute_unprocessed_deposit_refund_auth_message(
@@ -54,10 +53,9 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_instance: AccountInstancePreimage,
-    l2_recipient_passkey: PasskeyPublicKey,
     l2_recipient_nhk_m: Scalar,
-    // WebAuthn assertion by `l2_recipient_passkey` over the refund auth message.
-    auth: WebAuthnAuth,
+    // The recipient's authorization of the refund auth message.
+    auth: RefundAuthorization,
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
@@ -92,20 +90,15 @@ fn main(
     );
     assert(recomputed_message_hash == message_hash, "recomputed message hash does not match public input");
 
-    // 2.2 Constrain that the provided public keys, instance preimage and passkey correspond to `l2_recipient`.
-    assert_eq(
-        compute_passkey_account_address(
-            l2_recipient_public_keys,
-            l2_recipient_instance,
-            l2_recipient_passkey,
-        ),
-        l2_recipient,
-        "public keys and passkey do not match l2_recipient",
-    );
-
-    // 2.3 Verify the L2 recipient's passkey signed the auth message.
+    // 2.2 Verify the L2 recipient authorized this refund.
     let auth_message = compute_unprocessed_deposit_refund_auth_message(message_hash, l1_recipient, processor_tip);
-    assert_valid_webauthn_signature(l2_recipient_passkey, auth_message, auth);
+    assert_refund_authorized(
+        l2_recipient,
+        l2_recipient_public_keys,
+        l2_recipient_instance,
+        auth_message,
+        auth,
+    );
 
     // 3. RETURN THE SILOED DEPOSIT-MESSAGE NULLIFIER
     //

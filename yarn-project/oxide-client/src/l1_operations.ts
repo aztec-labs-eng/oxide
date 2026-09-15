@@ -4,8 +4,8 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { resolveArchive, resolveBurnCheckpointArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
@@ -102,7 +102,7 @@ export async function refundFrozenNotes(
   args: {
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
-    owner: PasskeyAccount;
+    owner: RefundOwner;
     resolveSpendMetadata: SpendMetadataResolver;
     /** User-funded tip the L1 portal deducts from the refund amount. Defaults to 0n. */
     processorTip?: bigint;
@@ -141,7 +141,7 @@ export async function refundFrozenDeposit(
     amount: bigint;
     processorTip?: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: PasskeyAccount;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -183,7 +183,7 @@ export async function refundUnprocessedDeposit(
     /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
     processorTip?: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: PasskeyAccount;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];

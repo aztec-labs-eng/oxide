@@ -1,6 +1,7 @@
 /**
- * Refund authorization messages shared by the refund circuits' hint builders and the TEE. The account owner signs one
- * message per refund proof with the account's passkey (see `passkey.ts`).
+ * Refund authorization messages shared by the refund circuits' hint builders and the TEE. The account owner authorizes
+ * one message per refund proof, with the account's passkey or with its master fallback key (see
+ * `refund_authorization.ts`).
  *
  * This module mirrors the `compute_*_refund_auth_message` functions of the three refund circuits in
  * `noir-projects`.

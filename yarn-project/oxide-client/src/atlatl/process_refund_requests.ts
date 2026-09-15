@@ -3,7 +3,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
-import type { PasskeyAccount } from '@oxide/oxide-lib/passkey.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
 
@@ -29,7 +29,7 @@ export async function buildProcessRefundFrozenNotesRequest(
   args: {
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
-    owner: PasskeyAccount;
+    owner: RefundOwner;
     /** User-funded tip the L1 portal deducts from the refund amount. */
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
@@ -88,7 +88,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: PasskeyAccount;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -145,7 +145,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: PasskeyAccount;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
