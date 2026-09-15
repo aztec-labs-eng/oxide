@@ -66,10 +66,14 @@ export async function computeNoteNullifier(
   return await siloNullifier(contractAddress, innerNullifier);
 }
 
-export async function computeSignerApprovalLeafSlot(tokenAddress: AztecAddress, publicKey: SecpPublicKey) {
+/** The `approved_signers` map slot for `publicKey`, keyed by `poseidon2_hash([x_hi, x_lo, y_hi, y_lo])`. */
+export async function computeSignerApprovalStorageSlot(publicKey: SecpPublicKey): Promise<Fr> {
   const x = splitSecpCoord(publicKey.x);
   const y = splitSecpCoord(publicKey.y);
   const signerKey = await poseidon2Hash([x.hi, x.lo, y.hi, y.lo]);
-  const innerStorageSlot = await deriveStorageSlotInMap(new Fr(APPROVED_SIGNERS_STORAGE_SLOT), signerKey);
-  return await computePublicDataTreeLeafSlot(tokenAddress, innerStorageSlot);
+  return await deriveStorageSlotInMap(new Fr(APPROVED_SIGNERS_STORAGE_SLOT), signerKey);
+}
+
+export async function computeSignerApprovalLeafSlot(tokenAddress: AztecAddress, publicKey: SecpPublicKey) {
+  return await computePublicDataTreeLeafSlot(tokenAddress, await computeSignerApprovalStorageSlot(publicKey));
 }
