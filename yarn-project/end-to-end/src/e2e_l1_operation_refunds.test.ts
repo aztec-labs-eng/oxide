@@ -56,6 +56,8 @@ describe.each([
   { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false },
   // This tip covers the remaining overhead, but cannot fund execution without the subsidy.
   { funding: 'subsidy-dependent', refundTip: 5n * 10n ** 16n, subsidyRequired: true },
+  // Under the current subsidy policy, this fixture cannot cover the relayer's gas budget without a tip.
+  { funding: 'zero-tip', refundTip: 0n, subsidyRequired: true },
 ])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired }) => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
@@ -279,7 +281,11 @@ describe.each([
       } else {
         expect(refundTip).toBeGreaterThan(executionCost);
       }
-      expect(quote.result).toBeGreaterThan(executionCost);
+      if (refundTip > 0n) {
+        expect(quote.result).toBeGreaterThan(executionCost);
+      } else {
+        expect(quote.result).toBeLessThan(executionCost);
+      }
       await broadcastL1Operation(broadcaster, operation).send({ from: alice });
       refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient });
       logger.info(`${item.kind} operation broadcast`);
@@ -304,7 +310,7 @@ describe.each([
   });
 
   it.each<RefundKind>(['frozen notes', 'frozen deposit', 'unprocessed deposit'])(
-    'executes a %s refund',
+    'handles a %s refund',
     async kind => {
       const refund = refunds.get(kind)!;
       await retryUntil(
@@ -314,9 +320,12 @@ describe.each([
           if (operation?.status === 'dropped' || operation?.status === 'blocked') {
             throw new Error(`${kind} refund reached terminal status ${operation.status}`);
           }
+          if (refundTip === 0n) {
+            return operation?.status === 'pending' && operation.lastReason === 'unprofitable' ? true : undefined;
+          }
           return operation?.status === 'executed' ? true : undefined;
         },
-        `${kind} L1 operation execution`,
+        `${kind} L1 operation ${refundTip === 0n ? 'profitability deferral' : 'execution'}`,
         60,
         1,
       ).catch(async (error: unknown) => {
@@ -327,12 +336,29 @@ describe.each([
           { cause: error },
         );
       });
-      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(REFUND_AMOUNT - refundTip);
+      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(
+        refundTip === 0n ? 0n : REFUND_AMOUNT - refundTip,
+      );
     },
     TIMEOUT,
   );
 
-  it('pays the relayer from tips and the refund subsidy', async () => {
+  it('accounts for refund funding', async () => {
+    if (refundTip === 0n) {
+      for (const refund of refunds.values()) {
+        expect(await relayer!.store.getPendingL1Operation(refund.operationId)).toMatchObject({
+          status: 'pending',
+          lastReason: 'unprofitable',
+          attempts: 0,
+        });
+      }
+      expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
+      expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyManagerAddress.toString()])).toBe(
+        SUBSIDY_BUDGET,
+      );
+      expect(await portal.getPortalBalance()).toBe(TOTAL_PORTAL_BALANCE);
+      return;
+    }
     for (const refund of refunds.values()) {
       expect((await relayer!.store.getPendingL1Operation(refund.operationId))?.status).toBe('executed');
     }

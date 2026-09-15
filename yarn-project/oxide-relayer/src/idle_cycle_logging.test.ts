@@ -209,7 +209,10 @@ function unprofitableOperationTxUtils(): RelayerL1TxUtils {
     getGasPrice: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     sendTransactionWithGasPrice: jest.fn(() => Promise.reject(new Error('the measurement never submits'))),
-    client: { simulateBlocks: jest.fn(() => Promise.resolve([{ calls: [{ status: 'success', result: 1n }] }])) },
+    client: {
+      getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),
+      simulateBlocks: jest.fn(() => Promise.resolve([{ calls: [{ status: 'success', result: 1n }] }])),
+    },
   } as unknown as RelayerL1TxUtils;
 }
 

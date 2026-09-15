@@ -127,7 +127,10 @@ function buildSubmitter(
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
   const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)] }]);
-  (l1.l1TxUtils as unknown as { client: unknown }).client = { simulateBlocks };
+  (l1.l1TxUtils as unknown as { client: unknown }).client = {
+    simulateBlocks,
+    getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),
+  };
   const listed = overrides.listed ?? [];
   const screener = new L1OperationScreener(
     { isListed: address => listed.some(entry => entry.equals(address)) },
@@ -170,9 +173,9 @@ describe('L1OperationSubmitter', () => {
     await withStore(async store => {
       const gasPrice = { maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
       const quote = jest.fn((request: unknown) => {
-        const args = request as { blocks: Array<{ calls: Array<{ gasPrice?: bigint }> }> };
+        const args = request as { blocks: Array<{ calls: Array<GasPrice> }> };
         // A zero-tip refund earns only the gas-price-dependent withdrawal subsidy. An unpriced quote returns zero.
-        const payout = args.blocks[0].calls[0].gasPrice === gasPrice.maxFeePerGas ? PAYOUT : 0n;
+        const payout = args.blocks[0].calls[0].maxFeePerGas === gasPrice.maxFeePerGas ? PAYOUT : 0n;
         return Promise.resolve({ status: 'success' as const, result: payout });
       });
       const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
@@ -191,6 +194,47 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it('does not inflate the estimation floor when the fee ceiling exceeds the effective price', async () => {
+    await withStore(async store => {
+      const gasPrice = { maxFeePerGas: 4n, maxPriorityFeePerGas: 1n };
+      const tip = PAYOUT;
+      const subsidyPerGasPrice = 100_000n;
+      const effectivePrice = 2n;
+      const payout = tip + subsidyPerGasPrice * effectivePrice;
+      const quote = jest.fn((request: unknown) => {
+        const args = request as {
+          blocks: Array<{
+            blockOverrides?: { baseFeePerGas: bigint };
+            calls: Array<GasPrice & { gasPrice?: bigint }>;
+          }>;
+        };
+        const block = args.blocks[0];
+        const call = block.calls[0];
+        const baseFee = block.blockOverrides?.baseFeePerGas ?? 0n;
+        const effective = baseFee + call.maxPriorityFeePerGas;
+        const price = call.gasPrice ?? (call.maxFeePerGas < effective ? call.maxFeePerGas : effective);
+        return Promise.resolve({ status: 'success' as const, result: tip + subsidyPerGasPrice * price });
+      });
+      const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
+      jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation((_from, request) => {
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+        if (args[3] > payout) {
+          return Promise.reject(new Error('quoted payout exceeds the effective-price payout'));
+        }
+        return Promise.resolve(args[3] === 0n ? 10_000n : 100_000n);
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
+      const estimateRequest = jest.mocked(l1TxUtils.estimateGas).mock.calls[0][1];
+      const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
+      expect(estimated.args[3]).toBe(payout);
+      const sent = sendTransaction.mock.calls[0];
+      expect(sent[2]).toEqual(gasPrice);
+      const submitted = decodeFunctionData({ abi: OperationExecutorAbi, data: sent[0].data as Hex });
+      expect(submitted.args[3]).toBe((100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * gasPrice.maxFeePerGas);
+    });
+  });
+
   it('submits with break-even pinned as minPayout', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction, simulateBlocks, l1TxUtils } = buildSubmitter(store);
@@ -200,14 +244,17 @@ describe('L1OperationSubmitter', () => {
 
       // One block, one call, from the sender, with transfer tracing so ETH moves show up as logs.
       expect(simulateBlocks).toHaveBeenCalledWith({
+        blockNumber: 10n,
         blocks: [
           {
+            blockOverrides: { baseFeePerGas: 1n },
             calls: [
               expect.objectContaining({
                 to: EXECUTOR.toString(),
                 functionName: 'execute',
                 from: SENDER.toString(),
-                gasPrice: 1n,
+                maxFeePerGas: 1n,
+                maxPriorityFeePerGas: 1n,
               }),
             ],
           },

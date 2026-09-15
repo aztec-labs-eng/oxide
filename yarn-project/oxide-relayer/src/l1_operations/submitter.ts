@@ -51,7 +51,7 @@ export interface L1OperationRunSummary {
 /**
  * Polls due L1 operations, quotes each through the executor, and submits the profitable ones.
  *
- * An `eth_simulateV1` of `OperationExecutor.execute` with `minPayout = 0` at the intended gas price returns the
+ * An `eth_simulateV1` of `OperationExecutor.execute` with `minPayout = 0` and the intended fee settings returns the
  * payout the operation yields right now, plus the logs of the execution. Every address the tuple and the logs
  * expose is screened after the simulation (`l1_operation_screener.ts`); a listed address blocks the operation for
  * good.
@@ -122,7 +122,7 @@ export class L1OperationSubmitter {
     try {
       const price = await this.deps.l1TxUtils.getGasPrice();
       gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
-      quote = await this.quotePayout(operation, gasPrice.maxFeePerGas);
+      quote = await this.quotePayout(operation, gasPrice);
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
       this.log.warn('L1 operation simulation failed; deferring', {
@@ -381,16 +381,23 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * `eth_simulateV1` the exact execution with `minPayout = 0` at `gasPriceWei`: the return value is the payout the
+   * `eth_simulateV1` the exact execution with `minPayout = 0` and the submitted fees: the return value is the payout the
    * operation yields now, including a gas-price-dependent subsidy, and the logs expose the addresses the execution
    * touches. `traceTransfers` adds a synthetic `Transfer` log for every ETH move. One block with one call is a thin
    * wrapper over the RPC method; `simulateCalls` would append extra calls. The split transport routes the method to
    * the read RPC, never to the Flashbots endpoint.
    */
-  private async quotePayout(operation: PendingL1Operation, gasPriceWei: bigint): Promise<Quote> {
+  private async quotePayout(
+    operation: PendingL1Operation,
+    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+  ): Promise<Quote> {
+    const latestBlock = await this.deps.l1TxUtils.client.getBlock({ blockTag: 'latest' });
     const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+      blockNumber: latestBlock.number,
       blocks: [
         {
+          // Estimation uses the latest block. Do not let the simulated next block change the subsidy base fee.
+          blockOverrides: { baseFeePerGas: latestBlock.baseFeePerGas ?? 0n },
           calls: [
             {
               to: this.deps.executor.toString(),
@@ -403,7 +410,8 @@ export class L1OperationSubmitter {
                 0n,
               ],
               from: this.deps.l1TxUtils.getSenderAddress().toString(),
-              gasPrice: gasPriceWei,
+              // A legacy gasPrice set to maxFeePerGas can quote more subsidy than EIP-1559 execution pays.
+              ...gasPrice,
             },
           ],
         },
