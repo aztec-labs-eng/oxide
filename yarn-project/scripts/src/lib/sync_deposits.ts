@@ -20,9 +20,9 @@ import {
 } from '@oxide/l1-contracts';
 import { fetchSipaNotes, registerSipaBroadcaster } from '@oxide/oxide-client/broadcaster.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
-import { type Address, type Hex, createPublicClient, http, keccak256 } from 'viem';
+import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { deriveBootstrapKey } from './account_keys.js';
 
@@ -91,15 +91,15 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   let recorded = 0;
   for (const note of notes) {
     const recipientCommitment = await computeRecipientCommitment(note.sharedSecretSalt, recipient);
-    // The recovery address commits to the salt and the locally derived `l1Account`, not to registry state.
-    const recoveryAddress = deriveRecoveryAddress(note.sharedSecretSalt, EthAddress.fromString(l1Account));
+    // The recovery commitment binds the salt and the locally derived `l1Account`, not registry state.
+    const recoveryCommitment = deriveRecoveryCommitment(note.sharedSecretSalt, EthAddress.fromString(l1Account));
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
     const sipa = await predictSIPA(
       publicClient,
       sipaFactory,
       implementation,
       intentHash,
-      recoveryAddress.toString() as Address,
+      recoveryCommitment.toString() as Hex,
       rollupVersion,
       note.resweepable,
     );

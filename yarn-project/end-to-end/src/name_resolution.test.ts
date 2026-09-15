@@ -14,12 +14,12 @@ import {
   setResolverOperator,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import {
-  type Address,
+  type Hex,
   bytesToHex,
   createPublicClient,
   createWalletClient,
@@ -120,10 +120,10 @@ describe('name resolution', () => {
     const recipientCommitment = bytesToHex(
       (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
     );
-    const recoveryAddress = deriveRecoveryAddress(
+    const recoveryCommitment = deriveRecoveryCommitment(
       sharedSecretSalt,
       EthAddress.fromString(user.address),
-    ).toString() as Address;
+    ).toString() as Hex;
     const generated = await generateResolutionProof({
       day,
       nonce,
@@ -152,7 +152,7 @@ describe('name resolution', () => {
       sipaFactoryAddress,
       implementation,
       intentHash,
-      recoveryAddress,
+      recoveryCommitment,
       ROLLUP_VERSION,
       true,
     );

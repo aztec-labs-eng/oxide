@@ -10,7 +10,7 @@ import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol"
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {RecoveryAddressLib} from "@periphery/RecoveryAddressLib.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -200,24 +200,24 @@ contract DepositSIPATest is Test {
     return abi.encode(recipientCommitment);
   }
 
-  function _deploy(address recoveryAddress) internal returns (DepositSIPA) {
-    return _deployWithArgs(recoveryAddress, ROLLUP_VERSION, true);
+  function _deploy(bytes32 recoveryCommitment) internal returns (DepositSIPA) {
+    return _deployWithArgs(recoveryCommitment, ROLLUP_VERSION, true);
   }
 
   function _deployForAccount() internal returns (DepositSIPA) {
     return _deployWithArgs(
-      RecoveryAddressLib.deriveRecoveryAddress(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, true
+      RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, true
     );
   }
 
-  function _deployWithArgs(address recoveryAddress, uint256 rollupVersion, bool resweepable)
+  function _deployWithArgs(bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable)
     internal
     returns (DepositSIPA)
   {
     bytes memory args = abi.encode(
       SIPABase.Args({
         intentHash: keccak256(_intentData(RECIPIENT_HASH)),
-        recoveryAddress: recoveryAddress,
+        recoveryCommitment: recoveryCommitment,
         rollupVersion: rollupVersion,
         resweepable: resweepable
       })
@@ -230,7 +230,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_depositSweepIsEquivalentToPlainForward() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectEmit(true, true, true, true, address(deposit));
@@ -249,7 +249,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_sweepRevertsOnIntentDataMismatch() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(Errors.SIPA__IntentDataMismatch.selector);
@@ -257,13 +257,13 @@ contract DepositSIPATest is Test {
   }
 
   function test_sweepRevertsOnEmptyBalance() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
     _sweep(deposit);
   }
 
   function test_resweepableSweepsTwice() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
 
@@ -275,7 +275,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_nonResweepableSecondSweepReverts() public {
-    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), ROLLUP_VERSION, false);
+    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), ROLLUP_VERSION, false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
     assertTrue(deposit.swept());
@@ -287,7 +287,7 @@ contract DepositSIPATest is Test {
 
   function test_nonResweepableRecoverAfterSweep() public {
     DepositSIPA deposit = _deployWithArgs(
-      RecoveryAddressLib.deriveRecoveryAddress(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, false
+      RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, false
     );
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
@@ -304,7 +304,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {
-    DepositSIPA deposit = _deployWithArgs(makeAddr("recovery"), ROLLUP_VERSION + 1, true);
+    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), ROLLUP_VERSION + 1, true);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
@@ -312,7 +312,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_plumbingIsTheImplementationsNotTheClones() public {
-    DepositSIPA deposit = _deploy(makeAddr("recovery"));
+    DepositSIPA deposit = _deploy(keccak256("recovery"));
     assertEq(address(deposit.depositPool()), address(pool));
     assertEq(deposit.depositFee(), fee);
     assertEq(address(implementation.DEPOSIT_POOL()), address(pool));
@@ -329,7 +329,7 @@ contract DepositSIPATest is Test {
         abi.encode(
           SIPABase.Args({
             intentHash: keccak256(intentData),
-            recoveryAddress: makeAddr("recovery"),
+            recoveryCommitment: keccak256("recovery"),
             rollupVersion: ROLLUP_VERSION,
             resweepable: true
           })
@@ -416,7 +416,7 @@ contract DepositSIPATest is Test {
       bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
     );
 
-    vm.expectRevert(Errors.SIPA__RecoveryAddressMismatch.selector);
+    vm.expectRevert(Errors.SIPA__RecoveryCommitmentMismatch.selector);
     deposit.recoverERC20(SHARED_SECRET_SALT, address(other), sig, target, address(token), nonce);
   }
 
@@ -430,7 +430,7 @@ contract DepositSIPATest is Test {
       bootstrapKey, _personalSignDigest(_erc20RecoveryDigest(address(deposit), target, address(token), nonce))
     );
 
-    vm.expectRevert(Errors.SIPA__RecoveryAddressMismatch.selector);
+    vm.expectRevert(Errors.SIPA__RecoveryCommitmentMismatch.selector);
     deposit.recoverERC20(keccak256("wrong-salt"), address(account), sig, target, address(token), nonce);
   }
 
@@ -666,7 +666,7 @@ contract DepositSIPAStableSettleTest is Test {
     bytes memory args = abi.encode(
       SIPABase.Args({
         intentHash: keccak256(_intent()),
-        recoveryAddress: makeAddr("recovery"),
+        recoveryCommitment: keccak256("recovery"),
         rollupVersion: ROLLUP_VERSION,
         resweepable: true
       })

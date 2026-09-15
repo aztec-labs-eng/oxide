@@ -51,10 +51,11 @@ export function computeSharedSecretSalt(
 }
 
 // Recovery is authorized by an ERC-1271 call to `account` (the user's OxideAccount), so the commitment hides the
-// SIPA-to-account link from observers without the shared secret.
-export function deriveRecoveryAddress(sharedSecretSalt: Fr, account: EthAddress): EthAddress {
+// SIPA-to-account link from observers without the shared secret. The low byte of the hash is dropped so the value
+// fits a Field.
+export function deriveRecoveryCommitment(sharedSecretSalt: Fr, account: EthAddress): Fr {
   const encoded = Buffer.concat([sharedSecretSalt.toBuffer(), account.toBuffer32()]);
-  return new EthAddress(keccak256(encoded).subarray(12));
+  return Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), keccak256(encoded).subarray(0, 31)]));
 }
 
 function assertU32(value: number, name: string) {

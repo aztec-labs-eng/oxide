@@ -28,7 +28,7 @@ import {
   predictSIPA,
   signK1UserOpHash,
 } from '@oxide/l1-contracts';
-import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import {
@@ -199,16 +199,16 @@ describe('sipa recovery', () => {
 
   async function deploySipa(label: string): Promise<Address> {
     const intentHash = keccak256(encodeDepositIntentData(keccak256(toBytes(label))));
-    const recoveryAddress = deriveRecoveryAddress(
+    const recoveryCommitment = deriveRecoveryCommitment(
       sharedSecretSalt,
       EthAddress.fromString(account),
-    ).toString() as Address;
+    ).toString() as Hex;
     const sipa = await predictSIPA(
       publicClient,
       sipaFactory,
       depositSIPAImplementation,
       intentHash,
-      recoveryAddress,
+      recoveryCommitment,
       ROLLUP_VERSION,
       true,
     );
@@ -217,7 +217,7 @@ describe('sipa recovery', () => {
         address: sipaFactory,
         abi: SIPAFactoryAbi,
         functionName: 'deploySIPA',
-        args: [depositSIPAImplementation, intentHash, recoveryAddress, ROLLUP_VERSION, true],
+        args: [depositSIPAImplementation, intentHash, recoveryCommitment, ROLLUP_VERSION, true],
         account: deployer,
         chain: foundry,
       }),

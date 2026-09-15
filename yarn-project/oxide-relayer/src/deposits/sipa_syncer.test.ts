@@ -27,7 +27,7 @@ const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const REGISTRY = EthAddress.random();
 const SIPA_FACTORY = EthAddress.random();
 const IMPLEMENTATION = EthAddress.random();
-const RECOVERY = EthAddress.random();
+const RECOVERY = Fr.random();
 const POOL = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
@@ -46,7 +46,7 @@ async function fakeTx(): Promise<Tx> {
   const values = [
     selector.toField(),
     IMPLEMENTATION.toField(),
-    RECOVERY.toField(),
+    RECOVERY,
     POOL.toField(),
     new Fr(1n),
     new Fr(bytesLen),
@@ -170,7 +170,7 @@ describe('SIPASyncer', () => {
         rollupVersion: 4n,
       });
       await syncer.runOnce();
-      // predictSIPA's contract args are [implementation, intentHash, recoveryAddress, rollupVersion, depositPool,
+      // predictSIPA's contract args are [implementation, intentHash, recoveryCommitment, rollupVersion, depositPool,
       // resweepable].
       const call = (publicClient.readContract as jest.Mock).mock.calls[0][0] as { args: unknown[] };
       expect((call.args[0] as string).toLowerCase()).toBe(IMPLEMENTATION.toString().toLowerCase());

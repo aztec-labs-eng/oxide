@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { FunctionSelector } from '@aztec/stdlib/abi';
 import type { Tx } from '@aztec/stdlib/tx';
 
@@ -24,7 +25,7 @@ const SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS = new Set(
  */
 export interface BroadcastSIPA {
   implementation: EthAddress;
-  recoveryAddress: EthAddress;
+  recoveryCommitment: Buffer32;
   depositPool: EthAddress;
   resweepable: boolean;
   intentData: Hex;
@@ -43,7 +44,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
     if (!SIPA_INTENT_BROADCAST_EVENT_CALLDATA_LENS.has(values.length)) {
       continue;
     }
-    const [calldataSelector, implementation, recoveryAddress, depositPool, resweepable, bytesLen, ...payloadFields] =
+    const [calldataSelector, implementation, recoveryCommitment, depositPool, resweepable, bytesLen, ...payloadFields] =
       values;
     if (!calldataSelector.equals(selectorField)) {
       continue;
@@ -53,7 +54,7 @@ export function extractSipaBroadcasts(tx: Tx, selector: FunctionSelector): Broad
       const { intentData, proofs } = decodeIntentPayload(`0x${payload.toString('hex')}` as Hex);
       broadcasts.push({
         implementation: EthAddress.fromField(implementation),
-        recoveryAddress: EthAddress.fromField(recoveryAddress),
+        recoveryCommitment: Buffer32.fromField(recoveryCommitment),
         depositPool: EthAddress.fromField(depositPool),
         resweepable: resweepable.toBigInt() === 1n,
         intentData,

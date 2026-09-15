@@ -9,17 +9,19 @@ import type { Hex } from 'viem';
 
 import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
-type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'recoveryAddress' | 'depositPool'> & {
+type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'depositPool'> & {
   sipa: string;
-  recoveryAddress: string;
   depositPool: string;
+  /** Migration: records written before the commitment replaced the recovery address carry this field instead. */
+  recoveryAddress?: string;
 };
 
-function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
+function resolutionFromStored({ recoveryAddress, ...stored }: StoredResolutionRecord): ResolutionRecord {
   return {
     ...stored,
+    // The address was deployed left-padded to the same word the commitment holds, so it reads as the commitment.
+    recoveryCommitment: stored.recoveryCommitment ?? (recoveryAddress as Hex),
     sipa: EthAddress.fromString(stored.sipa),
-    recoveryAddress: EthAddress.fromString(stored.recoveryAddress),
     depositPool: EthAddress.fromString(stored.depositPool),
   };
 }
@@ -28,7 +30,6 @@ function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
   return {
     ...record,
     sipa: record.sipa.toString(),
-    recoveryAddress: record.recoveryAddress.toString(),
     depositPool: record.depositPool.toString(),
   };
 }

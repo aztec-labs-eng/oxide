@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecretSalt, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 import { addressKey } from '@oxide/watcher-lib/address-key';
@@ -179,7 +179,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const recipientCommitment = bytesToHex(
     (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
   );
-  const recoveryAddress = deriveRecoveryAddress(sharedSecretSalt, EthAddress.fromString(userAddress));
+  const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(userAddress));
 
   // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
@@ -211,7 +211,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
         config.sipaFactoryAddress.toString(),
         implementation,
         intentHash,
-        recoveryAddress.toString(),
+        recoveryCommitment.toString(),
         user.rollupVersion,
         true, // CCIP resolutions always produce resweepable SIPAs.
       ),
@@ -222,7 +222,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     .putResolution({
       recipientCommitment,
       sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
-      recoveryAddress,
+      recoveryCommitment: recoveryCommitment.toString(),
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
       depositPool: EthAddress.fromString(resolverOperator.oxidePortal),

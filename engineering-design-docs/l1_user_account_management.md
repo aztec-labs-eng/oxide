@@ -60,8 +60,6 @@ The resolver module is the contract that does the CCIP resolution, the one the z
 
 The resolver doesn't hold state: it holds the NameRegistry address as an immutable to go from `nameHash -> user`, and reads the current AccountMetadataRegistry pointer from the NameRegistry at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-A SIPA commits to a recovery address, `keccak256(sharedSecretSalt, account)`, where `account` is the name owner in the `NameRegistry` at resolution time. Recovery of a stuck balance needs the salt, the account, and an ERC-1271 signature from that account over the recovery request, so the user's passkey authorizes it and the SIPA-to-account link stays hidden from observers who do not hold the salt.
-
 ## RegistrationController
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.

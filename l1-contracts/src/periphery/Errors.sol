@@ -47,6 +47,7 @@ library Errors {
 
   error SIPAFactory__ZeroImplementation();
   error SIPAFactory__PoolIntentAlreadyPointed(address pool, uint8 intent, address implementation);
+  error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__NoImplementationForPool(address pool);
@@ -112,7 +113,7 @@ library Errors {
   error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
-  error SIPA__RecoveryAddressMismatch();
+  error SIPA__RecoveryCommitmentMismatch();
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();

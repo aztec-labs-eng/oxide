@@ -6,7 +6,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {RecoveryAddressLib} from "@periphery/RecoveryAddressLib.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {RegistrationSIPA, REGISTRATION_SWEEP_FEE} from "@periphery/RegistrationSIPA.sol";
 import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
@@ -24,7 +24,7 @@ contract ResolutionTest is RegistriesTestBase {
     bytes32(0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb);
   bytes32 internal constant FIXTURE_RECIPIENT_COMMITMENT =
     bytes32(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171);
-  address internal fixtureRecoveryAddress;
+  bytes32 internal fixtureRecoveryCommitment;
 
   bytes internal name = hex"05616c696365056f7869646503657468";
   bytes internal data;
@@ -34,7 +34,7 @@ contract ResolutionTest is RegistriesTestBase {
     _registerDefaultResolverOperator();
     _registerDefaultUser();
     data = abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH);
-    fixtureRecoveryAddress = RecoveryAddressLib.deriveRecoveryAddress(FIXTURE_SHARED_SECRET_SALT, userAddr);
+    fixtureRecoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(FIXTURE_SHARED_SECRET_SALT, userAddr);
   }
 
   function _writeK1(bytes32[] memory inputs, uint256 offset, AccountMetadataRegistry.K1Point memory point)
@@ -73,7 +73,7 @@ contract ResolutionTest is RegistriesTestBase {
     return sipaFactory.predictSIPA(
       address(depositSIPAImplementation),
       keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-      fixtureRecoveryAddress,
+      fixtureRecoveryCommitment,
       rollupVersion,
       true
     );
@@ -170,7 +170,7 @@ contract ResolutionTest is RegistriesTestBase {
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),
         keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-        fixtureRecoveryAddress,
+        fixtureRecoveryCommitment,
         ROLLUP_VERSION,
         true
       ),
@@ -281,15 +281,15 @@ contract ResolutionTest is RegistriesTestBase {
     resolver.resolveWithProof(abi.encode(PROOF, inputs, address(0)), abi.encode(NAME_HASH));
   }
 
-  function test_recoveryAddressCommitsToTheNameOwner() public {
+  function test_recoveryCommitmentBindsTheNameOwner() public {
     AccountMetadataRegistry.UserRecord memory record2 = _recordFixture2();
     _registerUser(userAddr2, NAME_HASH_2, record2);
 
     Resolver.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userL2Address = record2.l2Address;
 
-    address ownerBound = RecoveryAddressLib.deriveRecoveryAddress(FIXTURE_SHARED_SECRET_SALT, userAddr2);
-    assertNotEq(ownerBound, fixtureRecoveryAddress);
+    bytes32 ownerBound = RecoveryCommitmentLib.deriveRecoveryCommitment(FIXTURE_SHARED_SECRET_SALT, userAddr2);
+    assertNotEq(ownerBound, fixtureRecoveryCommitment);
     address expected = sipaFactory.predictSIPA(
       address(depositSIPAImplementation),
       keccak256(abi.encode(resolution.recipientCommitment)),
@@ -322,7 +322,7 @@ contract ResolutionTest is RegistriesTestBase {
     address next = sipaFactory.predictSIPA(
       address(nextDeposit),
       keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-      fixtureRecoveryAddress,
+      fixtureRecoveryCommitment,
       ROLLUP_VERSION,
       true
     );
@@ -358,7 +358,7 @@ contract ResolutionTest is RegistriesTestBase {
       .predictSIPA(
         address(nextDeposit),
         keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-        fixtureRecoveryAddress,
+        fixtureRecoveryCommitment,
         ROLLUP_VERSION + 1,
         true
       );
@@ -386,7 +386,7 @@ contract ResolutionTest is RegistriesTestBase {
     return sipaFactory.deploySIPA(
       address(depositSIPAImplementation),
       keccak256(abi.encode(FIXTURE_RECIPIENT_COMMITMENT)),
-      fixtureRecoveryAddress,
+      fixtureRecoveryCommitment,
       rollupVersion,
       true
     );

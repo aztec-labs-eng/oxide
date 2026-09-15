@@ -9,7 +9,7 @@ import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {RecoveryAddressLib} from "./RecoveryAddressLib.sol";
+import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract Resolver is IExtendedResolver, SupportsInterface {
@@ -131,7 +131,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     return SIPA_FACTORY.predictSIPA(
       implementation,
       keccak256(abi.encode(resolution.recipientCommitment)),
-      RecoveryAddressLib.deriveRecoveryAddress(resolution.sharedSecretSalt, userAddress),
+      RecoveryCommitmentLib.deriveRecoveryCommitment(resolution.sharedSecretSalt, userAddress),
       rollupVersion,
       true
     );

@@ -10,7 +10,7 @@ export interface SIPAConstructorArgs {
   implementation: EthAddress;
   /** keccak256(intentData); the single word the SIPA address commits to. */
   intentHash: Buffer32;
-  recoveryAddress: EthAddress;
+  recoveryCommitment: Buffer32;
   rollupVersion: bigint;
   resweepable: boolean;
 }
@@ -25,7 +25,7 @@ export async function predictSIPA(
     sipaFactory.toString(),
     args.implementation.toString(),
     args.intentHash.toString(),
-    args.recoveryAddress.toString(),
+    args.recoveryCommitment.toString(),
     args.rollupVersion,
     args.resweepable,
   );

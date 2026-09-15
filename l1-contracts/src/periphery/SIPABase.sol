@@ -7,7 +7,7 @@ import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {RecoveryAddressLib} from "@periphery/RecoveryAddressLib.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 
 abstract contract SIPABase {
   using SafeERC20 for IERC20;
@@ -22,7 +22,7 @@ abstract contract SIPABase {
 
   struct Args {
     bytes32 intentHash;
-    address recoveryAddress;
+    bytes32 recoveryCommitment;
     uint256 rollupVersion;
     bool resweepable;
   }
@@ -56,8 +56,8 @@ abstract contract SIPABase {
     return _args().intentHash;
   }
 
-  function recoveryAddress() external view returns (address) {
-    return _args().recoveryAddress;
+  function recoveryCommitment() external view returns (bytes32) {
+    return _args().recoveryCommitment;
   }
 
   function rollupVersion() external view returns (uint256) {
@@ -161,8 +161,8 @@ abstract contract SIPABase {
   ) private {
     require(!usedNonces[nonce], Errors.SIPA__NonceAlreadyUsed());
     require(
-      RecoveryAddressLib.deriveRecoveryAddress(sharedSecretSalt, account) == _args().recoveryAddress,
-      Errors.SIPA__RecoveryAddressMismatch()
+      RecoveryCommitmentLib.deriveRecoveryCommitment(sharedSecretSalt, account) == _args().recoveryCommitment,
+      Errors.SIPA__RecoveryCommitmentMismatch()
     );
     require(
       IERC1271(account).isValidSignature(digest, signature) == IERC1271.isValidSignature.selector,
