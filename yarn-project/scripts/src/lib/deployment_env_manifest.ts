@@ -135,7 +135,9 @@ export function emptyManifest(): DeploymentEnvManifest {
 }
 
 /** The fields a republish of a known portal may change. The writer owns `deployedAt` and `updatedAt`; every other
- *  field of the stored entry is frozen. */
+ *  field of the stored entry is frozen. `swapEscrowFactory` is a standalone contract that no other contract of the
+ *  entry binds: the wallet records the factory on each withdrawal it opens, so a moved factory serves new withdrawals
+ *  and leaves the open ones on the factory they were opened with. */
 const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
   'gitSha',
   'enclaveUrl',
@@ -144,6 +146,7 @@ const MUTABLE_FIELDS: ReadonlySet<string> = new Set([
   'accountServiceUrl',
   'relayerAddress',
   'firstProverProofSubmitter',
+  'swapEscrowFactory',
 ]);
 
 /** The fields the env provisions after the first publish: a stored zero address or empty string may take a real
