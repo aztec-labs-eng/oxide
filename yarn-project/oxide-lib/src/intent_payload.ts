@@ -19,7 +19,7 @@ import {
  *
  * The enqueued `sipa_broadcast_event()` calldata is `[selector, ...metadata (6), ...payload (the tier's field count)]`.
  * The metadata is what the relayer predicts the SIPA address from plus the payload byte length:
- * `[implementation, recovery_address, deposit_pool, resweepable, payload_bytes_len]`. This module owns
+ * `[implementation, recovery_commitment, deposit_pool, resweepable, payload_bytes_len]`. This module owns
  * only the generic bytes<->fields packing; it never inspects the intent.
  */
 
@@ -39,7 +39,7 @@ export interface SipaIntentBroadcaster {
       intentHashHi: bigint,
       intentHashLo: bigint,
       implementation: EthAddress,
-      recoveryAddress: EthAddress,
+      recoveryCommitment: Fr,
       depositPool: EthAddress,
       resweepable: boolean,
       bytesLen: number,

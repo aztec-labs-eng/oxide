@@ -164,7 +164,7 @@ contract PoolDepositTest is OxidePortalBase {
   function _sipaOf(address _implementation, string memory _recoveryLabel) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        _implementation, keccak256(_depositIntent()), makeAddr(_recoveryLabel), ROLLUP_VERSION, true
+        _implementation, keccak256(_depositIntent()), _recoveryCommitment(_recoveryLabel), ROLLUP_VERSION, true
       )
     );
   }

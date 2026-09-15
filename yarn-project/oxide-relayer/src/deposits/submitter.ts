@@ -514,10 +514,7 @@ export class DepositSweepSubmitter {
   ): Promise<boolean> {
     let sanctioned: boolean;
     try {
-      sanctioned = await this.deps.sipaScreener.isSanctioned({
-        sipa: target.sipa,
-        recoveryAddress: known.recoveryAddress,
-      });
+      sanctioned = await this.deps.sipaScreener.isSanctioned({ sipa: target.sipa });
     } catch (err) {
       const unscreenable = err instanceof UnscreenableSipaError;
       this.log.warn('Sanctions screening errored; deferring sweep', {
@@ -536,7 +533,6 @@ export class DepositSweepSubmitter {
       this.log.warn('Blocking sanctioned SIPA', {
         event: 'deposit_sweep_blocked',
         cause: 'non_compliant',
-        recoveryAddress: known.recoveryAddress.toString().toLowerCase(),
         ...sweepLogFields(target),
       });
       await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
@@ -561,7 +557,7 @@ export class DepositSweepSubmitter {
       deployArgs: {
         implementation: known.implementation.toString(),
         intentHash: known.intentHash.toString(),
-        recoveryAddress: known.recoveryAddress.toString(),
+        recoveryCommitment: known.recoveryCommitment.toString(),
         rollupVersion: known.rollupVersion,
         resweepable: known.resweepable,
       },

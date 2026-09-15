@@ -1,4 +1,5 @@
 import { toBigIntBE, toBufferBE } from '@aztec/foundation/bigint-buffer';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
@@ -7,7 +8,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { describe, expect, test } from '@jest/globals';
 
 import { secp256k1 } from './libsecp256k1.js';
-import { computeSharedSecretSalt, deriveRecoveryAddress } from './resolution.js';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from './resolution.js';
 import { SECP256K1_ORDER, Secp256k1Point } from './secp256k1_point.js';
 
 // Copy of the `valid()` fixture in resolver_circuit/src/main.nr, pinning this implementation
@@ -27,7 +28,8 @@ const fixture = {
   resolverPrivateKey: toBufferBE(0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn, 32),
   expectedSharedSecretSalt: 0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fbn,
   expectedRecipientCommitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n,
-  expectedRecoveryAddress: '0xfd9df8ea9d7350063da52e60e7e1b6d78449786a',
+  userL1Account: '0x1111111111111111111111111111111111111111',
+  expectedRecoveryCommitment: '0x00c80adf676663c935a008fdc96572839c4816ea6564c2e7cb71f9bd87498cf3',
 };
 
 function basePointMul(scalar: bigint): Secp256k1Point {
@@ -63,15 +65,15 @@ describe('circuit fixture', () => {
     expect(recipientCommitment.toBigInt()).toBe(fixture.expectedRecipientCommitment);
   });
 
-  test('derives the recovery address of the circuit fixture', () => {
+  test('derives the recovery commitment of the fixture account', () => {
     const sharedSecretSalt = computeSharedSecretSalt(
       fixture.userPublicKey,
       fixture.resolverPrivateKey,
       fixture.day,
       fixture.nonce,
     );
-    const recoveryAddress = deriveRecoveryAddress(fixture.userPublicKey, sharedSecretSalt);
-    expect(recoveryAddress.toString()).toBe(fixture.expectedRecoveryAddress);
+    const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(fixture.userL1Account));
+    expect(recoveryCommitment.toString()).toBe(fixture.expectedRecoveryCommitment);
   });
 });
 

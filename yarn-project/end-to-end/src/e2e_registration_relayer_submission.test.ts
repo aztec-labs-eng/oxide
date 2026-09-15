@@ -45,6 +45,7 @@ import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaste
 import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
+import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import {
@@ -138,7 +139,7 @@ describe('e2e_registration_relayer_submission', () => {
   let registrationImplementation: EthAddress;
   let depositSubsidyManager: EthAddress;
   let resolverOperator: EthAddress;
-  let recoveryAddress: EthAddress;
+  let recoveryCommitment: Fr;
   let rollupVersion: bigint;
   let nextDomainNonce = 1n;
 
@@ -149,7 +150,7 @@ describe('e2e_registration_relayer_submission', () => {
     const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
     const l1Client = deployL1ContractsValues.l1Client;
     rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
-    recoveryAddress = EthAddress.fromString(l1Client.account.address);
+    recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.random());
     expect(domainOwner.address).toBe(l1Client.account.address);
     const readL1RpcUrl = getL1RpcUrl(rollupSetup);
     publicClient = createPublicClient({ chain: l1Client.chain, transport: http(readL1RpcUrl), ccipRead: false });
@@ -292,7 +293,7 @@ describe('e2e_registration_relayer_submission', () => {
       sipaFactory,
       registrationImplementation.toString() as Address,
       intentHash,
-      recoveryAddress.toString() as Address,
+      recoveryCommitment.toString() as Hex,
       rollupVersion,
       false,
     );
@@ -374,7 +375,7 @@ describe('e2e_registration_relayer_submission', () => {
       intentHashBig >> 128n,
       intentHashBig & ((1n << 128n) - 1n),
       registrationImplementation,
-      recoveryAddress,
+      recoveryCommitment,
       portal.pool.address,
       false,
       bytesLen,
@@ -497,7 +498,7 @@ describe('e2e_registration_relayer_submission', () => {
           args: [
             registrationImplementation.toString() as Address,
             fixture.intentHash,
-            recoveryAddress.toString() as Address,
+            recoveryCommitment.toString() as Hex,
             rollupVersion,
             false,
           ],

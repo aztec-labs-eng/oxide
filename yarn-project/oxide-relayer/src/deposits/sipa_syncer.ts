@@ -138,7 +138,7 @@ export class SIPASyncer {
     index: number,
     discoveryL1Block: bigint,
   ): Promise<boolean> {
-    const { implementation, recoveryAddress, depositPool, resweepable, intentData, proofs } = broadcast;
+    const { implementation, recoveryCommitment, depositPool, resweepable, intentData, proofs } = broadcast;
 
     // The sweep runs the implementation's code, so an unblessed one can take the funds without paying the relayer.
     if (!this.deps.blessedSIPAImplementations.some(blessed => blessed.equals(implementation))) {
@@ -170,7 +170,7 @@ export class SIPASyncer {
     const sipa = await predictSIPA(this.deps.publicClient, this.deps.sipaFactory, {
       implementation,
       intentHash: Buffer32.fromString(intentHash),
-      recoveryAddress,
+      recoveryCommitment,
       rollupVersion: this.deps.rollupVersion,
       resweepable,
     });
@@ -183,7 +183,7 @@ export class SIPASyncer {
       implementation,
       intentHash: Buffer32.fromString(intentHash),
       intentPayload: Buffer.from(encodeIntentPayload(intentData, proofs).slice(2), 'hex'),
-      recoveryAddress,
+      recoveryCommitment,
       rollupVersion: this.deps.rollupVersion,
       depositPool,
       resweepable,
@@ -199,7 +199,7 @@ export class SIPASyncer {
       sipa: sipa.toString().toLowerCase(),
       implementation: implementation.toString().toLowerCase(),
       depositPool: depositPool.toString().toLowerCase(),
-      recoveryAddress: recoveryAddress.toString().toLowerCase(),
+      recoveryCommitment: recoveryCommitment.toString(),
       resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
       intentHash,
       resweepable,
