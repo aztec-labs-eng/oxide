@@ -5,11 +5,12 @@ import { padArrayEnd } from '@aztec/foundation/collection';
 import { RevertCode } from '@aztec/stdlib/avm';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
-import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
 import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
 import { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import { computeSiloedNoteHash, computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_NOTES_DA_TAG,
@@ -100,7 +101,15 @@ export async function buildCreationTx(args: {
   const { portal, creationTee, metadataAnchorHash, owner } = args;
   const l2Portal = portal.l2Portal;
   const requestedWithdrawals = args.withdrawals ?? [];
-  const withdrawalMessageHashes = requestedWithdrawals.map(w => computeWithdrawMessageHash(portal, w));
+  const withdrawalMessageHashes = requestedWithdrawals.map(w =>
+    computeL2ToL1MessageHash({
+      l2Sender: portal.l2Portal,
+      l1Recipient: portal.l1Portal,
+      content: getWithdrawContentHash(w.l1Recipient, w.amount, w.processorTip, w.proverTip, w.randomness),
+      rollupVersion: new Fr(portal.rollupVersion),
+      chainId: new Fr(portal.l1ChainId),
+    }),
+  );
 
   const notes = await Promise.all(
     args.amounts.map(async amount => {

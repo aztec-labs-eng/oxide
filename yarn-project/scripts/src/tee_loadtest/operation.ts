@@ -251,7 +251,7 @@ export function buildWithdrawalFinalization(history: SpendHistory, variant: Vari
     archiveRoot: history.frozenArchiveRoot,
     hints: { archiveMembershipWitness: history.tipWitness, txEffectsHints: history.archivedHints },
     signature: emitted.signature,
-    withdrawal: emitted.withdrawal,
+    messageHash: emitted.messageHash,
     anchorBlockHashMembershipWitness: history.frozenMetadataAnchorWitness,
     signerApprovalWitness: history.signerApprovalWitness,
   };

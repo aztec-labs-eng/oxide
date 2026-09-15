@@ -7,13 +7,14 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
 import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPublicKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib/constrained.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -24,12 +25,7 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
-import {
-  computeNoteNullifier,
-  computeSignerApprovalLeafSlot,
-  computeSiloedNoteHash,
-  computeWithdrawMessageHash,
-} from '@oxide/oxide-lib/hash.js';
+import { computeNoteNullifier, computeSignerApprovalLeafSlot, computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
   assertIsFrozenTip,
   verifyArchiveMembership,
@@ -371,7 +367,21 @@ export class LocalTeeSigner implements TeeSigner {
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
-      withdrawalMessageHashes.push(computeWithdrawMessageHash(portal, withdrawal));
+      withdrawalMessageHashes.push(
+        computeL2ToL1MessageHash({
+          l2Sender: portal.l2Portal,
+          l1Recipient: portal.l1Portal,
+          content: getWithdrawContentHash(
+            withdrawal.l1Recipient,
+            withdrawal.amount,
+            withdrawal.processorTip,
+            withdrawal.proverTip,
+            withdrawal.randomness,
+          ),
+          rollupVersion: new Fr(portal.rollupVersion),
+          chainId: new Fr(portal.l1ChainId),
+        }),
+      );
       amountWithdrawn += withdrawal.amount;
     }
     return { withdrawalMessageHashes, amountWithdrawn };
@@ -615,8 +625,16 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
+  /**
+   * Oxide serves as a backup for L2 and for that reason we cannot trust that the L2 to L1 messages included in Outbox
+   * are legitimate. To address this we verify that:
+   * 1. At creation the withdrawal was signed by a legitimate TEE,
+   * 2. the withdrawal message was included in a tx effect that was included in the archiveRoot we anchor to.
+   *
+   * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyK1NoteSignature`.
+   */
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
-    const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
+    const { messageHash } = input;
 
     const archiveRoot = publicInput(input.archiveRoot, 'archive root is verified on L1 upon withdrawal finalization');
     const { txEffect: creationEffects, txBlockHeader } = await verifyAndDecodeArchivedTxEffects(
@@ -675,7 +693,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const signature = this.ecdsaSigner.sign(finalDigest);
 
-    return { withdrawalId, messageHash, finalDigest, signature };
+    return { withdrawalId, finalDigest, signature };
   }
 
   public async signFrozenNotesRefundFinalization(
