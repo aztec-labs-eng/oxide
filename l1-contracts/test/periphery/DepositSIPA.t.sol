@@ -109,6 +109,7 @@ contract DepositSIPATest is Test {
   uint256 internal constant AUTH_KEY_INDEX = 0;
 
   uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
+  bytes1 internal constant AUTH_FLAGS_UP_UV = WebAuthn.AUTH_DATA_FLAGS_UP | WebAuthn.AUTH_DATA_FLAGS_UV;
   address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
@@ -169,7 +170,7 @@ contract DepositSIPATest is Test {
       string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
     auth.typeIndex = 1;
     auth.challengeIndex = 23;
-    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x01), bytes4(0));
+    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), AUTH_FLAGS_UP_UV, bytes4(0));
 
     bytes32 messageHash = sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON))));
     (bytes32 r, bytes32 s) = vm.signP256(privateKey, messageHash);
