@@ -106,12 +106,6 @@ export interface SpendMetadata {
   creationTxHash: TxHash;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  /**
-   * Owner's master fallback secret key (`fbsk_m`). Used by the refund client to produce the
-   * second-authorization-factor signature the circuit verifies under `fbpk_m`. Not used by the TEE
-   * happy-path; live spends authorize through `nhk_m` alone.
-   */
-  masterFallbackSecretKey: GrumpkinScalar;
 }
 
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */

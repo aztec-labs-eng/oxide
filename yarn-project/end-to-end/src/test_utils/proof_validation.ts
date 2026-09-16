@@ -1,13 +1,8 @@
 // Helpers for the e2e_proof_validation suites: call a deployed refund HonkVerifier directly
-// (bypassing the OxidePortal), export proof fixtures for Solidity tests, and resolve the spend
-// metadata of genesis-funded accounts.
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+// (bypassing the OxidePortal) and export proof fixtures for Solidity tests.
+import type { EthAddress } from '@aztec/aztec.js/addresses';
+import type { Fr } from '@aztec/aztec.js/fields';
 import type { Logger } from '@aztec/foundation/log';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { TxHash } from '@aztec/stdlib/tx';
-
-import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -67,35 +62,4 @@ export function maybeExportFixture(logger: Logger, circuit: string, proof: Buffe
   const fixture = { proof: `0x${proof.toString('hex')}`, publicInputs: normalizePublicInputs(publicInputs) };
   writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`);
   logger.info(`Wrote proof fixture ${file}`);
-}
-
-/** Resolve an L2 recipient's address preimage + master fallback secret key from the funded accounts,
- *  for the second-factor Schnorr signature the deposit-refund circuits verify under `fbpk_m`. */
-export async function recipientPreimageAndFbsk(
-  rollupSetup: RollupSetup,
-  l2Recipient: AztecAddress,
-): Promise<{
-  addressPreimage: CompleteAddress;
-  masterFallbackSecretKey: GrumpkinScalar;
-  masterNullifierHidingKey: GrumpkinScalar;
-}> {
-  const entry = rollupSetup.fundedAccounts.find(a => a.address.equals(l2Recipient));
-  if (!entry) {
-    throw new Error(`No fundedAccounts entry for ${l2Recipient}`);
-  }
-  const meta = await buildSpendMetadata({
-    secret: entry.secret,
-    salt: entry.salt,
-    signingKey: entry.signingKey,
-    creationTxHash: TxHash.zero(),
-    // The funded accounts are v5 genesis `schnorr_initializerless` accounts; deriving their
-    // preimage through the constructor-based Schnorr class yields a different address and the
-    // TEE rejects the spend.
-    initializerless: entry.type === 'schnorr_initializerless',
-  });
-  return {
-    addressPreimage: meta.ownerAddressPreimage,
-    masterFallbackSecretKey: meta.masterFallbackSecretKey,
-    masterNullifierHidingKey: meta.masterNullifierHidingKey,
-  };
 }

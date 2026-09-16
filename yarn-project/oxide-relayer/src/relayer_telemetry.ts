@@ -26,10 +26,8 @@ export interface WithdrawalJobCounts {
 
 export class RelayerTelemetry {
   private readonly meter: Meter;
-  private readonly sweepCount: Counter<typeof Metrics.RELAYER_SWEEP_COUNT>;
   private readonly l1OperationCount: Counter<typeof Metrics.RELAYER_L1_OPERATION_COUNT>;
   private readonly withdrawalCount: Counter<typeof Metrics.RELAYER_WITHDRAWAL_COUNT>;
-  private readonly txStuck: Counter<typeof Metrics.RELAYER_TX_STUCK>;
   private readonly gasSpent: Counter<typeof Metrics.RELAYER_GAS_SPENT>;
   private readonly tipsReceived: Counter<typeof Metrics.RELAYER_TIPS_RECEIVED>;
   /** Epoch ms of each stream's last successful poll; the age gauge reads it at every export. */
@@ -44,10 +42,8 @@ export class RelayerTelemetry {
     private readonly clock: () => number = Date.now,
   ) {
     this.meter = client.getMeter('oxide-relayer');
-    this.sweepCount = this.meter.createCounter(Metrics.RELAYER_SWEEP_COUNT);
     this.l1OperationCount = this.meter.createCounter(Metrics.RELAYER_L1_OPERATION_COUNT);
     this.withdrawalCount = this.meter.createCounter(Metrics.RELAYER_WITHDRAWAL_COUNT);
-    this.txStuck = this.meter.createCounter(Metrics.RELAYER_TX_STUCK);
     this.gasSpent = this.meter.createCounter(Metrics.RELAYER_GAS_SPENT);
     this.tipsReceived = this.meter.createCounter(Metrics.RELAYER_TIPS_RECEIVED);
     this.meter.createObservableGauge(Metrics.RELAYER_WATCHER_AGE, result => {
@@ -70,10 +66,6 @@ export class RelayerTelemetry {
 
   watcherPolled(stream: RelayerStream): void {
     this.watcherPolls.set(stream, this.clock());
-  }
-
-  sweepOutcome(outcome: RelayerOutcome, deferReason?: RelayerDeferReason): void {
-    this.sweepCount.add(1, outcomeAttributes(outcome, deferReason));
   }
 
   l1OperationOutcome(outcome: RelayerOutcome, deferReason?: RelayerDeferReason): void {
@@ -99,10 +91,6 @@ export class RelayerTelemetry {
     }
   }
 
-  txStuckDetected(subsystem: RelayerSubsystem): void {
-    this.txStuck.add(1, { [Attributes.RELAYER_SUBSYSTEM.name]: subsystem });
-  }
-
   gasSpentWei(subsystem: RelayerSubsystem, wei: bigint): void {
     if (wei > 0n) {
       this.gasSpent.add(Number(wei) / 1e18, { [Attributes.RELAYER_SUBSYSTEM.name]: subsystem });
@@ -121,18 +109,6 @@ export class RelayerTelemetry {
   observeSignerBalance(readBalanceWei: () => Promise<bigint>): void {
     this.meter.createObservableGauge(Metrics.RELAYER_ETH_BALANCE, async result => {
       result.observe(Number(await readBalanceWei()) / 1e18);
-    });
-  }
-
-  observeSweepBacklog(countPending: () => Promise<number>): void {
-    this.meter.createObservableGauge(Metrics.RELAYER_SWEEP_PENDING, async result => {
-      result.observe(await countPending());
-    });
-  }
-
-  observeKnownSipas(countKnown: () => Promise<number>): void {
-    this.meter.createObservableGauge(Metrics.RELAYER_KNOWN_SIPAS, async result => {
-      result.observe(await countKnown());
     });
   }
 

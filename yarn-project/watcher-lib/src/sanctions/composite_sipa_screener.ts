@@ -1,4 +1,4 @@
-import type { SipaAddresses, SipaScreener } from './sipa_screener.js';
+import type { ScreenedSipa, SipaScreener } from './sipa_screener.js';
 
 /**
  * Runs its screeners in order and stops at the first match, so cheap checks belong first: a local list lookup
@@ -11,9 +11,9 @@ export class CompositeSipaScreener implements SipaScreener {
     }
   }
 
-  async isSanctioned(addresses: SipaAddresses): Promise<boolean> {
+  async isSanctioned(target: ScreenedSipa): Promise<boolean> {
     for (const screener of this.screeners) {
-      if (await screener.isSanctioned(addresses)) {
+      if (await screener.isSanctioned(target)) {
         return true;
       }
     }

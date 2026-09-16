@@ -101,13 +101,13 @@ exporters:
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|active_portal_escrow_balance|retired_portal_escrow_balance|deposit_subsidy\\.balance|withdrawal_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|tip_released)\\.volume|registration\\.fees)$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
-        metric_name_selectors: ["^oxide\\.relayer\\.(sweep|l1_operation|withdrawal)\\.count$"]
+        metric_name_selectors: ["^oxide\\.relayer\\.(l1_operation|withdrawal)\\.count$"]
       # The defer-reason set emits only for deferred datapoints; other outcomes lack the attribute and
       # awsemf skips the set for them.
       - dimensions:
           - [service.name, deployment.environment.name, service.version,
              oxide.relayer.outcome, oxide.relayer.defer_reason]
-        metric_name_selectors: ["^oxide\\.relayer\\.(sweep|l1_operation)\\.count$"]
+        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
       - dimensions:
           - [service.name, deployment.environment.name, service.version, oxide.relayer.subsystem]
         metric_name_selectors: ["^oxide\\.relayer\\.(gas\\.spent|tips\\.received|tx\\.stuck)$"]

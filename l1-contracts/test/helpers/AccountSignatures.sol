@@ -25,12 +25,20 @@ library AccountSignatures {
   }
 
   function r1(uint256 keyIndex, uint256 privateKey, bytes32 challenge) internal pure returns (bytes memory) {
+    return r1(keyIndex, privateKey, challenge, WebAuthn.AUTH_DATA_FLAGS_UP | WebAuthn.AUTH_DATA_FLAGS_UV);
+  }
+
+  function r1(uint256 keyIndex, uint256 privateKey, bytes32 challenge, bytes1 flags)
+    internal
+    pure
+    returns (bytes memory)
+  {
     WebAuthn.WebAuthnAuth memory auth;
     auth.clientDataJSON =
       string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
     auth.typeIndex = 1;
     auth.challengeIndex = 23;
-    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x01), bytes4(0));
+    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), flags, bytes4(0));
 
     bytes32 messageHash = sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON))));
     (bytes32 r, bytes32 s) = VM.signP256(privateKey, messageHash);

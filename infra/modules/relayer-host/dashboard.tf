@@ -11,13 +11,10 @@ locals {
   relayer_where = "WHERE \"service.name\" = 'oxide-relayer' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
 
   relayer_mi = {
-    sweeps_by_outcome      = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} GROUP BY \"oxide.relayer.outcome\""
     l1_ops_by_outcome      = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} GROUP BY \"oxide.relayer.outcome\""
     withdrawals_by_outcome = "SELECT SUM(\"oxide.relayer.withdrawal.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} GROUP BY \"oxide.relayer.outcome\""
-    sweep_defer_reasons    = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} GROUP BY \"oxide.relayer.defer_reason\""
     l1_op_defer_reasons    = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} GROUP BY \"oxide.relayer.defer_reason\""
     withdrawal_jobs        = "SELECT MAX(\"oxide.relayer.withdrawal.jobs\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_job_status}) ${local.relayer_where} GROUP BY \"oxide.relayer.job_status\""
-    sweep_backlog          = "SELECT MAX(\"oxide.relayer.sweep.pending\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
     l1_op_backlog          = "SELECT MAX(\"oxide.relayer.l1_operation.pending\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
     watcher_age            = "SELECT MAX(\"oxide.relayer.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_stream}) ${local.relayer_where} GROUP BY \"service.version\", \"oxide.relayer.stream\""
     gas_spent              = "SELECT SUM(\"oxide.relayer.gas.spent\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
@@ -29,9 +26,9 @@ locals {
   # No GROUP BY: one series per deployment env, so one alarm covers every relayer version.
   # The widgets keep the per-version breakdown, the only view of one dead relayer.
   relayer_alarm_mi = {
-    sdn_list_age      = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where}"
-    sipa_blocked      = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'blocked'"
-    sipa_unscreenable = "SELECT SUM(\"oxide.relayer.sweep.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'unscreenable'"
+    sdn_list_age                 = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where}"
+    l1_operation_blocked         = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'blocked'"
+    l1_operation_screening_error = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} AND \"oxide.relayer.outcome\" = 'deferred' AND \"oxide.relayer.defer_reason\" = 'screening_error'"
   }
 }
 
@@ -62,22 +59,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         width  = 8
         height = 6
         properties = {
-          title   = "Deposit sweeps by outcome (per min)"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          stacked = false
-          metrics = [[{ expression = local.relayer_mi.sweeps_by_outcome, id = "sweeps" }]]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 8
-        y      = 2
-        width  = 8
-        height = 6
-        properties = {
-          title   = "L1 operations by outcome (per min)"
+          title   = "L1 operations by outcome (per min; deposit sweeps included)"
           region  = var.region
           period  = 60
           view    = "timeSeries"
@@ -87,7 +69,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 16
+        x      = 8
         y      = 2
         width  = 8
         height = 6
@@ -102,23 +84,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 0
-        y      = 8
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Pending sweep targets per version"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.sweep_backlog, id = "sbacklog" }]]
-          yAxis   = { left = { min = 0 } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 8
-        y      = 8
+        x      = 16
+        y      = 2
         width  = 8
         height = 6
         properties = {
@@ -131,7 +98,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 16
+        x      = 0
         y      = 8
         width  = 8
         height = 6
@@ -146,8 +113,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 0
-        y      = 14
+        x      = 8
+        y      = 8
         width  = 8
         height = 6
         properties = {
@@ -161,8 +128,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 8
-        y      = 14
+        x      = 16
+        y      = 8
         width  = 8
         height = 6
         properties = {
@@ -176,7 +143,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 16
+        x      = 0
         y      = 14
         width  = 8
         height = 6
@@ -191,8 +158,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 0
-        y      = 20
+        x      = 8
+        y      = 14
         width  = 8
         height = 6
         properties = {
@@ -206,8 +173,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 8
-        y      = 20
+        x      = 16
+        y      = 14
         width  = 8
         height = 6
         properties = {
@@ -221,7 +188,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 16
+        x      = 0
         y      = 20
         width  = 8
         height = 6
@@ -238,22 +205,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 0
-        y      = 26
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Sweep defers by reason (per min)"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.sweep_defer_reasons, id = "sdefer" }]]
-        }
-      },
-      {
-        type   = "metric"
         x      = 8
-        y      = 26
+        y      = 20
         width  = 8
         height = 6
         properties = {
@@ -268,7 +221,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "log"
         x      = 0
-        y      = 32
+        y      = 26
         width  = 24
         height = 8
         properties = {

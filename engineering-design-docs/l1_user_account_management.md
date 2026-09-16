@@ -35,7 +35,7 @@ The requirement of the signature by the domain owner can be disabled by the owne
 Contract that stores, keyed by user address, everything we know about a user that is not their domain name:
 
 - `l2Address` and `rollupVersion`, updated in tandem.
-- `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find and recover older deposits. The record and its update events tell the recipient which keys those are.
+- `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
 It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL, portal and deposit fee store), keyed by operator address and written by the operators themselves. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. 

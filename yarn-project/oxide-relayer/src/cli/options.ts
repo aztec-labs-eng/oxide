@@ -1,26 +1,21 @@
 import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec/foundation/config';
-import { EthAddress } from '@aztec/foundation/eth-address';
 import { schemas } from '@aztec/foundation/schemas';
 
 import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { type Command, InvalidArgumentError } from 'commander';
 
-import {
-  DEFAULT_DEPOSIT_POLL_INTERVAL_MS,
-  DEFAULT_FUNDER_LOOKBACK_BLOCKS,
-  DEFAULT_LOG_SCAN_WINDOW,
-} from '../deposits/deposit_relayer.js';
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
-import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
+import {
+  DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
+  DEFAULT_LOG_SCAN_WINDOW,
+} from '../l1_operations/l1_operation_relayer.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1_submission_rpc.js';
 import { DEFAULT_L1_MIN_PRIORITY_FEE_GWEI } from '../l1_tx_utils_config.js';
-import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
+import { SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer-{portal}.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
-const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
-const DEFAULT_DEPOSIT_BATCH_SIZE = 10;
 const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_RETRIES = 10;
 
@@ -49,13 +44,9 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_STATE_BACKEND',
   'OXIDE_RELAYER_STATE_PATH',
   'OXIDE_RELAYER_SQLITE_PATH',
-  'OXIDE_RELAYER_RESOLVER_SCOPE',
-  'OXIDE_RELAYER_RESOLVER_ALLOWLIST',
   'OXIDE_RELAYER_WORKER_ID',
   'OXIDE_RELAYER_LEASE_TTL_MS',
-  'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_SDN_URL',
-  'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
@@ -68,11 +59,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES',
-  'OXIDE_RELAYER_REWARD_RECEIVER',
-  'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
-  'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
-  'OXIDE_RELAYER_DEPOSIT_BATCH_SIZE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
@@ -151,7 +138,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     flags: '--modes <list>',
     description: 'comma-separated modes',
     env: 'OXIDE_RELAYER_MODES',
-    defaultValue: 'deposits,withdrawals',
+    defaultValue: 'withdrawals,l1-operations',
   },
   {
     flags: '--signer <backend>',
@@ -190,18 +177,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     defaultValue: DEFAULT_SQLITE_PATH,
   },
   { flags: '--sqlite-path <path>', description: 'SQLite database path', env: 'OXIDE_RELAYER_SQLITE_PATH' },
-  {
-    flags: '--resolver-scope <scope>',
-    description: `resolver scope (${RESOLVER_SCOPES.join('|')})`,
-    env: 'OXIDE_RELAYER_RESOLVER_SCOPE',
-    defaultValue: 'all',
-    parseVal: parseEnum(RESOLVER_SCOPES, 'resolver scope'),
-  },
-  {
-    flags: '--resolver-allowlist <list>',
-    description: 'comma-separated resolver allowlist',
-    env: 'OXIDE_RELAYER_RESOLVER_ALLOWLIST',
-  },
   { flags: '--worker-id <id>', description: 'worker id for state-store leases', env: 'OXIDE_RELAYER_WORKER_ID' },
   {
     flags: '--lease-ttl-ms <ms>',
@@ -211,28 +186,14 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parsePositiveInteger(value, 'lease TTL'),
   },
   {
-    flags: '--deposit-poll-interval-ms <ms>',
-    description: 'interval between deposit relayer poll cycles',
-    env: 'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
-    defaultValue: DEFAULT_DEPOSIT_POLL_INTERVAL_MS,
-    parseVal: value => parsePositiveInteger(value, 'deposit poll interval'),
-  },
-  {
     flags: '--sdn-url <url>',
-    description: 'OFAC SDN list (SDN.XML) that deposit sweeps and L1 operations screen addresses against',
+    description: 'OFAC SDN list (SDN.XML) that L1 operations screen addresses against',
     env: 'OXIDE_RELAYER_SDN_URL',
     defaultValue: OFAC_SDN_LIST_URL,
   },
   {
-    flags: '--funder-lookback-blocks <blocks>',
-    description: "blocks of funder history screened below a SIPA's discovery block",
-    env: 'OXIDE_RELAYER_FUNDER_LOOKBACK_BLOCKS',
-    defaultValue: Number(DEFAULT_FUNDER_LOOKBACK_BLOCKS),
-    parseVal: value => parsePositiveInteger(value, 'funder lookback blocks'),
-  },
-  {
     flags: '--log-scan-window <blocks>',
-    description: 'blocks per L1 eth_getLogs call',
+    description: "blocks per L1 eth_getLogs call of the balance watcher's transfer scan",
     env: 'OXIDE_RELAYER_LOG_SCAN_WINDOW',
     defaultValue: Number(DEFAULT_LOG_SCAN_WINDOW),
     parseVal: value => parsePositiveInteger(value, 'log scan window'),
@@ -311,39 +272,11 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parsePositiveInteger(value, 'L1 operations max retries'),
   },
   {
-    flags: '--reward-receiver <address>',
-    description: 'address credited the sweep reward (defaults to the signer address)',
-    env: 'OXIDE_RELAYER_REWARD_RECEIVER',
-    parseVal: value => parseAddress(value, 'reward receiver'),
-  },
-  {
-    flags: '--min-profit <amount>',
-    description: "minimum sweep profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_MIN_PROFIT',
-    defaultValue: '0',
-    parseVal: value => parseNonNegativeIntString(value, 'min profit'),
-  },
-  {
     flags: '--allow-unprofitable [value]',
-    description:
-      'submit sweeps and withdrawal batches even when unprofitable (L1 operations always enforce their payout floor)',
+    description: 'submit withdrawal batches even when unprofitable (L1 operations always enforce their payout floor)',
     env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
-  },
-  {
-    flags: '--sweep-retry-backoff-ms <ms>',
-    description: 'backoff before re-checking a deferred sweep target',
-    env: 'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
-    defaultValue: DEFAULT_SWEEP_RETRY_BACKOFF_MS,
-    parseVal: value => parsePositiveInteger(value, 'sweep retry backoff'),
-  },
-  {
-    flags: '--deposit-batch-size <count>',
-    description: 'maximum deposit sweep transactions submitted in one Protect batch',
-    env: 'OXIDE_RELAYER_DEPOSIT_BATCH_SIZE',
-    defaultValue: DEFAULT_DEPOSIT_BATCH_SIZE,
-    parseVal: value => parsePositiveInteger(value, 'deposit batch size'),
   },
   {
     flags: '--predicate-api-key <key>',
@@ -460,17 +393,6 @@ function parseNonNegativeIntString(value: string | boolean, label: string): stri
     throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
   }
   return parsed.toString();
-}
-
-function parseAddress(value: string | boolean, label: string): string {
-  if (typeof value !== 'string') {
-    throw new InvalidArgumentError(`${label} must be an Ethereum address.`);
-  }
-  try {
-    return EthAddress.fromString(value).toString();
-  } catch {
-    throw new InvalidArgumentError(`${label} must be a valid Ethereum address.`);
-  }
 }
 
 function parseEnum<const T extends readonly string[]>(

@@ -26,7 +26,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     internal
     returns (RegistrationRouter.RegisterParams memory p)
   {
-    p.recoveryAddress = makeAddr("recovery");
+    p.recoveryCommitment = _recoveryCommitment("recovery");
     p.pool = address(pool);
     p.resweepable = true;
     p.token = address(underlying);

@@ -14,6 +14,8 @@ export type SipaBroadcasterConfig = {
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
+  operationExecutor: EthAddress;
+  depositSubsidyManager?: EthAddress;
 };
 
 /**
@@ -108,7 +110,14 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
+    operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
+    depositSubsidyManager: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER'),
   };
+}
+
+function optionalAddress(name: string): EthAddress | undefined {
+  const value = optionalEnv(name);
+  return value === undefined ? undefined : EthAddress.fromString(value);
 }
 
 function loadMode(): ResolverMode {

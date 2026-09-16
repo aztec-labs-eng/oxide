@@ -1,11 +1,11 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { resolveArchive, resolveBurnCheckpointArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
@@ -101,8 +101,8 @@ export async function refundFrozenNotes(
   ctx: L1SubmitContext,
   args: {
     l1Recipient: EthAddress;
-    /** Note that notes may mix multiple owners as each is validated against its own owner's keys. */
     notesToRefund: NullificationEffectData[];
+    owner: RefundOwner;
     resolveSpendMetadata: SpendMetadataResolver;
     /** User-funded tip the L1 portal deducts from the refund amount. Defaults to 0n. */
     processorTip?: bigint;
@@ -119,6 +119,7 @@ export async function refundFrozenNotes(
     l1Recipient: args.l1Recipient,
     processorTip,
     notes: args.notesToRefund,
+    owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
@@ -140,9 +141,7 @@ export async function refundFrozenDeposit(
     amount: bigint;
     processorTip?: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -161,8 +160,6 @@ export async function refundFrozenDeposit(
     processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
@@ -186,9 +183,7 @@ export async function refundUnprocessedDeposit(
     /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
     processorTip?: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
@@ -207,8 +202,6 @@ export async function refundUnprocessedDeposit(
     processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });

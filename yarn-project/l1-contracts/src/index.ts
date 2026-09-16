@@ -52,7 +52,6 @@ export {
   OxidePortalContract,
 } from './oxide_portal.js';
 export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
-export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
@@ -223,20 +222,23 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
+export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
 export {
   MULTICALL3_ADDRESS,
+  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
-export type { Aggregate3Call, BuildSipaSweepOperationParams } from './sipa_sweep_operation.js';
+export type {
+  Aggregate3Call,
+  BuildSipaDeployAndSweepOperationParams,
+  BuildSipaSweepOperationParams,
+} from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
-  encodeIntentPayload,
-  decodeIntentPayload,
   encodeDepositIntentData,
   encodeRegistrationRecord,
   decodeRegistrationRecord,

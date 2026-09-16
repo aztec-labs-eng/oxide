@@ -22,16 +22,11 @@ pub contract SIPABroadcaster {
     use oxide_lib::constants::{
         L1_OPERATION_CALLDATA_FIELDS_128K, L1_OPERATION_CALLDATA_FIELDS_16K, L1_OPERATION_CALLDATA_FIELDS_2K,
         L1_OPERATION_CALLDATA_FIELDS_32K, L1_OPERATION_CALLDATA_FIELDS_4K, L1_OPERATION_CALLDATA_FIELDS_64K,
-        L1_OPERATION_METADATA_FIELDS, SIPA_INTENT_BROADCAST_METADATA_FIELDS, SIPA_INTENT_PAYLOAD_FIELDS_LARGE,
-        SIPA_INTENT_PAYLOAD_FIELDS_SMALL, SIPA_INTENT_PAYLOAD_FIELDS_XLARGE,
+        L1_OPERATION_METADATA_FIELDS,
     };
 
     #[event]
     struct L1Operation {}
-
-    // Signals a SIPA broadcast; the intent lives in the enqueued call's arguments, not the event.
-    #[event]
-    struct SIPABroadcast {}
 
     #[storage]
     struct Storage<Context> {
@@ -61,99 +56,6 @@ pub contract SIPABroadcaster {
             l1_calldata_bytes_len,
             l1_calldata,
             condition,
-        );
-    }
-
-    // Broadcasts a SIPA to its recipient and to relayers. The recipient gets a private `SIPANote` it re-derives the
-    // SIPA address from; the relayer gets the intent through the enqueued public call's arguments — short-lived DA
-    // held until the tx finalizes, signalled by the `SIPABroadcast` log. `intent_payload` is the opaque abi-encoded
-    // `(intentData, proofs)` the relayer sweeps with (`abi.encode(recipientCommitment)` for a deposit, the record
-    // plus proofs for registration), packed into 31-byte field chunks. Everything the relayer reads is public: the
-    // sweep re-verifies every field on-chain, so a forged broadcast only wastes the caller's gas. Unconstrained note
-    // delivery is sufficient: the resolver is trusted to broadcast honestly.
-    //
-    // The payload comes in size tiers so a broadcast only pays the DA its intent needs: the declared array size is
-    // what rides the enqueued call's arguments, used or not. A deposit fits the small tier, registration the large
-    // one, and the xlarge tier is headroom. Tier sizes live in oxide_lib::constants and are mirrored to TS for the
-    // relayer decoder; every tier enqueues the same `sipa_broadcast_event()`, which is what the relayer matches on.
-    #[external("private")]
-    fn broadcast_sipa_small(
-        recipient: AztecAddress,
-        shared_secret_salt: Field,
-        intent_hash_hi: u128,
-        intent_hash_lo: u128,
-        implementation: EthAddress,
-        recovery_address: EthAddress,
-        deposit_pool: EthAddress,
-        resweepable: bool,
-        intent_payload_bytes_len: u32,
-        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS_SMALL],
-    ) {
-        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
-        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
-
-        enqueue_sipa_broadcast(
-            self.context,
-            implementation,
-            recovery_address,
-            deposit_pool,
-            resweepable,
-            intent_payload_bytes_len,
-            intent_payload,
-        );
-    }
-
-    #[external("private")]
-    fn broadcast_sipa_large(
-        recipient: AztecAddress,
-        shared_secret_salt: Field,
-        intent_hash_hi: u128,
-        intent_hash_lo: u128,
-        implementation: EthAddress,
-        recovery_address: EthAddress,
-        deposit_pool: EthAddress,
-        resweepable: bool,
-        intent_payload_bytes_len: u32,
-        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS_LARGE],
-    ) {
-        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
-        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
-
-        enqueue_sipa_broadcast(
-            self.context,
-            implementation,
-            recovery_address,
-            deposit_pool,
-            resweepable,
-            intent_payload_bytes_len,
-            intent_payload,
-        );
-    }
-
-    #[external("private")]
-    fn broadcast_sipa_xlarge(
-        recipient: AztecAddress,
-        shared_secret_salt: Field,
-        intent_hash_hi: u128,
-        intent_hash_lo: u128,
-        implementation: EthAddress,
-        recovery_address: EthAddress,
-        deposit_pool: EthAddress,
-        resweepable: bool,
-        intent_payload_bytes_len: u32,
-        intent_payload: [Field; SIPA_INTENT_PAYLOAD_FIELDS_XLARGE],
-    ) {
-        let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
-        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery::onchain_unconstrained());
-
-        enqueue_sipa_broadcast(
-            self.context,
-            implementation,
-            recovery_address,
-            deposit_pool,
-            resweepable,
-            intent_payload_bytes_len,
-            intent_payload,
         );
     }
 
@@ -299,43 +201,11 @@ pub contract SIPABroadcaster {
         );
     }
 
-    #[contract_library_method]
-    fn enqueue_sipa_broadcast<let N: u32>(
-        context: &mut PrivateContext,
-        implementation: EthAddress,
-        recovery_address: EthAddress,
-        deposit_pool: EthAddress,
-        resweepable: bool,
-        intent_payload_bytes_len: u32,
-        intent_payload: [Field; N],
-    ) {
-        let metadata: [Field; SIPA_INTENT_BROADCAST_METADATA_FIELDS] = [
-            implementation.to_field(),
-            recovery_address.to_field(),
-            deposit_pool.to_field(),
-            resweepable as Field,
-            intent_payload_bytes_len as Field,
-        ];
-        context.call_public_function(
-            context.this_address(),
-            comptime { FunctionSelector::from_signature("sipa_broadcast_event()") },
-            metadata.concat(intent_payload.serialize()),
-            false,
-        );
-    }
-
     // We don't declare here target, payout_token and l1_calldata so we can save on gas
     // We won't emit it anyway, as we don't need long lived DA, just the window while
     // this tx is submitted -> finalized
     #[external("public")]
     fn l1_operation_event() {
         self.emit(L1Operation {});
-    }
-
-    // The metadata + payload are the enqueued call's arguments, held node-side until the tx finalizes; the event is
-    // only the discovery signal the relayer polls for.
-    #[external("public")]
-    fn sipa_broadcast_event() {
-        self.emit(SIPABroadcast {});
     }
 }

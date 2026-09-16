@@ -35,10 +35,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [nameRegistry, pool, l2SipaBroadcaster] = await Promise.all([
+  const [nameRegistry, pool, l2SipaBroadcaster, operationExecutor, depositSubsidyManager] = await Promise.all([
     deploymentEnvState.getNameRegistry(),
     versionState.getPool(),
     versionState.getL2SipaBroadcaster(),
+    versionState.getOperationExecutor(),
+    versionState.getDepositSubsidyManager(),
   ]);
   if (!nameRegistry) {
     throw new Error('no deployment-env NameRegistry recorded — run the deployment-env deploy first.');
@@ -48,6 +50,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   if (!l2SipaBroadcaster) {
     throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
+  }
+  if (!operationExecutor) {
+    throw new Error(`no OperationExecutor for '${version}' — run the 01-l1 step first.`);
   }
 
   if (plan) {
@@ -111,7 +116,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   console.error(
-    `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
+    `Starting resolver watcher for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl} ` +
+      `executor=${operationExecutor} subsidyManager=${depositSubsidyManager ?? '(none)'}`,
   );
   await stageServices(deploymentEnvState, {
     force,
@@ -121,6 +127,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       sipaBroadcasterAddress: l2SipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
+      operationExecutor,
+      depositSubsidyManager,
       dataDir: `/var/lib/oxide-resolver-watcher/${version}`,
       version,
     },

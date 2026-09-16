@@ -21,7 +21,7 @@ contract RegistrationRouter {
   }
 
   struct RegisterParams {
-    address recoveryAddress;
+    bytes32 recoveryCommitment;
     address pool;
     bool resweepable;
     address token;
@@ -44,7 +44,7 @@ contract RegistrationRouter {
     sipa = factory.deploySIPA(
       implementation,
       keccak256(p.registrationData),
-      p.recoveryAddress,
+      p.recoveryCommitment,
       IDepositPool(p.pool).rollupVersion(),
       p.resweepable
     );

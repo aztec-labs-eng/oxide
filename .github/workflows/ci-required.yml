@@ -65,8 +65,7 @@ jobs:
               // through.
               { name: 'e2e build (bootstrap)' },
               { name: 'e2e: account' },
-              { name: 'e2e: e2e_deposit_relayer_submission' },
-              { name: 'e2e: e2e_deposit_to_withdrawal_relayer' },
+              { name: 'e2e: e2e_deposit_l1_operation_relayer' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
               { name: 'e2e: e2e_registration_relayer_submission' },
               { name: 'e2e: e2e_fpc_funding' },
@@ -94,6 +93,7 @@ jobs:
               { name: 'e2e: e2e_proof_validation/unprocessed_deposit_refund' },
               { name: 'e2e: name_resolution' },
               { name: 'e2e: resolver_service' },
+              { name: 'e2e: sipa_recovery' },
               { name: 'gitleaks scan' },
               // Red on env-wide changes until the PR carries the `environment-breaking` label.
               { name: 'deployment-env-wide change guard' },

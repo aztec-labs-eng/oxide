@@ -12,19 +12,10 @@ import { readFile } from 'node:fs/promises';
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
   portal: EthAddress;
-  /** Atlatl Pool this deployment's portal settles through; the key its SIPA implementations are blessed under. */
-  pool: EthAddress;
   l2Token: AztecAddress;
   rollupVersion: bigint;
   enclaveUrl: string;
-  /** NameRegistry the entry was built against; the deposit relayer's state pins it. */
-  registry: EthAddress;
-  /** AccountMetadataRegistry the entry was built against; resolver-operator records are read from it. */
-  accountMetadataRegistry: EthAddress;
-  /** SIPAFactory — the CREATE2 deployer every SIPA address commits to; sweep deploys target it. */
-  sipaFactory: EthAddress;
   sipaBroadcaster: AztecAddress;
-  depositSubsidyManager: EthAddress;
   withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
@@ -48,20 +39,15 @@ export interface ResolveDeploymentEnvManifestOptions {
   fetch?: typeof fetch;
 }
 
-type SubsidyManagerField = 'depositSubsidyManager' | 'withdrawalSubsidyManager';
+type SubsidyManagerField = 'withdrawalSubsidyManager';
 
 interface RawDeployment {
   portal?: unknown;
-  pool?: unknown;
   label?: unknown;
   rollupVersion?: unknown;
   l2Token?: unknown;
   enclaveUrl?: unknown;
-  nameRegistry?: unknown;
-  accountMetadataRegistry?: unknown;
-  sipaFactory?: unknown;
   l2SipaBroadcaster?: unknown;
-  depositSubsidyManager?: unknown;
   withdrawalSubsidyManager?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
@@ -118,15 +104,10 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
       label,
       publicConfig: {
         portal: field(entry, 'portal', v => EthAddress.fromString(v)),
-        pool: field(entry, 'pool', v => EthAddress.fromString(v)),
         l2Token: field(entry, 'l2Token', v => AztecAddress.fromStringUnsafe(v)),
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
-        registry: field(entry, 'nameRegistry', v => EthAddress.fromString(v)),
-        accountMetadataRegistry: field(entry, 'accountMetadataRegistry', v => EthAddress.fromString(v)),
-        sipaFactory: field(entry, 'sipaFactory', v => EthAddress.fromString(v)),
         sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        depositSubsidyManager: field(entry, 'depositSubsidyManager', v => EthAddress.fromString(v)),
         withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),

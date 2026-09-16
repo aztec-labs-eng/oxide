@@ -69,7 +69,7 @@ export const RELAYER_SUBSYSTEM = defineAttribute({
   name: 'oxide.relayer.subsystem',
   description: 'Relayer subsystem that produced the measurement.',
   valueType: 'string',
-  allowedValues: ['deposit_sweep', 'l1_operation', 'withdrawal'] as const,
+  allowedValues: ['l1_operation', 'withdrawal'] as const,
   privacy: 'A fixed subsystem enum; it contains no user or transaction identifiers.',
 });
 
@@ -85,19 +85,7 @@ export const RELAYER_DEFER_REASON = defineAttribute({
   name: 'oxide.relayer.defer_reason',
   description: 'Persisted reason a deferred relayer work item stayed pending.',
   valueType: 'string',
-  allowedValues: [
-    'unprofitable',
-    'gas_too_high',
-    'screening_error',
-    'unscreenable',
-    'simulation_reverted',
-    'pool_out_of_scope',
-    'rollup_version_mismatch',
-    'gas_estimate_failed',
-    'profitability_error',
-    'broadcast_failed',
-    'other',
-  ] as const,
+  allowedValues: ['unprofitable', 'screening_error', 'simulation_reverted', 'broadcast_failed', 'other'] as const,
   privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',
 });
 
@@ -105,12 +93,7 @@ export const RELAYER_STREAM = defineAttribute({
   name: 'oxide.relayer.stream',
   description: 'Watched log stream behind a relayer cursor heartbeat.',
   valueType: 'string',
-  allowedValues: [
-    'sipa_broadcaster',
-    'l1_transfer_discovery',
-    'l1_operation_broadcaster',
-    'l1_operation_transfer_discovery',
-  ] as const,
+  allowedValues: ['l1_operation_broadcaster', 'l1_operation_transfer_discovery'] as const,
   privacy: 'A fixed stream enum matching the persisted cursor sources; addresses are excluded.',
 });
 

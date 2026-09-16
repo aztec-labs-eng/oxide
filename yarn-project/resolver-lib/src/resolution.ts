@@ -1,6 +1,7 @@
 // TS mirror of noir-projects/resolver_circuit, pinned by the shared test vector in
 // resolution.test.ts. The shared constants come from the generated source.
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
+import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -49,17 +50,12 @@ export function computeSharedSecretSalt(
   return sha256ToField([Buffer.from(sharedPoint.subarray(1, 65))]);
 }
 
-// Derives a recovery address whose private key, defined as `userPrivateKey + sharedSecretSalt mod n`, is computable
-// only by the user.
-export function deriveRecoveryAddress(userPublicKey: Secp256k1Point, sharedSecretSalt: Fr): EthAddress {
-  userPublicKey.assertOnCurve();
-  // A BN254 field element always fits the secp256k1 scalar field, so no reduction is needed.
-  const tweak = sharedSecretSalt.toBuffer();
-  const recoveryPoint =
-    sharedSecretSalt.toBigInt() === 0n
-      ? userPublicKey
-      : Secp256k1Point.fromSec1(secp256k1.publicKeyTweakAdd(userPublicKey.toSec1(), tweak, false));
-  return recoveryPoint.toEthAddress();
+// Recovery is authorized by an ERC-1271 call to `account` (the user's OxideAccount), so the commitment hides the
+// SIPA-to-account link from observers without the shared secret. The low byte of the hash is dropped so the value
+// fits a Field.
+export function deriveRecoveryCommitment(sharedSecretSalt: Fr, account: EthAddress): Fr {
+  const encoded = Buffer.concat([sharedSecretSalt.toBuffer(), account.toBuffer32()]);
+  return Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), keccak256(encoded).subarray(0, 31)]));
 }
 
 function assertU32(value: number, name: string) {

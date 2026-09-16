@@ -48,11 +48,6 @@ export async function readSipaPlumbing(
   return { depositPool: depositPool as Address, depositFee: depositFee as bigint };
 }
 
-/** Read a deployed SIPA's `swept` flag: true once a non-resweepable SIPA has been swept. */
-export async function readSipaSwept(publicClient: PublicClient, sipa: Address): Promise<boolean> {
-  return await publicClient.readContract({ address: sipa, abi: SIPAAbi, functionName: 'swept' });
-}
-
 /** A SIPA `Sweep(index, amount)` event. `index` is the L1→L2 inbox leaf; `amount` is the L2-credited amount. */
 export interface SweepEvent {
   index: bigint;

@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 
+import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {Account as OZAccount} from "@openzeppelin/contracts/account/Account.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
@@ -15,6 +16,8 @@ import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract OxideAccountTest is Test {
   uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
+  bytes1 internal constant AUTH_FLAGS_UP = WebAuthn.AUTH_DATA_FLAGS_UP;
+  bytes1 internal constant AUTH_FLAGS_UP_UV = WebAuthn.AUTH_DATA_FLAGS_UP | WebAuthn.AUTH_DATA_FLAGS_UV;
 
   address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
 
@@ -45,8 +48,12 @@ contract OxideAccountTest is Test {
     key.qy = bytes32(y);
   }
 
-  function _r1Signature(uint256 keyIndex, uint256 privateKey, bytes32 challenge) internal pure returns (bytes memory) {
-    return AccountSignatures.r1(keyIndex, privateKey, challenge);
+  function _r1Signature(uint256 keyIndex, uint256 privateKey, bytes32 challenge, bytes1 flags)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return AccountSignatures.r1(keyIndex, privateKey, challenge, flags);
   }
 
   function _k1Signature(uint256 privateKey, bytes32 hash) internal pure returns (bytes memory) {
@@ -151,28 +158,35 @@ contract OxideAccountTest is Test {
   function test_validateUserOp_r1SucceedsWithHeldKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_SUCCESS);
+  }
+
+  function test_validateUserOp_r1FailsWithoutUserVerification() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 userOpHash = keccak256("op");
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP), userOpHash);
+    assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(0, p256Key2, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key2, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_r1FailsOnOutOfBoundsKeyIndex() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(5, p256Key1, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(5, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_r1FailsBeforeAnyKeyRegistered() public {
     OxideAccount account = _deploy();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
@@ -180,7 +194,7 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deployWithR1Key();
     PackedUserOperation memory op;
     op.sender = address(account);
-    op.signature = _r1Signature(0, p256Key1, keccak256("op"));
+    op.signature = _r1Signature(0, p256Key1, keccak256("op"), AUTH_FLAGS_UP_UV);
     vm.expectRevert(abi.encodeWithSelector(OZAccount.AccountUnauthorized.selector, address(this)));
     account.validateUserOp(op, keccak256("op"), 0);
   }
@@ -228,14 +242,21 @@ contract OxideAccountTest is Test {
   function test_isValidSignature_r1SucceedsWithHeldKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash));
+    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP_UV);
     assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
+  }
+
+  function test_isValidSignature_r1FailsWithoutUserVerification() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 hash = keccak256("message");
+    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP);
+    assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
   function test_isValidSignature_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    bytes memory sig = _r1Signature(0, p256Key2, _personalSignDigest(account, hash));
+    bytes memory sig = _r1Signature(0, p256Key2, _personalSignDigest(account, hash), AUTH_FLAGS_UP_UV);
     assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
@@ -267,7 +288,11 @@ contract OxideAccountTest is Test {
     bytes32 digest = keccak256(abi.encodePacked("\x19\x01", appSeparator, structHash));
 
     bytes memory sig = abi.encodePacked(
-      _r1Signature(0, p256Key1, digest), appSeparator, contentsHash, contentsDescr, uint16(bytes(contentsDescr).length)
+      _r1Signature(0, p256Key1, digest, AUTH_FLAGS_UP_UV),
+      appSeparator,
+      contentsHash,
+      contentsDescr,
+      uint16(bytes(contentsDescr).length)
     );
     assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
   }
@@ -292,7 +317,7 @@ contract OxideAccountTest is Test {
 
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
-    bytes memory r1Sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash));
+    bytes memory r1Sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP_UV);
     assertEq(account.isValidSignature(hash, r1Sig), ERC1271_VALID);
     assertEq(_validateAs(account, r1Sig, hash), ERC4337Utils.SIG_VALIDATION_FAILED);
   }
@@ -307,7 +332,7 @@ contract OxideAccountTest is Test {
 
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
-    bytes memory r1Sig = _r1Signature(0, p256Key1, userOpHash);
+    bytes memory r1Sig = _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV);
     assertEq(_validateAs(account, r1Sig, userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS);
     assertEq(account.isValidSignature(userOpHash, r1Sig), ERC1271_INVALID);
   }
@@ -323,7 +348,8 @@ contract OxideAccountTest is Test {
     assertEq(account.getAuthKeys().length, 1);
     bytes32 userOpHash = keccak256("op");
     assertEq(
-      _validateAs(account, _r1Signature(0, p256Key1, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS
+      _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash),
+      ERC4337Utils.SIG_VALIDATION_SUCCESS
     );
     assertEq(
       _validateAs(account, _k1Signature(bootstrapKey, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED
@@ -341,7 +367,8 @@ contract OxideAccountTest is Test {
     assertEq(account.getAuthKeys().length, 2);
     bytes32 userOpHash = keccak256("op");
     assertEq(
-      _validateAs(account, _r1Signature(1, p256Key2, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS
+      _validateAs(account, _r1Signature(1, p256Key2, userOpHash, AUTH_FLAGS_UP_UV), userOpHash),
+      ERC4337Utils.SIG_VALIDATION_SUCCESS
     );
   }
 
@@ -379,7 +406,8 @@ contract OxideAccountTest is Test {
     assertEq(account.getAuthKeys().length, 1);
     bytes32 userOpHash = keccak256("op");
     assertEq(
-      _validateAs(account, _r1Signature(1, p256Key2, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED
+      _validateAs(account, _r1Signature(1, p256Key2, userOpHash, AUTH_FLAGS_UP_UV), userOpHash),
+      ERC4337Utils.SIG_VALIDATION_FAILED
     );
   }
 

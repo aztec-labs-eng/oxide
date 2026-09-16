@@ -190,7 +190,7 @@ export function dummyR1Signature(keyIndex: bigint): Hex {
     s: `0x${'7a'.repeat(32)}`,
     challengeIndex: 23n,
     typeIndex: 1n,
-    authenticatorData: concatHex([keccak256(toBytes('rpIdHash')), '0x01', '0x00000000']),
+    authenticatorData: concatHex([keccak256(toBytes('rpIdHash')), '0x05', '0x00000000']),
     clientDataJSON: `{"type":"webauthn.get","challenge":"${'A'.repeat(43)}"}`,
   });
 }

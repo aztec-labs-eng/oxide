@@ -383,7 +383,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
       sipaFactory.deploySIPA(
         _implementation,
         keccak256(_depositIntent()),
-        makeAddr(string.concat("recovery", vm.toString(sipaNonce++))),
+        _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))),
         ROLLUP_VERSION,
         true
       )
