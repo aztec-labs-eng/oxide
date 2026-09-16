@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type Address, createPublicClient, http } from 'viem';
 
 import {
   type Deployment,
@@ -24,6 +25,8 @@ import {
 } from '../lib/deployment_env_manifest.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { type StepOpts, rejectUnknownFlags } from './cli_args.js';
+import { assertFunderAllowlisted } from './fpc_funder_allowlist.js';
+import { chainGuard } from './guards.js';
 
 /**
  * The per-version deploy's deployment-env-manifest step. Publishes one version's deployment to
@@ -189,11 +192,17 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const tuple = await state.readDeployment({ requireRelayer: profileFor(deploymentEnv).requiresRelayer });
   const shared = await readSharedConfig(envState);
-  const registrationController = await envState.getRegistrationController();
+  const [l1RpcUrl, nameRegistry] = await Promise.all([state.l1RpcUrl(), state.nameRegistry()]);
+  await chainGuard(state, l1RpcUrl);
+  const { controller } = await assertFunderAllowlisted(createPublicClient({ transport: http(l1RpcUrl) }), {
+    nameRegistry: nameRegistry as Address,
+    fpcFunder: requireFunder(tuple, deploymentEnv, version),
+    version,
+  });
   const deployment = composeDeployment({
     tuple,
     shared,
-    registrationController,
+    registrationController: controller,
     deploymentEnv,
     label: version,
     gitSha,
@@ -208,6 +217,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!plan) {
     console.log(`\nPublished s3://${bucket}/${key} (${await envState.deploymentEnvManifestUrl()}).`);
   }
+}
+
+function requireFunder(tuple: VersionDeployment, deploymentEnv: string, label: string): Address {
+  if (!tuple.fpcFunder || tuple.fpcFunder === ZERO_ADDRESS) {
+    throw new Error(
+      `no fpcFunder for '${label}': /oxide/${deploymentEnv}/versions/${label}/fpc-funder is unset; run 01-l1 before 05-manifest.`,
+    );
+  }
+  return tuple.fpcFunder as Address;
 }
 
 function requireFlag(name: string): string {

@@ -14,6 +14,7 @@ import {
   type TransactionReceipt,
   type WatchContractEventReturnType,
   decodeEventLog,
+  encodeFunctionData,
   getContract,
 } from 'viem';
 
@@ -22,6 +23,37 @@ import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { OxidePortalEventsAbi } from './events.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+
+/**
+ * `OxidePortal.withdraw` calldata with a zeroed argument, which is what a withdrawal broadcast carries: the wallet
+ * cannot know the withdrawal's fields (`randomness` is drawn in the circuit, and the witness needs the Outbox), so
+ * the relayer rebuilds the call in full once the burn's message is consumable. The broadcast pins the target and the
+ * selector; everything else comes from the burn tx the relayer proves.
+ */
+export function encodeWithdrawalBroadcast(): Hex {
+  return encodeFunctionData({
+    abi: OxidePortalAbi,
+    functionName: 'withdraw',
+    args: [
+      {
+        content: {
+          recipient: EthAddress.ZERO.toString(),
+          amount: 0n,
+          processorTip: 0n,
+          proverTip: 0n,
+          randomness: 0n,
+        },
+        epochNumber: 0n,
+        numCheckpointsInEpoch: 0n,
+        leafIndex: 0n,
+        path: [],
+        checkpointNumber: 0n,
+        withdrawalId: `0x${'00'.repeat(32)}`,
+        teeSignature: '0x',
+      },
+    ],
+  });
+}
 
 export interface TEEKeys {
   pubKeyX: Buffer32;

@@ -42,16 +42,16 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up toolchain (node + foundry + aztec)
+      - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore Node modules
         uses: ./.github/actions/restore-node-modules
 
-      - name: yarn install (yarn-project, for bb)
+      - name: yarn install (yarn-project, for repin.sh --check)
         working-directory: yarn-project
-        # noir-projects/bootstrap.sh expects bb at yarn-project/node_modules/.bin/bb
-        # and the aztec CLI at yarn-project/node_modules/@aztec/aztec/dest/bin.
+        # `noir-projects/resolver_circuit/repin.sh --check` below resolves @aztec/bb.js through
+        # yarn-project/resolver-proof, the runtime prover's pinned version.
         run: yarn install --immutable
 
       - name: yarn install (l1-contracts, for @aztec/l1-artifacts)
@@ -63,7 +63,7 @@ jobs:
         # `src/generated/*Verifier.sol`.
         run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
 
-      - name: l1-contracts bootstrap (generate verifier + forge build)
+      - name: l1-contracts bootstrap (generate verifier + aztec-forge build)
         run: ./l1-contracts/bootstrap.sh
 
       - name: Assert verifiers and generated constants are up-to-date
@@ -84,9 +84,9 @@ jobs:
 
       - name: forge test
         working-directory: l1-contracts
-        # Plain `forge test` — no coverage instrumentation, the gas guard in
+        # Plain `aztec-forge test` — no coverage instrumentation, the gas guard in
         # TeeRegistry.t.sol still enforces its bound.
-        run: forge test -vvv
+        run: aztec-forge test -vvv
 
       - name: forge coverage (lcov)
         working-directory: l1-contracts
@@ -98,11 +98,11 @@ jobs:
         # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
         # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
         # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
-        # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
+        # can't compile — while --ir-minimum, the usual workaround, overflows the periphery's stack under
         # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads. The
         # fork tests exercise periphery against pinned mainnet state and reach the same WebAuthn
         # dependency through the registration fixtures, so they are skipped for the same reason.
-        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**'
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts

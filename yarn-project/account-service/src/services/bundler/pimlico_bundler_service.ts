@@ -1,9 +1,9 @@
 import type { PackedUserOperation } from '@oxide/l1-contracts';
+import { CANONICAL_ENTRY_POINT_V08 } from '@oxide/l1-contracts';
 
 import type { Router } from 'express';
 import type { Hex } from 'viem';
 
-import { ENTRY_POINT } from '../../entrypoint.js';
 import { PimlicoClient, type PimlicoConfig } from '../../pimlico_client.js';
 import type { BundlerService, UserOpReceipt } from './bundler_service.js';
 import { bundlerRouter } from './router.js';
@@ -32,7 +32,7 @@ export class PimlicoBundlerService implements BundlerService {
   }
 
   getInfo(): Record<string, unknown> {
-    return { entryPoint: ENTRY_POINT, mode: 'pimlico' };
+    return { entryPoint: CANONICAL_ENTRY_POINT_V08, mode: 'pimlico' };
   }
 
   async bundle(op: PackedUserOperation): Promise<{ userOpHash: Hex }> {

@@ -49,8 +49,8 @@ export {
   type ProverClaim,
   type ProverClaimArgs,
   OxidePortalContract,
+  encodeWithdrawalBroadcast,
 } from './oxide_portal.js';
-export { DepositSubsidyManagerContract } from './deposit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
@@ -107,6 +107,7 @@ export {
   deployOxideAccountFactory,
   deployNameRegistry,
   deployAccountMetadataRegistry,
+  deployNameRegistryStack,
   deployRegistrationController,
   deployDepositSIPA,
   deployRegistrationSIPA,
@@ -124,6 +125,12 @@ export {
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences, SIPAImplementations } from './deploy/index.js';
 export {
+  addBeneficiary,
+  readIsBeneficiary,
+  readRegistrationFee,
+  readRegistrationMin,
+} from './registration_controller.js';
+export {
   buildNameClaimTypedData,
   changeName,
   claimName,
@@ -133,8 +140,6 @@ export {
   readResolver,
   readNameOf,
   readRegistrationController,
-  readRegistrationFee,
-  readRegistrationMin,
   readUserAddress,
   updateAccountMetadataRegistry,
   updateDomainOwner,
@@ -173,6 +178,7 @@ export {
   predictAccountAddressLocally,
   DUMMY_K1_SIGNATURE,
   deployAccount,
+  accountPersonalSignHash,
   dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
@@ -190,6 +196,7 @@ export {
   type PackedUserOperation,
   type UserOpGas,
   type UserOpJson,
+  CANONICAL_ENTRY_POINT_V08,
   buildUserOp,
   getAccountNonce,
   getUserOpHash,
@@ -212,13 +219,23 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing, readSipaSwept } from './sipa.js';
+export { encodeSweep, encodeSweepForSubsidy, getSipaSweeps, readSipaPlumbing } from './sipa.js';
 export type { SweepArgs, SweepEvent } from './sipa.js';
+export {
+  MULTICALL3_ADDRESS,
+  buildSipaDeployAndSweepOperation,
+  buildSipaSweepOperation,
+  encodeAggregate3,
+  isContractDeployed,
+} from './sipa_sweep_operation.js';
+export type {
+  Aggregate3Call,
+  BuildSipaDeployAndSweepOperationParams,
+  BuildSipaSweepOperationParams,
+} from './sipa_sweep_operation.js';
 export * from './swap_on_withdraw.js';
 export {
   EMPTY_SIGNED_TERMS,
-  encodeIntentPayload,
-  decodeIntentPayload,
   encodeDepositIntentData,
   encodeRegistrationRecord,
   decodeRegistrationRecord,
@@ -227,12 +244,20 @@ export {
   encodeRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+export {
+  R1_INSTALL_CALL_GAS_BASE,
+  R1_INSTALL_CALL_GAS_PER_WORD,
+  R1_INSTALL_VERIFICATION_GAS,
+  buildR1InstallUserOp,
+  r1InstallCallGas,
+} from './r1_install.js';
 export {
   MAINNET_DAI,
   MAINNET_CHAIN_ID,
   MAINNET_DEPOSIT_TOKENS,
   MAINNET_USDC,
   MAINNET_USDT,
+  depositPayoutTokenFor,
   depositTokensFor,
 } from './deposit_tokens.js';

@@ -1,11 +1,10 @@
 import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
+import { startAnvil } from '@aztec/ethereum/test';
 import { sleep } from '@aztec/foundation/sleep';
 
 import type { L1SubmissionBatchSender, SentL1Tx } from '@atlatl/atlatl-js';
 import { L1SubmissionType, createRelayerL1TxUtils } from '@atlatl/atlatl-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from '@jest/globals';
-import type { ChildProcess } from 'node:child_process';
-import { spawn } from 'node:child_process';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -30,9 +29,9 @@ import { createRelayerL1Client } from './relayer_submission.js';
 const ACCOUNT = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
 const SUCCESS_TARGET = '0x1111111111111111111111111111111111111111' as Address;
 const REVERT_TARGET = '0x2222222222222222222222222222222222222222' as Address;
-const LATER_SIPA_COUNT = 8;
+const LATER_OPERATION_COUNT = 8;
 const OTHER_L1_ACTION_COUNT = 6;
-const LATER_SIPA_TARGETS = makeTargets(0x1000, LATER_SIPA_COUNT);
+const LATER_OPERATION_TARGETS = makeTargets(0x1000, LATER_OPERATION_COUNT);
 const OTHER_L1_ACTION_TARGETS = makeTargets(0x2000, OTHER_L1_ACTION_COUNT);
 const LATE_L1_ACTION_TARGET = makeTargets(0x3000, 1)[0];
 const GAS_PRICE: GasPrice = { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 100_000_000n };
@@ -240,7 +239,7 @@ class TestProtectRelay {
 }
 
 describe('Relayer submission through Protect', () => {
-  let anvil: ChildProcess;
+  let stopAnvil: () => Promise<void>;
   let anvilUrl: string;
   let chain: TestClient & PublicClient;
   let relay: TestProtectRelay;
@@ -249,15 +248,12 @@ describe('Relayer submission through Protect', () => {
   let sent: SentL1Tx[] = [];
 
   beforeAll(async () => {
-    const port = await freePort();
-    anvilUrl = `http://127.0.0.1:${port}`;
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    await waitForListening(anvil);
+    ({ rpcUrl: anvilUrl, stop: stopAnvil } = await startAnvil({ port: 0 }));
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
     ) as unknown as TestClient & PublicClient;
+    // Mining off: a submitted tx stays pending until the test mines a block.
+    await chain.setAutomine(false);
     await chain.setCode({ address: REVERT_TARGET, bytecode: '0x60006000fd' });
 
     relay = new TestProtectRelay(anvilUrl);
@@ -291,39 +287,37 @@ describe('Relayer submission through Protect', () => {
 
   afterAll(async () => {
     await relay?.stop();
-    anvil?.kill('SIGKILL');
-    anvil?.stdout?.destroy();
-    anvil?.stderr?.destroy();
+    await stopAnvil?.();
   });
 
-  it('does not let a rejected SIPA transaction time out later L1 actions', async () => {
+  it('does not let a rejected L1 operation transaction time out later L1 actions', async () => {
     const before = await chain.getTransactionCount({ address: ACCOUNT.address, blockTag: 'latest' });
     const submit = (sender: L1SubmissionBatchSender, to: Address) =>
       sender.sendTransactionWithGasPrice({ to, data: '0x' }, { gasLimit: 100_000n }, GAS_PRICE);
-    // Enqueue ordinary work first to prove the batcher still puts SIPA sweeps ahead of equal-priority work.
-    const otherBatch = batcher.enqueue({
-      kind: L1SubmissionType.Withdrawal,
-      submit: sender => Promise.all(OTHER_L1_ACTION_TARGETS.map(target => submit(sender, target))),
-    });
-    const sipaBatch = batcher.enqueue({
-      kind: L1SubmissionType.SipaSweep,
+    // The batcher sends in arrival order: the operations enqueued first get the first nonces.
+    const operationBatch = batcher.enqueue({
+      kind: L1SubmissionType.L1Operation,
       submit: sender =>
         Promise.all([
           submit(sender, SUCCESS_TARGET),
           submit(sender, REVERT_TARGET),
-          ...LATER_SIPA_TARGETS.map(target => submit(sender, target)),
+          ...LATER_OPERATION_TARGETS.map(target => submit(sender, target)),
         ]),
     });
-    const [otherTransactions, sipaTransactions] = await Promise.all([otherBatch, sipaBatch]);
-    const [successfulSipaTx, revertingSipaTx, ...laterSipaTransactions] = sipaTransactions;
-    const laterTransactions = [...laterSipaTransactions, ...otherTransactions];
-    sent = [...sipaTransactions, ...otherTransactions];
+    const otherBatch = batcher.enqueue({
+      kind: L1SubmissionType.Withdrawal,
+      submit: sender => Promise.all(OTHER_L1_ACTION_TARGETS.map(target => submit(sender, target))),
+    });
+    const [operationTransactions, otherTransactions] = await Promise.all([operationBatch, otherBatch]);
+    const [successfulOperationTx, revertingOperationTx, ...laterOperationTransactions] = operationTransactions;
+    const laterTransactions = [...laterOperationTransactions, ...otherTransactions];
+    sent = [...operationTransactions, ...otherTransactions];
 
     expect(sent.map(transaction => transaction.state.nonce)).toEqual(sent.map((_transaction, index) => before + index));
-    await expect(relay.buildBlock()).resolves.toEqual([successfulSipaTx.txHash]);
-    await expect(successfulSipaTx.settled).resolves.toMatchObject({ status: 'success' });
+    await expect(relay.buildBlock()).resolves.toEqual([successfulOperationTx.txHash]);
+    await expect(successfulOperationTx.settled).resolves.toMatchObject({ status: 'success' });
 
-    await expect(l1TxUtils.getProtectTxStatus(revertingSipaTx.txHash)).resolves.toMatchObject({
+    await expect(l1TxUtils.getProtectTxStatus(revertingOperationTx.txHash)).resolves.toMatchObject({
       status: 'FAILED',
       simError: 'ExecutionReverted',
     });
@@ -343,7 +337,7 @@ describe('Relayer submission through Protect', () => {
       kind: L1SubmissionType.FpcFunding,
       submit: sender => submit(sender, LATE_L1_ACTION_TARGET),
     });
-    const retryTargets = [...LATER_SIPA_TARGETS, ...OTHER_L1_ACTION_TARGETS];
+    const retryTargets = [...LATER_OPERATION_TARGETS, ...OTHER_L1_ACTION_TARGETS];
     const retriedBatch = batcher.enqueue({
       kind: L1SubmissionType.Withdrawal,
       retry: true,
@@ -379,7 +373,7 @@ describe('Relayer submission through Protect', () => {
     });
     await chain.mine({ blocks: 1 });
 
-    await expect(revertingSipaTx.settled).rejects.toThrow();
+    await expect(revertingOperationTx.settled).rejects.toThrow();
     for (const transaction of laterTransactions) {
       await expect(transaction.settled).rejects.toThrow();
     }
@@ -390,22 +384,20 @@ describe('Relayer submission through Protect', () => {
 });
 
 describe('Relayer submission through the read RPC', () => {
-  let anvil: ChildProcess;
+  let stopAnvil: () => Promise<void>;
   let chain: TestClient & PublicClient;
   let l1TxUtils: ReturnType<typeof createRelayerL1TxUtils>;
   let batcher: RelayerL1SubmissionBatcher;
   let sent: SentL1Tx[] = [];
 
   beforeAll(async () => {
-    const port = await freePort();
-    const anvilUrl = `http://127.0.0.1:${port}`;
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    await waitForListening(anvil);
+    const { rpcUrl: anvilUrl, stop } = await startAnvil({ port: 0 });
+    stopAnvil = stop;
     chain = createTestClient({ chain: foundry, mode: 'anvil', transport: httpTransport(anvilUrl) }).extend(
       publicActions,
     ) as unknown as TestClient & PublicClient;
+    // Mining off: a submitted tx stays pending until the test mines a block.
+    await chain.setAutomine(false);
     l1TxUtils = createRelayerL1TxUtils(createRelayerL1Client(anvilUrl, undefined, ACCOUNT, foundry), {
       txTimeoutMs: TX_TIMEOUT_MS,
       stallTimeMs: TX_TIMEOUT_MS,
@@ -424,18 +416,16 @@ describe('Relayer submission through the read RPC', () => {
     sent = [];
   });
 
-  afterAll(() => {
-    anvil?.kill('SIGKILL');
-    anvil?.stdout?.destroy();
-    anvil?.stderr?.destroy();
+  afterAll(async () => {
+    await stopAnvil?.();
   });
 
   it('holds the next batch past the block window and the local expiry until the pending transaction lands', async () => {
     const submit = (sender: L1SubmissionBatchSender, to: Address) =>
       sender.sendTransactionWithGasPrice({ to, data: '0x' }, { gasLimit: 100_000n }, GAS_PRICE);
     const [first, second] = await batcher.enqueue({
-      kind: L1SubmissionType.SipaSweep,
-      submit: sender => Promise.all([submit(sender, SUCCESS_TARGET), submit(sender, LATER_SIPA_TARGETS[0])]),
+      kind: L1SubmissionType.L1Operation,
+      submit: sender => Promise.all([submit(sender, SUCCESS_TARGET), submit(sender, LATER_OPERATION_TARGETS[0])]),
     });
     sent = [first, second];
     const nextBatch = batcher.enqueue({
@@ -479,33 +469,4 @@ function makeTargets(start: number, count: number): Address[] {
     { length: count },
     (_value, index) => `0x${(start + index).toString(16).padStart(40, '0')}` as Address,
   );
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-function waitForListening(child: ChildProcess): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let stderr = '';
-    const onStdout = (data: Buffer) => {
-      if (data.toString().includes('Listening on')) {
-        child.stdout!.off('data', onStdout);
-        child.stdout!.resume();
-        child.stderr!.resume();
-        resolve();
-      }
-    };
-    child.stdout!.on('data', onStdout);
-    child.stderr!.on('data', (data: Buffer) => (stderr += data.toString()));
-    child.on('error', reject);
-    child.on('exit', code => reject(new Error(`anvil exited with ${code}: ${stderr}`)));
-  });
 }

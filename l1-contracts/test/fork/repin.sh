@@ -22,8 +22,8 @@ FIXTURES="test/fixtures/fork/mainnet_$FORK_BLOCK"
 echo "==> Clearing foundry fork cache for block $FORK_BLOCK"
 rm -f "$CACHE"
 
-echo "==> Live fork run to repopulate the cache (forge test test/fork/*)"
-forge test --match-path 'test/fork/*'
+echo "==> Live fork run to repopulate the cache (aztec-forge test test/fork/*)"
+./bootstrap.sh test --match-path 'test/fork/*'
 
 [ -f "$CACHE" ] || { echo "cache not written at $CACHE — did the live run fork?" >&2; exit 1; }
 

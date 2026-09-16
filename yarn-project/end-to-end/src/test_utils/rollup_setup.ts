@@ -2,10 +2,12 @@
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
+import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
 import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
 import type { AztecNodeService } from '@aztec/aztec-node';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { waitForProven } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import {
   AUTOMINE_E2E_OPTS,
@@ -25,22 +27,32 @@ import type { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
-import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
-import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
+import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
+import { deriveKeys } from '@aztec/stdlib/keys';
+import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
+import {
+  type PasskeyTestAccountData,
+  buildPasskeyTestSpendMetadata,
+  generatePasskeyTestAccounts,
+} from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
   MockVerifierAbi,
   MockVerifierBytecode,
   OxidePortalContract,
   deployContract,
   deployFirstProverProofSubmitter,
+  deployNameRegistryStack,
 } from '@oxide/l1-contracts';
+import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { deployNameRegistryStack } from './name_registry_stack.js';
+import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 import { installPriceFeedStub } from './price_feed_stub.js';
 
 /** How the suite mines L2 blocks and settles epochs. */
@@ -81,9 +93,18 @@ export class RollupSetup {
 
   private constructor(
     public readonly context: EndToEndContext,
-    /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
-    public readonly fundedAccounts: InitialAccountData[],
-    /** The NameRegistry the suite's deposit gateways and record reads pin. */
+    /**
+     * Genesis-funded passkey test accounts with their secrets, for spend-metadata resolution and refund
+     * authorization. Every entry is also in `context.accounts`.
+     */
+    public readonly fundedAccounts: PasskeyTestAccountData[],
+    /**
+     * One genesis-funded upstream Schnorr account, constructor-based, so its address preimage commits to no passkey
+     * (`immutables_hash` is zero). It stands in for the fallback-key owners of production - shared-secret escrow
+     * contracts, say - whose refunds go through the fallback-key mode. Not in `context.accounts`.
+     */
+    public readonly schnorrAccount: InitialAccountData,
+    /** The NameRegistry the suite's portals and record reads pin. */
     public readonly nameRegistry: EthAddress,
     /** The SIPAFactory the suite's intent implementations are blessed on. */
     public readonly sipaFactory: EthAddress,
@@ -96,15 +117,20 @@ export class RollupSetup {
   }
 
   /**
-   * Boots the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
+   * Boots anvil, the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
    * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks, and
    * stubs the chain's ETH/USD feed so anything that prices gas finds an answer. Run this once per test suite.
    *
-   * The accounts are generated here rather than by upstream `setup` so their secrets stay available
-   * for spend-metadata resolution — `EndToEndContext` does not expose the data of accounts it creates.
+   * The accounts are passkey test accounts generated here rather than Schnorr accounts from upstream `setup`: the
+   * refund flows need the passkey their address commits to, and `EndToEndContext` does not expose the data of
+   * accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
+    const fundedAccounts = await generatePasskeyTestAccounts(opts.numberOfAccounts ?? 2);
+    // The constructor-based flavour keeps the signing key in a private note, so the address preimage has a zero
+    // immutables hash. The initializerless flavour would commit the key in the immutables hash instead, and then the
+    // fallback-key refund mode would not apply.
+    const [schnorrAccount] = await generateSchnorrAccounts(1, 'schnorr');
     const mode = opts.mode ?? 'automine';
     const pipelined = mode !== 'automine';
     if (opts.setupOptions?.startProverNode !== undefined) {
@@ -124,13 +150,19 @@ export class RollupSetup {
     const setupOptions: SetupOptions = {
       ...(pipelined ? { ...PIPELINING_SETUP_OPTS, aztecProofSubmissionEpochs: 16 } : AUTOMINE_E2E_OPTS),
       priorityFeeBumpPercentage: 0,
+      // An OS-assigned port, so the suite's anvil never collides with a sandbox or another suite on 8545.
+      anvilPort: 0,
       ...opts.setupOptions,
     };
     const ctx = await setup(0, {
       ...setupOptions,
-      additionallyFundedAccounts: [...(setupOptions.additionallyFundedAccounts ?? []), ...fundedAccounts],
+      additionallyFundedAccounts: [
+        ...(setupOptions.additionallyFundedAccounts ?? []),
+        ...fundedAccounts.map(toGenesisFundedAccount),
+        schnorrAccount,
+      ],
     });
-    await createFundedInitializerlessAccounts(ctx.wallet, fundedAccounts);
+    await createFundedPasskeyTestAccounts(ctx.wallet, fundedAccounts);
     // Consumers read accounts off the context; register the ones created here.
     ctx.accounts.push(...fundedAccounts.map(a => a.address));
     // setup() hands back the sequencer publisher's L1 account (anvil #0). The tests' L1 writes race
@@ -173,7 +205,15 @@ export class RollupSetup {
     );
     const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client);
-    const rollupSetup = new RollupSetup(ctx, fundedAccounts, nameRegistry, sipaFactory, priceFeed, mode === 'prover');
+    const rollupSetup = new RollupSetup(
+      ctx,
+      fundedAccounts,
+      schnorrAccount,
+      nameRegistry,
+      sipaFactory,
+      priceFeed,
+      mode === 'prover',
+    );
     return rollupSetup;
   }
 
@@ -192,6 +232,83 @@ export class RollupSetup {
       l1Client.account.address,
     );
     return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
+  }
+
+  /** The funded passkey test account at `address`, or throw. */
+  fundedAccount(address: AztecAddress): PasskeyTestAccountData {
+    return findPasskeyTestAccount(this.fundedAccounts, address);
+  }
+
+  /** The refund handle of the funded passkey test account at `address`. */
+  passkeyAccount(address: AztecAddress): RefundOwner {
+    return this.fundedAccount(address).account;
+  }
+
+  /**
+   * The refund handle of {@link schnorrAccount}. Its address commits to no passkey, so it authorizes refunds with its
+   * master fallback key.
+   */
+  async schnorrRefundOwner(): Promise<RefundOwner> {
+    const { secret, salt, signingKey, address } = this.schnorrAccount;
+    const keys = await deriveKeys(secret);
+    const accountContract = new SchnorrAccountContract(signingKey);
+    const init = await accountContract.getInitializationFunctionAndArgs();
+    const instance = await getContractInstanceFromInstantiationParams(await accountContract.getContractArtifact(), {
+      constructorArtifact: init?.constructorName,
+      constructorArgs: init?.constructorArgs,
+      salt,
+      publicKeys: keys.publicKeys,
+      immutablesHash: await accountContract.getImmutablesHash(),
+    });
+    if (!instance.address.equals(address)) {
+      throw new Error(`Schnorr account preimage hashes to ${instance.address}, expected ${address}`);
+    }
+    return {
+      address,
+      publicKeys: keys.publicKeys,
+      instance: {
+        contractClassId: instance.originalContractClassId,
+        salt: instance.salt,
+        initializationHash: instance.initializationHash,
+        deployer: instance.deployer,
+      },
+      authorizer: { kind: 'fallbackKey', masterFallbackSecretKey: keys.masterFallbackSecretKey },
+    };
+  }
+
+  /** The L2 recipient arguments of a deposit refund for {@link schnorrAccount}, in fallback-key mode. */
+  async schnorrRefundRecipient(): Promise<{
+    l2Recipient: RefundOwner;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
+  }> {
+    const [l2Recipient, { masterNullifierHidingSecretKey }] = await Promise.all([
+      this.schnorrRefundOwner(),
+      deriveKeys(this.schnorrAccount.secret),
+    ]);
+    return { l2Recipient, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
+  }
+
+  /** Spend metadata of a note or deposit that {@link schnorrAccount} holds. */
+  schnorrSpendMetadata(creationTxHash: TxHash): Promise<SpendMetadata> {
+    const { secret, salt, signingKey } = this.schnorrAccount;
+    return buildSpendMetadata({ secret, salt, signingKey, creationTxHash });
+  }
+
+  /**
+   * The L2 recipient arguments of a deposit refund: the passkey handle of the funded account at `l2Recipient` and
+   * its master nullifier hiding key. Spread into the `refundFrozenDeposit` / `refundUnprocessedDeposit` args.
+   */
+  async refundRecipient(
+    l2Recipient: AztecAddress,
+  ): Promise<{ l2Recipient: RefundOwner; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
+    const entry = this.fundedAccount(l2Recipient);
+    const { masterNullifierHidingSecretKey } = await deriveKeys(entry.secret);
+    return { l2Recipient: entry.account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
+  }
+
+  /** Spend metadata of a note or deposit that the funded account at `owner` holds. */
+  spendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
+    return buildPasskeyTestSpendMetadata(this.fundedAccount(owner), creationTxHash);
   }
 
   /**
@@ -377,6 +494,10 @@ export class RollupSetup {
     );
   }
 
+  /**
+   * Portal wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Portal
+   * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
+   */
   async portalAsProver(portal: OxidePortalContract, prover: EthAddress): Promise<OxidePortalContract> {
     const { cheatCodes, deployL1ContractsValues } = this.context;
     await cheatCodes.eth.startImpersonating(prover);
@@ -394,6 +515,12 @@ export class RollupSetup {
    * Deploy a `FirstProverProofSubmitter` bound to this rollup and Portal, then start the prover node
    * with `proofSubmissionTargetAddress` pointed at it.
    */
+  async startProverForPortal(portal: OxidePortalContract): Promise<void> {
+    if (this.proverMode) {
+      await this.startProverWithSubmitter(portal);
+    }
+  }
+
   async startProverWithSubmitter(portal: OxidePortalContract): Promise<void> {
     if (this.context.proverNode) {
       throw new Error('Prover node already running');
@@ -421,13 +548,7 @@ export class RollupSetup {
     this.context.proverNode = this.proverNode;
   }
 
-  async startProverForPortal(portal: OxidePortalContract): Promise<void> {
-    if (this.proverMode) {
-      await this.startProverWithSubmitter(portal);
-    }
-  }
-
-  /** Tears down the prover node started under `mode: 'prover'` (if any) and the upstream Aztec environment. */
+  /** Tears down the prover node started under `mode: 'prover'` (if any), then the upstream Aztec environment and its anvil. */
   async teardown(): Promise<void> {
     await this.proverNode?.stop();
     await this.context.teardown();

@@ -3,14 +3,14 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'v
 import { SIPAFactoryAbi } from './artifacts.js';
 
 /** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
- *  plus the recovery address, the rollup version, and the single-sweep flag; `implementation` is the intent type
+ *  plus the recovery commitment, the rollup version, and the single-sweep flag; `implementation` is the intent type
  *  (deposit, registration, ...). The deposit pool is deliberately absent: it is an immutable of the implementation,
  *  so it follows from the implementation the address already commits to. */
 export interface SipaDeployArgs {
   implementation: Address;
   /** `keccak256(intentData)` — the single word the clone commits to. */
   intentHash: Hex;
-  recoveryAddress: Address;
+  recoveryCommitment: Hex;
   rollupVersion: bigint;
   resweepable: boolean;
 }
@@ -26,7 +26,7 @@ export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
     abi: SIPAFactoryAbi,
     functionName: 'deploySIPA',
-    args: [args.implementation, args.intentHash, args.recoveryAddress, args.rollupVersion, args.resweepable],
+    args: [args.implementation, args.intentHash, args.recoveryCommitment, args.rollupVersion, args.resweepable],
   });
 }
 
@@ -68,7 +68,7 @@ export async function predictSIPA(
   sipaFactory: Address,
   implementation: Address,
   intentHash: Hex,
-  recoveryAddress: Address,
+  recoveryCommitment: Hex,
   rollupVersion: bigint,
   resweepable: boolean,
 ): Promise<Address> {
@@ -76,6 +76,6 @@ export async function predictSIPA(
     address: sipaFactory,
     abi: SIPAFactoryAbi,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryAddress, rollupVersion, resweepable],
+    args: [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable],
   } as any)) as Address;
 }

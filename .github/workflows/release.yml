@@ -33,7 +33,7 @@ jobs:
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-      - name: Set up toolchain (node + foundry + aztec)
+      - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore Node modules

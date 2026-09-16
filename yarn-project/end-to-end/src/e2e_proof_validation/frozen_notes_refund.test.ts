@@ -83,6 +83,7 @@ describe('proof_validation frozen-notes refund', () => {
         processorTip: 0n,
         notes,
         resolveSpendMetadata: portal.resolveSpendMetadata,
+        owner: rollupSetup.passkeyAccount(alice),
       });
 
       const verified = await verifyDirectly(

@@ -140,7 +140,7 @@ Every component or component group this one depends on. Both external and intern
 2. Aztec rollup - external - when it halts: no SIPA broadcasts or L2-side registration
 3. Oxide core - internal - when frozen / over caps: pooled deposits must exit via the portal refund paths; tipped withdrawals stop
 4. Resolver - internal - when it fails: names can't be resolved, so no new deposits to names; funds in flight unaffected
-5. Relayer - internal - when it fails: pooled deposits are not swept and tipped withdrawals are not processed until someone relays
+5. Relayer - internal - when it fails: broadcast deposit sweeps are not executed and tipped withdrawals are not processed until someone relays
 6. Chainlink ETH/USD feed - external - when stale or halted: subsidies misprice or revert, stalling relayed deposits or overpaying from reserves
 
 [← All scorecards](README.md#component-groupings)

@@ -8,7 +8,7 @@ export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {
   return {
     recipientCommitment: '0x',
     sharedSecretSalt: '0x',
-    recoveryAddress: EthAddress.ZERO,
+    recoveryCommitment: '0x',
     recipientL2Address: '0x',
     rollupVersion: 1n,
     portal: EthAddress.ZERO,

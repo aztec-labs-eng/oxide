@@ -164,7 +164,11 @@ contract DepositSIPASweepTest is OxidePortalBase {
   function _sipa() internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_depositIntent()), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_depositIntent()),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true
       )
     );
   }

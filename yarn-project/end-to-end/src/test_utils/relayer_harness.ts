@@ -74,7 +74,6 @@ export class RelayerHarness {
         portal: args.deployment.portal,
         l2Token: args.deployment.l2Token,
         rollupVersion: args.deployment.rollupVersion,
-        registry: args.deployment.nameRegistry,
         sipaBroadcaster: args.deployment.sipaBroadcaster,
       });
       await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, args.deployment);
@@ -223,13 +222,13 @@ async function cleanupRelayerHarness(args: {
   await rm(args.dir, { recursive: true, force: true });
 }
 
-async function startSdnFixtureServer(): Promise<Server> {
+export async function startSdnFixtureServer(): Promise<Server> {
   const server = createServer((_, res) => res.end(SDN_FIXTURE));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return server;
 }
 
-function sdnFixtureUrl(server: Server): string {
+export function sdnFixtureUrl(server: Server): string {
   const { port } = server.address() as { port: number };
   return `http://127.0.0.1:${port}/SDN.XML`;
 }

@@ -12,6 +12,7 @@ import { run as smoke } from '../post_deploy/smoke.js';
 import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_args.js';
 import { run as deployL2Token } from './deploy_l2_token.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
+import { CAST, FORGE } from './foundry.js';
 import { accountGuard, requireTools } from './guards.js';
 import { importDeploymentEnv } from './import_deployment_env.js';
 import { run as registerEnclave } from './register_enclave.js';
@@ -116,8 +117,8 @@ function toolsFor(steps: readonly Step[]): string[] {
     tools.add('git');
   }
   if (has('01-l1')) {
-    tools.add('forge'); // forge broadcast + keystore's `cast`
-    tools.add('cast');
+    tools.add(FORGE); // forge broadcast + keystore's `cast`
+    tools.add(CAST);
   }
   if (has('03-enclave-fleet') || has('06-relayer') || has('07-resolver-cutover')) {
     for (const t of ['aws', 'docker', 'jq']) {

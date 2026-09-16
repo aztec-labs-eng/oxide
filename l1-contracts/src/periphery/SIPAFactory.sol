@@ -5,6 +5,7 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract SIPAFactory is Ownable {
@@ -72,35 +73,42 @@ contract SIPAFactory is Ownable {
   function predictSIPA(
     address implementation,
     bytes32 intentHash,
-    address recoveryAddress,
+    bytes32 recoveryCommitment,
     uint256 rollupVersion,
     bool resweepable
   ) external view returns (address) {
     return Clones.predictDeterministicAddressWithImmutableArgs(
-      implementation, _args(intentHash, recoveryAddress, rollupVersion, resweepable), bytes32(0)
+      implementation, _args(intentHash, recoveryCommitment, rollupVersion, resweepable), bytes32(0)
     );
   }
 
   function deploySIPA(
     address implementation,
     bytes32 intentHash,
-    address recoveryAddress,
+    bytes32 recoveryCommitment,
     uint256 rollupVersion,
     bool resweepable
   ) external returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
-      implementation, _args(intentHash, recoveryAddress, rollupVersion, resweepable), bytes32(0)
+      implementation, _args(intentHash, recoveryCommitment, rollupVersion, resweepable), bytes32(0)
     );
   }
 
-  function _args(bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable)
+  function _args(bytes32 intentHash, bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable)
     private
     pure
     returns (bytes memory)
   {
+    require(
+      RecoveryCommitmentLib.fitsL2Field(recoveryCommitment),
+      Errors.SIPAFactory__RecoveryCommitmentTooLarge(recoveryCommitment)
+    );
     return abi.encode(
       SIPABase.Args({
-        intentHash: intentHash, recoveryAddress: recoveryAddress, rollupVersion: rollupVersion, resweepable: resweepable
+        intentHash: intentHash,
+        recoveryCommitment: recoveryCommitment,
+        rollupVersion: rollupVersion,
+        resweepable: resweepable
       })
     );
   }
