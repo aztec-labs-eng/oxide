@@ -15,6 +15,7 @@ import {
   RegistrationControllerBytecode,
   type UserRecordArg,
   buildNameClaimTypedData,
+  buildSipaDeployAndSweepOperation,
   claimName,
   deployAccount,
   deployAccountMetadataRegistry,
@@ -26,7 +27,6 @@ import {
   deploySIPAImplementations,
   deploySIPAResolver,
   encodeDepositIntentData,
-  encodeIntentPayload,
   encodeMetadataUpdateIntentData,
   encodeMetadataUpdateProofs,
   encodeProcessWithdrawalsOperation,
@@ -54,8 +54,7 @@ import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@oxide/l1-con
 import { NameNotificationTestContract } from '@oxide/noir-contracts.js/NameNotificationTest';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { buildProcessRefundUnprocessedDepositRequest } from '@oxide/oxide-client/atlatl/index.js';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { broadcastL1Operation, broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -281,23 +280,41 @@ describe('e2e_update_metadata_sipa', () => {
         digest: metadataUpdateDigest({ chainId, nameRegistry, sipa, intentData }),
       }),
     });
-    const payload = encodeIntentPayload(intentData, encodeMetadataUpdateProofs(signature));
-    const { tier, bytesLen, fields } = packIntentPayload(Buffer.from(payload.slice(2), 'hex'));
-    const intentHash = BigInt(keccak256(intentData));
-    const metadataBroadcast = broadcaster.methods[tier.method](
-      recipient,
-      sharedSecretSalt,
-      intentHash >> 128n,
-      intentHash & ((1n << 128n) - 1n),
-      EthAddress.fromString(implementation),
-      recoveryCommitment,
-      destination.pool.address,
-      false,
-      bytesLen,
-      fields,
+    const proofs = encodeMetadataUpdateProofs(signature);
+    const intentHash = keccak256(intentData);
+    const manager = await deployDepositSubsidy(
+      l1Client,
+      EthAddress.fromString(domainOwner.address),
+      destination.portal.address,
+      setup.priceFeed,
+      setup.sipaFactory,
     );
-    const calls = [metadataBroadcast];
-    let operationId: Hex | undefined;
+    const executor = await deployOperationExecutor(l1Client);
+    const metadataOperation: BroadcastL1Operation = buildSipaDeployAndSweepOperation({
+      sipa,
+      sipaFactory,
+      deployArgs: {
+        implementation,
+        intentHash,
+        recoveryCommitment: recoveryCommitment.toString() as Hex,
+        rollupVersion,
+        resweepable: false,
+      },
+      sweepArgs: {
+        token: source.token.address,
+        relayer: executor.toString() as Address,
+        intentData,
+        proofs,
+      },
+      depositSubsidy: manager.toString() as Address,
+      payoutToken: source.token.address,
+      condition: L1OperationCondition.immediate(),
+    });
+    const metadataOperationId = computeL1OperationId(metadataOperation);
+    const calls = [
+      broadcastSipa(broadcaster, { recipient, sharedSecretSalt, resweepable: false, intentHash }, metadataOperation),
+    ];
+    let refundOperationId: Hex | undefined;
     const balanceBefore = await source.token.read.balanceOf([domainOwner.address]);
     const relayerBalanceBefore = await source.token.read.balanceOf([relayerAddress]);
     expect(await source.token.read.balanceOf([sipa])).toBe(0n);
@@ -355,26 +372,19 @@ describe('e2e_update_metadata_sipa', () => {
         condition: L1OperationCondition.immediate(),
       };
       calls.unshift(broadcastL1Operation(broadcaster, refundOperation));
-      operationId = computeL1OperationId(refundOperation);
+      refundOperationId = computeL1OperationId(refundOperation);
       expect(await source.token.read.balanceOf([sipa])).toBe(0n);
     } else {
       await waitForL1(l1Client, await source.token.write.transfer([sipa, AMOUNT]));
     }
 
-    const manager = await deployDepositSubsidy(
-      l1Client,
-      EthAddress.fromString(domainOwner.address),
-      destination.portal.address,
-      setup.priceFeed,
-      setup.sipaFactory,
-    );
-    const executor = await deployOperationExecutor(l1Client);
     let relayer: RelayerHarness | undefined;
     try {
       relayer = await RelayerHarness.start({
         rollupSetup: setup,
         tempDirPrefix: 'oxide-metadata-migration-',
         relayerPrivateKey: relayerKey,
+        teeSigner: destination.signer,
         deployment: {
           chainId,
           label: 'local',
@@ -395,39 +405,38 @@ describe('e2e_update_metadata_sipa', () => {
         config: {
           readL1RpcUrl: getL1RpcUrl(setup),
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-          modes: ['deposits', 'l1-operations'],
+          modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_METADATA_RELAYER_KEY' },
-          resolverScope: 'all',
-          resolverAllowlist: [],
           workerId: `migration-${accountIndex}`,
           leaseTtlMs: 30_000,
-          depositPollIntervalMs: 1000,
           l1OperationsPollIntervalMs: 1000,
           disableSubmission: false,
           allowUnprofitable: true,
-          depositSubmission: { minProfit: 0n, retryBackoffMs: 0, batchSize: 10 },
           l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
         },
       });
       const running = relayer;
       logger.info('Broadcasting migration intent');
       const { receipt } = await new BatchCall(wallet, calls).send({ from: recipient });
-      const known = await retryUntil(
+      const migrationOperation = await retryUntil(
         async () => {
           running.assertHealthy();
-          return await running.store.getKnownSIPA(EthAddress.fromString(sipa));
+          const operation = await running.store.getPendingL1Operation(metadataOperationId);
+          if (operation?.status === 'dropped') {
+            throw new Error(`Metadata operation dropped: ${JSON.stringify(operation.lastReason)}`);
+          }
+          return operation?.status === 'executed' ? operation : undefined;
         },
-        'metadata intent discovery',
-        120,
+        'metadata operation execution',
+        180,
         1,
       );
-      expect(known.intentPayload).toEqual(Buffer.from(payload.slice(2), 'hex'));
-      expect(known.l2LogId.split(':')[1]).toBe(receipt.txHash.toString());
-      if (operationId) {
+      expect(migrationOperation.l2TxHash).toBe(receipt.txHash.toString());
+      if (refundOperationId) {
         const operation = await retryUntil(
           async () => {
             running.assertHealthy();
-            const op = await running.store.getPendingL1Operation(operationId!);
+            const op = await running.store.getPendingL1Operation(refundOperationId!);
             if (op?.status === 'dropped') {
               throw new Error(`Refund operation dropped: ${JSON.stringify(op.lastReason)}`);
             }

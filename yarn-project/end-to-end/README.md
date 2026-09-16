@@ -2,11 +2,11 @@
 
 ## Metadata migration
 
-`e2e_update_metadata_sipa` tests four migrations through the relayer: current and version-2 destination schemas, each with external or refund funding. Each case starts with an existing named account and uses a fresh destination registry, controller, pool, and portal. Both deployments use one sandbox rollup. Refund cases freeze a real source portal and broadcast its unprocessed-deposit refund with the metadata intent in one L2 transaction.
+`e2e_update_metadata_sipa` tests four migrations through the L1-operation relayer: current and version-2 destination schemas, each with external or refund funding. Each case starts with an existing named account and uses a fresh destination registry, controller, pool, and portal. Both deployments use one sandbox rollup. Refund cases freeze a real source portal and broadcast its unprocessed-deposit refund with the metadata deploy-and-sweep operation in one L2 transaction.
 
 The suite checks metadata, name ownership, name-message consumption, exact fees, and deposit spending. It also generates a resolver proof and verifies the response on L1 against the destination metadata. The version-2 fixture encodes `(uint256 schemaVersion, UserRecord record, bytes32 migrationTag)`. Its state hash includes all three values. This schema is for tests only.
 
-Install the repository prerequisites from [the root README](../../README.md), including Aztec 5.2.0, Node, Yarn, and Foundry with Osaka support. Run `./bootstrap.sh` from the repository root to build the contracts, verifiers, bindings, and TypeScript workspaces. The test process needs permission to start child processes, bind local TCP ports, and write Aztec and Barretenberg caches. It starts Anvil on port 8545 and an Aztec node in the test process; keep that port free or set `ANVIL_PORT` to a free port. No separate sandbox process is required.
+Install the repository prerequisites from [the root README](../../README.md), including the aztec-up release pinned in `aztec-toolchain.sh`, Node, and Yarn. Run `./bootstrap.sh` from the repository root to build the contracts, verifiers, bindings, and TypeScript workspaces. The test process needs permission to start child processes, bind local TCP ports, and write Aztec and Barretenberg caches. It starts Anvil on a port selected by the operating system and an Aztec node in the test process. No separate sandbox process is required.
 
 Run all four scenarios from the repository root:
 
@@ -20,7 +20,7 @@ The suite uses bounded polling, checks relayer health while polling, and stops e
 Run the focused schema tests from the repository root:
 
 ```sh
-forge test --root l1-contracts --match-contract MetadataV2Test
+./l1-contracts/bootstrap.sh test --match-contract MetadataV2Test
 ```
 
 Normal E2E CI runs the suite under the existing workflow policy. Wallet tests cover the user-facing migration flow. Focused contract and client tests cover other consent and refund variants.
