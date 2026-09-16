@@ -95,3 +95,7 @@ Every reader outside the chain takes the resolver address from the recorded depl
 A SIPA recovery commitment binds the shared secret to the user's L1 account. Clients use `@oxide/oxide-lib/sipa_recovery.js` to derive the commitment without the resolver's native curve module. The resolver re-exports the same function. The factory requires a 248-bit commitment, which fits the broadcaster's Field input.
 
 Clients can predict an address without an RPC call through `@oxide/oxide-lib/sipa_address.js`. The input pins the factory, implementation, intent hash, recovery commitment, rollup version and sweep mode. An address prediction does not prove that the implementation is approved by the factory. The local chain test compares the prediction with a deployed factory for both sweep modes and checks the commitment limit.
+
+For current SIPAs, `@oxide/l1-contracts/sipa_recovery.js` builds the recovery digest and call data. The account signer wraps the digest with `accountPersonalSignHash`. The client must select a key that the account currently accepts. A bootstrap key is valid only before passkey installation.
+
+Historical SIPAs that bind an EOA use `@oxide/l1-contracts/legacy_sipa.js` and `@oxide/oxide-lib/legacy_sipa_address.js`. Their recovery signature and factory selectors differ from the current protocol. A client must retain the original protocol and deployment identity for each funded address. The public broadcaster note reader returns the intent hash so a client can distinguish registration deposits from plain deposits during discovery.

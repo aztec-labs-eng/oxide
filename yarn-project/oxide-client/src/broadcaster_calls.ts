@@ -14,7 +14,7 @@ import {
   encodeL1OperationCalldata,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import type { Hex } from 'viem';
+import { type Hex, toHex } from 'viem';
 
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
@@ -74,10 +74,10 @@ export function broadcastSipa(
   );
 }
 
-/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
 export interface SipaNote {
   sharedSecretSalt: Fr;
   resweepable: boolean;
+  intentHash: Hex;
 }
 
 /** The slice of the SIPABroadcaster bindings that `fetchSipaNotes` uses; structural like {@link L1OperationBroadcaster}. */
@@ -100,6 +100,9 @@ export async function fetchSipaNotes(broadcaster: SipaNoteReader, recipient: Azt
       notes.push({
         sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
         resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+        intentHash: toHex((BigInt(note.intent_hash_hi.toString()) << 128n) | BigInt(note.intent_hash_lo.toString()), {
+          size: 32,
+        }),
       });
     }
     if (len < MAX_NOTES_PER_PAGE) {
