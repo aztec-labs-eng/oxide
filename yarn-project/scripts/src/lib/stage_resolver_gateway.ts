@@ -22,15 +22,17 @@ export async function stageResolverGateway(
   if (!contracts) {
     throw new Error('no deployment-env contracts recorded — run the deployment-env 01-contracts step first.');
   }
-  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn, otelEndpoint] = await Promise.all([
-    state.ecrResolverServiceUri(),
-    state.resolverGatewaySubstrate(),
-    state.l1RpcUrl(),
-    state.token(),
-    state.chainId(),
-    state.kmsKeyArn(),
-    state.getOtelCollectorEndpoint(),
-  ]);
+  const [resolverUri, substrate, l1RpcUrl, portalToken, chainId, kmsKeyArn, otelEndpoint, deployLockBucket] =
+    await Promise.all([
+      state.ecrResolverServiceUri(),
+      state.resolverGatewaySubstrate(),
+      state.l1RpcUrl(),
+      state.token(),
+      state.chainId(),
+      state.kmsKeyArn(),
+      state.getOtelCollectorEndpoint(),
+      state.deploymentEnvManifestBucket(),
+    ]);
   const secretIds = state.resolverGatewaySecretIds();
   const depositTokens = depositTokensFor(BigInt(chainId), EthAddress.fromString(portalToken));
 
@@ -47,6 +49,7 @@ export async function stageResolverGateway(
     API_ENDPOINT: substrate.apiEndpoint,
     API_EXECUTION_ARN: substrate.apiExecutionArn,
     RESERVED_CONCURRENCY: substrate.reservedConcurrency,
+    DEPLOY_LOCK_BUCKET: deployLockBucket,
     SECRET_ID_PRIVATE_KEY: secretIds.privateKey,
     SECRET_ID_DB_URL: secretIds.dbUrl,
     SECRET_ID_REDIS_URL: secretIds.redisUrl,

@@ -24,6 +24,7 @@
 #                                An account whose Lambda concurrency quota admits no reservation (new accounts
 #                                start at 10) gets a warning and no cap; the log prints the quota-request command
 #                                and the put-function-concurrency command to run when the increase lands.
+#   DEPLOY_LOCK_BUCKET           existing manifest bucket for deployment serialization
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
@@ -54,7 +55,7 @@ export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
-  API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
+  API_ENDPOINT API_EXECUTION_ARN RESERVED_CONCURRENCY DEPLOY_LOCK_BUCKET SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
   OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
   [ -n "${!var:-}" ] || oxide::die "resolver-gateway-stage: missing required env ${var}."
@@ -62,6 +63,42 @@ done
 for t in aws docker jq git curl; do
   command -v "$t" >/dev/null 2>&1 || oxide::die "${t} not found on PATH."
 done
+
+# Serialize image staging and function updates in the existing manifest bucket.
+RUN_TMP="$(mktemp -d)"
+RUN_ID="${DEPLOYMENT_ENV_NAME}-$(date +%s)-$$-${RANDOM}"
+LOCK_KEY=resolver-gateway/deploy-lock
+LOCK_HELD=false
+oxide::release_lock() {
+  local status=$?
+  if [ "$LOCK_HELD" = true ]; then
+    if aws s3api get-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" "$RUN_TMP/lock.json" >/dev/null; then
+      if [ "$(jq -r '.run_id' "$RUN_TMP/lock.json")" = "$RUN_ID" ]; then
+        aws s3api delete-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" >/dev/null || status=1
+      else
+        oxide::log "Deploy lock owner changed. The script will not delete it."
+        status=1
+      fi
+    else
+      oxide::log "Could not read the deploy lock during release. Inspect it before another deployment."
+      status=1
+    fi
+  fi
+  rm -rf "$RUN_TMP"
+  exit "$status"
+}
+trap oxide::release_lock EXIT
+jq -n --arg run_id "$RUN_ID" '{run_id: $run_id}' >"$RUN_TMP/lock.json"
+if ! aws s3api put-object --bucket "$DEPLOY_LOCK_BUCKET" --key "$LOCK_KEY" \
+  --body "$RUN_TMP/lock.json" --if-none-match '*' >/dev/null 2>"$RUN_TMP/lock.err"; then
+  cat "$RUN_TMP/lock.err" >&2
+  if grep -qE 'PreconditionFailed|ConditionalRequestConflict' "$RUN_TMP/lock.err"; then
+    oxide::log "Another deployment holds the lock. Read its run_id with s3api get-object before recovery."
+    oxide::log "After confirming that run stopped: aws s3api delete-object --bucket ${DEPLOY_LOCK_BUCKET} --key ${LOCK_KEY}"
+  fi
+  oxide::die "Could not acquire the deployment lock."
+fi
+LOCK_HELD=true
 
 # ---------- Build + push ----------
 
