@@ -98,6 +98,7 @@ export interface RelayerDeployment {
 export interface StateStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined>;
+  deleteL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<void>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertPendingL1Operation(operation: PendingL1Operation): Promise<void>;
