@@ -176,6 +176,20 @@ export async function computePasskeyAccountAddress(
 // WebAuthn assertion verification.
 // ---------------------------------------------------------------------------
 
+/** Counts the characters of a string literal type, so the length of a constant can be checked at compile time. */
+type CharCount<S extends string, Counted extends void[] = []> = S extends `${string}${infer Rest}`
+  ? CharCount<Rest, [...Counted, void]>
+  : Counted['length'];
+
+const CLIENT_DATA_JSON_PREFIX_TEXT = '{"type":"webauthn.get","challenge":"';
+/** The `clientDataJSON` bytes before the challenge, for an authentication ceremony. */
+const CLIENT_DATA_JSON_PREFIX = Buffer.from(CLIENT_DATA_JSON_PREFIX_TEXT, 'utf8');
+/** The prefix must end where the challenge starts. The annotation fails the build if the two stop agreeing, as the
+ *  `[u8; WEBAUTHN_CHALLENGE_OFFSET]` type of the Noir global does. */
+const CLIENT_DATA_JSON_PREFIX_LEN: CharCount<typeof CLIENT_DATA_JSON_PREFIX_TEXT> = WEBAUTHN_CHALLENGE_OFFSET;
+/** The `"` that closes the challenge string. */
+const CHALLENGE_QUOTE = 0x22;
+
 /** The base64url (no padding) challenge a WebAuthn ceremony must carry to authorize `message`. */
 export function computeWebAuthnChallenge(message: Fr): string {
   return message.toBuffer().toString('base64url');
@@ -193,15 +207,18 @@ export async function verifyWebAuthnAuth(
   auth: WebAuthnAuth,
 ): Promise<boolean> {
   const { authenticatorData, clientDataJSON, signature } = auth;
-  // The fixed sizes mirror the Noir types. The lower bound keeps the compared challenge bytes inside the signed data.
   if (
     passkey.x.length !== 32 ||
     passkey.y.length !== 32 ||
     authenticatorData.length !== WEBAUTHN_AUTHENTICATOR_DATA_LEN ||
     signature.length !== 64 ||
     clientDataJSON.length > WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN ||
-    clientDataJSON.length < WEBAUTHN_CHALLENGE_OFFSET + WEBAUTHN_CHALLENGE_LEN
+    clientDataJSON.length < WEBAUTHN_CHALLENGE_OFFSET + WEBAUTHN_CHALLENGE_LEN + 1
   ) {
+    return false;
+  }
+  // The challenge offset below is fixed. It is correct only for an authentication ceremony.
+  if (!clientDataJSON.subarray(0, CLIENT_DATA_JSON_PREFIX_LEN).equals(CLIENT_DATA_JSON_PREFIX)) {
     return false;
   }
   // The signature alone proves only that somebody holds the passkey. Both flags prove that a person completed the
@@ -214,6 +231,9 @@ export async function verifyWebAuthnAuth(
   const expectedChallenge = Buffer.from(computeWebAuthnChallenge(challenge), 'utf8');
   const end = WEBAUTHN_CHALLENGE_OFFSET + WEBAUTHN_CHALLENGE_LEN;
   if (!clientDataJSON.subarray(WEBAUTHN_CHALLENGE_OFFSET, end).equals(expectedChallenge)) {
+    return false;
+  }
+  if (clientDataJSON[end] !== CHALLENGE_QUOTE) {
     return false;
   }
 
