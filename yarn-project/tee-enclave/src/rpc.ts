@@ -62,7 +62,6 @@ export class EnclaveSession implements EnclaveDispatcher {
     if (method === 'getAttestation') {
       return this.material.attestation;
     }
-    // Refuse a contextless request before schema-parsing its potentially huge params.
     if (!context) {
       throw new Error(`${method} requires a portal context in the sealed request`);
     }

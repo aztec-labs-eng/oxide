@@ -105,8 +105,7 @@ export interface DepositHistory extends FrozenTip {
 const PREV_BLOCK_NUMBER = 1;
 const ANCHOR_BLOCK_NUMBER = 2;
 
-/** Globals for a fabricated anchor header: the enclave refuses an anchor whose chain id or rollup
- *  version disagrees with the request's portal context. */
+/** Globals for a fabricated anchor header */
 export function globalsFrom(context: PortalContext, height: number): GlobalVariables {
   return GlobalVariables.empty({
     chainId: new Fr(context.l1ChainId),

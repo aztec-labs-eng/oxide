@@ -87,8 +87,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.ecrRegistrarUri(),
     state.fleetShared(),
   ]);
-  // Sequencing precondition, not a build input: a fleet staged before 01-l1/02-l2 would register artifacts
-  // nothing can use yet.
   if (!portal || !l2Token || !aztecDeployment) {
     throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
   }
