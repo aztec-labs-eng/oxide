@@ -30,6 +30,7 @@ const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
 const BENEFICIARY = '0x3333333333333333333333333333333333333333' as const;
 const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
+const RECOVERY_COMMITMENT = `0x00${'77'.repeat(31)}` as Hex;
 const RECORD: UserRecordArg = {
   l2Address: `0x${'22'.repeat(32)}`,
   rollupVersion: 4n,
@@ -73,7 +74,7 @@ function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
     deployArgs: {
       implementation: OWNER,
       intentHash: NAME_HASH,
-      recoveryAddress: OWNER,
+      recoveryCommitment: RECOVERY_COMMITMENT,
       rollupVersion: 4n,
       resweepable: false,
     },
