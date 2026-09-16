@@ -479,6 +479,9 @@ export class VersionState {
   fleetCloudMapNamespaceName(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('fleet/cloudmap-namespace-name'));
   }
+  fleetEifBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('fleet/eif-bucket'));
+  }
 
   /** The tee-fleet substrate handles the account bootstrap wrote (infra/modules/tee-fleet). */
   async fleetShared(): Promise<FleetShared> {

@@ -1091,6 +1091,9 @@ module "deploy_role" {
   # plan time.
   fleet_enabled             = true
   fleet_bucket_arn          = module.tee_fleet.eif_bucket_arn
+  tfstate_bucket_arn        = module.tfstate_bucket.arn
+  tfstate_key_prefix        = "oxide-infra/${var.deployment_env_name}/versions"
+  tfstate_kms_key_arn       = module.tfstate_kms.arn
   fleet_route53_zone_arn    = var.fleet_dns_enabled ? "arn:aws:route53:::hostedzone/${nonsensitive(data.aws_ssm_parameter.fleet_route53_zone_id[0].value)}" : ""
   router_task_role_arn      = module.tee_fleet.router_task_role_arn
   router_execution_role_arn = module.tee_fleet.router_execution_role_arn

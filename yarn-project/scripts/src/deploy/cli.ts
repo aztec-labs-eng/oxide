@@ -2,6 +2,7 @@ import { parseDeploymentEnvFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 
 import { runAsScript } from '../lib/entrypoint.js';
+import { adoptFleet } from './adopt_fleet.js';
 import { type Step, parseDeployArgs, selectSteps } from './cli_args.js';
 import { runVersionStep } from './dispatch.js';
 import { FORGE } from './foundry.js';
@@ -60,6 +61,9 @@ function toolsFor(steps: readonly Step[]): string[] {
       tools.add(t);
     }
   }
+  if (has('03-enclave-fleet')) {
+    tools.add('terraform'); // the per-version fleet root (infra/version)
+  }
   if (has('07-resolver-cutover')) {
     tools.add('curl'); // resolver-gateway-stage.sh smoke-checks the gateway's /health
   }
@@ -117,6 +121,8 @@ async function main(): Promise<void> {
     await importDeploymentEnv(argv.slice(1));
   } else if (command === 'teardown') {
     await teardown(argv.slice(1));
+  } else if (command === 'adopt-fleet') {
+    await adoptFleet(argv.slice(1));
   } else if (command === 'rehearse') {
     await rehearseCommand(argv.slice(1));
   } else {

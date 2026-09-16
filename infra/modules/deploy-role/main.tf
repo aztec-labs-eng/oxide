@@ -84,6 +84,9 @@ data "aws_iam_policy_document" "boundary" {
       # service-linked roles on first use, and the inline grant below pins the exact services.
       "autoscaling:*",
       "elasticloadbalancing:*",
+      # Per-version fleet alarms (infra/version/alarms.tf, 04-register). The inline grant below pins
+      # the oxide-tee-* alarm names.
+      "cloudwatch:*",
       # Per-version ALB attaches the fleet Web ACL (fleet_infra.ts:ensureWebAclAssociation). Read + attach
       # only; Web ACL create/delete stays in terraform and never runs under this role.
       "wafv2:AssociateWebACL",
@@ -512,8 +515,17 @@ data "aws_iam_policy_document" "fleet" {
       "cloudwatch:PutMetricAlarm",
       "cloudwatch:PutCompositeAlarm",
       "cloudwatch:DeleteAlarms",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource",
+      "cloudwatch:ListTagsForResource",
     ]
     resources = [local.alarm_arn]
+  }
+
+  statement {
+    effect    = "Allow"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"] # DescribeAlarms does not support resource-level scoping.
   }
 
   statement {
@@ -523,8 +535,46 @@ data "aws_iam_policy_document" "fleet" {
       "autoscaling:DescribeAutoScalingInstances",
       "autoscaling:DescribeLifecycleHooks",
       "autoscaling:DescribeScalingActivities",
+      "autoscaling:DescribeTrafficSources",
+      "autoscaling:DescribeWarmPool",
     ]
     resources = ["*"] # The autoscaling Describe* family does not support resource-level scoping.
+  }
+
+  # The per-version Terraform state (infra/version): one object per version under the env prefix and
+  # its S3 lockfile beside it, in the oxide-infra state bucket the bootstrap owns.
+  statement {
+    sid       = "VersionStateObjects"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*"]
+  }
+
+  # The backend deletes only its lockfile; a state object is never deleted by a deploy.
+  statement {
+    sid       = "VersionStateLockfile"
+    effect    = "Allow"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*.tflock"]
+  }
+
+  statement {
+    sid       = "VersionStateList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+    resources = [var.tfstate_bucket_arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${var.tfstate_key_prefix}/*", ""]
+    }
+  }
+
+  statement {
+    sid       = "VersionStateKms"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+    resources = [var.tfstate_kms_key_arn]
   }
 
   statement {
@@ -547,6 +597,10 @@ data "aws_iam_policy_document" "fleet" {
       "elasticloadbalancing:DescribeTargetHealth",
       "elasticloadbalancing:DescribeLoadBalancerAttributes",
       "elasticloadbalancing:DescribeTargetGroupAttributes",
+      "elasticloadbalancing:DescribeListenerAttributes",
+      "elasticloadbalancing:DescribeListenerCertificates",
+      "elasticloadbalancing:DescribeTags",
+      "elasticloadbalancing:RemoveTags",
     ]
     resources = ["*"] # ELBv2 write ARNs embed generated ids; the oxide-tee-* names are enforced by the deploy.
   }
@@ -576,6 +630,8 @@ data "aws_iam_policy_document" "fleet" {
       "ecs:ListTasks",
       "ecs:DescribeTasks",
       "ecs:TagResource",
+      "ecs:UntagResource",
+      "ecs:ListTagsForResource",
     ]
     resources = ["*"] # RegisterTaskDefinition and friends are non-resource-scopable.
   }
@@ -592,7 +648,13 @@ data "aws_iam_policy_document" "fleet" {
       "lambda:AddPermission",
       "lambda:RemovePermission",
       "lambda:GetPolicy",
+      "lambda:GetFunctionCodeSigningConfig",
+      "lambda:GetFunctionRecursionConfig",
+      "lambda:GetRuntimeManagementConfig",
+      "lambda:ListVersionsByFunction",
+      "lambda:ListTags",
       "lambda:TagResource",
+      "lambda:UntagResource",
     ]
     resources = [local.lambda_arn]
   }
@@ -606,7 +668,9 @@ data "aws_iam_policy_document" "fleet" {
       "events:PutTargets",
       "events:RemoveTargets",
       "events:ListTargetsByRule",
+      "events:ListTagsForResource",
       "events:TagResource",
+      "events:UntagResource",
     ]
     resources = [local.events_arn]
   }
@@ -627,7 +691,9 @@ data "aws_iam_policy_document" "fleet" {
       "servicediscovery:ListInstances",
       "servicediscovery:DiscoverInstances",
       "servicediscovery:GetOperation",
+      "servicediscovery:ListTagsForResource",
       "servicediscovery:TagResource",
+      "servicediscovery:UntagResource",
     ]
     resources = ["*"] # Cloud Map ARNs embed generated ids; scoping is by the shared namespace.
   }
@@ -655,8 +721,20 @@ data "aws_iam_policy_document" "fleet" {
       actions = [
         "route53:ChangeResourceRecordSets",
         "route53:ListResourceRecordSets",
+        "route53:GetHostedZone",
       ]
       resources = [fleet_zone.value]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.fleet_route53_zone_arn == "" ? [] : [1]
+
+    content {
+      sid       = "FleetDnsChangeStatus"
+      effect    = "Allow"
+      actions   = ["route53:GetChange"]
+      resources = ["arn:aws:route53:::change/*"]
     }
   }
 
@@ -667,6 +745,8 @@ data "aws_iam_policy_document" "fleet" {
       "ec2:DeleteLaunchTemplate",
       "ec2:CreateLaunchTemplateVersion",
       "ec2:ModifyLaunchTemplate",
+      "ec2:CreateTags",
+      "ec2:DeleteTags",
     ]
     resources = [local.launch_tpl_arn]
   }

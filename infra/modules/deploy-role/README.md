@@ -21,6 +21,10 @@ rest are inline.
 - Read/write the lane's SSM params (`/oxide/<deployment-env>/*`).
 - Publish the deployment-env manifest and invalidate its CloudFront distribution.
 - Use the app CMK for SSE-KMS / Secrets / ECR.
+- Stand up and tear down a version's TEE fleet through the `infra/version` Terraform root
+  (ASG, ALB, router service, registrar Lambda, Cloud Map service, the `oxide-tee-*` alarms),
+  with its state under `oxide-infra/<deployment-env>/versions/*` in the oxide-infra state bucket
+  (object read/write, lockfile delete, the state CMK).
 
 ## What it can never do
 

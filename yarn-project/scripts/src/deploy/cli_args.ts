@@ -250,6 +250,19 @@ export function parseTeardownArgs(args: readonly string[]): TeardownArgs {
   };
 }
 
+export interface AdoptFleetArgs {
+  version: string;
+  /** Import into a scratch state and print the plan; write nothing to AWS or to the state bucket. */
+  planOnly: boolean;
+}
+
+export function parseAdoptFleetArgs(args: readonly string[]): AdoptFleetArgs {
+  return {
+    version: requireVersionLabel(requireFlag(args, 'version')),
+    planOnly: args.includes('--plan-only'),
+  };
+}
+
 // ── shared step invocation shape ──────────────────────────────────────────────
 
 /**
