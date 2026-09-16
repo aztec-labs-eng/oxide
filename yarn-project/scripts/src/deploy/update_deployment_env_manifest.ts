@@ -163,6 +163,10 @@ function burnOf(burns: readonly FpcBeneficiaryBurn[], tuple: VersionDeployment):
  * configure, so a beneficiary baked against another factory would sponsor accounts the published factory never
  * deploys; and the controller the registry names binds its factory immutably, so a recorded factory the controller
  * does not carry means the deployment-env record and the chain disagree.
+ *
+ * A burn that carries no factory is absent evidence, not agreement. The controller's own binding proves what the
+ * controller deploys and proves nothing about what a counterfactual ClaimFPC bound at its configure, so the publish
+ * refuses and `deploy:backfill-fpc-factory` supplies the evidence from the published entry of that burn's portal.
  */
 export function assertPublishedFactoryBound(a: {
   version: string;
@@ -171,7 +175,14 @@ export function assertPublishedFactoryBound(a: {
   controllerFactory: string;
 }): void {
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
-  if (a.burnFactory !== undefined && !same(a.burnFactory, a.published)) {
+  if (a.burnFactory === undefined) {
+    throw new Error(
+      `05-manifest: the recorded FPC burn of '${a.version}' carries no accountFactory, so this publish cannot ` +
+        `prove that its ClaimFPC binds the published factory ${a.published}. Run deploy:backfill-fpc-factory to ` +
+        'record the factory of each burn from the published entry of its portal, review the plan, then apply it.',
+    );
+  }
+  if (!same(a.burnFactory, a.published)) {
     throw new Error(
       `05-manifest: the ClaimFPC of '${a.version}' was derived against accountFactory ${a.burnFactory}, but the ` +
         `deployment env now records ${a.published}. That FPC's configure is one-shot, so it cannot follow the ` +

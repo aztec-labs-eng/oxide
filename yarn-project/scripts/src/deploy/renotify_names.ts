@@ -3,8 +3,14 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
-import { VersionState } from '@oxide/deploy-lib/state.js';
-import { NamePortalAbi, NameRegistryAbi, readNameOf } from '@oxide/l1-contracts';
+import { type FpcBeneficiaryBurn, VersionState } from '@oxide/deploy-lib/state.js';
+import {
+  NamePortalAbi,
+  NameRegistryAbi,
+  getBootstrapOwner,
+  predictAccountAddress,
+  readNameOf,
+} from '@oxide/l1-contracts';
 
 import {
   type Address,
@@ -24,10 +30,22 @@ import { requireVersionLabel } from './cli_args.js';
 /**
  * Standalone (NOT a deploy step): re-sends `NamePortal.notify(owner, fpc, rollupVersion)` for every account that
  * claimed a name on the deployment env's NameRegistry, addressed to one version's ClaimFPC. The controller notifies
- * once, at registration, to the FPC of that day; a version whose ClaimFPC salt rolled (a preserved registry under
- * `--roll-account-factory`) needs the message again, or the wallet's sponsored rail reports the registration as
- * pending. `notify` is permissionless and repeatable, and a message already logged for the target is skipped, so
- * the pass can run again after a partial failure.
+ * once, at registration, to the FPC of that day; a version that took a new ClaimFPC salt under the same account
+ * factory needs the message again, or the wallet's sponsored rail reports the registration as pending. `notify` is
+ * permissionless and repeatable, and a message already logged for the target is skipped, so the pass can run again
+ * after a partial failure.
+ *
+ * The pass serves one account factory. A ClaimFPC derives the L1 account it sponsors from the factory it binds at
+ * its one-shot configure, so it reads a message for an account of another factory as a message for an account it
+ * does not serve. The pass therefore proves, for every account it is about to notify, that the factory the target
+ * FPC binds derives that account, and refuses the whole pass otherwise. After a factory roll no account of the
+ * earlier factory is reachable through the new FPC, and those accounts keep the FPC of the generation that
+ * registered them.
+ *
+ * Preconditions this pass does not check, because it holds no evidence for them:
+ *
+ * - The rollup version does not change. An FPC of an earlier generation lives on that generation's rollup.
+ * - The FPC, the portal and the services of a generation that still serves accounts stay live and funded.
  *
  *   deploy/renotify-names --deployment-env staging --version v10 --from-block <registry deploy block>
  *     [--chunk-blocks 10000] [--plan]
@@ -51,6 +69,69 @@ export interface RenotifyTarget {
 }
 
 const DEFAULT_CHUNK_BLOCKS = 10_000n;
+
+/**
+ * The account factory the target ClaimFPC binds, taken from the recorded burns of that beneficiary.
+ *
+ * Every matching burn must carry the field and they must agree. A burn recorded before the field existed is absent
+ * evidence, not evidence of the current factory, so it refuses rather than assume.
+ */
+export function factoryOfTargetFpc(burns: readonly FpcBeneficiaryBurn[], beneficiary: string): string {
+  const matches = burns.filter(b => b.beneficiary?.toLowerCase() === beneficiary.toLowerCase());
+  if (matches.length === 0) {
+    throw new Error(
+      `no recorded FPC burn names beneficiary ${beneficiary}, so this pass cannot tell which account factory that ` +
+        'ClaimFPC binds. Run 01-l1 for the version, which records the burn.',
+    );
+  }
+  const recorded = matches.map(b => b.accountFactory);
+  const missing = recorded.filter(f => f === undefined).length;
+  if (missing > 0) {
+    throw new Error(
+      `${missing} of ${matches.length} recorded burns of ${beneficiary} carry no accountFactory, so this pass ` +
+        'cannot prove which factory that ClaimFPC binds. Back the field in first.',
+    );
+  }
+  const distinct = [...new Set(recorded.map(f => f!.toLowerCase()))];
+  if (distinct.length > 1) {
+    throw new Error(
+      `the recorded burns of ${beneficiary} name more than one accountFactory (${distinct.join(', ')}), which is ` +
+        'conflicting evidence. Reconcile the record before you notify.',
+    );
+  }
+  return recorded[0]!;
+}
+
+/**
+ * Refuse the pass unless the factory derives every account it is about to notify.
+ *
+ * The account holds the bootstrap key as an immutable argument, and the factory clones it at a deterministic
+ * address, so the factory answers whether the account is one of its own.
+ */
+export async function assertOwnersOfFactory(
+  publicClient: PublicClient,
+  factory: Address,
+  owners: readonly string[],
+): Promise<void> {
+  const foreign: string[] = [];
+  for (const owner of owners) {
+    const bootstrap = await getBootstrapOwner(publicClient, owner as Address);
+    const predicted = await predictAccountAddress(publicClient, factory, bootstrap);
+    if (predicted.toLowerCase() !== owner.toLowerCase()) {
+      foreign.push(owner);
+    }
+  }
+  if (foreign.length === 0) {
+    return;
+  }
+  throw new Error(
+    `${foreign.length} of ${owners.length} accounts that hold a name were not deployed by the account factory ` +
+      `${factory} that the target ClaimFPC binds: ${foreign.slice(0, 5).join(', ')}` +
+      `${foreign.length > 5 ? ', …' : ''}. That FPC derives a different L1 account for each of them, so a notify ` +
+      'would name an account it does not serve. Those accounts keep the ClaimFPC of the generation that ' +
+      'registered them; this pass cannot move them.',
+  );
+}
 
 /** The claims that still need a notify to `target`: one per owner, the owner's latest claim, in first-claim order.
  *  A notification counts only when it names the same owner, name hash, recipient and rollup version. */
@@ -155,12 +236,13 @@ export async function run(): Promise<void> {
   if (!contracts?.namePortal) {
     throw new Error(`deployment env '${deploymentEnv}' records no NamePortal; run the deployment-env contracts step.`);
   }
-  const [chainId, l1RpcUrl, deployerKey, fpc, aztecDeployment] = await Promise.all([
+  const [chainId, l1RpcUrl, deployerKey, fpc, aztecDeployment, burns] = await Promise.all([
     state.chainId(),
     state.l1RpcUrl(),
     state.deployerKey(),
     state.fpcBeneficiary(),
     state.getAztecDeployment(),
+    state.getFpcBeneficiaryBurns(),
   ]);
   if (!aztecDeployment) {
     throw new Error(`no Aztec deployment recorded for '${version}'; 01-l1 records it.`);
@@ -186,6 +268,11 @@ export async function run(): Promise<void> {
   if (pending.length === 0) {
     return;
   }
+  await assertOwnersOfFactory(
+    publicClient,
+    getAddress(factoryOfTargetFpc(burns, fpc)),
+    pending.map(c => c.owner),
+  );
   if (plan) {
     for (const c of pending) {
       console.log(`PLAN notify ${c.owner} nameHash=${c.nameHash} -> ${fpc} rollup ${target.rollupVersion}`);

@@ -129,6 +129,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   // no ETH; the deployer owns the NameRegistry and sets every pointer.
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
 
+  // ── NameRegistry pointers ─────────────────────────────────────────────────────
+  // Which pointers this run may move, decided before the first broadcast. A preserved NameRegistry carries pointers
+  // the generation already on chain still reads, and two of them carry user funds, so which of them may move is a
+  // decision rather than a default. `requirePointersUnmoved` re-reads all three before the first write.
+  const pointers = await planActivation(publicClient, {
+    survivors,
+    decided: { retireController: parseStringFlag(process.argv, 'retire-legacy-registrations') },
+  });
+
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
   // ── NameRegistry stack (every deployment env) ───────────────────────────────────────────────────
@@ -174,16 +183,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     registrationFee,
     domainOwner,
   );
-  // ── NameRegistry pointers ─────────────────────────────────────────────────────
-  // Decided here, after every deployment, so the state the decision reads is the state the writes below meet. A
-  // preserved NameRegistry carries pointers the generation already on chain still reads, and two of them carry user
-  // funds, so which of them may move is a decision rather than a default.
-  const pointers = planPointerUpdates(
-    survivors !== undefined,
-    await readPointers(publicClient, nameRegistry),
-    { retireController: parseStringFlag(process.argv, 'retire-legacy-registrations') },
-    accountMetadataRegistry,
-  );
+  if (pointers.updateAccountMetadataRegistry || pointers.updateResolver || pointers.updateRegistrationController) {
+    await requirePointersUnmoved(publicClient, nameRegistry, pointers.was);
+  }
 
   if (pointers.updateAccountMetadataRegistry) {
     await updateAccountMetadataRegistry(wallet, publicClient, nameRegistry, accountMetadataRegistry);
@@ -201,12 +203,6 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Bless the controller as the sole name and record writer (NameRegistry owner gated).
   if (pointers.updateRegistrationController) {
-    await requirePointerUnmoved(
-      publicClient,
-      nameRegistry,
-      'registrationController',
-      pointers.registrationControllerWas,
-    );
     await updateRegistrationController(wallet, publicClient, nameRegistry, registrationController);
   }
 
@@ -315,12 +311,12 @@ export interface LegacyDecisions {
   retireController?: string;
 }
 
-/** Which of the three pointers this run may move, and the controller value the decision read. */
+/** Which of the three pointers this run may move, and the snapshot the decision read. */
 export interface PointerPlan {
   updateResolver: boolean;
   updateAccountMetadataRegistry: boolean;
   updateRegistrationController: boolean;
-  registrationControllerWas: string;
+  was: NameRegistryPointers;
 }
 
 function readPointers(publicClient: PublicClient, nameRegistry: Address): Promise<NameRegistryPointers> {
@@ -361,15 +357,42 @@ function sameAddress(a: string, b: string | undefined): boolean {
  * it fails closed instead. A registration SIPA of the previous generation reads that pointer when it settles, and
  * this generation's controller admits only clones of the new SIPA factory. This step cannot enumerate those SIPAs,
  * and it cannot stop one being funded after any check, so the flag records a decision to retire them rather than
- * evidence that none exist.
+ * evidence that none exist. A retired SIPA that holds funds is not empty and not settleable: its funds leave only
+ * through `SIPABase.recoverERC20` or `recoverETH`, signed by the recovery key the SIPA commits to.
  */
+/** The three pointers of a NameRegistry this run deploys. The constructor sets none of them. */
+const UNSET_POINTERS: NameRegistryPointers = {
+  resolver: ZERO_ADDRESS,
+  accountMetadataRegistry: ZERO_ADDRESS,
+  registrationController: ZERO_ADDRESS,
+};
+
+/**
+ * The pointer plan, decided against the chain before the first broadcast.
+ *
+ * A refusal costs nothing here. The same refusal after the deployments leaves the resolver-proof verifier, the
+ * transcript library, the SIPA factory, the SIPA resolver, the registration controller and, under a factory roll,
+ * the account factory and its account implementation on chain with nothing recording them, because the run writes
+ * the record last. The next run deploys all of them again.
+ *
+ * A registry this run deploys carries no pointer, so the plan reads nothing. The client is read-only, so this
+ * function cannot broadcast.
+ */
+export async function planActivation(
+  publicClient: PublicClient,
+  a: { survivors: PreservedContracts | undefined; decided: LegacyDecisions },
+): Promise<PointerPlan> {
+  const current = a.survivors ? await readPointers(publicClient, a.survivors.nameRegistry) : UNSET_POINTERS;
+  return planPointerUpdates(a.survivors !== undefined, current, a.decided, a.survivors?.accountMetadataRegistry);
+}
+
 export function planPointerUpdates(
   preserveLegacySettlement: boolean,
   current: NameRegistryPointers,
   decided: LegacyDecisions,
   keptMetadata?: string,
 ): PointerPlan {
-  const plan = { registrationControllerWas: current.registrationController };
+  const plan = { was: current };
   if (!preserveLegacySettlement) {
     return { ...plan, updateResolver: true, updateAccountMetadataRegistry: true, updateRegistrationController: true };
   }
@@ -390,9 +413,10 @@ export function planPointerUpdates(
       `NameRegistry.registrationController names ${current.registrationController}, which the previous ` +
         "generation still settles registrations through. This generation's controller admits only clones of the " +
         'new SIPA factory, so moving the pointer retires every registration SIPA of that generation: one holding ' +
-        'funds, or funded after this run, can no longer register or sweep and needs manual recovery. Stop issuing ' +
-        'legacy registration addresses, settle the ones you can, then name the controller you retire with ' +
-        `--retire-legacy-registrations ${current.registrationController}.`,
+        'funds, or funded after this run, can no longer register or sweep. Its funds leave through ' +
+        'SIPABase.recoverERC20 or recoverETH, which the holder of the recovery key the SIPA commits to signs, and ' +
+        'the payer needs that key. Stop issuing legacy registration addresses, settle the ones you can, then name ' +
+        `the controller you retire with --retire-legacy-registrations ${current.registrationController}.`,
     );
   }
   return {
@@ -403,22 +427,30 @@ export function planPointerUpdates(
   };
 }
 
-/** Refuse a pointer write against state that moved after the plan read it.
+/** Refuse every pointer write when any pointer moved after the plan read it.
  *
- * This narrows the window rather than closing it: `updateRegistrationController` takes only the new value, so the
- * chain cannot compare and set in one act. What closes the retry case is the flag, which names the controller the
- * operator agreed to retire, so a second run against a moved pointer refuses in `planPointerUpdates` instead. */
-async function requirePointerUnmoved(
+ * The plan is decided before the first broadcast, so the deployments sit inside the window. This closes the window
+ * for a change this run can observe: it re-reads all three pointers and compares them with the snapshot the plan
+ * read. It does not close the window entirely, because `updateRegistrationController` takes only the new value, so
+ * the chain cannot compare and set in one act. What closes the retry case is the flag, which names the controller
+ * the operator agreed to retire, so a second run against a moved pointer refuses in `planPointerUpdates` instead.
+ *
+ * Accepted risk: a change between this read and the write still overwrites the pointer. */
+export async function requirePointersUnmoved(
   publicClient: PublicClient,
   nameRegistry: Address,
-  pointer: 'registrationController',
-  expected: string,
+  was: NameRegistryPointers,
 ): Promise<void> {
-  const live = await readRegistrationController(publicClient, nameRegistry);
-  if (live.toLowerCase() !== expected.toLowerCase()) {
+  const live = await readPointers(publicClient, nameRegistry);
+  const moved = (Object.keys(was) as (keyof NameRegistryPointers)[]).filter(
+    key => live[key].toLowerCase() !== was[key].toLowerCase(),
+  );
+  if (moved.length > 0) {
     throw new Error(
-      `NameRegistry.${pointer} moved from ${expected} to ${live} while this run deployed. The decision to move it ` +
-        'was made against the old value, so this run stops rather than overwrite a pointer it did not read.',
+      `NameRegistry pointers moved while this run deployed: ${moved
+        .map(key => `${key} ${was[key]} -> ${live[key]}`)
+        .join(', ')}. The decision to move them was made against the old values, so this run stops rather than ` +
+        'overwrite a pointer it did not read.',
     );
   }
 }

@@ -1,12 +1,16 @@
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 
 import { describe, expect, it } from '@jest/globals';
+import type { PublicClient } from 'viem';
 
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 import {
+  type NameRegistryPointers,
   PRESERVE_FLAG,
   ROLL_ACCOUNT_FACTORY_FLAG,
+  planActivation,
   planPointerUpdates,
+  requirePointersUnmoved,
   resolveRegistrationSchedule,
   selectPreserved,
 } from './deployment_env_l1.js';
@@ -61,8 +65,16 @@ describe('resolveRegistrationSchedule', () => {
 const RESOLVER = '0x1111111111111111111111111111111111111111' as const;
 const METADATA = '0x2222222222222222222222222222222222222222' as const;
 const CONTROLLER = '0x3333333333333333333333333333333333333333' as const;
-const UNSET = { resolver: ZERO_ADDRESS, accountMetadataRegistry: ZERO_ADDRESS, registrationController: ZERO_ADDRESS };
-const LIVE = { resolver: RESOLVER, accountMetadataRegistry: METADATA, registrationController: CONTROLLER };
+const UNSET: NameRegistryPointers = {
+  resolver: ZERO_ADDRESS,
+  accountMetadataRegistry: ZERO_ADDRESS,
+  registrationController: ZERO_ADDRESS,
+};
+const LIVE: NameRegistryPointers = {
+  resolver: RESOLVER,
+  accountMetadataRegistry: METADATA,
+  registrationController: CONTROLLER,
+};
 
 describe('planPointerUpdates', () => {
   const FRESH = {};
@@ -73,7 +85,7 @@ describe('planPointerUpdates', () => {
       updateResolver: true,
       updateAccountMetadataRegistry: true,
       updateRegistrationController: true,
-      registrationControllerWas: ZERO_ADDRESS,
+      was: UNSET,
     });
   });
 
@@ -87,7 +99,7 @@ describe('planPointerUpdates', () => {
       updateResolver: true,
       updateAccountMetadataRegistry: true,
       updateRegistrationController: true,
-      registrationControllerWas: ZERO_ADDRESS,
+      was: UNSET,
     });
   });
 
@@ -126,13 +138,102 @@ describe('planPointerUpdates', () => {
       updateResolver: false,
       updateAccountMetadataRegistry: false,
       updateRegistrationController: true,
-      registrationControllerWas: CONTROLLER,
+      was: LIVE,
     });
   });
 
   // The controller value the decision read is carried out, so the write can refuse state that moved under it.
-  it('reports the controller the decision was made against', () => {
-    expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).registrationControllerWas).toBe(CONTROLLER);
+  it('reports the snapshot the decision was made against', () => {
+    expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).was).toEqual(LIVE);
+  });
+});
+
+describe('planActivation', () => {
+  const PRESERVED = {
+    nameRegistry: '0x4444444444444444444444444444444444444444' as const,
+    namePortal: '0x5555555555555555555555555555555555555555' as const,
+    accountMetadataRegistry: METADATA,
+  };
+
+  /** A read-only client that answers the three NameRegistry pointers and counts every call. */
+  function readerOf(pointers: NameRegistryPointers) {
+    const calls: string[] = [];
+    const client = {
+      readContract: ({ functionName }: { functionName: keyof NameRegistryPointers }) => {
+        calls.push(functionName);
+        return Promise.resolve(pointers[functionName]);
+      },
+    };
+    return { calls, client: client as unknown as PublicClient };
+  }
+
+  // The refusal costs nothing here. The same refusal after the deployments leaves the verifier, the transcript
+  // library, the SIPA factory, the resolver, the controller, the account factory and its account implementation on
+  // chain with nothing recording them, so the next run deploys them again.
+  it('refuses a preserved registry without the retirement decision, and reads only', async () => {
+    const { calls, client } = readerOf(LIVE);
+    await expect(planActivation(client, { survivors: PRESERVED, decided: {} })).rejects.toThrow(
+      /--retire-legacy-registrations/,
+    );
+    expect(calls).toEqual(['resolver', 'accountMetadataRegistry', 'registrationController']);
+  });
+
+  it('refuses a preserved metadata registry the NameRegistry does not name', async () => {
+    const { client } = readerOf({ ...LIVE, accountMetadataRegistry: RESOLVER });
+    await expect(
+      planActivation(client, { survivors: PRESERVED, decided: { retireController: CONTROLLER } }),
+    ).rejects.toThrow(/recorded state and the chain disagree/);
+  });
+
+  // A registry this run deploys holds three zero pointers, so there is nothing to read and every pointer moves.
+  it('reads no pointer for a registry this run deploys', async () => {
+    const { calls, client } = readerOf(LIVE);
+    expect(await planActivation(client, { survivors: undefined, decided: {} })).toEqual({
+      updateResolver: true,
+      updateAccountMetadataRegistry: true,
+      updateRegistrationController: true,
+      was: UNSET,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('carries the live controller the decision was made against', async () => {
+    const { client } = readerOf(LIVE);
+    expect(await planActivation(client, { survivors: PRESERVED, decided: { retireController: CONTROLLER } })).toEqual({
+      updateResolver: false,
+      updateAccountMetadataRegistry: false,
+      updateRegistrationController: true,
+      was: LIVE,
+    });
+  });
+});
+
+describe('requirePointersUnmoved', () => {
+  const REGISTRY = '0x4444444444444444444444444444444444444444' as const;
+  const reader = (pointers: NameRegistryPointers) =>
+    ({
+      readContract: ({ functionName }: { functionName: keyof NameRegistryPointers }) =>
+        Promise.resolve(pointers[functionName]),
+    }) as unknown as PublicClient;
+
+  it('passes state that did not move, whatever the case of the recorded value', async () => {
+    await expect(
+      requirePointersUnmoved(reader(LIVE), REGISTRY, { ...LIVE, resolver: RESOLVER.toUpperCase() }),
+    ).resolves.toBeUndefined();
+  });
+
+  // The deployments sit between the plan and the write, so the run refuses rather than overwrite a pointer that
+  // another operator moved in that window.
+  it('refuses when any pointer moved after the plan read it', async () => {
+    await expect(
+      requirePointersUnmoved(reader({ ...LIVE, registrationController: RESOLVER }), REGISTRY, LIVE),
+    ).rejects.toThrow(/registrationController 0x3333333333333333333333333333333333333333 -> 0x1111/);
+    await expect(
+      requirePointersUnmoved(reader({ ...LIVE, accountMetadataRegistry: RESOLVER }), REGISTRY, LIVE),
+    ).rejects.toThrow(/accountMetadataRegistry/);
+    await expect(requirePointersUnmoved(reader({ ...LIVE, resolver: METADATA }), REGISTRY, LIVE)).rejects.toThrow(
+      /resolver/,
+    );
   });
 });
 

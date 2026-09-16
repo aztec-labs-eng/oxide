@@ -80,7 +80,13 @@ The name portal sends an L1 -> L2 message that reports the name a user holds. `n
 
 The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
 
-The account factory is replaceable in the same way. The factory pins the `OxideAccount` implementation, and the registration controller binds the factory, so a change to the account contract needs a new factory and a new controller. The registries do not change, and every claimed name stays. The deployment-env deploy does this with `--preserve-legacy-settlement --roll-account-factory`. A ClaimFPC binds the factory, so a factory roll rolls the ClaimFPC salt, and every claimed account needs a new `notify` to the new FPC (`deploy/renotify-names`). A client derives an account address from one factory, so an account that an earlier factory deployed is found only through that factory.
+The account factory is replaceable in the same way. The factory pins the `OxideAccount` implementation, and the registration controller binds the factory and deploys the owner account through it, so a change to the account contract needs a new factory and a new controller. The registries do not change, and every claimed name stays. The deployment-env deploy does this with `--preserve-legacy-settlement --roll-account-factory`.
+
+A factory roll starts a new generation of accounts; it does not move the accounts that exist. A client derives an account address from one factory, and a ClaimFPC derives the account it sponsors from the factory it binds at its one-shot configure, so an account of an earlier factory is reachable only through that earlier factory and is sponsored only by the ClaimFPC of the generation that registered it. The new controller refuses it, because the new factory derives a different address for the same owner key. The manifest keeps the entry of each generation, and each entry names the factory and the ClaimFPC of that generation, so a client finds the pair that serves an account it already holds.
+
+Three conditions therefore hold while accounts of an earlier factory continue. The rollup version does not change, because an FPC of an earlier generation lives on that generation's rollup. The FPC, the portal and the services of that generation stay live and funded. The entry of that generation stays in the manifest.
+
+`deploy/renotify-names` re-sends `NamePortal.notify` for the accounts of one factory, which a version that took a new ClaimFPC salt under the same factory needs. It proves that the factory the target FPC binds derives every account it is about to notify, and refuses the whole pass otherwise, so it does not move an account across a factory roll.
 
 ## Other contracts
 

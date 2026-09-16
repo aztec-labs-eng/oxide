@@ -102,8 +102,18 @@ describe('assertPublishedFactoryBound', () => {
     ).not.toThrow();
   });
 
-  it('passes a burn that predates the factory field when the controller agrees', () => {
-    expect(() => assertPublishedFactoryBound({ version: 'v2', published: A, controllerFactory: A })).not.toThrow();
+  // A republish of a version recorded before the field existed. The controller agreeing proves what the controller
+  // deploys, not what the counterfactual ClaimFPC bound, so the publish refuses and names the backfill.
+  it('refuses a burn that predates the factory field, even when the controller agrees', () => {
+    expect(() => assertPublishedFactoryBound({ version: 'v2', published: A, controllerFactory: A })).toThrow(
+      /carries no accountFactory/,
+    );
+  });
+
+  it('passes a historical republish once the burn carries the factory the controller binds', () => {
+    expect(() =>
+      assertPublishedFactoryBound({ version: 'v2', published: A, burnFactory: A, controllerFactory: A }),
+    ).not.toThrow();
   });
 
   it('refuses a beneficiary derived against another factory', () => {
@@ -113,8 +123,8 @@ describe('assertPublishedFactoryBound', () => {
   });
 
   it('refuses a recorded factory the blessed controller does not bind', () => {
-    expect(() => assertPublishedFactoryBound({ version: 'v2', published: B, controllerFactory: A })).toThrow(
-      /binds accountFactory 0x00000000000000000000000000000000000000aa/,
-    );
+    expect(() =>
+      assertPublishedFactoryBound({ version: 'v2', published: B, burnFactory: B, controllerFactory: A }),
+    ).toThrow(/binds accountFactory 0x00000000000000000000000000000000000000aa/);
   });
 });

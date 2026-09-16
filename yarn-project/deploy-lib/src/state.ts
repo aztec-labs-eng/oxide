@@ -648,6 +648,11 @@ export class VersionState {
   }
 
   /** Append a burn. Idempotent on `(beneficiary, portal)` so re-running 01-l1 --verify never duplicates. */
+  /** Replace the whole burn record. `deploy:backfill-fpc-factory` writes the reviewed plan through it. */
+  async replaceFpcBeneficiaryBurns(burns: readonly FpcBeneficiaryBurn[]): Promise<void> {
+    await this.put(this.sharedParam(FPC_BENEFICIARY_BURNS_KEY), JSON.stringify(burns));
+  }
+
   async recordFpcBeneficiaryBurn(burn: FpcBeneficiaryBurn): Promise<void> {
     const burns = await this.getFpcBeneficiaryBurns();
     const already = burns.some(
