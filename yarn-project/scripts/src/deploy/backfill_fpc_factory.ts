@@ -58,21 +58,6 @@ function same(a: string | undefined, b: string | undefined): boolean {
   return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 }
 
-/** Index the frozen entries by portal. A document that names one portal twice is ambiguous, so it refuses. */
-export function frozenByPortal(entries: readonly FrozenEntry[]): Map<string, FrozenEntry> {
-  const byPortal = new Map<string, FrozenEntry>();
-  for (const entry of entries) {
-    const key = entry.portal.toLowerCase();
-    if (byPortal.has(key)) {
-      throw new Error(
-        `the published document names portal ${entry.portal} twice, so its entries cannot identify a burn.`,
-      );
-    }
-    byPortal.set(key, entry);
-  }
-  return byPortal;
-}
-
 /** The readings as they arrive from the file. A cast would accept any shape, so this checks each field. */
 const readingsSchema = z.array(
   z.object({
@@ -225,7 +210,9 @@ export async function run(): Promise<void> {
     mutate: (doc: DeploymentEnvManifest) => doc,
   });
 
-  const plan = planFpcFactoryBackfill(burns, frozenByPortal(before.deployments), readings);
+  // `validateManifest` already refuses a document that lists one portal twice, so a plain index is enough.
+  const frozen = new Map(before.deployments.map(entry => [entry.portal.toLowerCase(), entry]));
+  const plan = planFpcFactoryBackfill(burns, frozen, readings);
   for (const { burn, accountFactory, source } of plan.resolved) {
     console.log(`RESOLVE ${burn.version} ${burn.beneficiary} -> accountFactory ${accountFactory} (read at ${source})`);
   }

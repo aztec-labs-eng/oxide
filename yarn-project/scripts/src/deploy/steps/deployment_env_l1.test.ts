@@ -8,7 +8,6 @@ import {
   type NameRegistryPointers,
   PRESERVE_FLAG,
   ROLL_ACCOUNT_FACTORY_FLAG,
-  planActivation,
   planPointerUpdates,
   requirePointersUnmoved,
   resolveRegistrationSchedule,
@@ -145,66 +144,6 @@ describe('planPointerUpdates', () => {
   // The controller value the decision read is carried out, so the write can refuse state that moved under it.
   it('reports the snapshot the decision was made against', () => {
     expect(planPointerUpdates(true, LIVE, RETIRED, METADATA).was).toEqual(LIVE);
-  });
-});
-
-describe('planActivation', () => {
-  const PRESERVED = {
-    nameRegistry: '0x4444444444444444444444444444444444444444' as const,
-    namePortal: '0x5555555555555555555555555555555555555555' as const,
-    accountMetadataRegistry: METADATA,
-  };
-
-  /** A read-only client that answers the three NameRegistry pointers and counts every call. */
-  function readerOf(pointers: NameRegistryPointers) {
-    const calls: string[] = [];
-    const client = {
-      readContract: ({ functionName }: { functionName: keyof NameRegistryPointers }) => {
-        calls.push(functionName);
-        return Promise.resolve(pointers[functionName]);
-      },
-    };
-    return { calls, client: client as unknown as PublicClient };
-  }
-
-  // The refusal costs nothing here. The same refusal after the deployments leaves the verifier, the transcript
-  // library, the SIPA factory, the resolver, the controller, the account factory and its account implementation on
-  // chain with nothing recording them, so the next run deploys them again.
-  it('refuses a preserved registry without the retirement decision, and reads only', async () => {
-    const { calls, client } = readerOf(LIVE);
-    await expect(planActivation(client, { survivors: PRESERVED, decided: {} })).rejects.toThrow(
-      /--retire-legacy-registrations/,
-    );
-    expect(calls).toEqual(['resolver', 'accountMetadataRegistry', 'registrationController']);
-  });
-
-  it('refuses a preserved metadata registry the NameRegistry does not name', async () => {
-    const { client } = readerOf({ ...LIVE, accountMetadataRegistry: RESOLVER });
-    await expect(
-      planActivation(client, { survivors: PRESERVED, decided: { retireController: CONTROLLER } }),
-    ).rejects.toThrow(/recorded state and the chain disagree/);
-  });
-
-  // A registry this run deploys holds three zero pointers, so there is nothing to read and every pointer moves.
-  it('reads no pointer for a registry this run deploys', async () => {
-    const { calls, client } = readerOf(LIVE);
-    expect(await planActivation(client, { survivors: undefined, decided: {} })).toEqual({
-      updateResolver: true,
-      updateAccountMetadataRegistry: true,
-      updateRegistrationController: true,
-      was: UNSET,
-    });
-    expect(calls).toEqual([]);
-  });
-
-  it('carries the live controller the decision was made against', async () => {
-    const { client } = readerOf(LIVE);
-    expect(await planActivation(client, { survivors: PRESERVED, decided: { retireController: CONTROLLER } })).toEqual({
-      updateResolver: false,
-      updateAccountMetadataRegistry: false,
-      updateRegistrationController: true,
-      was: LIVE,
-    });
   });
 });
 

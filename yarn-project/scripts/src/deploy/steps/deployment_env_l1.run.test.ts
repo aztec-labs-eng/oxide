@@ -81,5 +81,7 @@ describe('run', () => {
     await expect(run()).rejects.toThrow(/--retire-legacy-registrations/);
     expect(deployed).toEqual([]);
     expect(state.writeContracts).not.toHaveBeenCalled();
+    // The decision read the live registry, so the refusal is the plan's and not a flag check standing in for it.
+    expect(l1.readRegistrationController).toHaveBeenCalled();
   });
 });

@@ -92,9 +92,9 @@ export function recordedFactoryOf(burns: readonly FpcBeneficiaryBurn[], benefici
 
 /** Refuse a beneficiary whose ClaimFPC is bound to eligibility constants that have since moved.
  *
- *  This asks whether reuse is still legitimate, so one bake against the live constants answers it and a later
- *  record that predates a field does not withdraw that answer. {@link recordedFactoryOf} asks a different
- *  question — which factory the record proves for the whole beneficiary — so it refuses a record that mixes them.
+ *  A registry or a domain owner is answered by one bake against the live value, because a later record that
+ *  predates a field does not withdraw that answer. The factory is not: the publish refuses a record that proves
+ *  no single factory, so this gate refuses it too, before 01-l1 broadcasts a version that cannot be published.
  *  Reuse under unchanged constants passes silently — a portal-only redeploy does not strand it.
  *  There is no override: a false refusal costs one re-seed, a wrong override costs a portal redeploy. */
 export function assertFpcBeneficiaryFresh(
@@ -106,7 +106,18 @@ export function assertFpcBeneficiaryFresh(
   if (prior.length === 0) {
     return;
   }
-  const bound = ['nameRegistry', 'domainOwner', 'accountFactory'] as const;
+  // The factory follows {@link recordedFactoryOf}, the rule the publish applies, so this gate cannot admit a
+  // deployment the publish will refuse. A record that proves no single factory refuses here, before the broadcast.
+  const recorded = recordedFactoryOf(burns, beneficiary);
+  if (!sameAddress(recorded, ctx.eligibility.accountFactory)) {
+    throw new Error(
+      `FPC beneficiary ${beneficiary} was baked against accountFactory ${recorded} on '${ctx.deploymentEnv}', and ` +
+        `the deployment env now records ${ctx.eligibility.accountFactory}. That ClaimFPC's configure is one-shot, ` +
+        'so it cannot follow the factory. Seed a new salt (seed --claim-fpc-salt 0x… --force, with the class id ' +
+        'and password hash) so 01-l1 derives a fresh counterfactual.',
+    );
+  }
+  const bound = ['nameRegistry', 'domainOwner'] as const;
   const live = prior.some(b => bound.every(k => sameAddress(b[k], ctx.eligibility[k])));
   if (live) {
     return;

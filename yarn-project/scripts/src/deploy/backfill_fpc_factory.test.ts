@@ -6,7 +6,6 @@ import {
   type FrozenEntry,
   applyBackfill,
   assertBurnsUnchanged,
-  frozenByPortal,
   parseFpcConfigReadings,
   planFpcFactoryBackfill,
   readingsByBeneficiary,
@@ -28,7 +27,7 @@ const burn = (over: Partial<FpcBeneficiaryBurn> = {}): FpcBeneficiaryBurn => ({
 });
 
 const frozen = (over: Partial<FrozenEntry> = {}) =>
-  frozenByPortal([{ portal: PORTAL, fpcBeneficiary: FPC, accountFactory: FACTORY, ...over }]);
+  new Map([[PORTAL, { portal: PORTAL, fpcBeneficiary: FPC, accountFactory: FACTORY, ...over }]]);
 const reading = (over: Record<string, string> = {}) =>
   readingsByBeneficiary([{ beneficiary: FPC, accountFactory: FACTORY, source: SOURCE, ...over }]);
 

@@ -130,13 +130,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
 
   // ── NameRegistry pointers ─────────────────────────────────────────────────────
-  // Which pointers this run may move, decided before the first broadcast. A preserved NameRegistry carries pointers
-  // the generation already on chain still reads, and two of them carry user funds, so which of them may move is a
-  // decision rather than a default. `requirePointersUnmoved` re-reads all three before the first write.
-  const pointers = await planActivation(publicClient, {
-    survivors,
-    decided: { retireController: parseStringFlag(process.argv, 'retire-legacy-registrations') },
-  });
+  // Which pointers this run may move, decided before the first broadcast: a refusal after the deployments would
+  // leave every contract of the run on chain with nothing recording them, because the record is written last. A
+  // preserved NameRegistry carries pointers the generation already on chain still reads, and two of them carry
+  // user funds, so which of them may move is a decision rather than a default. A registry this run deploys carries
+  // none. `requirePointersUnmoved` re-reads all three before the first write.
+  const pointers = planPointerUpdates(
+    survivors !== undefined,
+    survivors ? await readPointers(publicClient, survivors.nameRegistry) : UNSET_POINTERS,
+    { retireController: parseStringFlag(process.argv, 'retire-legacy-registrations') },
+    survivors?.accountMetadataRegistry,
+  );
 
   console.error(`Deploying deployment-env contracts on chain ${chainId} as ${deployer.address}`);
 
@@ -366,20 +370,6 @@ const UNSET_POINTERS: NameRegistryPointers = {
   registrationController: ZERO_ADDRESS,
 };
 
-/**
- * The pointer plan, decided against the chain before the first broadcast. A refusal costs nothing here, while the
- * same refusal after the deployments leaves every contract of the run on chain with nothing recording them,
- * because the run writes its record last. A registry this run deploys carries no pointer, so the plan reads
- * nothing. The client is read-only, so this function cannot broadcast.
- */
-export async function planActivation(
-  publicClient: PublicClient,
-  a: { survivors: PreservedContracts | undefined; decided: LegacyDecisions },
-): Promise<PointerPlan> {
-  const current = a.survivors ? await readPointers(publicClient, a.survivors.nameRegistry) : UNSET_POINTERS;
-  return planPointerUpdates(a.survivors !== undefined, current, a.decided, a.survivors?.accountMetadataRegistry);
-}
-
 export function planPointerUpdates(
   preserveLegacySettlement: boolean,
   current: NameRegistryPointers,
@@ -412,8 +402,10 @@ export function planPointerUpdates(
         'of a generation before the recovery change takes a signature of the recovery key it commits to, and a ' +
         'later one takes the shared secret salt, the account of its recovery commitment, and a signature that ' +
         'account answers. Read the artifact of the generation you retire, and prove the call on one of its SIPAs ' +
-        'before you move the pointer. Stop issuing legacy registration addresses, settle the ones you can, then ' +
-        `name the controller you retire with --retire-legacy-registrations ${current.registrationController}.`,
+        'before you move the pointer, which proves the interface and not that every payer still holds the material ' +
+        'their own address needs. Stop issuing legacy registration addresses, settle the ones you can, record what ' +
+        'becomes of each one that still holds funds, then name the controller you retire with ' +
+        `--retire-legacy-registrations ${current.registrationController}.`,
     );
   }
   return {

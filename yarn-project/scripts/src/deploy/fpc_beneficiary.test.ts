@@ -121,31 +121,37 @@ describe('assertFpcBeneficiaryFresh', () => {
   it('fails closed on a record predating the eligibility fields', () => {
     expect(() =>
       check(A, [burn({ nameRegistry: undefined, domainOwner: undefined, accountFactory: undefined })]),
-    ).toThrow(/\(unrecorded\)/);
+    ).toThrow(/carry no accountFactory/);
   });
 
   it('refuses when the account factory rolled under an unchanged registry', () => {
     expect(() => check(A, [burn()], { nameRegistry: REG, domainOwner: OWNER, accountFactory: '0xfactory2' })).toThrow(
-      /accountFactory 0xfactory1 -> 0xfactory2/,
+      /baked against accountFactory 0xfactory1.*now records 0xfactory2/s,
     );
   });
 
   it('fails closed on a record that predates the account factory field', () => {
-    expect(() => check(A, [burn({ accountFactory: undefined })])).toThrow(
-      /accountFactory \(unrecorded\) -> 0xfactory1/,
+    expect(() => check(A, [burn({ accountFactory: undefined })])).toThrow(/carry no accountFactory/);
+  });
+
+  // The publish refuses a record that proves no single factory, so this gate refuses it too. Passing here would
+  // let 01-l1 broadcast and record a version that 05-manifest then refuses to publish.
+  it('refuses a record that mixes a bake naming the live factory with one that predates the field', () => {
+    expect(() => check(A, [burn({ portal: '0xp1' }), burn({ portal: '0xp2', accountFactory: undefined })])).toThrow(
+      /carry no accountFactory/,
     );
   });
 
-  it('passes when an earlier bake names the live factory and a later record predates the field', () => {
-    expect(() =>
-      check(A, [burn({ portal: '0xp1' }), burn({ portal: '0xp2', accountFactory: undefined })]),
-    ).not.toThrow();
+  it('refuses a record whose bakes name different factories', () => {
+    expect(() => check(A, [burn({ portal: '0xp1' }), burn({ portal: '0xp2', accountFactory: '0xfactory2' })])).toThrow(
+      /conflicting evidence/,
+    );
   });
 
   it('refuses when every bake names the previous factory', () => {
     expect(() =>
       check(A, [burn({ portal: '0xp1' }), burn({ portal: '0xp2' })], { ...LIVE, accountFactory: '0xfactory2' }),
-    ).toThrow(/accountFactory 0xfactory1 -> 0xfactory2/);
+    ).toThrow(/baked against accountFactory 0xfactory1.*now records 0xfactory2/s);
   });
 
   it('passes a reuse under the same factory', () => {
