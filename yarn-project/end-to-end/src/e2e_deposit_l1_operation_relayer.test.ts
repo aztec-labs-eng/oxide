@@ -42,6 +42,7 @@ import {
   runRelayer,
 } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -231,7 +232,16 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
     };
 
-    relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+    relayerPromise = runRelayer(relayerConfig, {
+      shutdownSignal: shutdownRelayer.signal,
+      // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
+      teeSigner: LocalTeeSigner.random({
+        l1Portal: EthAddress.fromString(l1.portal),
+        l1ChainId: BigInt(l1Client.chain.id),
+        l2Portal: AztecAddress.ZERO,
+        rollupVersion,
+      }),
+    }).catch(err => {
       relayerError = err;
     });
   }, TIMEOUT);

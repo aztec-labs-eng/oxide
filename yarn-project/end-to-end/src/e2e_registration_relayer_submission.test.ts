@@ -222,6 +222,7 @@ describe('e2e_registration_relayer_submission', () => {
       rollupSetup,
       tempDirPrefix: 'oxide-registration-e2e-',
       relayerPrivateKey,
+      teeSigner: portal.signer,
       deployment: {
         chainId: BigInt(l1Client.chain.id),
         label: 'local',

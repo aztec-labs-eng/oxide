@@ -194,7 +194,10 @@ describe('e2e_swap_on_withdraw', () => {
           },
         };
 
-        relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+        relayerPromise = runRelayer(relayerConfig, {
+          shutdownSignal: shutdownRelayer.signal,
+          teeSigner: portal.signer,
+        }).catch(err => {
           relayerError = err;
         });
 
