@@ -358,7 +358,7 @@ describe('e2e_registration_relayer_submission', () => {
       deployArgs: {
         implementation: registrationImplementation.toString() as Address,
         intentHash,
-        recoveryAddress: recoveryAddress.toString() as Address,
+        recoveryCommitment: recoveryCommitment.toString() as Hex,
         rollupVersion,
         resweepable: false,
       },

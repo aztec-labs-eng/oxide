@@ -17,6 +17,7 @@ import {
   SIPAAbi,
   buildSipaDeployAndSweepOperation,
   deployDepositSubsidyManager,
+  deployNameRegistryStack,
   deployOperationExecutor,
   deployOxidePortal,
   deployPool,
@@ -40,6 +41,7 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
+import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -73,7 +75,6 @@ import {
   getL1RpcUrl,
   waitForL1,
 } from './test_utils/l1.js';
-import { deployNameRegistryStack } from './test_utils/name_registry_stack.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
 import {
   sdnFixtureUrl,
@@ -142,7 +143,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
   let l1: DeployedDepositL1;
   let broadcaster: SIPABroadcasterContract;
   let recipient: AztecAddress;
-  let recoveryAddress: EthAddress;
+  let recoveryCommitment: Fr;
   let implementation: EthAddress;
   let rollupVersion: bigint;
   let l1PublicClient: PublicClient;
@@ -164,7 +165,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     readL1RpcUrl = getL1RpcUrl(rollupSetup);
     l1PublicClient = createPublicClient({ chain: foundry, transport: http(readL1RpcUrl), ccipRead: false });
     recipient = accounts[1];
-    recoveryAddress = EthAddress.fromString(l1Client.account.address);
+    recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
 
     await deployMulticall3(l1Client, logger);
     await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
@@ -273,7 +274,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       l1.sipaFactory,
       implementation.toString() as Address,
       intentHash,
-      recoveryAddress.toString() as Address,
+      recoveryCommitment.toString() as Hex,
       rollupVersion,
       true,
     );
@@ -296,7 +297,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       deployArgs: {
         implementation: implementation.toString() as Address,
         intentHash: prepared.intentHash,
-        recoveryAddress: recoveryAddress.toString() as Address,
+        recoveryCommitment: recoveryCommitment.toString() as Hex,
         rollupVersion,
         resweepable: true,
       },
