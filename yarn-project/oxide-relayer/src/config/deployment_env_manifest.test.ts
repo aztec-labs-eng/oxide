@@ -12,6 +12,7 @@ const THIRD_PORTAL = '0x0000000000000000000000000000000000000011';
 const L2_TOKEN = '0x' + '11'.repeat(32);
 const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
+const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 const WITHDRAWAL_SUBSIDY_MANAGER = '0x0000000000000000000000000000000000000005';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
@@ -25,6 +26,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     enclaveUrl: ENCLAVE_URL,
     l2SipaBroadcaster: SIPA_BROADCASTER,
     withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
+    plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
     operationExecutor: OPERATION_EXECUTOR,
     fpcFunder: FPC_FUNDER,
     ...overrides,
@@ -57,6 +59,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER);
     expect(publicConfig.withdrawalSubsidyManager.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+    expect(publicConfig.plainWithdrawalExecutor.toString()).toBe(PLAIN_WITHDRAWAL_EXECUTOR);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
   });

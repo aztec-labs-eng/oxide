@@ -136,6 +136,8 @@ export interface Variant {
   withdrawalRandomness: Fr[];
   l2Owner: AztecAddress;
   l1Recipient: EthAddress;
+  /** Executor a refund hands its funds to; the plain executor pays `l1Recipient` out of it. */
+  refundExecutor: EthAddress;
 }
 
 const VariantSchema = z.object({
@@ -144,6 +146,7 @@ const VariantSchema = z.object({
   withdrawalRandomness: z.array(schemas.Fr),
   l2Owner: AztecAddress.schema,
   l1Recipient: EthAddress.schema,
+  refundExecutor: EthAddress.schema,
 });
 
 export interface Manifest {

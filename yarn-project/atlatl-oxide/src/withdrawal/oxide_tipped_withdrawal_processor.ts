@@ -28,6 +28,9 @@ import { WithdrawalAdaptor } from './withdrawal_adaptor.js';
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
   portalAddress: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
+  /** Subsidy manager the executor claims from, or zero to claim nothing. */
+  withdrawalSubsidyManager: EthAddress;
   operationExecutor: EthAddress;
   teeSigner: TeeSigner;
   l1TxUtils: RelayerL1TxUtils;
@@ -65,7 +68,15 @@ export class OxideTippedWithdrawalProcessor {
       token,
     };
 
-    const withdrawalAdaptor = await WithdrawalAdaptor.create(config.node, portalContract, rollup, config.teeSigner);
+    const withdrawalAdaptor = await WithdrawalAdaptor.create(
+      config.node,
+      portalContract,
+      rollup,
+      config.teeSigner,
+      config.operationExecutor,
+      config.plainWithdrawalExecutor,
+      config.withdrawalSubsidyManager,
+    );
     let adaptor: PortalAdaptor = withdrawalAdaptor;
     if (config.sanctionsScreening) {
       const screener = new PredicateScreener(config.sanctionsScreening);

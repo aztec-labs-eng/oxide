@@ -20,11 +20,11 @@ import {
 
 export function computeUnprocessedDepositRefundAuthMessage(
   messageHash: Fr,
-  l1Recipient: EthAddress,
-  processorTip: bigint,
+  executor: EthAddress,
+  userPayloadHash: Fr,
 ): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    [messageHash, l1Recipient.toField(), new Fr(processorTip)],
+    [messageHash, executor.toField(), userPayloadHash],
     DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
   );
 }
@@ -34,13 +34,13 @@ export function computeUnprocessedDepositRefundAuthMessage(
  *
  * @param uniqueNoteHashes - The unique note hash of every active note, in circuit input order. At most
  * `MAX_FROZEN_NOTES_PER_REFUND` entries; the padding slots hash as zero, as in the circuit.
- * @param l1Recipient - The L1 address the refund pays out to.
- * @param processorTip - The tip the refund pays the processor.
+ * @param executor - The L1 executor the refund hands the funds to.
+ * @param userPayloadHash - `sha256ToField` of the payload the executor runs.
  */
 export async function computeFrozenNotesRefundAuthMessage(
   uniqueNoteHashes: Fr[],
-  l1Recipient: EthAddress,
-  processorTip: bigint,
+  executor: EthAddress,
+  userPayloadHash: Fr,
 ): Promise<Fr> {
   const padded = padArrayEnd(
     uniqueNoteHashes,
@@ -48,19 +48,13 @@ export async function computeFrozenNotesRefundAuthMessage(
     MAX_FROZEN_NOTES_PER_REFUND,
     `Frozen-notes refund authorizes ${uniqueNoteHashes.length} notes, max ${MAX_FROZEN_NOTES_PER_REFUND}`,
   );
-  return await poseidon2HashWithSeparator(
-    [l1Recipient.toField(), new Fr(processorTip), ...padded],
-    DOM_SEP__FROZEN_NOTES_AUTH,
-  );
+  return await poseidon2HashWithSeparator([executor.toField(), userPayloadHash, ...padded], DOM_SEP__FROZEN_NOTES_AUTH);
 }
 
 export function computeFrozenDepositRefundAuthMessage(
   messageHash: Fr,
-  l1Recipient: EthAddress,
-  processorTip: bigint,
+  executor: EthAddress,
+  userPayloadHash: Fr,
 ): Promise<Fr> {
-  return poseidon2HashWithSeparator(
-    [messageHash, l1Recipient.toField(), new Fr(processorTip)],
-    DOM_SEP__FROZEN_DEPOSIT_AUTH,
-  );
+  return poseidon2HashWithSeparator([messageHash, executor.toField(), userPayloadHash], DOM_SEP__FROZEN_DEPOSIT_AUTH);
 }

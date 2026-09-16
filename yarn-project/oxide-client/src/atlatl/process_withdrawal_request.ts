@@ -4,7 +4,7 @@ import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -18,17 +18,24 @@ import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } fro
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */
 export async function buildWithdrawalPortalCalldata(
   ctx: L1SubmitContext,
-  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; messageIndexInTx?: number },
+  args: {
+    txHash: TxHash;
+    archiveRoot: Fr;
+    withdrawalIndex: number;
+    userPayload: Buffer;
+    relayerPayload: Buffer;
+    messageIndexInTx?: number;
+  },
 ): Promise<Hex> {
   const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
   const messageHash = computeL2ToL1MessageHash({
     l2Sender: ctx.l2Token,
     l1Recipient: ctx.portal.address,
-    content: getWithdrawContentHash(
-      inputs.l1Recipient,
+    content: getWithdrawAndExecuteContentHash(
+      inputs.executor,
+      inputs.userPayloadHash,
       inputs.amount,
-      inputs.processorTip,
       inputs.proverTip,
       inputs.randomness,
     ),
@@ -55,12 +62,14 @@ export async function buildWithdrawalPortalCalldata(
     args: [
       {
         content: {
-          recipient: inputs.l1Recipient.toString() as Hex,
+          executor: inputs.executor.toString() as Hex,
+          userPayloadHash: inputs.userPayloadHash.toString() as Hex,
           amount: inputs.amount,
-          processorTip: inputs.processorTip,
           proverTip: inputs.proverTip,
           randomness: inputs.randomness.toBigInt(),
         },
+        userPayload: `0x${args.userPayload.toString('hex')}` as Hex,
+        relayerPayload: `0x${args.relayerPayload.toString('hex')}` as Hex,
         epochNumber: BigInt(witness.epochNumber),
         numCheckpointsInEpoch: witness.numCheckpointsInEpoch,
         leafIndex: witness.leafIndex,

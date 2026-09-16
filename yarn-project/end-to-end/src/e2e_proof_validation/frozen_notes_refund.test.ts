@@ -16,7 +16,7 @@ import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/ox
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
-import type { Portal } from '../test_utils/portal.js';
+import { type Portal, plainRefundDispatch } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
@@ -79,8 +79,8 @@ describe('proof_validation frozen-notes refund', () => {
         signer: portal.signer,
         l2Token: portal.contract.address,
         archive,
-        l1Recipient: ALICE_L1_RECIPIENT,
-        processorTip: 0n,
+        executor: portal.plainWithdrawalExecutorAddress,
+        userPayloadHash: plainRefundDispatch(portal, ALICE_L1_RECIPIENT).userPayloadHash,
         notes,
         resolveSpendMetadata: portal.resolveSpendMetadata,
         owner: rollupSetup.passkeyAccount(alice),

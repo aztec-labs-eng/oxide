@@ -76,6 +76,8 @@ interface DeployManifest {
   unprocessedDeposit: string;
   /** The permissionless executor relayers submit broadcast L1 operations through. */
   operationExecutor: string;
+  /** The executor that finalizes plain withdrawals on behalf of the portal. */
+  plainWithdrawalExecutor: string;
   /** The submitter prover nodes target so a proof captures first-prover status in the Portal. */
   firstProverProofSubmitter: string;
   /** The FPCFunder the portal skims its FPC funding cut to. */
@@ -302,6 +304,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
+      OXIDE_PLAIN_WITHDRAWAL_EXECUTOR: manifest.plainWithdrawalExecutor,
       OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
     });
     const withdrawalSubsidyManager = readWithdrawalSubsidyManager();
@@ -310,6 +313,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setDepositSubsidyManager(manifest.depositSubsidyManager);
     await state.setWithdrawalSubsidyManager(withdrawalSubsidyManager);
     await state.setOperationExecutor(manifest.operationExecutor);
+    await state.setPlainWithdrawalExecutor(manifest.plainWithdrawalExecutor);
     await state.setFirstProverProofSubmitter(manifest.firstProverProofSubmitter);
     await state.setDepositSIPAImplementation(manifest.depositSIPAImplementation);
     await state.setRegistrationSIPAImplementation(manifest.registrationSIPAImplementation);
@@ -349,6 +353,7 @@ export async function run(opts?: StepOpts): Promise<void> {
         `withdrawalSubsidyManager=${withdrawalSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
         `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit} ` +
         `operationExecutor=${manifest.operationExecutor} ` +
+        `plainWithdrawalExecutor=${manifest.plainWithdrawalExecutor} ` +
         `depositSIPAImplementation=${manifest.depositSIPAImplementation} ` +
         `registrationSIPAImplementation=${manifest.registrationSIPAImplementation}`,
     );
@@ -423,6 +428,7 @@ function readManifest(): DeployManifest {
     'frozenDeposit',
     'unprocessedDeposit',
     'operationExecutor',
+    'plainWithdrawalExecutor',
     'fpcFunder',
     'depositSIPAImplementation',
     'registrationSIPAImplementation',

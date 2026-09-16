@@ -6,12 +6,13 @@ import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Capsule } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { K1NoteSignature, OutboxWithdrawal, TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
 const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::NOTE_SIGNATURE')]);
 const WITHDRAWAL_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::WITHDRAWAL_SIGNATURE')]);
+const WITHDRAWAL_METADATA_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::WITHDRAWAL_METADATA')]);
 const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
 const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
 const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeRequiredNullifiersCapsuleKey')]);
@@ -38,15 +39,32 @@ export async function buildWithdrawalSignatureCapsule(
   withdrawal: OutboxWithdrawal,
   signature: K1NoteSignature,
 ): Promise<Capsule> {
-  const contentHash = getWithdrawContentHash(
-    withdrawal.l1Recipient,
+  const contentHash = getWithdrawAndExecuteContentHash(
+    withdrawal.executor,
+    withdrawal.userPayloadHash,
     withdrawal.amount,
-    withdrawal.processorTip,
     withdrawal.proverTip,
     withdrawal.randomness,
   );
   const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
   return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
+}
+
+export async function buildWithdrawalMetadataCapsule(
+  contractAddress: AztecAddress,
+  withdrawal: OutboxWithdrawal,
+  recipient: Fr,
+  relayerTip: bigint,
+): Promise<Capsule> {
+  const contentHash = getWithdrawAndExecuteContentHash(
+    withdrawal.executor,
+    withdrawal.userPayloadHash,
+    withdrawal.amount,
+    withdrawal.proverTip,
+    withdrawal.randomness,
+  );
+  const slot = await poseidon2Hash([WITHDRAWAL_METADATA_CAPSULE_SLOT, contentHash]);
+  return new Capsule(contractAddress, slot, [recipient, new Fr(relayerTip)]);
 }
 
 /**

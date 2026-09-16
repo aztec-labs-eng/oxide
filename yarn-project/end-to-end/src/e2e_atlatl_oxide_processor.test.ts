@@ -71,6 +71,8 @@ describe('e2e_atlatl_oxide_processor', () => {
     OxideTippedWithdrawalProcessor.create({
       node: aztecNode,
       portalAddress: portalUnderTest.portal.address,
+      plainWithdrawalExecutor: portalUnderTest.plainWithdrawalExecutorAddress,
+      withdrawalSubsidyManager: portalUnderTest.withdrawalSubsidyManagerAddress,
       operationExecutor,
       teeSigner: portalUnderTest.signer,
       l1TxUtils,

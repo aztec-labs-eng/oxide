@@ -14,6 +14,7 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
+  deployPlainWithdrawalExecutor,
   deployUnprocessedDepositRefundVerifier,
   deployWithdrawalSubsidyManager,
 } from '@oxide/l1-contracts';
@@ -77,9 +78,30 @@ async function deployTestToken(
 export interface SubsidyPricing {
   withdrawalSubsidyStartPriceWei?: bigint;
   refundSubsidyStartPriceWei?: bigint;
+  withdrawalModeledGas?: bigint;
+  refundModeledGas?: bigint;
   maxSubsidyPerWithdrawal?: bigint;
   maxSubsidyPerRefund?: bigint;
   subsidyPerProverClaim?: bigint;
+}
+
+/** Mirrors `IWithdrawalExecutor.Flow`. */
+const FLOW_WITHDRAWAL = 0;
+const REFUND_FLOWS = [1, 2, 3];
+
+/** The manager pays only executors it was told about, so every deployment allowlists its executor. */
+async function allowWithdrawalSubsidyExecutor(
+  l1Client: ExtendedViemWalletClient,
+  managerAddress: EthAddress,
+  executorAddress: EthAddress,
+): Promise<void> {
+  const manager = getContract({
+    address: managerAddress.toString() as Hex,
+    abi: WithdrawalSubsidyManagerAbi,
+    client: l1Client,
+  });
+  const hash = await manager.write.setExecutorAllowed([executorAddress.toString() as Hex, true]);
+  await l1Client.waitForTransactionReceipt({ hash });
 }
 
 async function configureWithdrawalSubsidyManager(
@@ -100,16 +122,28 @@ async function configureWithdrawalSubsidyManager(
   };
 
   await send(
-    manager.write.setPricing([
+    manager.write.setFlowPricing([
+      FLOW_WITHDRAWAL,
       {
-        withdrawalSubsidyStartPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        refundSubsidyStartPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
-        maxSubsidyPerWithdrawal: pricing.maxSubsidyPerWithdrawal ?? 0n,
-        maxSubsidyPerRefund: pricing.maxSubsidyPerRefund ?? 0n,
-        subsidyPerProverClaim: pricing.subsidyPerProverClaim ?? 0n,
+        startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
+        modeledGas: pricing.withdrawalModeledGas ?? 6_000n,
+        maxSubsidy: pricing.maxSubsidyPerWithdrawal ?? 0n,
       },
     ]),
   );
+  for (const flow of REFUND_FLOWS) {
+    await send(
+      manager.write.setFlowPricing([
+        flow,
+        {
+          startPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
+          modeledGas: pricing.refundModeledGas ?? 110_000n,
+          maxSubsidy: pricing.maxSubsidyPerRefund ?? 0n,
+        },
+      ]),
+    );
+  }
+  await send(manager.write.setProverClaimSubsidy([pricing.subsidyPerProverClaim ?? 0n]));
   logger?.info(`Funding withdrawal subsidy manager ${managerAddress} with ${budget}`);
   await send(token.write.mint([managerAddress.toString(), budget]));
 }
@@ -124,6 +158,7 @@ export interface DeployedPortalL1Contracts {
   portal: OxidePortalContract;
   depositSubsidyManagerAddress: EthAddress;
   withdrawalSubsidyManagerAddress: EthAddress;
+  plainWithdrawalExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   /** Receives the portal's FPC funding cut. */
   fpcFunderAddress: EthAddress;
@@ -293,6 +328,8 @@ export class PortalFactory {
       portal.address,
       this.rollupSetup.priceFeed,
     );
+    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(l1Client, portal.address);
+    await allowWithdrawalSubsidyExecutor(l1Client, withdrawalSubsidyManagerAddress, plainWithdrawalExecutorAddress);
 
     if (subsidyPricing) {
       await configureWithdrawalSubsidyManager(
@@ -351,6 +388,7 @@ export class PortalFactory {
       portal,
       depositSubsidyManagerAddress,
       withdrawalSubsidyManagerAddress,
+      plainWithdrawalExecutorAddress,
       token,
       fpcFunderAddress,
     };

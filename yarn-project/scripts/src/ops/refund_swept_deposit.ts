@@ -22,6 +22,7 @@ import { type Address, type Hex, createPublicClient, http } from 'viem';
 import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
 import { recipientKeysFor } from './recipient_keys.js';
+import { parseRefundDispatch } from './refund_dispatch.js';
 
 /**
  * Frozen-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
@@ -160,7 +161,7 @@ async function main() {
         const { txHash } = await l1Ops.refundFrozenDeposit(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
-            l1Recipient,
+            dispatch: parseRefundDispatch(process.argv, l1Recipient),
             amount,
             sharedSecretSalt,
             ...recipientKeys,

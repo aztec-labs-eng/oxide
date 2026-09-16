@@ -47,6 +47,7 @@ export function deployment(label: string, portalNumber: number, overrides: Parti
     unprocessedDepositRefundVkSha256: 'e'.repeat(64),
     depositSubsidyManager: addr(0x24),
     withdrawalSubsidyManager: addr(0x25),
+    plainWithdrawalExecutor: addr(0x28),
     operationExecutor: addr(0x26),
     fpcFunder: addr(0x27),
     fpcBeneficiary: field(0x28),

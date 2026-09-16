@@ -3,7 +3,7 @@ import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
 
 import type { Hex } from 'viem';
 
@@ -11,7 +11,7 @@ import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeProverClaimWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
 
-/** Build a `Portal.claimProverTips` request for a single withdrawal published in `txHash`'s burn tx.
+/** Build a Portal `claimProverTips` request for a single withdrawal published in `txHash`'s burn tx.
  *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
  *  TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
  *  the shortest proof that proves the checkpoint containing the burn tx. */
@@ -29,10 +29,10 @@ export async function buildProverClaim(
   const messageHash = computeL2ToL1MessageHash({
     l2Sender: ctx.l2Token,
     l1Recipient: ctx.portal.address,
-    content: getWithdrawContentHash(
-      inputs.l1Recipient,
+    content: getWithdrawAndExecuteContentHash(
+      inputs.executor,
+      inputs.userPayloadHash,
       inputs.amount,
-      inputs.processorTip,
       inputs.proverTip,
       inputs.randomness,
     ),
@@ -58,9 +58,9 @@ export async function buildProverClaim(
   return {
     claimArgs: {
       content: {
-        recipient: inputs.l1Recipient,
+        executor: inputs.executor,
+        userPayloadHash: inputs.userPayloadHash,
         amount: inputs.amount,
-        processorTip: inputs.processorTip,
         proverTip: inputs.proverTip,
         randomness: inputs.randomness.toBigInt(),
       },
@@ -68,10 +68,10 @@ export async function buildProverClaim(
       withdrawalId: finalization.withdrawalId,
       teeSignature: finalization.signature,
     },
-    epochNumber: witness.epochNumber,
-    messageLeafIndex: witness.leafIndex,
     path,
     proofLength: args.proofLength,
     checkpointNumber: witness.checkpointNumber,
+    epochNumber: witness.epochNumber,
+    messageLeafIndex: witness.leafIndex,
   };
 }

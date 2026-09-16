@@ -9,7 +9,7 @@ import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash }
 import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
 import { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { getWithdrawAndExecuteContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
   TEE_METADATA_DA_TAG,
@@ -105,7 +105,7 @@ export async function buildCreationTx(args: {
     computeL2ToL1MessageHash({
       l2Sender: portal.l2Portal,
       l1Recipient: portal.l1Portal,
-      content: getWithdrawContentHash(w.l1Recipient, w.amount, w.processorTip, w.proverTip, w.randomness),
+      content: getWithdrawAndExecuteContentHash(w.executor, w.userPayloadHash, w.amount, w.proverTip, w.randomness),
       rollupVersion: new Fr(portal.rollupVersion),
       chainId: new Fr(portal.l1ChainId),
     }),

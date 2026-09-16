@@ -18,6 +18,7 @@ export interface DeploymentEnvManifestPublicConfig {
   enclaveUrl: string;
   sipaBroadcaster: AztecAddress;
   withdrawalSubsidyManager: EthAddress;
+  plainWithdrawalExecutor: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -47,6 +48,7 @@ interface RawDeployment {
   enclaveUrl?: unknown;
   l2SipaBroadcaster?: unknown;
   withdrawalSubsidyManager?: unknown;
+  plainWithdrawalExecutor?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -92,6 +94,7 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         sipaBroadcaster: field(entry, 'l2SipaBroadcaster', v => AztecAddress.fromStringUnsafe(v)),
         withdrawalSubsidyManager: field(entry, 'withdrawalSubsidyManager', v => EthAddress.fromString(v)),
+        plainWithdrawalExecutor: field(entry, 'plainWithdrawalExecutor', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },

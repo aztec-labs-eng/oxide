@@ -9,9 +9,9 @@ use aztec::protocol::hash::sha256_to_field;
 
 // Domain separators for the per-flow refund authorization messages (poseidon2 separators). The owner's passkey signs
 // each message through a WebAuthn assertion that the refund circuits verify.
-pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
-pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
-pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D56;
+pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC73;
+pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55B;
 
 // Passkey binding. A zk.money account commits its single P-256 passkey in the `immutables_hash` of its address
 // preimage: `immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__PASSKEY_IMMUTABLES)`,

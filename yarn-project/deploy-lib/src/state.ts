@@ -135,6 +135,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'deposit-subsidy-manager',
   'withdrawal-subsidy-manager',
   'operation-executor',
+  'plain-withdrawal-executor',
   'first-prover-proof-submitter',
   'deposit-sipa-implementation',
   'registration-sipa-implementation',
@@ -236,6 +237,7 @@ export interface VersionDeployment {
   /** The version's OperationExecutor; relayers default their l1-operations mode to it. Absent on
    *  versions that predate it. */
   operationExecutor?: string;
+  plainWithdrawalExecutor?: string;
   /** The version's FirstProverProofSubmitter; prover nodes target it so a proof captures first-prover
    *  status in the Portal. Absent on versions that predate it. */
   firstProverProofSubmitter?: string;
@@ -872,6 +874,12 @@ export class VersionState {
   setOperationExecutor(address: string): Promise<void> {
     return this.put(this.versionParam('operation-executor'), address);
   }
+  getPlainWithdrawalExecutor(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('plain-withdrawal-executor'));
+  }
+  setPlainWithdrawalExecutor(address: string): Promise<void> {
+    return this.put(this.versionParam('plain-withdrawal-executor'), address);
+  }
   /** The FirstProverProofSubmitter — prover nodes target it (PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS)
    * so a proof captures first-prover status in the Portal atomically with its submission. */
   getFirstProverProofSubmitter(): Promise<string | undefined> {
@@ -1026,6 +1034,7 @@ export class VersionState {
       );
     }
     const operationExecutor = await this.getOperationExecutor();
+    const plainWithdrawalExecutor = await this.getPlainWithdrawalExecutor();
     const firstProverProofSubmitter = await this.getFirstProverProofSubmitter();
     const depositSIPAImplementation = await this.getDepositSIPAImplementation();
     const registrationSIPAImplementation = await this.getRegistrationSIPAImplementation();
@@ -1049,6 +1058,7 @@ export class VersionState {
       rollupVersion: d.rollupVersion,
       ...(relayerAddress ? { relayerAddress } : {}),
       ...(operationExecutor ? { operationExecutor } : {}),
+      ...(plainWithdrawalExecutor ? { plainWithdrawalExecutor } : {}),
       ...(firstProverProofSubmitter ? { firstProverProofSubmitter } : {}),
       ...(depositSIPAImplementation ? { depositSIPAImplementation } : {}),
       ...(registrationSIPAImplementation ? { registrationSIPAImplementation } : {}),

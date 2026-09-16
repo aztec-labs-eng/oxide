@@ -35,7 +35,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
-import type { Portal } from './test_utils/portal.js';
+import { type Portal, plainRefundDispatch } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -126,8 +126,8 @@ describe('e2e_frozen_notes_refund', () => {
       signer: opts.signer ?? portal.signer,
       l2Token: portal.contract.address,
       archive,
-      l1Recipient,
-      processorTip: 0n,
+      executor: portal.plainWithdrawalExecutorAddress,
+      userPayloadHash: plainRefundDispatch(portal, l1Recipient).userPayloadHash,
       notes,
       resolveSpendMetadata,
       owner: opts.ownerAccount ?? rollupSetup.passkeyAccount(owner),
@@ -146,9 +146,8 @@ describe('e2e_frozen_notes_refund', () => {
     proof: Buffer,
   ): Promise<void> {
     const { receipt } = await portal.portal.refundFrozenNotes(
-      l1Recipient,
+      plainRefundDispatch(portal, l1Recipient),
       amount,
-      0n,
       finalization.nullifiers,
       proof,
       finalization.signature,

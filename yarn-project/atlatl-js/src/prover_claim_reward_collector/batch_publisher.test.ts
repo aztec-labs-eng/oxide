@@ -1,4 +1,5 @@
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { sleep } from '@aztec/foundation/sleep';
 
@@ -13,7 +14,7 @@ const POLL_MS = 5;
 
 const claim: ProverClaim = {
   claimArgs: {
-    content: { recipient: EthAddress.random(), amount: 1n, processorTip: 0n, proverTip: 1n, randomness: 0n },
+    content: { executor: EthAddress.random(), userPayloadHash: Fr.random(), amount: 1n, proverTip: 1n, randomness: 0n },
     checkpointNumber: CheckpointNumber(1),
     withdrawalId: '0x'.padEnd(66, '0') as any,
     teeSignature: '0x' as any,

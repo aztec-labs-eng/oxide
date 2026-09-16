@@ -2,9 +2,9 @@
 // GENERATED from noir-projects/oxide_lib/src/constants.nr by yarn-project/oxide-lib/scripts/gen_constants.mjs.
 // Do not edit by hand. Field-valued constants are emitted as bigint; wrap with `new Fr(...)` at use sites.
 
-export const DOM_SEP__UNPROCESSED_DEPOSIT_AUTH = 0xf40c5d55;
-export const DOM_SEP__FROZEN_NOTES_AUTH = 0xf0e1ac72;
-export const DOM_SEP__FROZEN_DEPOSIT_AUTH = 0xf302e55a;
+export const DOM_SEP__UNPROCESSED_DEPOSIT_AUTH = 0xf40c5d56;
+export const DOM_SEP__FROZEN_NOTES_AUTH = 0xf0e1ac73;
+export const DOM_SEP__FROZEN_DEPOSIT_AUTH = 0xf302e55b;
 export const DOM_SEP__PASSKEY_IMMUTABLES = 0x414c5048415f4b4559n;
 export const WEBAUTHN_AUTHENTICATOR_DATA_LEN = 37;
 export const WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN = 319;

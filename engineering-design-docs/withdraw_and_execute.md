@@ -1,10 +1,6 @@
-# Withdraw-and-Execute: Executor Approach (NOT IMPLEMENTED)
+# Withdraw-and-Execute: Executor Approach
 
-> **Status: Finalized but not yet implemented.**
->
-> Do not read this document as a description of the current system, and do not report the missing parts as defects.
->
-> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), is live today, but it uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone, whose constructor does the swap. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented once this spec is implemented)
+> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone, whose constructor does the swap. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec).
 
 The committed call runs through an **executor** contract the message names.
 
@@ -39,19 +35,25 @@ The payload itself is broadcasted on L2 to the relayer network; the Portal recom
 
 ## Portal processing
 
-At finalisation the Portal runs the usual withdrawal processing and then:
+In `withdraw` the Portal runs the usual withdrawal processing and then:
 
 1. transfers `amount − proverTip` of the portal asset to the message-committed `executor`,
 2. calls it, forwarding all remaining gas:
 
 ```solidity
-interface IExecutor {
-  function execute(bytes calldata _userPayload, bytes calldata _relayerPayload) external;
-}
+interface IWithdrawalExecutor {
+  enum Flow {
+    Withdrawal,
+    FrozenNotesRefund,
+    FrozenDepositRefund,
+    UnprocessedDepositRefund
+  }
 
-// in the Portal:
-IExecutor(executor).execute(userPayload, relayerPayload);
+  function execute(Flow _flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload) external;
+}
 ```
+
+The portal names the `Flow` it is calling from. It is the only party that knows which entrypoint ran, and every executor requires `msg.sender == PORTAL`, so an executor and the subsidy manager behind it can price the flow without trusting either payload. See [Refunds](#refunds).
 
 `_userPayload` is the message-committed payload. `_relayerPayload` is supplied by the relayer and forwarded uninterpreted — the Portal has no notion of what it encodes (see [Relayer compensation](#relayer-compensation) for its purpose).
 
@@ -79,13 +81,13 @@ Limits of this infrastructure, accepted for the MVP:
 
 ## L2 token contract
 
-The L2 token is per-asset, like its Portal: the pair `(portal, asset)` is fixed at deployment and the two contracts point at each other one-to-one, so `withdraw_and_execute` names no asset.
-This is what the signature of the `withdraw_and_execute` function would look like:
+The L2 token is per-asset, like its Portal: the pair `(portal, asset)` is fixed at deployment and the two contracts point at each other one-to-one, so `withdraw` names no asset.
+This is what the signature of the `withdraw` function would look like:
 
 ```noir
 #[authorize_once("from", "authwit_nonce")]
 #[external("private")]
-fn withdraw_and_execute(
+fn withdraw(
     from: AztecAddress,
     executor: EthAddress,
     user_payload_hash: Field, // sha256_to_field of the payload, computed off-circuit by the wallet
@@ -100,13 +102,13 @@ fn withdraw_and_execute(
 Noir has no dynamically sized types: every array length is a compile-time constant, and `BoundedVec<u8, MAX>` only gives a runtime length under a compile-time cap. So "arbitrary-length bytes" as a function argument does not exist. It is also unnecessary:
 
 - The hash _is_ the user's intent — the user authorizes it via the authwit/entrypoint, so there is nothing for the circuit to verify. Constraining `user_payload_hash == sha256_to_field(payload)` in-circuit would only burn constraints (hashing arbitrary-size input is expensive in Noir) to check a value against itself.
-- The Portal is the party that enforces `Hash.sha256ToField(payload) == userPayloadHash` at finalisation, where hashing is a cheap precompile call.
+- The Portal is the party that enforces `Hash.sha256ToField(payload) == userPayloadHash` in `withdraw`, where hashing is a cheap precompile call.
 
 ### Broadcasting the payload
 
 For the relayer to act, the payload bytes must reach the relayer network. Extending the current withdrawal broadcast log to carry them means picking a compile-time `MAX_PAYLOAD_LEN` and paying DA for it; per-tx log capacity bounds how large that cap can be. Payloads above the cap would have to be delivered offchain.
 
-The L2 token is not concerned with broadcasting: users call `withdraw_and_execute` in a `BatchCall` together with a broadcast call.
+The L2 token is not concerned with broadcasting: users call `withdraw` in a `BatchCall` together with a broadcast call.
 This costs an extra kernel iteration, paid for by not baking a payload cap into the token.
 
 The exact broadcasting mechanism is TBD.
@@ -115,9 +117,15 @@ The exact broadcasting mechanism is TBD.
 
 ### Plain withdrawals
 
-Plain withdrawals are just `withdraw_and_execute` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
+Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
 The executor pays `relayerTip` to the relayer-named recipient and transfers the remainder to `recipient`.
-Self-relay is `relayerTip = 0` and calling `Portal::withdraw_and_execute` directly.
+Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
+
+### Refunds
+
+The three refund entrypoints (`refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`) share this hand-off. Each commits to `(executor, userPayloadHash)` as public inputs of its circuit and its TEE signature, in place of the recipient and processor tip it used to carry. The portal checks the payload hash, transfers the full `amount` (refunds pay no prover tip and no FPC cut), and calls the executor with the matching `Flow`. Plain refunds use the payout executor, so the relayer tip and the recipient live in the user payload.
+
+A refund reaches a relayer as an opaque L1 operation (see [relayer.md](./relayer.md)), so the payout the relayer measures is the tip the executor pays, not a portal-paid processor tip.
 
 ### Reentrancy
 
@@ -177,9 +185,9 @@ EIP-150 forwards only 63/64 of the gas at a call site into the inner frame, and 
 The wrapper turns "did I get paid" into a revert condition, which private submission converts into a dropped, unpaid transaction (see [Relayer compensation](#relayer-compensation)):
 
 ```solidity
-function relay(FinalizeArgs calldata _args, IERC20 _asset, address _tipRecipient, uint256 _minTip) external {
+function relay(WithdrawArgs calldata _args, IERC20 _asset, address _tipRecipient, uint256 _minTip) external {
   uint256 balanceBefore = _asset.balanceOf(_tipRecipient);
-  PORTAL.finalize(_args);
+  PORTAL.withdraw(_args);
   require(_asset.balanceOf(_tipRecipient) - balanceBefore >= _minTip);
 }
 ```

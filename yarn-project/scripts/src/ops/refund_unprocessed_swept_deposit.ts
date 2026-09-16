@@ -25,6 +25,7 @@ import { type Address, type Hex, createPublicClient, http } from 'viem';
 import { deriveBootstrapKey } from '../lib/account_keys.js';
 import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
 import { recipientKeysFor } from './recipient_keys.js';
+import { parseRefundDispatch } from './refund_dispatch.js';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
 
@@ -174,7 +175,7 @@ async function main() {
         const { txHash } = await l1Ops.refundUnprocessedDeposit(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
-            l1Recipient,
+            dispatch: parseRefundDispatch(process.argv, l1Recipient),
             amount,
             sharedSecretSalt,
             ...recipientKeys,

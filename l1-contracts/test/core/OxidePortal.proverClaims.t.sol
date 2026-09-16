@@ -26,10 +26,10 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   function _messageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
       abi.encodeWithSignature(
-        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
-        _content.recipient,
+        "withdrawAndExecute(address,bytes32,uint256,uint256,uint256)",
+        _content.executor,
+        _content.userPayloadHash,
         _content.amount,
-        _content.processorTip,
         _content.proverTip,
         _content.randomness
       )
@@ -80,9 +80,9 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
     args = IOxidePortal.ProverClaimArgs({
       content: IOxidePortal.WithdrawContent({
-        recipient: p.recipient,
+        executor: p.executor,
+        userPayloadHash: p.userPayloadHash,
         amount: p.amount,
-        processorTip: p.processorTip,
         proverTip: p.proverTip,
         randomness: p.randomness
       }),
@@ -123,9 +123,9 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     (, bytes32[] memory path) = _path(messageHash);
     args = IOxidePortal.ProverClaimArgs({
       content: IOxidePortal.WithdrawContent({
-        recipient: p.recipient,
+        executor: p.executor,
+        userPayloadHash: p.userPayloadHash,
         amount: p.amount,
-        processorTip: p.processorTip,
         proverTip: p.proverTip,
         randomness: p.randomness
       }),
@@ -188,21 +188,24 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     assertTrue(portal.$claimed(CLAIM_EPOCH, leafId));
   }
 
+  function testClaimRejectsProverTipAboveAmountBeforeClaimStateChanges() external {
+    (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
+    args.content.proverTip = args.content.amount + 1;
+    IOxidePortal.ProverTipClaim[] memory claims = _lists(args, claim);
+
+    vm.expectRevert(Errors.OxidePortal__ProverTipExceedsAmount.selector);
+    portal.claimProverTips(withdrawalSubsidyManager, claims);
+
+    assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
+  }
+
   function testClaimPaysTipAndSubsidy() external {
     uint256 proverTip = 2 ether;
     uint256 subsidy = 1 ether;
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(proverTip);
     WithdrawalSubsidyManager manager = WithdrawalSubsidyManager(address(withdrawalSubsidyManager));
     vm.prank(OWNER);
-    manager.setPricing(
-      WithdrawalSubsidyManager.Pricing({
-        withdrawalSubsidyStartPriceWei: 0,
-        refundSubsidyStartPriceWei: 0,
-        maxSubsidyPerWithdrawal: 0,
-        maxSubsidyPerRefund: 0,
-        subsidyPerProverClaim: subsidy
-      })
-    );
+    manager.setProverClaimSubsidy(subsidy);
     underlying.mint(address(portal), proverTip);
     underlying.mint(address(manager), subsidy);
     IOxidePortal.ProverTipClaim[] memory claims = new IOxidePortal.ProverTipClaim[](1);

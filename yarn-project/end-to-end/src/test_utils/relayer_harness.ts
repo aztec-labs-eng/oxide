@@ -28,6 +28,7 @@ export interface RelayerHarnessDeployment {
   enclaveUrl: string;
   depositSubsidyManager: string;
   withdrawalSubsidyManager: string;
+  plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
 }
@@ -162,6 +163,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   enclaveUrl: '',
   depositSubsidyManager: EthAddress.ZERO.toString(),
   withdrawalSubsidyManager: EthAddress.ZERO.toString(),
+  plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
 };
@@ -190,6 +192,7 @@ export async function writeRelayerDeploymentEnvManifest(
             l2SipaBroadcaster: deployment.sipaBroadcaster,
             depositSubsidyManager: deployment.depositSubsidyManager,
             withdrawalSubsidyManager: deployment.withdrawalSubsidyManager,
+            plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
             operationExecutor: deployment.operationExecutor,
             fpcFunder: deployment.fpcFunder,
           },

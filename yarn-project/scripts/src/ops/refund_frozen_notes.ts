@@ -8,6 +8,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
+import { parseRefundDispatch } from './refund_dispatch.js';
 
 // Pack notes into batches bounded by size with MAX_FROZEN_NOTES_PER_REFUND
 // and by amount with TX_AMOUNT_CAP
@@ -74,7 +75,12 @@ async function main() {
     console.log(`  batch ${i + 1}/${batches.length}: ${notesToRefund.length} note(s), total ${amount}`);
     const { txHash } = await l1Ops.refundFrozenNotes(
       { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-      { owner: ownerAccount, l1Recipient, notesToRefund, resolveSpendMetadata },
+      {
+        owner: ownerAccount,
+        dispatch: parseRefundDispatch(process.argv, l1Recipient),
+        notesToRefund,
+        resolveSpendMetadata,
+      },
       { waitForReceipt: true },
     );
     console.log(`  batch ${i + 1} done: ${txHash}`);

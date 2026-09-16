@@ -8,15 +8,17 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 interface IOxidePortal {
   struct WithdrawContent {
-    address recipient;
+    address executor;
+    bytes32 userPayloadHash;
     uint256 amount;
-    uint256 processorTip;
     uint256 proverTip;
     uint256 randomness;
   }
 
   struct WithdrawArgs {
     WithdrawContent content;
+    bytes userPayload;
+    bytes relayerPayload;
     uint256 epochNumber;
     uint256 numCheckpointsInEpoch;
     uint256 leafIndex;
@@ -26,28 +28,32 @@ interface IOxidePortal {
     bytes teeSignature;
   }
 
+  struct RefundDispatch {
+    address executor;
+    bytes32 userPayloadHash;
+    bytes userPayload;
+    bytes relayerPayload;
+  }
+
   struct RefundFrozenNotesArgs {
-    address recipient;
+    RefundDispatch dispatch;
     uint256 amount;
-    uint256 processorTip;
     bytes32[] nullifiers;
     bytes proof;
     bytes teeSignature;
   }
 
   struct RefundFrozenDepositArgs {
-    address recipient;
+    RefundDispatch dispatch;
     uint256 amount;
-    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes proof;
     bytes teeSignature;
   }
 
   struct RefundUnprocessedDepositArgs {
-    address recipient;
+    RefundDispatch dispatch;
     uint256 amount;
-    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes32 messageHash;
     uint256 messageLeafIndex;

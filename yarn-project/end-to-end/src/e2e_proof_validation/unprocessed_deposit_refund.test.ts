@@ -18,7 +18,7 @@ import { buildUnprocessedDepositRefundProof } from '@oxide/oxide-client/unproces
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
-import type { Portal } from '../test_utils/portal.js';
+import { type Portal, plainRefundDispatch } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
 import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
@@ -91,9 +91,9 @@ describe('proof_validation unprocessed-deposit refund', () => {
         signer: portal.signer,
         l2Token: portal.contract.address,
         frozenArchive,
-        l1Recipient: BOB_L1_RECIPIENT,
+        executor: portal.plainWithdrawalExecutorAddress,
+        userPayloadHash: plainRefundDispatch(portal, BOB_L1_RECIPIENT).userPayloadHash,
         amount: UNPROCESSED_AMOUNT,
-        processorTip: 0n,
         sharedSecretSalt: depositSecret,
         ...recipient,
         messageLeafIndex: depositHandle.event!.leafIndex,

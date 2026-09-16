@@ -88,6 +88,9 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           rollupVersion: BigInt(rollupVersion),
           sipaBroadcaster: broadcaster.address.toString(),
           operationExecutor: executor,
+          // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
+          withdrawalSubsidyManager: portal.withdrawalSubsidyManagerAddress.toString(),
         });
 
         const relayerConfig: RunConfig = {

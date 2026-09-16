@@ -13,6 +13,8 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
 
+import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
+import { assertPlainWithdrawalTip, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
@@ -24,6 +26,7 @@ import {
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
   buildTeeWithdrawalMessageHashesCapsule,
+  buildWithdrawalMetadataCapsule,
   buildWithdrawalSignatureCapsule,
 } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
@@ -64,9 +67,9 @@ export type Operation =
   | {
       kind: 'withdraw';
       from: AztecAddress;
-      l1Recipient: EthAddress;
+      executor: EthAddress;
+      userPayload: Buffer;
       amount: bigint;
-      processorTip: bigint;
       proverTip: bigint;
       /** `withdraw`'s passthrough blob, delivered back to `from` as the `Withdraw` event. Zero-filled when absent. */
       meta?: Fr[];
@@ -127,9 +130,9 @@ function buildOperationCall(
       return contract.methods
         .withdraw(
           op.from,
-          op.l1Recipient,
+          op.executor,
+          getUserPayloadHash(op.userPayload),
           op.amount,
-          op.processorTip,
           op.proverTip,
           op.meta ?? Array(getWithdrawMetaLen(contract.artifact)).fill(Fr.ZERO),
           authwitNonce,
@@ -162,6 +165,9 @@ export async function submit(
     collectStats?: boolean;
     /** Mining-wait options for the final send (timeout, poll interval). */
     wait?: WaitOpts;
+    plainWithdrawalExecutor?: EthAddress;
+    fpcFundingCut?: bigint;
+    portalFrozen?: boolean;
   },
 ): Promise<SubmitResult> {
   const {
@@ -174,9 +180,27 @@ export async function submit(
     onPhase,
     collectStats,
     wait,
+    plainWithdrawalExecutor,
+    fpcFundingCut,
+    portalFrozen = false,
   } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
+  }
+  for (const op of operations) {
+    if (op.kind !== 'withdraw' || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
+      continue;
+    }
+    if (fpcFundingCut === undefined) {
+      throw new Error('Plain withdrawals require the current Portal funding cut.');
+    }
+    assertPlainWithdrawalTip(
+      op.amount,
+      op.proverTip,
+      decodePlainWithdrawalPayload(op.userPayload).relayerTip,
+      fpcFundingCut,
+      portalFrozen,
+    );
   }
   const { wallet, chain } = ctx;
 
@@ -301,6 +325,23 @@ export async function submit(
       buildWithdrawalSignatureCapsule(contract.address, withdrawal, signOutput.withdrawalSignatures[k]),
     ),
   );
+  const withdrawalMetadataCapsules = await Promise.all(
+    tokenOperation.withdrawals.map((withdrawal, k) => {
+      const op = operations.filter(
+        (candidate): candidate is Extract<Operation, { kind: 'withdraw' }> => candidate.kind === 'withdraw',
+      )[k];
+      if (!op || !plainWithdrawalExecutor || !op.executor.equals(plainWithdrawalExecutor)) {
+        return Promise.resolve(undefined);
+      }
+      const payload = decodePlainWithdrawalPayload(op.userPayload);
+      return buildWithdrawalMetadataCapsule(
+        contract.address,
+        withdrawal,
+        payload.recipient.toField(),
+        payload.relayerTip,
+      );
+    }),
+  );
 
   const realCallCapsules = [
     seedCapsule,
@@ -308,6 +349,7 @@ export async function submit(
     ...sigCapsules,
     ...dummyCapsules,
     ...withdrawalSigCapsules,
+    ...withdrawalMetadataCapsules.filter((capsule): capsule is Capsule => capsule !== undefined),
   ];
 
   const realBatchCalls: ContractFunctionInteraction[] = [];
@@ -337,5 +379,10 @@ export async function submit(
     wait,
   });
 
-  return { receipt, tokenOperation, signOutput, simulationStats: simResult.stats };
+  return {
+    receipt,
+    tokenOperation,
+    signOutput,
+    simulationStats: simResult.stats,
+  };
 }

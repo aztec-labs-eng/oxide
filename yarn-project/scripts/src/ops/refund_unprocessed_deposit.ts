@@ -11,6 +11,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { readFileSync } from 'node:fs';
 
 import { recipientKeysFor } from './recipient_keys.js';
+import { parseRefundDispatch } from './refund_dispatch.js';
 
 const SUBTREE_SIZE = 1 << L1_TO_L2_MSG_SUBTREE_HEIGHT;
 
@@ -87,7 +88,7 @@ async function main() {
   const { txHash } = await l1Ops.refundUnprocessedDeposit(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
-      l1Recipient,
+      dispatch: parseRefundDispatch(process.argv, l1Recipient),
       amount,
       sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,

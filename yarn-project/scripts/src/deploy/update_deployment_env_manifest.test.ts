@@ -13,6 +13,7 @@ function tuple(): VersionDeployment {
     portal: d.portal,
     depositSubsidyManager: d.depositSubsidyManager,
     withdrawalSubsidyManager: d.withdrawalSubsidyManager,
+    plainWithdrawalExecutor: d.plainWithdrawalExecutor,
     l2Token: d.l2Token,
     l2SipaBroadcaster: d.l2SipaBroadcaster,
     frozenNotesRefundVerifier: d.frozenNotesRefundVerifier,

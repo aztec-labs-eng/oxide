@@ -6,6 +6,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IWithdrawalExecutor} from "@core/interfaces/IWithdrawalExecutor.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
@@ -89,7 +90,12 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.executor,
+      p.userPayloadHash,
+      p.amount,
+      DEFAULT_MESSAGE_HASH,
+      DEFAULT_MESSAGE_LEAF_INDEX,
+      DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
@@ -145,7 +151,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     bytes32[] memory frozenDepositPublicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, frozenDepositPublicInputs);
     bytes memory frozenDepositSig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, frozenDepositSig);
@@ -173,7 +179,12 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.executor,
+      p.userPayloadHash,
+      p.amount,
+      DEFAULT_MESSAGE_HASH,
+      DEFAULT_MESSAGE_LEAF_INDEX,
+      DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(
@@ -199,7 +210,12 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.executor,
+      p.userPayloadHash,
+      p.amount,
+      DEFAULT_MESSAGE_HASH,
+      DEFAULT_MESSAGE_LEAF_INDEX,
+      DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
@@ -229,7 +245,12 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
 
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.executor,
+      p.userPayloadHash,
+      p.amount,
+      DEFAULT_MESSAGE_HASH,
+      DEFAULT_MESSAGE_LEAF_INDEX,
+      DEFAULT_SILOED_NULLIFIER
     );
     assertEq(publicInputs.length, OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
@@ -237,8 +258,8 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
     assertEq(publicInputs[3], portal.$freezeArchive());
     assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(p.processorTip));
-    assertEq(publicInputs[6], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[5], bytes32(uint256(uint160(p.executor))));
+    assertEq(publicInputs[6], p.userPayloadHash);
     assertEq(publicInputs[7], DEFAULT_MESSAGE_HASH);
     assertEq(publicInputs[8], bytes32(DEFAULT_MESSAGE_LEAF_INDEX));
     assertEq(publicInputs[9], DEFAULT_SILOED_NULLIFIER);
@@ -254,7 +275,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount);
+    emit Refund(IWithdrawalExecutor.Flow.UnprocessedDepositRefund, DEFAULT_SILOED_NULLIFIER, p.executor, p.amount);
 
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
@@ -272,10 +293,16 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.processorTip = 7;
+    _syncPayloadHash(p);
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.executor,
+      p.userPayloadHash,
+      p.amount,
+      DEFAULT_MESSAGE_HASH,
+      DEFAULT_MESSAGE_LEAF_INDEX,
+      DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
     underlying.mint(address(portal), p.amount);
@@ -285,16 +312,14 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
-    address submitter = address(0xCA11E);
     uint256 recipientBalanceBefore = underlying.balanceOf(p.recipient);
-    uint256 submitterBalanceBefore = underlying.balanceOf(submitter);
+    uint256 tipRecipientBalanceBefore = underlying.balanceOf(p.tipRecipient);
 
-    vm.prank(submitter);
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
     );
 
     assertEq(underlying.balanceOf(p.recipient), recipientBalanceBefore + p.amount - p.processorTip);
-    assertEq(underlying.balanceOf(submitter), submitterBalanceBefore + p.processorTip);
+    assertEq(underlying.balanceOf(p.tipRecipient), tipRecipientBalanceBefore + p.processorTip);
   }
 }

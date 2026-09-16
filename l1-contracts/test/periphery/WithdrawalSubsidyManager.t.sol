@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IWithdrawalExecutor} from "@core/interfaces/IWithdrawalExecutor.sol";
 import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
@@ -24,9 +24,16 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
   uint256 internal constant UNBOUND_CAP = 1000 ether;
   uint256 internal constant SUBSIDY_OFF_WEI = type(uint256).max;
 
-  uint256 internal constant MEASURED_GAS = 300_000;
+  uint256 internal constant MODELED_GAS = 300_000;
+  uint256 internal constant REFUND_MODELED_GAS = 500_000;
 
   uint256 internal constant SUBSIDY_PER_PROVER_CLAIM = 0.05 ether;
+
+  IWithdrawalExecutor.Flow internal constant WITHDRAWAL = IWithdrawalExecutor.Flow.Withdrawal;
+  IWithdrawalExecutor.Flow internal constant NOTES_REFUND = IWithdrawalExecutor.Flow.FrozenNotesRefund;
+
+  address internal constant EXECUTOR = address(0xE5EC);
+  address internal constant TIP_RECIPIENT = address(0x71B);
 
   function setUp() public virtual override {
     super.setUp();
@@ -53,28 +60,56 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0xFEED)));
   }
 
-  function test_GivenNonOwner_WhenSetPricing_ThenReverts() external {
-    WithdrawalSubsidyManager.Pricing memory p;
+  function test_GivenNonOwner_WhenSetFlowPricing_ThenReverts() external {
+    WithdrawalSubsidyManager.FlowPricing memory p;
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setPricing(p);
+    fm.setFlowPricing(WITHDRAWAL, p);
   }
 
-  function test_GivenOwner_WhenSetPricing_ThenRoundTrips() external {
-    WithdrawalSubsidyManager.Pricing memory p = WithdrawalSubsidyManager.Pricing({
-      withdrawalSubsidyStartPriceWei: 2 gwei,
-      refundSubsidyStartPriceWei: 3 gwei,
-      maxSubsidyPerWithdrawal: 60 ether,
-      maxSubsidyPerRefund: 90 ether,
-      subsidyPerProverClaim: 75 ether
-    });
-    vm.prank(OWNER);
-    fm.setPricing(p);
+  function test_GivenOwner_WhenSetFlowPricing_ThenRoundTrips() external {
+    _setFlowPricing(WITHDRAWAL, 2 gwei, MODELED_GAS, 60 ether);
 
-    assertEq(fm.$withdrawalSubsidyStartPriceWei(), 2 gwei);
-    assertEq(fm.$refundSubsidyStartPriceWei(), 3 gwei);
-    assertEq(fm.$maxSubsidyPerWithdrawal(), 60 ether);
-    assertEq(fm.$maxSubsidyPerRefund(), 90 ether);
-    assertEq(fm.$subsidyPerProverClaim(), 75 ether);
+    (uint256 startPriceWei, uint256 modeledGas, uint256 maxSubsidy) = fm.$flowPricing(WITHDRAWAL);
+    assertEq(startPriceWei, 2 gwei);
+    assertEq(modeledGas, MODELED_GAS);
+    assertEq(maxSubsidy, 60 ether);
+  }
+
+  function test_GivenOneFlowPriced_ThenTheOtherFlowsStayUnpriced() external {
+    _setFlowPricing(WITHDRAWAL, START_WEI, MODELED_GAS, UNBOUND_CAP);
+    _setGasPrice(GAS_PRICE_WEI);
+
+    assertGt(fm.quoteSubsidy(WITHDRAWAL), 0);
+    assertEq(fm.quoteSubsidy(NOTES_REFUND), 0);
+  }
+
+  function test_GivenPerFlowPricing_ThenEachFlowQuotesItsOwnModel() external {
+    _setFlowPricing(WITHDRAWAL, START_WEI, MODELED_GAS, UNBOUND_CAP);
+    _setFlowPricing(NOTES_REFUND, START_WEI, REFUND_MODELED_GAS, UNBOUND_CAP);
+    _setGasPrice(GAS_PRICE_WEI);
+
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(MODELED_GAS + fm.TX_OVERHEAD_GAS()));
+    assertEq(fm.quoteSubsidy(NOTES_REFUND), _priced(REFUND_MODELED_GAS + fm.TX_OVERHEAD_GAS()));
+  }
+
+  function test_GivenNonOwner_WhenSetProverClaimSubsidy_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setProverClaimSubsidy(1 ether);
+  }
+
+  function test_GivenNonOwner_WhenSetExecutorAllowed_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setExecutorAllowed(EXECUTOR, true);
+  }
+
+  function test_GivenOwner_WhenSetExecutorAllowed_ThenRoundTrips() external {
+    assertFalse(fm.$allowedExecutors(EXECUTOR));
+    _allowExecutor(EXECUTOR);
+    assertTrue(fm.$allowedExecutors(EXECUTOR));
+
+    vm.prank(OWNER);
+    fm.setExecutorAllowed(EXECUTOR, false);
+    assertFalse(fm.$allowedExecutors(EXECUTOR));
   }
 
   function test_GivenNonOwner_WhenDefund_ThenReverts() external {
@@ -108,117 +143,81 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroPricing_ThenQuoteIsZero() external {
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenEveryGasTerm_ThenSummedIntoOneQuote() external {
+  function test_GivenModeledGasAndOverhead_ThenSummedIntoOneQuote() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 2 * 17, MEASURED_GAS), _priced(_modeledGas(2, 2 * 17)));
-  }
-
-  function test_GivenTxOverheadGas_ThenChargedOncePerBatch() external {
-    _setPricing(START_WEI);
-    _setGasPrice(GAS_PRICE_WEI);
-    uint256 one = fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS);
-    uint256 three = fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS);
-    assertEq(three - one, _priced(2 * fm.WITHDRAWAL_OP_BASE_GAS()));
-  }
-
-  function test_GivenPerPathStepGas_ThenScalesWithTotalPathLength() external {
-    _setPricing(START_WEI);
-    _setGasPrice(GAS_PRICE_WEI);
-    uint256 shallow = fm.batchWithdrawalSubsidy(address(portal), 3, 3, MEASURED_GAS);
-    uint256 deep = fm.batchWithdrawalSubsidy(address(portal), 3, 17 + 17 + 3, MEASURED_GAS);
-    assertEq(deep - shallow, _priced((17 + 17) * fm.PER_PATH_STEP_GAS()));
-  }
-
-  function test_GivenEmptyBatch_ThenZero() external {
-    _setPricing(START_WEI);
-    _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 0, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(MODELED_GAS + fm.TX_OVERHEAD_GAS()));
   }
 
   function test_GivenGasPriceBelowKickIn_ThenZero() external {
     _setPricing(START_WEI);
     _setGasPrice(START_WEI - 1);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
   function test_GivenGasPriceAtKickIn_ThenZero() external {
     _setPricing(START_WEI);
     _setGasPrice(START_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
   function test_GivenGasPriceAboveKickIn_ThenPricesOnlyTheExcess() external {
     _setPricing(START_WEI);
-    uint256 modeledGas = _modeledGas(1, 0);
+    uint256 modeledGas = MODELED_GAS + fm.TX_OVERHEAD_GAS();
 
     _setGasPrice(START_WEI + 1 gwei);
-    assertEq(
-      fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), modeledGas * 1 gwei * TOKEN_WEI_PER_ETH / 1e18
-    );
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), modeledGas * 1 gwei * TOKEN_WEI_PER_ETH / 1e18);
 
     _setGasPrice(START_WEI + 2 gwei);
-    assertEq(
-      fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), modeledGas * 2 gwei * TOKEN_WEI_PER_ETH / 1e18
-    );
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), modeledGas * 2 gwei * TOKEN_WEI_PER_ETH / 1e18);
   }
 
   function test_GivenGasCostAboveTheCap_ThenClampedAtTheCap() external {
     uint256 cap = 1 ether;
     _setPricingFull(START_WEI, cap);
     _setGasPrice(50 gwei);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), cap);
-  }
-
-  function test_GivenGasCostAboveTheCap_ThenTheClampScalesWithOperationCount() external {
-    uint256 cap = 1 ether;
-    _setPricingFull(START_WEI, cap);
-    _setGasPrice(50 gwei);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS), 3 * cap);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), cap);
   }
 
   function test_GivenGasCostBelowTheCap_ThenPricedAtTheExcess() external {
     _setPricing(START_WEI);
     _setGasPrice(START_WEI + 3 gwei);
-    assertEq(
-      fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS),
-      _modeledGas(1, 0) * 3 gwei * TOKEN_WEI_PER_ETH / 1e18
-    );
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), (MODELED_GAS + fm.TX_OVERHEAD_GAS()) * 3 gwei * TOKEN_WEI_PER_ETH / 1e18);
   }
 
   function test_GivenEthPriceDoubles_ThenAnUncappedQuoteDoubles() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    uint256 atThreeThousand = fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS);
+    uint256 atThreeThousand = fm.quoteSubsidy(WITHDRAWAL);
 
     priceFeed.setAnswer(6000e8);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 2 * atThreeThousand);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 2 * atThreeThousand);
   }
 
   function test_GivenEthPriceDoubles_ThenACappedQuoteDoesNotMove() external {
     uint256 cap = 1 ether;
     _setPricingFull(START_WEI, cap);
     _setGasPrice(50 gwei);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), cap);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), cap);
 
     priceFeed.setAnswer(6000e8);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), cap);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), cap);
   }
 
   function test_GivenZeroCap_ThenZero() external {
     _setPricingFull(START_WEI, 0);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
   function test_GivenInsufficientBudget_ThenZero() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
     deal(address(underlying), address(fm), 0);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
   function test_GivenTipUnderThePriorityCap_ThenPricedAtTxGasPrice() external {
@@ -227,8 +226,7 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     vm.fee(START_WEI + 1 gwei);
     vm.txGasPrice(START_WEI + 1 gwei + tip);
     assertEq(
-      fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS),
-      _modeledGas(1, 0) * (1 gwei + tip) * TOKEN_WEI_PER_ETH / 1e18
+      fm.quoteSubsidy(WITHDRAWAL), (MODELED_GAS + fm.TX_OVERHEAD_GAS()) * (1 gwei + tip) * TOKEN_WEI_PER_ETH / 1e18
     );
   }
 
@@ -237,8 +235,8 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     vm.fee(START_WEI + 1 gwei);
     vm.txGasPrice(START_WEI + 1 gwei + 5 gwei);
     assertEq(
-      fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS),
-      _modeledGas(1, 0) * (1 gwei + fm.MAX_PRIORITY_FEE_WEI()) * TOKEN_WEI_PER_ETH / 1e18
+      fm.quoteSubsidy(WITHDRAWAL),
+      (MODELED_GAS + fm.TX_OVERHEAD_GAS()) * (1 gwei + fm.MAX_PRIORITY_FEE_WEI()) * TOKEN_WEI_PER_ETH / 1e18
     );
   }
 
@@ -248,101 +246,100 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
       new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(zeroFeed)));
     underlying.mint(address(zfm), 1_000_000 ether);
     vm.prank(OWNER);
-    zfm.setPricing(
-      WithdrawalSubsidyManager.Pricing({
-        withdrawalSubsidyStartPriceWei: START_WEI,
-        refundSubsidyStartPriceWei: SUBSIDY_OFF_WEI,
-        maxSubsidyPerWithdrawal: UNBOUND_CAP,
-        maxSubsidyPerRefund: 0,
-        subsidyPerProverClaim: 0
-      })
+    zfm.setFlowPricing(
+      WITHDRAWAL,
+      WithdrawalSubsidyManager.FlowPricing({startPriceWei: START_WEI, modeledGas: MODELED_GAS, maxSubsidy: UNBOUND_CAP})
     );
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(zfm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(zfm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenNegativeFeedPrice_WhenBatchQuoted_ThenZero() external {
+  function test_GivenNegativeFeedPrice_WhenQuoted_ThenZero() external {
     _setPricing(START_WEI);
     priceFeed.setAnswer(-1);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenStaleFeed_WhenBatchQuoted_ThenZero() external {
+  function test_GivenStaleFeed_WhenQuoted_ThenZero() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
     priceFeed.setUpdatedAt(block.timestamp - (1 hours + 1));
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenAFeedDatedAhead_WhenBatchQuoted_ThenZero() external {
+  function test_GivenAFeedDatedAhead_WhenQuoted_ThenZero() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
     priceFeed.setUpdatedAt(block.timestamp + 1);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenFeedExactlyAtMaxAge_WhenBatchQuoted_ThenPricedAtFeedRate() external {
+  function test_GivenFeedExactlyAtMaxAge_WhenQuoted_ThenPricedAtFeedRate() external {
     _setPricing(START_WEI);
     vm.warp(10 hours);
     priceFeed.setUpdatedAt(block.timestamp - 1 hours);
     _setGasPrice(GAS_PRICE_WEI);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), _priced(_modeledGas(1, 0)));
+    assertEq(fm.quoteSubsidy(WITHDRAWAL), _priced(MODELED_GAS + fm.TX_OVERHEAD_GAS()));
   }
 
-  function test_GivenFeedDecimalsPastThePowerOfTen_WhenBatchQuoted_ThenZero() external {
+  function test_GivenFeedDecimalsPastThePowerOfTen_WhenQuoted_ThenZero() external {
     MockV3Aggregator wideFeed = new MockV3Aggregator(78, 3000e8);
     WithdrawalSubsidyManager wfm =
       new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(wideFeed)));
     underlying.mint(address(wfm), 1_000_000 ether);
     vm.prank(OWNER);
-    wfm.setPricing(
-      WithdrawalSubsidyManager.Pricing({
-        withdrawalSubsidyStartPriceWei: START_WEI,
-        refundSubsidyStartPriceWei: SUBSIDY_OFF_WEI,
-        maxSubsidyPerWithdrawal: UNBOUND_CAP,
-        maxSubsidyPerRefund: 0,
-        subsidyPerProverClaim: 0
-      })
+    wfm.setFlowPricing(
+      WITHDRAWAL,
+      WithdrawalSubsidyManager.FlowPricing({startPriceWei: START_WEI, modeledGas: MODELED_GAS, maxSubsidy: UNBOUND_CAP})
     );
     _setGasPrice(GAS_PRICE_WEI);
 
-    assertEq(wfm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    assertEq(wfm.quoteSubsidy(WITHDRAWAL), 0);
   }
 
-  function test_GivenFrozenPortal_ThenRefundKickInSelected() external {
+  function test_GivenUnknownExecutor_WhenPaySubsidy_ThenReverts() external {
     _setPricing(START_WEI);
     _setGasPrice(GAS_PRICE_WEI);
-    assertGt(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
-
-    _freezePortal();
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 1, 0, MEASURED_GAS), 0);
+    vm.prank(EXECUTOR);
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedExecutor.selector);
+    fm.paySubsidy(WITHDRAWAL, TIP_RECIPIENT);
   }
 
-  function test_GivenFrozenPortal_ThenModelsRefundOpBaseGas() external {
-    _setRefundPricing(START_WEI, UNBOUND_CAP);
+  function test_GivenZeroTipRecipient_WhenPaySubsidy_ThenReverts() external {
+    _setPricing(START_WEI);
+    _allowExecutor(EXECUTOR);
+    vm.prank(EXECUTOR);
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__ZeroTipRecipient.selector);
+    fm.paySubsidy(WITHDRAWAL, address(0));
+  }
+
+  function test_GivenAllowedExecutor_WhenPaySubsidy_ThenTransfersTheQuote() external {
+    _setPricing(START_WEI);
+    _allowExecutor(EXECUTOR);
     _setGasPrice(GAS_PRICE_WEI);
-    _freezePortal();
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 2, 2 * 17, MEASURED_GAS), _priced(_modeledGasRefund(2, 2 * 17)));
+    uint256 expected = fm.quoteSubsidy(WITHDRAWAL);
+    assertGt(expected, 0);
+
+    vm.prank(EXECUTOR);
+    uint256 paid = fm.paySubsidy(WITHDRAWAL, TIP_RECIPIENT);
+
+    assertEq(paid, expected);
+    assertEq(underlying.balanceOf(TIP_RECIPIENT), expected);
   }
 
-  function test_GivenFrozenPortal_ThenClampsAtRefundCapPerOperation() external {
-    uint256 cap = 1 ether;
-    _setRefundPricing(START_WEI, cap);
-    _setGasPrice(50 gwei);
-    _freezePortal();
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), 3, 0, MEASURED_GAS), 3 * cap);
-  }
+  function test_GivenUnpricedFlow_WhenPaySubsidy_ThenPaysNothing() external {
+    _setPricing(START_WEI);
+    _allowExecutor(EXECUTOR);
+    _setGasPrice(GAS_PRICE_WEI);
 
-  function test_GivenFrozenPortal_ThenProverClaimPricingDoesNotSwitch() external {
-    _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
-    uint256 beforeFreeze = fm.batchProverSubsidy(2);
+    vm.prank(EXECUTOR);
+    uint256 paid = fm.paySubsidy(NOTES_REFUND, TIP_RECIPIENT);
 
-    _freezePortal();
-    assertEq(fm.batchProverSubsidy(2), beforeFreeze);
-    assertEq(beforeFreeze, 2 * SUBSIDY_PER_PROVER_CLAIM);
+    assertEq(paid, 0);
+    assertEq(underlying.balanceOf(TIP_RECIPIENT), 0);
   }
 
   function test_GivenProverBatch_ThenQuoteIsCountTimesFlatSubsidy() external {
@@ -382,11 +379,6 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.batchProverSubsidy(2), 2 * SUBSIDY_PER_PROVER_CLAIM);
   }
 
-  function test_GivenWrongPortal_ThenReverts() external {
-    vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongPortal.selector);
-    fm.batchWithdrawalSubsidy(address(0xdead), 1, 0, MEASURED_GAS);
-  }
-
   function test_GivenNonPortalCaller_WhenReleaseCalled_ThenReverts() external {
     vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedPortal.selector);
     fm.release(IERC20(address(underlying)), 1, address(this));
@@ -409,53 +401,38 @@ contract WithdrawalSubsidyManagerTest is OxidePortalBase {
     return _gas * EXCESS_WEI * TOKEN_WEI_PER_ETH / 1e18;
   }
 
-  function _modeledGas(uint256 _n, uint256 _totalPathLength) internal view returns (uint256) {
-    return
-      MEASURED_GAS + fm.TX_OVERHEAD_GAS() + _n * fm.WITHDRAWAL_OP_BASE_GAS() + fm.PER_PATH_STEP_GAS() * _totalPathLength;
-  }
-
-  function _modeledGasRefund(uint256 _n, uint256 _totalPathLength) internal view returns (uint256) {
-    return
-      MEASURED_GAS + fm.TX_OVERHEAD_GAS() + _n * fm.REFUND_OP_BASE_GAS() + fm.PER_PATH_STEP_GAS() * _totalPathLength;
-  }
-
   function _setPricing(uint256 _startPriceWei) internal {
     _setPricingFull(_startPriceWei, UNBOUND_CAP);
   }
 
-  function _setPricingFull(uint256 _processorStart, uint256 _cap) internal {
-    _setPricingWithRefund(_processorStart, SUBSIDY_OFF_WEI, _cap, 0, 0);
-  }
-
-  function _setRefundPricing(uint256 _refundStart, uint256 _refundCap) internal {
-    _setPricingWithRefund(SUBSIDY_OFF_WEI, _refundStart, 0, _refundCap, 0);
+  function _setPricingFull(uint256 _startPriceWei, uint256 _cap) internal {
+    _setFlowPricing(WITHDRAWAL, _startPriceWei, MODELED_GAS, _cap);
   }
 
   function _setProverPricing(uint256 _subsidyPerProverClaim) internal {
-    _setPricingWithRefund(SUBSIDY_OFF_WEI, SUBSIDY_OFF_WEI, 0, 0, _subsidyPerProverClaim);
+    _setFlowPricing(WITHDRAWAL, SUBSIDY_OFF_WEI, 0, 0);
+    vm.prank(OWNER);
+    fm.setProverClaimSubsidy(_subsidyPerProverClaim);
   }
 
-  function _setPricingWithRefund(
-    uint256 _processorStart,
-    uint256 _refundStart,
-    uint256 _withdrawalCap,
-    uint256 _refundCap,
-    uint256 _subsidyPerProverClaim
+  function _setFlowPricing(
+    IWithdrawalExecutor.Flow _flow,
+    uint256 _startPriceWei,
+    uint256 _modeledGas,
+    uint256 _maxSubsidy
   ) internal {
     vm.prank(OWNER);
-    fm.setPricing(
-      WithdrawalSubsidyManager.Pricing({
-        withdrawalSubsidyStartPriceWei: _processorStart,
-        refundSubsidyStartPriceWei: _refundStart,
-        maxSubsidyPerWithdrawal: _withdrawalCap,
-        maxSubsidyPerRefund: _refundCap,
-        subsidyPerProverClaim: _subsidyPerProverClaim
+    fm.setFlowPricing(
+      _flow,
+      WithdrawalSubsidyManager.FlowPricing({
+        startPriceWei: _startPriceWei, modeledGas: _modeledGas, maxSubsidy: _maxSubsidy
       })
     );
   }
 
-  function _freezePortal() internal {
-    vm.mockCall(address(portal), abi.encodeWithSelector(IOxidePortal.$frozen.selector), abi.encode(true));
+  function _allowExecutor(address _executor) internal {
+    vm.prank(OWNER);
+    fm.setExecutorAllowed(_executor, true);
   }
 
   function _setGasPrice(uint256 _gasPriceWei) internal {

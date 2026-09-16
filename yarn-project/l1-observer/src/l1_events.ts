@@ -11,7 +11,9 @@ const REGISTRY_ABI = parseAbi(['function registrationController() view returns (
 const DEPOSIT_EVENT = parseAbiItem(
   'event Deposit(bytes32 indexed recipientCommitment, uint256 amount, bytes32 key, uint256 index)',
 );
-const WITHDRAWAL_EVENT = parseAbiItem('event WithdrawFromAztec(address indexed recipient, uint256 amount)');
+const REFUND_EVENT = parseAbiItem(
+  'event Refund(uint8 indexed flow, bytes32 indexed key, address indexed executor, uint256 amount)',
+);
 const TIP_RELEASED_EVENT = parseAbiItem('event TipReleased(address indexed to, uint256 amount)');
 const CONTROLLER_UPDATED_EVENT = parseAbiItem(
   'event RegistrationControllerUpdated(address indexed oldController, address indexed newController)',
@@ -121,7 +123,7 @@ interface BlockRange {
 async function scanPortalEvents(client: PublicClient, portals: Address[], range: BlockRange) {
   const [deposits, withdrawals, tips] = await Promise.all([
     client.getLogs({ address: portals, event: DEPOSIT_EVENT, ...range, strict: true }),
-    client.getLogs({ address: portals, event: WITHDRAWAL_EVENT, ...range, strict: true }),
+    client.getLogs({ address: portals, event: REFUND_EVENT, ...range, strict: true }),
     client.getLogs({ address: portals, event: TIP_RELEASED_EVENT, ...range, strict: true }),
   ]);
   return {

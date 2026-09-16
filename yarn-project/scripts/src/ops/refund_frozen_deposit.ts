@@ -8,6 +8,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import { readFileSync } from 'node:fs';
 
 import { recipientKeysFor } from './recipient_keys.js';
+import { parseRefundDispatch } from './refund_dispatch.js';
 
 /**
  * Frozen-deposit refund on an already-frozen v4 portal: a deposit whose L1->L2 message WAS absorbed into a
@@ -54,7 +55,7 @@ async function main() {
   const { txHash } = await l1Ops.refundFrozenDeposit(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
-      l1Recipient,
+      dispatch: parseRefundDispatch(process.argv, l1Recipient),
       amount,
       sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,

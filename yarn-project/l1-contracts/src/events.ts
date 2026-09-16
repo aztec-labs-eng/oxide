@@ -34,9 +34,11 @@ export const OxidePortalEventsAbi = [
   },
   {
     type: 'event',
-    name: 'WithdrawFromAztec',
+    name: 'Refund',
     inputs: [
-      { name: 'recipient', type: 'address', indexed: true },
+      { name: 'flow', type: 'uint8', indexed: true },
+      { name: 'key', type: 'bytes32', indexed: true },
+      { name: 'executor', type: 'address', indexed: true },
       { name: 'amount', type: 'uint256', indexed: false },
     ],
   },

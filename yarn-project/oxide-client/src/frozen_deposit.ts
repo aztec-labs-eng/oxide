@@ -38,9 +38,9 @@ export async function buildFrozenDepositRefundProof(
     signer: TeeSigner;
     l2Token: AztecAddress;
     archive: ArchiveRef;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
     amount: bigint;
-    processorTip: bigint;
+    userPayloadHash: Fr;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
@@ -124,7 +124,7 @@ export async function buildFrozenDepositRefundProof(
   //    same auth message, then verify this authorization in the mode the recipient's address selects. Without the
   //    passkey (or the master fallback key), knowledge of the deposit transcript alone is not enough to mint a refund
   //    proof.
-  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.l1Recipient, args.processorTip);
+  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.executor, args.userPayloadHash);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
   // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
@@ -132,8 +132,8 @@ export async function buildFrozenDepositRefundProof(
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,
-    processorTip: args.processorTip,
-    l1Recipient: args.l1Recipient,
+    userPayloadHash: args.userPayloadHash,
+    executor: args.executor,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient,
     l2RecipientPublicKeys: args.l2Recipient.publicKeys,
@@ -155,8 +155,8 @@ export async function buildFrozenDepositRefundProof(
       l2Token: args.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
-      processorTip: args.processorTip,
-      l1Recipient: args.l1Recipient,
+      userPayloadHash: args.userPayloadHash,
+      executor: args.executor,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,

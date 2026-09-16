@@ -53,7 +53,7 @@ describe('updateEventStats', () => {
       finalizedBlock: 105n,
       events: {
         Deposit: [{ args: { amount: 10n } }, { args: { amount: 20n } }],
-        WithdrawFromAztec: [{ args: { amount: 5n } }],
+        Refund: [{ args: { amount: 5n } }],
         TipReleased: [{ args: { amount: 2n } }],
         RegistrationControllerUpdated: [{ args: { oldController: CONTROLLER_A, newController: CONTROLLER_B } }],
         TermsApplied: [{ args: { fee: 3n } }, { args: { fee: 4n } }],
@@ -87,7 +87,7 @@ describe('updateEventStats', () => {
         toBlock: 105n,
       },
       { address: [PORTAL_A, PORTAL_B], eventName: 'Deposit', fromBlock: 101n, toBlock: 105n },
-      { address: [PORTAL_A, PORTAL_B], eventName: 'WithdrawFromAztec', fromBlock: 101n, toBlock: 105n },
+      { address: [PORTAL_A, PORTAL_B], eventName: 'Refund', fromBlock: 101n, toBlock: 105n },
       { address: [PORTAL_A, PORTAL_B], eventName: 'TipReleased', fromBlock: 101n, toBlock: 105n },
       { address: [CONTROLLER_A, CONTROLLER_B], eventName: 'TermsApplied', fromBlock: 101n, toBlock: 105n },
     ]);
@@ -123,7 +123,7 @@ describe('updateEventStats', () => {
     expect(client.logRequests.map(request => request.eventName)).toEqual([
       'RegistrationControllerUpdated',
       'Deposit',
-      'WithdrawFromAztec',
+      'Refund',
       'TipReleased',
     ]);
   });
