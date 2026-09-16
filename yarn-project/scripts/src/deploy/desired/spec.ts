@@ -262,7 +262,11 @@ export const CanonicalFrontendSchema = z.strictObject({
   supersedes: Hash.optional(),
   artifacts: z.record(
     AztecField,
-    z.strictObject({ url: HttpUrl.refine(value => value.startsWith('https://')), sha256: Hash }),
+    z.strictObject({
+      url: HttpUrl.refine(value => value.startsWith('https://')),
+      sha256: Hash,
+      file: z.string().min(1).optional(),
+    }),
   ),
   ref: z.string().min(1),
   repository: z.literal('aztec-labs-eng/obsidion-wallet'),
@@ -277,10 +281,26 @@ export const CanonicalFrontendSchema = z.strictObject({
   accountId: z.literal('482881544723'),
   region: z.literal('eu-west-2'),
   domainOwnerPublicKey: z.string().regex(/^0x04[0-9a-fA-F]{128}$/),
-  viewerAuthorization: z.strictObject({
-    name: z.literal('/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION'),
-    version: z.number().int().positive(),
-  }),
+  nodeAuthorization: z
+    .strictObject({
+      url: HttpUrl,
+      name: z.literal('/obsidion/staging/common/AZTEC_NODE_API_KEY'),
+      version: z.number().int().positive(),
+    })
+    .optional(),
+  viewerAuthorization: z.union([
+    z.strictObject({
+      name: z.literal('/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION'),
+      version: z.number().int().positive(),
+    }),
+    z.strictObject({
+      service: z.literal('cloudfront-kvs'),
+      arn: z.string().regex(/^arn:aws:cloudfront::482881544723:key-value-store\/[a-f0-9-]+$/),
+      key: z.literal('basic-auth'),
+      etag: z.string().min(1),
+      functionName: z.literal('obsidion-staging-web-wallet-viewer-request'),
+    }),
+  ]),
   storage: z.strictObject({
     walletBucket: z.string().min(3),
     profileBucket: z.string().min(3),

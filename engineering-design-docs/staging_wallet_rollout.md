@@ -1,6 +1,6 @@
 # Staging wallet rollout with existing users
 
-Status: R1–R8 implementation added on 2026-09-16; live acceptance remains pending. Target: `https://wallet.staging.zk.money`. This document does not authorize a live apply, publication, contract transaction or merge. The current session remains code-and-plan only.
+Status: R1–R8 implementation and staging rehearsal added on 2026-09-16; live acceptance remains pending. Target: `https://wallet.staging.zk.money`. This document does not authorize a live apply, publication, contract transaction or merge. The current session remains code-and-plan only.
 
 ## Decision
 
@@ -230,3 +230,16 @@ After those inputs exist, the read-only command is:
 For a later managed label, declare `contracts.mode: mixed`, explicit `runtimeGeneration`, per-node pins and reviewed pointer transitions. `zkMoney.claimFpc` can prepare a new managed ClaimFPC; it is rejected for an adopted label. Save separate plans for prerequisites and each publication/cutover phase. Do not bypass a blocked compatibility observation.
 
 Completion means the canonical wallet is deployed through the framework, the first release used zero new contracts, the user-continuity matrix passed, and any later protocol release has an explicit, minimal replacement report. It does not mean the previous generation was retired.
+
+
+## 9. Prepared two-command rollout
+
+The operator runbook is [deploy/STAGING.md](../deploy/STAGING.md). `deploy/staging-adopt` performs the zero-contract compatibility release. `deploy/staging-upgrade` performs the later protocol release. Both default to read-only dry runs; `--execute` runs saved plans. A local release bundle pins the code revisions, public inputs and historical artifacts. A session retains its pending saved plan for retries. The phase selector cannot advance across an incomplete external check or another phase. Bootstrap replacements and unrelated updates are rejected.
+
+Authenticated staging checks confirmed 25 required historical classes and 22 public instances. The standard initializerless admin account is private; its absence from public instance discovery is expected. The existing ClaimFPC configuration hash matches both the live state and the configuration required by the new tuple. Preserve that ClaimFPC and its subscriptions. The viewer credential comes from the versioned CloudFront key-value store reference; the Aztec node key comes from a pinned SSM parameter version. Neither credential value is saved in the desired file.
+
+The checked new-protocol closure retains the resolver verifier, all three refund relation libraries, OperationExecutor and the FPC funder. It requires 13 new L1 contracts and a new L2 token and broadcaster. Verifier comparisons fill constructor immutables with read-only creation calls before comparing runtime instructions and linked libraries. Raw artifact runtime bytes contain zero placeholders and cannot prove a mismatch by themselves.
+
+Three tests on a local fork of the actual v9 contracts passed: old registration funded before the pointer switch, old registration funded after it, and new-protocol registration through the retained account factory. Each installs the passkey key and notifies the retained ClaimFPC. These tests use a local domain authority and do not send live transactions. The production wallet build passed canonical release-object, passkey RP and unchanged SQLite runtime checks. Browser and live settlement acceptance remain required.
+
+The narrow `next` runtime bootstrap plan has 39 creates, five updates and no deletes. Full service plans depend on its future public gateway handles. The upgrade command saves those plans after the prerequisite apply. It retains the old runtime, canonical account database and historical profiles. No live apply is part of preparation.

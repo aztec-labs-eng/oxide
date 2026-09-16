@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 import { checkedFile } from './adopted_label.js';
+import { addCanonicalArtifacts } from './canonical_artifacts.js';
 import type { DesiredContext } from './context.js';
 import { assertFrontendCheckout } from './frontend.js';
 import { type Json, type SavedPlan, canonicalJson, digest, json } from './plan.js';
@@ -31,6 +32,8 @@ export async function addCanonicalFrontend(
   if (config?.target !== 'canonical-staging') {
     throw new Error('Expected the canonical staging target.');
   }
+  const artifactIds = await addCanonicalArtifacts(resources, context, options.sourceDirectory, options.frontendProfile);
+  const dependencies = [...options.dependencies, ...artifactIds];
   const revision = await assertFrontendCheckout(context, options.checkout);
   const bytes = checkedFile(options.sourceDirectory, config.profileSnapshot, config.profileSnapshotSha256);
   const invoke = async (operation: 'observe' | 'inspect' | 'compatibility', request: Json) => {
@@ -85,7 +88,10 @@ export async function addCanonicalFrontend(
     storage: config.storage,
     accountService: config.accountService,
     viewerAuthorization: config.viewerAuthorization,
-    artifacts: config.artifacts,
+    ...(config.nodeAuthorization ? { nodeAuthorization: config.nodeAuthorization } : {}),
+    artifacts: Object.fromEntries(
+      Object.entries(config.artifacts).map(([id, pin]) => [id, { url: pin.url, sha256: pin.sha256 }]),
+    ),
     authority: {
       chainId: context.spec.l1.chainId,
       registry: context.contracts.nameRegistry.address,
@@ -114,11 +120,11 @@ export async function addCanonicalFrontend(
       id: 'external/canonical-compatibility',
       kind: 'external',
       operation: 'read',
-      dependencies: options.dependencies,
+      dependencies,
       inputs: base,
     },
     observe: async () => {
-      for (const id of options.dependencies) {
+      for (const id of dependencies) {
         const dependency = await resources.byId.get(id)!.observe();
         if (!dependency.complete || dependency.blocked) {
           return { state: base, complete: false, delta: json({ waitingFor: id }) };
@@ -134,7 +140,7 @@ export async function addCanonicalFrontend(
       kind: 'frontend',
       phase: 'frontend',
       operation: 'publish',
-      dependencies: [compatibility, ...options.dependencies],
+      dependencies: [compatibility, ...dependencies],
       inputs: json({ config, revision }),
     },
     observe: async () => {
