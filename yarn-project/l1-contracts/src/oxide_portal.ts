@@ -7,6 +7,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
+import type { PortalContext } from '@oxide/oxide-lib/types.js';
+
 import {
   type GetContractReturnType,
   type Hex,
@@ -162,6 +164,12 @@ export class OxidePortalContract {
   }
   async getL2Portal(): Promise<AztecAddress> {
     return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
+  }
+
+  /** The portal identity requests are signed under. `l2Portal` is zero until `initialize` runs. */
+  async getContext(): Promise<PortalContext> {
+    const [l2Portal, rollupVersion] = await Promise.all([this.getL2Portal(), this.getRollupVersion()]);
+    return { l1Portal: this.address, l1ChainId: this.getChainId(), l2Portal, rollupVersion };
   }
 
   async getFreezeCheckpointNumber(): Promise<CheckpointNumber> {

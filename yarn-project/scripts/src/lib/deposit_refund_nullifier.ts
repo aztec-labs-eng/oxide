@@ -1,7 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 
-import type { OxidePortalContract } from '@oxide/l1-contracts';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
@@ -15,11 +14,6 @@ export interface DepositRefundRef {
   amount: bigint;
   messageLeafIndex: bigint;
   masterNullifierHidingKey: GrumpkinScalar;
-}
-
-export async function portalContextOf(portal: OxidePortalContract): Promise<PortalContext> {
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  return { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion };
 }
 
 /**

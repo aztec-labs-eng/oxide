@@ -111,6 +111,17 @@ export interface DepositHistory extends FrozenTip {
 const PREV_BLOCK_NUMBER = 1;
 const ANCHOR_BLOCK_NUMBER = 2;
 
+/** Globals for a fabricated anchor header: the enclave refuses an anchor whose chain id or rollup
+ *  version disagrees with the request's portal context. */
+export function globalsFrom(context: PortalContext, height: number): GlobalVariables {
+  return GlobalVariables.empty({
+    chainId: new Fr(context.l1ChainId),
+    version: new Fr(context.rollupVersion),
+    blockNumber: BlockNumber(height),
+    slotNumber: SlotNumber(height),
+  });
+}
+
 /** Value per fabricated input. Large enough that a single input still splits across the maximum output count. */
 export const INPUT_UNIT_AMOUNT = 1_000_000n;
 
@@ -299,10 +310,7 @@ export async function buildSpendHistory(args: {
       ),
     ),
     spongeBlobHash,
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER),
-      slotNumber: SlotNumber(ANCHOR_BLOCK_NUMBER),
-    }),
+    globalVariables: globalsFrom(portalContext, ANCHOR_BLOCK_NUMBER),
   });
 
   const sharedHints: TxEffectsHints = {
@@ -381,10 +389,7 @@ export async function buildDepositHistory(args: {
         emptyState.partial.publicDataTree,
       ),
     ),
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(ANCHOR_BLOCK_NUMBER),
-      slotNumber: SlotNumber(ANCHOR_BLOCK_NUMBER),
-    }),
+    globalVariables: globalsFrom(portalContext, ANCHOR_BLOCK_NUMBER),
   });
 
   const anchorBlockHash = new Fr((await anchorBlockHeader.hash()).toBuffer());

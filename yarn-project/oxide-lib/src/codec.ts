@@ -3,11 +3,14 @@ import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { z } from 'zod';
 
 import { AttestationDataSchema } from './attestation/attestation_data.js';
+import { type P256PublicKey, sealRequest } from './encryption.js';
 import {
   FrozenDepositRefundFinalizationInputSchema,
   FrozenDepositRefundFinalizationOutputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationOutputSchema,
+  type PortalContext,
+  PortalContextSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
   UnprocessedDepositRefundFinalizationInputSchema,
@@ -20,8 +23,8 @@ import {
  * Per-method param + result schemas. The dispatcher on the enclave side re-parses params with
  * the method-specific schema (envelope keeps params as `unknown` so we can route first).
  *
- * Note: there is intentionally no `init` method. The portal context is hard-coded at EIF build
- * time so it lives inside PCR0 — no operator-supplied configuration changes the measurement.
+ * Note: there is intentionally no `init` method: the portal context arrives inside each sealed request, so one image
+ * serves every portal.
  */
 export const RPC_METHODS = {
   getAttestation: { params: z.undefined(), result: AttestationDataSchema },
@@ -60,8 +63,8 @@ export type RpcResult<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['r
 const ENCRYPTED_OUTER_METHOD = 'encrypted';
 
 const RpcRequestEnvelopeSchema = z.union([
-  z.object({ method: z.literal(ENCRYPTED_OUTER_METHOD), payload: z.string() }),
-  z.object({ method: z.string(), params: z.unknown().optional() }),
+  z.object({ method: z.literal(ENCRYPTED_OUTER_METHOD), payload: z.string(), context: PortalContextSchema.optional() }),
+  z.object({ method: z.string(), params: z.unknown().optional(), context: PortalContextSchema.optional() }),
 ]);
 
 const RpcResponseEnvelopeSchema = z.union([
@@ -70,24 +73,50 @@ const RpcResponseEnvelopeSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 
-export function encodeRequest<M extends RpcMethod>(method: M, params: RpcParams<M>): string {
-  return jsonStringify({ method, params });
+export function encodeRequest<M extends RpcMethod>(method: M, params: RpcParams<M>, context?: PortalContext): string {
+  return jsonStringify({ method, params, ...(context ? { context } : {}) });
 }
 
-export function encodeEncryptedRequest(payload: Buffer): string {
-  return jsonStringify({ method: ENCRYPTED_OUTER_METHOD, payload: payload.toString('base64') });
+export function encodeEncryptedRequest(payload: Buffer, context?: PortalContext): string {
+  return jsonStringify({
+    method: ENCRYPTED_OUTER_METHOD,
+    payload: payload.toString('base64'),
+    ...(context ? { context } : {}),
+  });
+}
+
+/**
+ * Encode, seal, and envelope one RPC request. A context, when given, goes to three places:
+ * - the inner request: what the enclave signs under
+ * - the additional authenticated data (AAD): so the plaintext copy cannot be altered in transit
+ * - the outer envelope: so on-path components can read it
+ * The enclave rejects a request where they disagree, and passing the context once here makes such a request
+ * impossible to build.
+ */
+export async function sealEncryptedRequest<M extends RpcMethod>(
+  recipientPublicKey: P256PublicKey,
+  method: M,
+  params: RpcParams<M>,
+  context?: PortalContext,
+): Promise<{ body: string; openResponse: (responseCiphertext: Buffer) => Promise<Buffer> }> {
+  const sealed = await sealRequest(
+    recipientPublicKey,
+    Buffer.from(encodeRequest(method, params, context), 'utf8'),
+    context,
+  );
+  return { body: encodeEncryptedRequest(sealed.wirePayload, context), openResponse: sealed.openResponse };
 }
 
 export type DecodedRequest =
-  | { kind: 'plaintext'; method: RpcMethod; params: unknown }
-  | { kind: 'encrypted'; payload: Buffer };
+  | { kind: 'plaintext'; method: RpcMethod; params: unknown; context?: PortalContext }
+  | { kind: 'encrypted'; payload: Buffer; context?: PortalContext };
 
 // Async-parse path: some sub-schemas (e.g. CompleteAddress) hydrate via async transforms,
 // so the whole pipeline must use `parseAsync`. The transport layer is already async.
 export async function decodeRequest(json: string): Promise<DecodedRequest> {
   const env = await RpcRequestEnvelopeSchema.parseAsync(JSON.parse(json));
   if (env.method === ENCRYPTED_OUTER_METHOD && 'payload' in env) {
-    return { kind: 'encrypted', payload: Buffer.from(env.payload, 'base64') };
+    return { kind: 'encrypted', payload: Buffer.from(env.payload, 'base64'), context: env.context };
   }
   if (!(env.method in RPC_METHODS)) {
     throw new Error(`Unknown RPC method: ${env.method}`);
@@ -97,6 +126,7 @@ export async function decodeRequest(json: string): Promise<DecodedRequest> {
     kind: 'plaintext',
     method: env.method as RpcMethod,
     params: 'params' in env ? env.params : undefined,
+    context: env.context,
   };
 }
 

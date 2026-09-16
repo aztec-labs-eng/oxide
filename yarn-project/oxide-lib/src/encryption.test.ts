@@ -1,8 +1,11 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
 import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
+import type { PortalContext } from './types.js';
 
 describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {
@@ -31,6 +34,42 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     await expect(openRequest(enclave, tampered)).rejects.toThrow();
   });
 
+  it('round-trips a request sealed under a context label', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const context = await randomPortalContext();
+    const plaintext = Buffer.from('labeled payload');
+    const sealed = await sealRequest(enclave.publicKey, plaintext, context);
+    const opened = await openRequest(enclave, sealed.wirePayload, context);
+    expect(Buffer.from(opened.innerPlaintext)).toEqual(plaintext);
+  });
+
+  it('fails to open when the label is stripped', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const context = await randomPortalContext();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), context);
+    await expect(openRequest(enclave, sealed.wirePayload)).rejects.toThrow();
+  });
+
+  it('fails to open when a label is injected', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'));
+    await expect(openRequest(enclave, sealed.wirePayload, await randomPortalContext())).rejects.toThrow();
+  });
+
+  it('rejects a context whose integers overflow the 32-byte encoding', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const context = { ...(await randomPortalContext()), l1ChainId: 2n ** 256n };
+    await expect(sealRequest(enclave.publicKey, Buffer.from('payload'), context)).rejects.toThrow(/out of range/);
+  });
+
+  it('fails to open when the label differs from the sealed context', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const context = await randomPortalContext();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'), context);
+    const swapped = { ...context, rollupVersion: context.rollupVersion + 1n };
+    await expect(openRequest(enclave, sealed.wirePayload, swapped)).rejects.toThrow();
+  });
+
   it('round-trips through toSec1Uncompressed / fromSec1Uncompressed', () => {
     const key = P256PublicKey.fromCoordinates({
       x: Buffer32.fromBuffer(Buffer.alloc(32, 0xa1)),
@@ -50,4 +89,13 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     bad[0] = 0x02;
     expect(() => P256PublicKey.fromSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
   });
+
+  async function randomPortalContext(): Promise<PortalContext> {
+    return {
+      l1Portal: EthAddress.random(),
+      l1ChainId: 11155111n,
+      l2Portal: await AztecAddress.random(),
+      rollupVersion: 2n,
+    };
+  }
 });

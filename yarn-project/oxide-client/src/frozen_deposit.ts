@@ -80,23 +80,15 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  const messageHash = await computeDepositMessageHash(
-    {
-      l1Portal: portal.address,
-      l1ChainId: portal.getChainId(),
-      l2Portal,
-      rollupVersion,
-    },
-    {
-      sharedSecretSalt: args.sharedSecretSalt,
-      recipient: args.l2Recipient,
-      amount: args.amount,
-      messageLeafIndex: new Fr(args.messageLeafIndex),
-    },
-  );
+  const portalContext = await portal.getContext();
+  const messageHash = await computeDepositMessageHash(portalContext, {
+    sharedSecretSalt: args.sharedSecretSalt,
+    recipient: args.l2Recipient,
+    amount: args.amount,
+    messageLeafIndex: new Fr(args.messageLeafIndex),
+  });
   const siloedNullifier = await computeSiloedDepositMessageNullifier(
-    l2Portal,
+    portalContext.l2Portal,
     messageHash,
     args.l2RecipientMasterNullifierHidingKey,
   );

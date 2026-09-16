@@ -3,7 +3,7 @@
 # Genuinely-shell half of the per-version enclave-fleet step (steps/enclave_fleet.ts wraps this).
 # Builds the artifacts every fleet host runs, entirely on the operator's box:
 #
-#   1. oxide-tee image with this version's portal context baked in (committed by PCR0), pushed to ECR
+#   1. oxide-tee image (one PCR0 per release), pushed to ECR
 #   2. the EIF assembled from that image with nitro-cli (in Docker — build-enclave needs the Docker
 #      daemon, not Nitro hardware) and its PCR0 measured locally, uploaded to the fleet EIF bucket
 #   3. the boot bundle (fleet_boot.sh + agents + systemd units), uploaded next to the EIF
@@ -17,7 +17,6 @@
 #
 # All inputs arrive via env (the TS step resolves them from SSM); diagnostics go to stderr. Inputs:
 #   VERSION DEPLOYMENT_ENV_NAME
-#   PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION   portal context baked into PCR0
 #   TEE_URI PROXY_URI ROUTER_URI REGISTRAR_URI                   ECR repo URIs
 #   EIF_BUCKET                                                   fleet EIF artifacts bucket
 #   FORCE                                                        "true" rebuilds under a fresh tag
@@ -59,19 +58,15 @@ ecr_login() {
   aws ecr get-login-password | docker login --username AWS --password-stdin "${TEE_URI%%/*}"
 }
 
-for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION TEE_URI PROXY_URI ROUTER_URI REGISTRAR_URI EIF_BUCKET; do
+for var in VERSION TEE_URI PROXY_URI ROUTER_URI REGISTRAR_URI EIF_BUCKET; do
   [ -n "${!var:-}" ] || die "fleet-stage: missing required env ${var}."
 done
 for t in aws docker jq git sha256sum tar; do
   command -v "$t" >/dev/null 2>&1 || die "${t} not found on PATH."
 done
 
-export PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION
-
-# Tag by version + commit + portal-context hash: same inputs ⇒ same tag ⇒ reuse (builds are
-# deterministic); a different portal at the same commit must rebuild. FORCE takes a fresh tag.
-PORTAL_HASH="$(printf '%s' "${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}" | sha256sum | cut -c1-12)"
-TAG="${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)-${PORTAL_HASH}"
+# Same version + commit ⇒ same tag ⇒ reuse (builds are deterministic). FORCE takes a fresh tag.
+TAG="${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 
 ecr_tag_exists() { aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
 
@@ -95,11 +90,7 @@ ROUTER_IMAGE="${ROUTER_URI}:${TAG}"
 REGISTRAR_IMAGE="${REGISTRAR_URI}:${TAG}"
 
 cat >&2 <<EOF
-Fleet artifacts for '${VERSION}' (portal context baked into PCR0):
-  portal     : ${PORTAL_ADDRESS}
-  l2 token   : ${L2_TOKEN_ADDRESS}
-  l1 chain   : ${L1_CHAIN_ID}
-  rollup ver : ${ROLLUP_VERSION}
+Fleet artifacts for '${VERSION}':
   tag        : ${TAG}
   eif        : s3://${EIF_BUCKET}/${EIF_S3_KEY}
 EOF

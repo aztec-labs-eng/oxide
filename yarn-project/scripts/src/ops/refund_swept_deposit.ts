@@ -20,7 +20,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
-import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
+import { computeDepositRefundNullifier } from '../lib/deposit_refund_nullifier.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 /**
@@ -99,7 +99,7 @@ async function main() {
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
-  const portalContext = await portalContextOf(portal);
+  const portalContext = await portal.getContext();
 
   let refunded = 0n;
   let alreadyRefunded = 0;

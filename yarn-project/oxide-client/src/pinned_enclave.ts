@@ -7,16 +7,16 @@ import {
   type RpcParams,
   type RpcResult,
   decodeResponseEnvelope,
-  encodeEncryptedRequest,
-  encodeRequest,
   parseInnerResult,
+  sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, type SealedRequest, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
+  PortalContext,
   SecpPublicKey,
   SignTokenOperationOutput,
   TeeSigner,
@@ -56,6 +56,7 @@ export class PinnedEnclave implements TeeSigner {
     readonly url: string,
     readonly attestation: AttestationData,
     private readonly timeouts: Timeouts,
+    readonly portalContext: PortalContext,
   ) {}
 
   get publicKey(): SecpPublicKey {
@@ -105,13 +106,17 @@ export class PinnedEnclave implements TeeSigner {
    * to a different enclave requires preparing again.
    */
   async prepare<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<SealedCall<M>> {
-    const sealed = await sealRequest(this.encryptionPublicKey, Buffer.from(encodeRequest(method, params), 'utf8'));
-    const body = encodeEncryptedRequest(sealed.wirePayload);
+    const { body, openResponse } = await sealEncryptedRequest(
+      this.encryptionPublicKey,
+      method,
+      params,
+      this.portalContext,
+    );
     const address = this.ethAddress.toString();
     return {
       send: async () => {
         const replyJson = await postFrame(this.url, body, this.timeouts.operationMs, address);
-        return await this.unseal(method, sealed, replyJson);
+        return await this.unseal(method, openResponse, replyJson);
       },
     };
   }
@@ -124,7 +129,7 @@ export class PinnedEnclave implements TeeSigner {
    *  inner refusal is the enclave's verdict; anything outer is host-controlled transport. */
   private async unseal<M extends RpcMethod>(
     method: M,
-    sealed: SealedRequest,
+    openResponse: (responseCiphertext: Buffer) => Promise<Buffer>,
     replyJson: string,
   ): Promise<RpcResult<M>> {
     const outer = await decodeResponseEnvelope(replyJson);
@@ -136,7 +141,7 @@ export class PinnedEnclave implements TeeSigner {
           : `enclave proxy returned unauthenticated plaintext response for ${method}`,
       );
     }
-    const inner = await decodeResponseEnvelope((await sealed.openResponse(outer.ciphertext)).toString('utf8'));
+    const inner = await decodeResponseEnvelope((await openResponse(outer.ciphertext)).toString('utf8'));
     if (inner.kind === 'error') {
       throw new EnclaveRejected(`enclave refused ${method}: ${inner.error}`);
     }

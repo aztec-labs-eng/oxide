@@ -77,18 +77,18 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [portal, l2Token, aztecDeployment, chainId, teeUri, proxyUri, routerUri, registrarUri, shared] =
-    await Promise.all([
-      state.getPortal(),
-      state.getL2Token(),
-      state.getAztecDeployment(),
-      state.chainId(),
-      state.ecrTeeUri(),
-      state.ecrProxyUri(),
-      state.ecrRouterUri(),
-      state.ecrRegistrarUri(),
-      state.fleetShared(),
-    ]);
+  const [portal, l2Token, aztecDeployment, teeUri, proxyUri, routerUri, registrarUri, shared] = await Promise.all([
+    state.getPortal(),
+    state.getL2Token(),
+    state.getAztecDeployment(),
+    state.ecrTeeUri(),
+    state.ecrProxyUri(),
+    state.ecrRouterUri(),
+    state.ecrRegistrarUri(),
+    state.fleetShared(),
+  ]);
+  // Sequencing precondition, not a build input: a fleet staged before 01-l1/02-l2 would register artifacts
+  // nothing can use yet.
   if (!portal || !l2Token || !aztecDeployment) {
     throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
   }
@@ -101,10 +101,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     ...process.env,
     VERSION: version,
     DEPLOYMENT_ENV_NAME: deploymentEnv,
-    PORTAL_ADDRESS: portal,
-    L2_TOKEN_ADDRESS: l2Token,
-    L1_CHAIN_ID: chainId,
-    ROLLUP_VERSION: aztecDeployment.rollupVersion,
     TEE_URI: teeUri,
     PROXY_URI: proxyUri,
     ROUTER_URI: routerUri,

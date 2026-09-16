@@ -9,7 +9,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeAddress, deriveKeys } from '@aztec/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, StateReference, TxEffect } from '@aztec/stdlib/tx';
+import { BlockHeader, GlobalVariables, StateReference, TxEffect } from '@aztec/stdlib/tx';
 
 import {
   computeDepositMessageHash,
@@ -62,8 +62,12 @@ const withdrawal = (
   randomness,
 });
 
+// Anchor headers must name the context's chain id and rollup version, or the signer refuses them.
+const globalsFrom = (context: PortalContext) =>
+  GlobalVariables.empty({ chainId: new Fr(context.l1ChainId), version: new Fr(context.rollupVersion) });
+
 const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => ({
-  anchorBlockHeader: BlockHeader.empty(),
+  anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalContext) }),
   spentNotes: [],
   createdNotes: [],
   deposits: [],
@@ -84,6 +88,17 @@ describe('LocalTeeSigner token operations', () => {
     await expect(
       signer.signTokenOperation(operation({ withdrawals: [withdrawal(TX_AMOUNT_CAP + 1n)] })),
     ).rejects.toThrow(/exceeds cap/);
+  });
+
+  it('rejects an anchor header that names another chain id', async () => {
+    const op = operation({ anchorBlockHeader: BlockHeader.empty() });
+    await expect(signer.signTokenOperation(op)).rejects.toThrow(/chain id .* does not match the portal context/);
+  });
+
+  it('rejects an anchor header that names another rollup version', async () => {
+    const globals = GlobalVariables.empty({ chainId: new Fr(portalContext.l1ChainId), version: new Fr(999) });
+    const op = operation({ anchorBlockHeader: BlockHeader.empty({ globalVariables: globals }) });
+    await expect(signer.signTokenOperation(op)).rejects.toThrow(/rollup version .* does not match the portal context/);
   });
 
   it('signs a created note at exactly the cap when a deposit balances it', async () => {
@@ -428,7 +443,8 @@ describe('LocalTeeSigner signature budget', () => {
   it('shares the budget with clones made via withPortalContext', async () => {
     const budget = new SignatureBudget(10);
     const signer = new LocalTeeSigner(Buffer32.random(), portalContext, budget);
-    const clone = signer.withPortalContext({ ...portalContext, rollupVersion: 2n });
+    // Vary a field the anchor-header check does not cover, so the clone still signs the fixture ops.
+    const clone = signer.withPortalContext({ ...portalContext, l1Portal: EthAddress.fromField(new Fr(2)) });
     await clone.signTokenOperation(zeroSumOperation(1));
     expect(budget.remaining()).toBe(9);
   });
@@ -555,6 +571,7 @@ function depositAnchorBlockHeader(l1ToL2Root: Fr, nextAvailableLeafIndex: number
   const emptyState = StateReference.empty();
   return BlockHeader.empty({
     state: new StateReference(new AppendOnlyTreeSnapshot(l1ToL2Root, nextAvailableLeafIndex), emptyState.partial),
+    globalVariables: globalsFrom(portalContext),
   });
 }
 

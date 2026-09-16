@@ -479,6 +479,19 @@ export class LocalTeeSigner implements TeeSigner {
       operation.anchorBlockHeader,
       "anchor block header is the operation's root of trust",
     );
+    // The caller picks the portal context, so pin its chain claims to the anchor header, which every
+    // downstream verifier checks against its own chain.
+    const globals = derive(anchorBlockHeader, h => h.globalVariables);
+    if (globals.chainId.toBigInt() !== this.portalContext.l1ChainId) {
+      throw new Error(
+        `anchor block chain id ${globals.chainId.toBigInt()} does not match the portal context's ${this.portalContext.l1ChainId}`,
+      );
+    }
+    if (globals.version.toBigInt() !== this.portalContext.rollupVersion) {
+      throw new Error(
+        `anchor block rollup version ${globals.version.toBigInt()} does not match the portal context's ${this.portalContext.rollupVersion}`,
+      );
+    }
     const anchorBlockHash = await anchorBlockHeader.hash();
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
@@ -832,8 +845,8 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
 
-    // 2.1 Recompute the deposit's L1->L2 message hash using the bound portal context (never the caller's claim of
-    // `l1_portal` — that's the implicit l1_portal binding we rely on).
+    // 2.1 Recompute the deposit's L1->L2 message hash from the request's portal context. The hash commits to
+    // the full context, so a false context yields a digest the real portal never accepts.
     const messageHash = await computeDepositMessageHash(portal, {
       sharedSecretSalt: input.sharedSecretSalt,
       recipient: input.l2Recipient,

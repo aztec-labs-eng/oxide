@@ -6,9 +6,8 @@ import { VersionState } from '@oxide/deploy-lib/state.js';
 import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
 /**
- * Portal context for the target enclave, from the same env vars the enclave itself boots with. Fabricated data
- * binds this context (deposit hashes, note siloing, approval slots), so it must match the target exactly. Missing
- * vars fall back to these fixed local-dev values, which no deployed enclave accepts.
+ * Portal context for the target deployment. The fabricated data binds it, so it must name the portal the fleet
+ * actually serves. Missing vars fall back to these fixed local-dev values.
  */
 export const LOCAL_DEV_PORTAL_ENV = {
   PORTAL_ADDRESS: '0x1111111111111111111111111111111111111111',
@@ -18,9 +17,8 @@ export const LOCAL_DEV_PORTAL_ENV = {
 } as const;
 
 /**
- * Resolve the portal context (and TEE_ENCLAVE_HTTP_URL) for a deployed version from SSM, exporting the same env
- * vars the enclave booted with so `portalContextFromEnv` works unchanged. Explicitly exported env vars win. Reads
- * only SSM parameters — never the deployer secret. AWS credentials themselves stay ambient (profile / SSO).
+ * Resolve the portal context (and TEE_ENCLAVE_HTTP_URL) for a deployed version from SSM into the env vars
+ * `portalContextFromEnv` reads. Explicit env vars win. Reads only SSM parameters, never the deployer secret.
  */
 export async function hydratePortalEnvFromAws(deploymentEnv: DeploymentEnv, version: string): Promise<void> {
   const st = VersionState.forDeploymentEnv(deploymentEnv, version);

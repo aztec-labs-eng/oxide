@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { type HistoryFile, type Manifest, type OpClass, type Variant, loadCorpus, writeCorpus } from './corpus.js';
-import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory } from './history.js';
+import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory, globalsFrom } from './history.js';
 import { type FabricatedRequest, assembleRequest } from './operation.js';
 import { portalContextFromEnv } from './portal_context.js';
 
@@ -96,7 +96,11 @@ describe('signTokenOperation classes', () => {
   }, 60_000);
 
   it('signs a noop', async () => {
-    const noop: HistoryFile = { kind: 'noop', portalContext, anchorBlockHeader: BlockHeader.empty() };
+    const noop: HistoryFile = {
+      kind: 'noop',
+      portalContext,
+      anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalContext, 0) }),
+    };
     const output = (await signViaCodec(await assembleRequest(noop, await variantFor([])))) as {
       signatures: unknown[];
     };

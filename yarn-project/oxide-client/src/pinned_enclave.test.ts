@@ -1,4 +1,6 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import {
@@ -9,7 +11,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import type { WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
+import type { PortalContext, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
@@ -18,6 +20,12 @@ import { PinnedEnclave } from './pinned_enclave.js';
 
 const STUB_INPUT = {} as WithdrawalFinalizationInput;
 const TIMEOUTS = { attestationMs: 5_000, operationMs: 5_000 };
+const STUB_CONTEXT: PortalContext = {
+  l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+  l1ChainId: 31337n,
+  l2Portal: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+  rollupVersion: 1n,
+};
 
 function responseFromBytes(bytes: Buffer): Response {
   const body = new ArrayBuffer(bytes.byteLength);
@@ -43,7 +51,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
       encPubKeyY: keypair.publicKey.y,
     },
   };
-  return new PinnedEnclave('http://enclave.test/', attestation, TIMEOUTS);
+  return new PinnedEnclave('http://enclave.test/', attestation, TIMEOUTS, STUB_CONTEXT);
 }
 
 /** Proxy that opens the client's sealed request and returns an HPKE-sealed inner JSON response. */
@@ -55,7 +63,7 @@ function authenticatingProxy(keypair: EnclaveEncryptionKeypair, innerJson: strin
     if (outer.kind !== 'encrypted') {
       throw new Error('expected encrypted request');
     }
-    const opened = await openRequest(keypair, outer.payload);
+    const opened = await openRequest(keypair, outer.payload, outer.context);
     const sealed = await opened.sealResponse(Buffer.from(innerJson, 'utf8'));
     return framedResponse(encodeEncryptedResponse(sealed));
   };

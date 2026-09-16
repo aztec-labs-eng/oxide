@@ -1,9 +1,17 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+
+import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
+import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, MAX_MESSAGE_SIZE, frame } from '@oxide/oxide-lib/framing.js';
+import type { PortalContext, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
 
-import { type EnclaveDispatcher, processFrame, startRpcServer } from './rpc.js';
+import { type EnclaveDispatcher, EnclaveSession, processFrame, startRpcServer } from './rpc.js';
+import { SignatureBudget } from './signature_budget.js';
+import { createEnclaveKeyMaterial } from './worker_data.js';
 
 // Round-trips one request frame through a real loopback server and returns the parsed response.
 function roundTrip(port: number, request: Buffer): Promise<unknown> {
@@ -58,4 +66,80 @@ describe('startRpcServer framing robustness', () => {
     const res = await roundTrip(port, Buffer.from(JSON.stringify({ method: 'getAttestation' })));
     expect(res).toEqual({ ok: true, result: { hello: 'world' } });
   });
+});
+
+describe('EnclaveSession portal context handling', () => {
+  const STUB_ATTESTATION_PROVIDER = {
+    attest: (userData: Buffer) => Promise.resolve(Buffer.concat([Buffer.from('stub-attestation:'), userData])),
+  };
+
+  const CONTEXT: PortalContext = {
+    l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+    l1ChainId: 31337n,
+    l2Portal: AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000001234'),
+    rollupVersion: 1n,
+  };
+  const OTHER_CONTEXT: PortalContext = { ...CONTEXT, rollupVersion: 2n };
+
+  const STUB_INPUT = {} as WithdrawalFinalizationInput;
+
+  it('refuses to sign without a portal context in the sealed request', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(session, material, {}, {});
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('requires a portal context') });
+  });
+
+  it('rejects a label that does not name the sealed context', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(session, material, { context: OTHER_CONTEXT }, { context: CONTEXT }, CONTEXT);
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('label does not match') });
+  });
+
+  it('fails to open a payload whose label was swapped in transit', async () => {
+    const { session, material } = await newSession();
+    const { outer, inner } = await dispatch(
+      session,
+      material,
+      { context: CONTEXT },
+      { context: CONTEXT },
+      OTHER_CONTEXT,
+    );
+    expect(inner).toBeUndefined();
+    expect(outer.ok).toBe(false);
+  });
+
+  it('dispatches to the method handler when label, AAD, and sealed context agree', async () => {
+    const { session, material } = await newSession();
+    const { inner } = await dispatch(session, material, { context: CONTEXT }, { context: CONTEXT }, CONTEXT);
+    // The schema error on the stub params proves dispatch got past the label checks.
+    expect(inner).toEqual({ ok: false, error: expect.stringContaining('archiveRoot') });
+  });
+
+  async function newSession() {
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
+    return { session: new EnclaveSession(material, new SignatureBudget(10)), material };
+  }
+
+  // Run one sealed request through the full dispatch path, returning the outer envelope and the decrypted inner one.
+  async function dispatch(
+    session: EnclaveSession,
+    material: Awaited<ReturnType<typeof createEnclaveKeyMaterial>>,
+    inner: { context?: PortalContext },
+    seal: { context?: PortalContext },
+    label?: PortalContext,
+  ) {
+    const innerJson = encodeRequest('signWithdrawalFinalization', STUB_INPUT, inner.context);
+    const sealed = await sealRequest(
+      material.encryptionKeypair.publicKey,
+      Buffer.from(innerJson, 'utf8'),
+      seal.context,
+    );
+    const body = encodeEncryptedRequest(sealed.wirePayload, label);
+    const outer = JSON.parse(await processFrame(session, Buffer.from(body, 'utf8')));
+    if (!outer.ok || !('ciphertext' in outer)) {
+      return { outer, inner: undefined };
+    }
+    const innerResponse = await sealed.openResponse(Buffer.from(outer.ciphertext, 'base64'));
+    return { outer, inner: JSON.parse(innerResponse.toString('utf8')) };
+  }
 });

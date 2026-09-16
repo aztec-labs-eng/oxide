@@ -357,11 +357,7 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
- * Portal identity bound at signer construction time: every operation this signer
- * attests to is implicitly tied to this portal, so callers cannot smuggle in a
- * different `l2Portal`/`l1Portal`/etc. per operation. `l2Portal` doubles as the
- * token contract address used for note siloing and for the `tokenAddress` slot
- * in the signed preimage.
+ * Portal identity a request asks to be signed under. `l2Portal` doubles as the L2 token contract address.
  */
 export interface PortalContext {
   l1Portal: EthAddress;

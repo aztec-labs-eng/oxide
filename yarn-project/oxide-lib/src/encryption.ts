@@ -15,7 +15,11 @@ import {
   HkdfSha256,
 } from '@hpke/core';
 
-const REQUEST_AAD = new TextEncoder().encode('oxide-tee/v1/req');
+import { serializePortalContext } from './portal_context.js';
+import type { PortalContext } from './types.js';
+
+const UNLABELED_REQUEST_AAD = new TextEncoder().encode('oxide-tee/v1/req');
+const LABELED_REQUEST_AAD_PREFIX = new TextEncoder().encode('oxide-tee/v1/req-ctx');
 const RESPONSE_EXPORT_LABEL = new TextEncoder().encode('oxide-tee/v1/response');
 const RESPONSE_AAD = new TextEncoder().encode('oxide-tee/v1/resp');
 // AES-128-GCM key size.
@@ -82,6 +86,17 @@ export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeyp
   return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey };
 }
 
+/**
+ * The label's presence selects the additional authenticated data (AAD), which the cipher authenticates without
+ * encrypting: a stripped, injected, or altered label makes decryption fail.
+ */
+function requestAad(context?: PortalContext): Uint8Array {
+  if (!context) {
+    return UNLABELED_REQUEST_AAD;
+  }
+  return Buffer.concat([LABELED_REQUEST_AAD_PREFIX, serializePortalContext(context)]);
+}
+
 /** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */
 export interface SealedRequest {
   wirePayload: Buffer;
@@ -89,14 +104,18 @@ export interface SealedRequest {
 }
 
 /**
- * Client side: seal an inner JSON-RPC request to the enclave's pubkey.
- * Wire layout: [enc (65 bytes) ‖ AEAD ciphertext+tag].
+ * Client side: seal an inner JSON-RPC request to the enclave's pubkey. Wire layout: [enc (65 bytes) ‖ AEAD
+ * ciphertext+tag]. A `context`, when given, must also travel in plaintext with the payload.
  */
-export async function sealRequest(recipientPublicKey: P256PublicKey, plaintext: Buffer): Promise<SealedRequest> {
+export async function sealRequest(
+  recipientPublicKey: P256PublicKey,
+  plaintext: Buffer,
+  context?: PortalContext,
+): Promise<SealedRequest> {
   const recipientSec1 = recipientPublicKey.toSec1Uncompressed();
   const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
   const senderCtx = await suite().createSenderContext({ recipientPublicKey: recipient });
-  const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), REQUEST_AAD);
+  const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), toArrayBuffer(requestAad(context)));
 
   const enc = Buffer.from(senderCtx.enc);
   if (enc.length !== KEM_PUBKEY_BYTES) {
@@ -117,8 +136,15 @@ export interface OpenedRequest {
   sealResponse: (responsePlaintext: Buffer) => Promise<Buffer>;
 }
 
-/** Enclave side: open the wire payload, return inner plaintext + a sealer for the response. */
-export async function openRequest(keypair: EnclaveEncryptionKeypair, wirePayload: Buffer): Promise<OpenedRequest> {
+/**
+ * Enclave side: open the wire payload, return inner plaintext + a sealer for the response. `context` is the plaintext
+ * label that came with the payload, if any: a mismatch with what the sender sealed under fails the open.
+ */
+export async function openRequest(
+  keypair: EnclaveEncryptionKeypair,
+  wirePayload: Buffer,
+  context?: PortalContext,
+): Promise<OpenedRequest> {
   if (wirePayload.length < KEM_PUBKEY_BYTES) {
     throw new Error('encrypted payload too short');
   }
@@ -128,7 +154,7 @@ export async function openRequest(keypair: EnclaveEncryptionKeypair, wirePayload
     recipientKey: keypair.privateKey,
     enc: toArrayBuffer(enc),
   });
-  const plaintext = await recipientCtx.open(toArrayBuffer(ciphertext), REQUEST_AAD);
+  const plaintext = await recipientCtx.open(toArrayBuffer(ciphertext), toArrayBuffer(requestAad(context)));
   const responseKeyBytes = Buffer.from(await recipientCtx.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
   return {
     innerPlaintext: Buffer.from(plaintext),

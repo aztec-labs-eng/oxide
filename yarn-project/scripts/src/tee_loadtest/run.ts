@@ -3,8 +3,8 @@ import { type DeploymentEnv, requireDeploymentEnv } from '@oxide/deploy-lib/depl
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { fetchUnverifiedAttestation } from '@oxide/oxide-client/enclave_transport.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
-import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { sealEncryptedRequest } from '@oxide/oxide-lib/codec.js';
+import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import { frame } from '@oxide/oxide-lib/framing.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -105,7 +105,7 @@ async function main() {
   }
 
   const corpus = await loadCorpus(values.corpus);
-  // A corpus fabricated for a different portal context would only produce sealed inner-errors; fail fast instead.
+  // The enclave signs whatever context the request names, so fail fast on a corpus fabricated for another portal.
   if (values['deployment-env']) {
     const { portalContext } = portalContextFromEnv();
     const m = corpus.manifest.portalContext;
@@ -139,12 +139,17 @@ async function main() {
     const variant = variants[Math.floor(cursor / corpus.histories.length) % variants.length];
     const target = targets[cursor % targets.length];
     cursor++;
-    const request = await assembleRequest(corpus.histories[historyIdx], variant);
-    const inner = encodeRequest(request.method, request.params as never);
-    const sealed = await sealRequest(target.encryptionKey, Buffer.from(inner, 'utf8'));
+    const history = corpus.histories[historyIdx];
+    const request = await assembleRequest(history, variant);
+    const { body, openResponse } = await sealEncryptedRequest(
+      target.encryptionKey,
+      request.method,
+      request.params as never,
+      history.portalContext,
+    );
     return {
-      body: frame(encodeEncryptedRequest(sealed.wirePayload)),
-      open: sealed.openResponse,
+      body: frame(body),
+      open: openResponse,
       teeAddress: target.teeAddress,
     };
   };

@@ -18,7 +18,7 @@ import {
   type Variant,
   writeCorpus,
 } from './corpus.js';
-import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory } from './history.js';
+import { INPUT_UNIT_AMOUNT, buildDepositHistory, buildSpendHistory, globalsFrom } from './history.js';
 import { assembleRequest } from './operation.js';
 import { hydratePortalEnvFromAws, portalContextFromEnv } from './portal_context.js';
 
@@ -27,8 +27,8 @@ import { hydratePortalEnvFromAws, portalContextFromEnv } from './portal_context.
  * M variants each (the cheap per-request part: which notes/deposits to use plus fresh randomness). Requests are
  * assembled and HPKE-sealed at fire time by `tee-loadtest:run`.
  *
- * Portal context comes from PORTAL_ADDRESS / L1_CHAIN_ID / L2_TOKEN_ADDRESS / ROLLUP_VERSION — the same env vars the
- * target enclave booted with; fabricated data binds it, so a mismatched corpus only produces inner-error verdicts.
+ * Portal context comes from PORTAL_ADDRESS / L1_CHAIN_ID / L2_TOKEN_ADDRESS / ROLLUP_VERSION. Enclaves sign
+ * whatever context a request names, so point these at the portal the corpus is meant for.
  */
 async function main() {
   const { values } = parseArgs({
@@ -96,7 +96,8 @@ async function main() {
   const { portalContext, usedDefaults } = portalContextFromEnv();
   if (usedDefaults) {
     console.warn(
-      'WARNING: portal context env vars missing; using local-dev defaults (no deployed enclave will accept these requests)',
+      'WARNING: portal context env vars missing; using local-dev defaults. Enclaves sign whatever context a ' +
+        'request names, so replaying this corpus against a real fleet still spends its signature budget.',
     );
   }
 
@@ -133,7 +134,11 @@ async function main() {
         });
         break;
       case 'noop':
-        histories.push({ kind: 'noop', portalContext, anchorBlockHeader: BlockHeader.empty() });
+        histories.push({
+          kind: 'noop',
+          portalContext,
+          anchorBlockHeader: BlockHeader.empty({ globalVariables: globalsFrom(portalContext, 0) }),
+        });
         break;
     }
     variants.push(
