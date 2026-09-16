@@ -112,7 +112,7 @@ test('paired broadcasts preserve both operations and reject an oversized member 
 test('legacy broadcasts omit conditions while retaining calldata and note identity', () => {
   const call = jest.fn((..._args: unknown[]) => ({}) as ContractFunctionInteraction);
   const broadcaster = {
-    methods: { broadcast_sipa: call, broadcast_l1_operation_2k: call },
+    methods: { ['broadcast_sipa']: call, ['broadcast_l1_operation_2k']: call },
   } as unknown as SipaBroadcaster & import('@oxide/oxide-lib/l1_operation_calldata.js').L1OperationBroadcaster;
   const note = {
     recipient: AztecAddress.fromStringUnsafe(`0x${'0'.repeat(63)}1`),

@@ -190,6 +190,7 @@ async function graph(savedPlan?: SavedPlan) {
     spec: {
       contracts: { mode: 'managed', registrationFee: '5', registrationMin: '9' },
       zkMoney: {
+        target: 'staging',
         accountService: {
           accountId: account,
           region: 'eu-west-2',

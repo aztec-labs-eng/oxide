@@ -13,6 +13,7 @@ import { artifactBuildEnvironment } from './artifact_credentials.js';
 import type { DesiredContext } from './context.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
+import { runtimeGeneration } from './spec.js';
 import type { ImageSchema } from './spec.js';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
@@ -64,8 +65,8 @@ export async function readBootstrap(context: DesiredContext) {
     }
     token = response.NextToken;
   } while (token);
-  if ('mode' in context.spec.contracts) {
-    const generationPrefix = `/oxide/${context.spec.environment}/generations/${context.spec.contracts.generation}/`;
+  if (runtimeGeneration(context.spec)) {
+    const generationPrefix = `/oxide/${context.spec.environment}/generations/${runtimeGeneration(context.spec)}/`;
     let next: string | undefined;
     do {
       const response = await context.aws.ssm.send(

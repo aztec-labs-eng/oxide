@@ -57,6 +57,9 @@ export async function addWalletAccountService(
   },
 ) {
   const config = context.spec.zkMoney!;
+  if (config.target !== 'staging') {
+    throw new Error('This operation requires a generation frontend.');
+  }
   const api = config.accountService;
   if (!('mode' in context.spec.contracts)) {
     throw new Error('A fresh wallet API requires managed environment contracts and their registration schedule.');

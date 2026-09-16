@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
+import { TUPLE_NODES } from '../steps/l1_tuple.js';
 import { digest } from './plan.js';
 
 const Name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/);
@@ -41,6 +42,8 @@ export type SecretRef = z.infer<typeof SecretRefSchema>;
 export const SignerSchema = z.strictObject({ address: NonzeroAddress, key: SecretRefSchema });
 export const ExternalContractSchema = z.strictObject({ address: NonzeroAddress, codeHash: Field.optional() });
 
+export const ExistingContractSchema = ExternalContractSchema.extend({ codeHash: Field });
+
 const EnvironmentContractsSchema = z.strictObject({
   nameRegistry: ExternalContractSchema,
   accountMetadataRegistry: ExternalContractSchema,
@@ -56,8 +59,26 @@ const EnvironmentContractsSchema = z.strictObject({
 });
 
 const ManagedEnvironmentContractsSchema = z.strictObject({
-  mode: z.literal('managed'),
+  mode: z.enum(['managed', 'mixed']),
   generation: Name,
+  legacyRegistrationController: ExistingContractSchema.optional(),
+  transitions: z
+    .strictObject({
+      registrationController: ExistingContractSchema.optional(),
+      sipaResolver: ExistingContractSchema.optional(),
+    })
+    .optional(),
+  existing: z
+    .strictObject({
+      nameRegistry: ExistingContractSchema.optional(),
+      accountMetadataRegistry: ExistingContractSchema.optional(),
+      registrationController: ExistingContractSchema.optional(),
+      namePortal: ExistingContractSchema.optional(),
+      accountFactory: ExistingContractSchema.optional(),
+      sipaFactory: ExistingContractSchema.optional(),
+      sipaResolver: ExistingContractSchema.optional(),
+    })
+    .optional(),
   entryPoint: ExternalContractSchema,
   resolverProofVerifier: ExternalContractSchema,
   registrationMin: Uint,
@@ -102,6 +123,8 @@ export const L2AccountSchema = z.strictObject({
 
 export const ManagedLabelSchema = z.strictObject({
   mode: z.literal('managed'),
+  existing: z.partialRecord(z.enum(TUPLE_NODES), ExistingContractSchema).optional(),
+  bindingWrites: z.array(z.string().min(1)).optional(),
   rollupVersion: Uint,
   aztecNodeUrl: HttpUrl,
   aztecNodeApiKey: SecretRefSchema.optional(),
@@ -141,6 +164,34 @@ export const ExternalLabelSchema = z.strictObject({
   snapshotSha256: Hash,
 });
 
+const ArtifactFileSchema = z.strictObject({ file: z.string().min(1), sha256: Hash });
+const AdoptedL2Schema = z.strictObject({
+  address: AztecField,
+  classId: AztecField,
+  instanceSha256: Hash,
+  artifact: ArtifactFileSchema,
+});
+export const AdoptedLabelSchema = z.strictObject({
+  mode: z.literal('adopted'),
+  snapshot: z.string().min(1),
+  snapshotSha256: Hash,
+  aztecNodeUrl: HttpUrl,
+  aztecNodeApiKey: SecretRefSchema.optional(),
+  rollup: NonzeroAddress,
+  capabilities: z.strictObject({
+    sipaRecovery: z.enum(['legacy-eoa', 'account']),
+    withdrawal: z.enum(['legacy', 'l1-operation']),
+  }),
+  l1: z.record(
+    z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/),
+    ExistingContractSchema.extend({
+      checks: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().regex(/^(0x[0-9a-fA-F]+|[0-9]+)$/)),
+    }),
+  ),
+  l2: z.strictObject({ token: AdoptedL2Schema, broadcaster: AdoptedL2Schema, claimFpc: AdoptedL2Schema }),
+});
+export type AdoptedLabel = z.infer<typeof AdoptedLabelSchema>;
+
 export const SharedServicesSchema = z.strictObject({
   resolverImage: ImageSchema,
   gatewayMemoryMb: z.number().int().min(128).max(10240),
@@ -159,7 +210,17 @@ export const SharedServicesSchema = z.strictObject({
   ]),
 });
 
-export const FrontendSchema = z
+export const FrontendClaimFpcSchema = z
+  .strictObject({
+    accountId: z.string().regex(/^[0-9]{12}$/),
+    password: SecretRefSchema.refine(ref => Boolean(ref.version), 'Pin the password to an exact version.'),
+    region: z.string().min(1),
+    feeJuiceAmount: Uint.refine(value => BigInt(value) > 0n),
+    fundingAttempt: z.number().int().min(0).default(0),
+  })
+  .optional();
+
+export const GenerationFrontendSchema = z
   .strictObject({
     ref: z.string().min(1),
     domainOwnerPublicKey: z.string().regex(/^0x04[0-9a-fA-F]{128}$/),
@@ -180,15 +241,7 @@ export const FrontendSchema = z
       listenerPriority: z.number().int().min(1000).max(49999),
       migrationAttempt: z.number().int().min(0).default(0),
     }),
-    claimFpc: z
-      .strictObject({
-        accountId: z.string().regex(/^[0-9]{12}$/),
-        password: SecretRefSchema.refine(ref => Boolean(ref.version), 'Pin the password to an exact version.'),
-        region: z.string().min(1),
-        feeJuiceAmount: Uint.refine(value => BigInt(value) > 0n),
-        fundingAttempt: z.number().int().min(0).default(0),
-      })
-      .optional(),
+    claimFpc: FrontendClaimFpcSchema,
   })
   .superRefine((config, ctx) => {
     const expected = {
@@ -202,6 +255,48 @@ export const FrontendSchema = z
       }
     }
   });
+
+export const CanonicalFrontendSchema = z.strictObject({
+  target: z.literal('canonical-staging'),
+  claimFpc: FrontendClaimFpcSchema,
+  supersedes: Hash.optional(),
+  artifacts: z.record(
+    AztecField,
+    z.strictObject({ url: HttpUrl.refine(value => value.startsWith('https://')), sha256: Hash }),
+  ),
+  ref: z.string().min(1),
+  repository: z.literal('aztec-labs-eng/obsidion-wallet'),
+  revision: z.string().regex(/^[0-9a-f]{40}$/),
+  label: Name,
+  url: z.literal('https://wallet.staging.zk.money/'),
+  profileUrl: z.literal('https://cdn.staging.zk.money/profiles/staging-v5.json'),
+  profileId: z.literal('staging-v5'),
+  versionId: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+  profileSnapshot: z.string().min(1),
+  profileSnapshotSha256: Hash,
+  accountId: z.literal('482881544723'),
+  region: z.literal('eu-west-2'),
+  domainOwnerPublicKey: z.string().regex(/^0x04[0-9a-fA-F]{128}$/),
+  viewerAuthorization: z.strictObject({
+    name: z.literal('/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION'),
+    version: z.number().int().positive(),
+  }),
+  storage: z.strictObject({
+    walletBucket: z.string().min(3),
+    profileBucket: z.string().min(3),
+    walletDistribution: z.string().min(1),
+    profileDistribution: z.string().min(1),
+  }),
+  accountService: z.strictObject({
+    mode: z.literal('existing'),
+    url: z.literal('https://account.staging.zk.money'),
+    cluster: z.string().min(1),
+    service: z.string().min(1),
+    testMode: z.boolean(),
+    databaseParameter: z.literal('/obsidion/staging/account-service/DATABASE_URL'),
+  }),
+});
+export const FrontendSchema = z.union([GenerationFrontendSchema, CanonicalFrontendSchema]);
 
 export const DesiredEnvironmentSchema = z
   .strictObject({
@@ -236,6 +331,7 @@ export const DesiredEnvironmentSchema = z
       }),
     ]),
     services: SharedServicesSchema,
+    runtimeGeneration: Name.optional(),
     activeLabel: Name,
     manifest: z.strictObject({
       bucket: z.string().min(3),
@@ -247,10 +343,55 @@ export const DesiredEnvironmentSchema = z
       accountServiceUrl: HttpUrl,
       ensDomain: z.string().min(1),
     }),
-    labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema])),
+    labels: z.record(Name, z.discriminatedUnion('mode', [ManagedLabelSchema, ExternalLabelSchema, AdoptedLabelSchema])),
     zkMoney: FrontendSchema.optional(),
   })
   .superRefine((spec, ctx) => {
+    if (!Object.values(spec.labels).some(label => label.mode === 'managed') && 'mode' in spec.contracts) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['contracts'],
+        message: 'Adoption-only plans require an external environment contract set.',
+      });
+    }
+    if ('mode' in spec.contracts) {
+      const reused = Object.keys(spec.contracts.existing ?? {});
+      if (spec.contracts.mode === 'mixed' && !spec.runtimeGeneration) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['runtimeGeneration'],
+          message: 'A mixed deployment requires explicit runtime isolation.',
+        });
+      }
+      if (
+        spec.contracts.transitions &&
+        (!spec.contracts.existing?.nameRegistry || !spec.contracts.legacyRegistrationController)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contracts', 'transitions'],
+          message: 'A shared registry transition requires a preserved registry and a compatible legacy controller.',
+        });
+      }
+      if (
+        spec.contracts.transitions?.registrationController &&
+        spec.contracts.transitions.registrationController.address !==
+          spec.contracts.legacyRegistrationController?.address
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contracts', 'transitions'],
+          message: 'The registration transition must start at the checked legacy controller.',
+        });
+      }
+      if ((spec.contracts.mode === 'managed' && reused.length) || (spec.contracts.mode === 'mixed' && !reused.length)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contracts', 'existing'],
+          message: 'Only a mixed generation selects existing contracts, and it must select at least one.',
+        });
+      }
+    }
     if ('mode' in spec.contracts && spec.contracts.entryPoint.address !== CANONICAL_ENTRY_POINT_V08.toLowerCase()) {
       ctx.addIssue({
         code: 'custom',
@@ -267,6 +408,13 @@ export const DesiredEnvironmentSchema = z
     }
     if (!spec.labels[spec.activeLabel]) {
       ctx.addIssue({ code: 'custom', path: ['activeLabel'], message: 'The active label must be declared.' });
+    }
+    if (spec.zkMoney?.claimFpc && spec.labels[spec.zkMoney.label]?.mode !== 'managed') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['zkMoney', 'claimFpc'],
+        message: 'ClaimFPC writes require a managed label.',
+      });
     }
     if (spec.zkMoney && spec.zkMoney.label !== spec.activeLabel) {
       ctx.addIssue({
@@ -308,4 +456,8 @@ export function readDesiredEnvironment(file: string): { spec: DesiredEnvironment
   const resolved = path.resolve(file);
   const spec = DesiredEnvironmentSchema.parse(JSON.parse(readFileSync(resolved, 'utf8')));
   return { spec, file: resolved, digest: digest(spec) };
+}
+
+export function runtimeGeneration(spec: DesiredEnvironment): string {
+  return spec.runtimeGeneration ?? ('mode' in spec.contracts ? spec.contracts.generation : '');
 }

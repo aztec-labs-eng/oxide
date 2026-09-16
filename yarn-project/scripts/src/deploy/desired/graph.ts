@@ -1,5 +1,8 @@
+import { addAdoptedLabels, addAdoptedManifest } from './adopted_label.js';
 import { addFunderBinding } from './allowlist.js';
 import { addArtifactResources } from './artifacts.js';
+import { addCanonicalClaimFpc } from './canonical_claim_fpc.js';
+import { addCanonicalFrontend } from './canonical_frontend.js';
 import { addEnvironmentCloud, addVersionCloud } from './cloud_resources.js';
 import type { DesiredContext } from './context.js';
 import { addCutover } from './cutover.js';
@@ -34,6 +37,23 @@ export async function resolveGraph(
   assertLabelIdentities(manifestBefore.doc, labels);
   assertGenerationIdentity(context, manifestBefore.doc);
   addExternalLabels(resources, context, options.sourceDirectory);
+  const adopted = await addAdoptedLabels(resources, context, options.sourceDirectory);
+  if (!labels.size) {
+    const manifest = addAdoptedManifest(resources, context, [...resources.byId.keys()]);
+    if (context.spec.zkMoney) {
+      const label = adopted.get(context.spec.zkMoney.label);
+      if (!label || context.spec.zkMoney.target !== 'canonical-staging' || !options.frontendCheckout) {
+        throw new Error('An adopted frontend needs a canonical target and pinned checkout.');
+      }
+      await addCanonicalFrontend(resources, context, {
+        ...options,
+        checkout: options.frontendCheckout,
+        portal: label.entry.portal,
+        dependencies: [manifest.delivery, ...label.dependencies],
+      });
+    }
+    return { resources, labels, adopted, manifest, close: () => Promise.resolve() };
+  }
   const l2s = new Map<string, Awaited<ReturnType<typeof addL2Resources>>>();
   let frontend: Awaited<ReturnType<typeof addFrontend>> | undefined;
   let artifacts: Awaited<ReturnType<typeof addArtifactResources>> | undefined;
@@ -43,7 +63,11 @@ export async function resolveGraph(
     const accountService = await addAccountService(resources, context, artifacts, environment);
     const clouds = new Map<string, Awaited<ReturnType<typeof addVersionCloud>>>();
     const fleets = new Map<string, Awaited<ReturnType<typeof addFleetActions>>>();
-    const publicationDependencies = [accountService, ...environmentBindings];
+    const publicationDependencies = [
+      accountService,
+      ...environmentBindings,
+      ...[...adopted.values()].flatMap(label => label.dependencies),
+    ];
     for (const [version, label] of labels) {
       if (label.config.retired) {
         throw new Error(
@@ -99,7 +123,40 @@ export async function resolveGraph(
         ]);
       }
     }
-    if (context.spec.zkMoney) {
+    const transitions = [...resources.byId.values()].filter(
+      resource =>
+        resource.declaration.id.startsWith('environment/bindings/') && resource.declaration.phase === 'cutover',
+    );
+    for (const transition of transitions) {
+      if (!cutover) {
+        throw new Error('A registry transition requires healthy active services and an operator cutover.');
+      }
+      transition.declaration.dependencies.push(cutover);
+    }
+    if (context.spec.zkMoney?.target === 'canonical-staging') {
+      const label = labels.get(context.spec.zkMoney.label);
+      if (!label || !cutover || !options.frontendCheckout) {
+        throw new Error('Canonical promotion needs a healthy active deployment and pinned checkout.');
+      }
+      const claimFpc = await addCanonicalClaimFpc(resources, context, label, {
+        ...options,
+        checkout: options.frontendCheckout,
+        l2: l2s.get(label.version)!,
+        environmentBindings,
+      });
+      await addCanonicalFrontend(resources, context, {
+        ...options,
+        checkout: options.frontendCheckout,
+        portal: label.predicted.addresses.portal,
+        dependencies: [
+          cutover,
+          manifest.delivery,
+          accountService,
+          ...claimFpc,
+          ...transitions.map(resource => resource.declaration.id),
+        ],
+      });
+    } else if (context.spec.zkMoney) {
       const label = labels.get(context.spec.zkMoney.label);
       if (!label || !cutover || !options.frontendCheckout) {
         throw new Error('The frontend needs a managed active label and --frontend-checkout at its pinned revision.');
@@ -115,6 +172,7 @@ export async function resolveGraph(
     return {
       resources,
       labels,
+      adopted,
       l2s,
       manifest,
       cutover,

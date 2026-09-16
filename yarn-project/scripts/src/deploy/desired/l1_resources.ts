@@ -1,6 +1,7 @@
 import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
 
 import { type Address, type Hex, type PublicClient, keccak256, parseAbi } from 'viem';
+import type { z } from 'zod';
 
 import {
   CREATE2_DEPLOYER,
@@ -18,6 +19,7 @@ import {
 } from '../steps/l1_tuple.js';
 import type { Json, Observation } from './plan.js';
 import type { Resources } from './resources.js';
+import type { ExistingContractSchema } from './spec.js';
 
 export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
   frozenNotesRelationsLib: [],
@@ -135,6 +137,8 @@ export async function observeContract(
 export function addL1Resources(
   resources: Resources,
   options: {
+    existing?: Partial<Record<TupleNode, z.infer<typeof ExistingContractSchema>>>;
+    bindingWrites?: string[];
     inputs: TupleInputs;
     predicted: PredictedTuple;
     network: RollupImmutables;
@@ -143,6 +147,7 @@ export function addL1Resources(
     clients: () => Promise<TupleClients>;
     externalDependencies: Record<TupleNode, string[]>;
     sipaFactoryId: string;
+    readOnlySipaFactory?: boolean;
   },
 ): { contracts: Record<TupleNode, string>; bindings: string[] } {
   const { inputs: i, predicted: p, client } = options;
@@ -156,44 +161,66 @@ export function addL1Resources(
     },
     observe: () => observeContract(client, CREATE2_DEPLOYER, {}, CREATE2_DEPLOYER_CODE_HASH),
   });
+  const nodes = TUPLE_NODES.filter(node => p.addresses[node]);
   const contracts = Object.fromEntries(
-    TUPLE_NODES.map(node => [node, `l1/${node}/${p.addresses[node].toLowerCase()}`]),
+    nodes.map(node => [node, `l1/${node}/${p.addresses[node].toLowerCase()}`]),
   ) as Record<TupleNode, string>;
   const immutables = tupleImmutables(i, p, options.network);
-  for (const node of TUPLE_NODES) {
+  for (const node of nodes) {
+    const existing = options.existing?.[node];
+    if (p.given.includes(node) && !existing) {
+      throw new Error(`Existing ${node} needs a checked runtime code hash.`);
+    }
     resources.add({
       declaration: {
         id: contracts[node],
-        kind: 'l1-contract',
-        operation: 'converge',
+        kind: existing ? 'external' : 'l1-contract',
+        operation: existing ? 'read' : 'converge',
         dependencies: [
           ...options.externalDependencies[node],
-          factory,
-          ...L1_DEPENDENCIES[node].map(dep => contracts[dep]),
+          ...(existing ? [] : [factory]),
+          ...L1_DEPENDENCIES[node].filter(dep => p.addresses[dep]).map(dep => contracts[dep]),
         ].sort(),
         inputs: {
           chainId: i.chainId,
           address: p.addresses[node].toLowerCase(),
-          salt: p.salts[node],
-          initcodeHash: keccak256(p.initcodes[node]),
+          ...(existing
+            ? { codeHash: existing.codeHash }
+            : { salt: p.salts[node], initcodeHash: keccak256(p.initcodes[node]) }),
           immutables: immutables[node],
           signer: options.signer,
         },
       },
-      observe: () => observeContract(client, p.addresses[node], immutables[node]),
-      apply: async () => {
-        await applyTupleContract(await options.clients(), p, node);
-      },
+      observe: () =>
+        observeContract(client, p.addresses[node], immutables[node], existing?.codeHash as Hex | undefined),
+      ...(existing
+        ? {}
+        : {
+            apply: async () => {
+              await applyTupleContract(await options.clients(), p, node);
+            },
+          }),
     });
   }
   const calls = tupleBindingCalls(i, p.addresses);
   const id = (name: string) => `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to')}`;
-  const bindings = calls.map(call =>
-    resources.add({
+  for (const name of options.bindingWrites ?? []) {
+    if (!calls.some(call => call.name === name)) {
+      throw new Error(`Unknown tuple binding write ${name}.`);
+    }
+  }
+  const bindings = calls.map(call => {
+    const reusedTarget = Object.values(options.existing ?? {}).some(
+      contract => contract.address.toLowerCase() === call.address.toLowerCase(),
+    );
+    const readOnly =
+      (reusedTarget || (call.functionName === 'bless' && options.readOnlySipaFactory)) &&
+      !options.bindingWrites?.includes(call.name);
+    return resources.add({
       declaration: {
         id: id(call.name),
-        kind: 'l1-binding',
-        operation: 'converge',
+        kind: readOnly ? 'external' : 'l1-binding',
+        operation: readOnly ? 'read' : 'converge',
         dependencies: [
           ...call.dependencies.map(dep => contracts[dep]),
           ...call.after.map(id),
@@ -234,10 +261,14 @@ export function addL1Resources(
           delta: { call: call.name, target: call.address },
         };
       },
-      apply: async () => {
-        await applyTupleBinding(await options.clients(), i, p.addresses, call.name);
-      },
-    }),
-  );
+      ...(readOnly
+        ? {}
+        : {
+            apply: async () => {
+              await applyTupleBinding(await options.clients(), i, p.addresses, call.name);
+            },
+          }),
+    });
+  });
   return { contracts, bindings };
 }

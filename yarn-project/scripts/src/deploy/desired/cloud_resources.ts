@@ -13,6 +13,7 @@ import { type Json, type SavedPlan, json } from './plan.js';
 import type { ResolvedLabel } from './resolve.js';
 import type { Resources } from './resources.js';
 import { runtimeInputs } from './runtime_inputs.js';
+import { runtimeGeneration } from './spec.js';
 import {
   type TerraformPlan,
   TerraformPlanSchema,
@@ -228,7 +229,7 @@ export async function addEnvironmentCloud(
 ) {
   const { spec } = context;
   const bootstrap = options.artifacts.bootstrap;
-  const generation = 'mode' in spec.contracts ? spec.contracts.generation : '';
+  const generation = runtimeGeneration(spec);
   const stateKey = generation
     ? `oxide-infra/${spec.environment}/generations/${generation}/terraform.tfstate`
     : `oxide-infra/${spec.environment}/environment/terraform.tfstate`;

@@ -1,4 +1,4 @@
-import { addBeneficiary, readRegistrationController } from '@oxide/l1-contracts';
+import { addBeneficiary, readDomainOwner, readIsBeneficiary, readRegistrationController } from '@oxide/l1-contracts';
 
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,8 +25,22 @@ export async function addFunderBinding(
   const signer = authority.kind === 'secret' ? await context.signer(authority.signer) : undefined;
   const address = authority.kind === 'kms' ? authority.address : authority.signer.address;
   const controller = context.contracts.registrationController.address as Address;
-  const read = () =>
-    readFunderAllowlist(context.client, label.inputs.nameRegistry, label.predicted.addresses.fpcFunder);
+  const transition =
+    'mode' in context.spec.contracts ? context.spec.contracts.transitions?.registrationController : undefined;
+  const read = async () => {
+    if (!transition) {
+      return readFunderAllowlist(context.client, label.inputs.nameRegistry, label.predicted.addresses.fpcFunder);
+    }
+    const pointer = (await readRegistrationController(context.client, label.inputs.nameRegistry)).toLowerCase();
+    if (pointer !== transition.address && pointer !== controller) {
+      throw new Error('The registration pointer changed outside the transition.');
+    }
+    return {
+      controller,
+      domainOwner: await readDomainOwner(context.client, label.inputs.nameRegistry),
+      allowlisted: await readIsBeneficiary(context.client, controller, label.predicted.addresses.fpcFunder),
+    };
+  };
   const runKms = async (operation: 'inspect' | 'apply') => {
     if (authority.kind !== 'kms' || !frontend?.checkout) {
       throw new Error('A KMS registration owner requires the pinned frontend checkout.');
@@ -43,6 +57,7 @@ export async function addFunderBinding(
           chainId: context.spec.l1.chainId,
           registry: label.inputs.nameRegistry,
           controller,
+          ...(transition ? { previousController: transition } : {}),
           funder: label.predicted.addresses.fpcFunder,
         }),
         { mode: 0o600 },

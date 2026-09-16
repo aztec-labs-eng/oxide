@@ -1,6 +1,6 @@
 # Staging wallet rollout with existing users
 
-Status: implementation and end-to-end test plan, written on 2026-09-16. Target: `https://wallet.staging.zk.money`. This document does not authorize a live apply, publication, contract transaction or merge. The current session remains code-and-plan only.
+Status: R1–R8 implementation added on 2026-09-16; live acceptance remains pending. Target: `https://wallet.staging.zk.money`. This document does not authorize a live apply, publication, contract transaction or merge. The current session remains code-and-plan only.
 
 ## Decision
 
@@ -10,7 +10,7 @@ Then enable the new protocol through a separate release, only where the live con
 
 The previous `fresh` generation plan is useful for isolated new-account tests. It is not the canonical rollout: a new registry loses the existing name mappings, and another hostname has another browser storage origin even when its passkeys use the same relying party. Do not promote the prepared `staging-gen-v10` profile as the canonical profile.
 
-The current framework cannot execute this complete plan yet. Section 4 lists the required extensions. In particular, changing the desired frontend URL alone is not sufficient.
+The framework now has explicit adoption, mixed-resource and canonical-release paths. Section 4 records their implementation and checks. A live saved plan still needs an authenticated baseline and the historical artifact catalog. Changing the desired frontend URL alone is not sufficient.
 
 ## 1. Checked baseline
 
@@ -86,24 +86,24 @@ If the account factory must change, the old factory remains part of every existi
 
 ## 4. Required framework and wallet work
 
-These are proposed changes, not capabilities already delivered by #842.
+These extensions are implemented above #842 and the corresponding wallet stack. Local checks prove the behaviors listed below. They do not prove a live staging deployment or replace the browser acceptance matrix in section 5.
 
-| Work item | Current limit | Required result |
+| Work item | Implementation | Evidence and release gate |
 | --- | --- | --- |
-| R1: Adopt a live label | `labels.external` retains snapshots, but the frontend graph requires a managed active label. Managed labels predict new contract identities. | Add an explicit adopted-label representation with the actual v9 addresses, artifacts, capabilities and checked postconditions. Permit frontend/service planning against it without creating contracts or requiring the new SIPA API. Preserve protocol checks for new deployments. |
-| R2: Select shared resources individually | `contracts` is either a whole external set or a wholly new managed generation. Managed binding checks assume a fresh registry. | Allow checked existing nodes and newly managed nodes in one graph. Give reused contracts read-only ownership unless an explicit binding action is planned. Separate runtime isolation from registry replacement. |
-| R3: Model old and new bindings | There is one active registration-controller pointer; `RegistrationSIPA` reads it when the deposit executes. Existing cutover mainly updates the resolver operator record. | Add explicit reviewed controller/resolver transition resources and compatibility preconditions. A controller switch must not strand old registration deposits. Keep old registry generations' dependencies unchanged. |
-| R4: Support the canonical frontend | Oxide `FrontendSchema`, wallet `desired-web-wallet.mjs` and workflow settings require `wallet-gen-*`, `staging-gen-*` and test-account scope. | Add a typed canonical-staging target. Pin its exact hostname, profile, AWS account, bucket/distribution and API. Preserve the generation target restrictions; do not widen to arbitrary hosts. |
-| R5: Retain the canonical account API and data | Desired API code provisions `account-gen-*`, a generation schema, and checks `testMode=true`. | Observe/adopt the existing API and database with their actual settings. Do not create an empty account schema or force test mode. If an API change is needed, use compatible expand/contract migrations and preserve existing records. |
-| R6: Pin and promote a release | The desired publisher is generation-specific; the canonical publisher also updates shared proxy code. | Bind the canonical build, profile, passkey settings, proxy and static runtime files to one saved release. Observe authenticated 401-protected stamps. Upload and verify assets before changing entrypoints; publish completion last. Pin and separately review proxy changes. |
-| R7: Preserve account and source identity | The wallet stack has source-specific exits, but factory-roll sign-in and sponsor selection have separate work in progress. | Integrate the relevant reviewed continuity work through public interfaces. Prove historical artifact loading, source-specific sponsorship, clean-browser identity recovery and old paylinks before promotion. |
-| R8: Recover the canonical release | Generation publication is not an atomic multi-object canonical release, and profile promotion can precede bundle publication. | Make every interruption observable and resumable. Bind the baseline to profile bytes/ETag, build stamp, proxy version and serving configuration. Require a compatible rollback candidate that recognizes every generation activated so far. |
+| R1: Adopt a live label | `mode: adopted` pins actual manifest bytes, L1 code and immutable values, L2 instances, artifacts and protocol capabilities. An adoption-only graph requires external environment contracts and does not create cloud, service or contract resources. | Snapshot, capability and class checks fail on drift. A live v9 inventory and authenticated saved plan remain required. |
+| R2: Select shared resources individually | `contracts.mode: mixed` accepts per-node `existing` pins. Reused nodes are read-only; tuple binding writes require explicit selection. `runtimeGeneration` isolates runtime state and resolver data without replacing the registry. | Anvil tests retain all existing nodes without a transaction, reject a wrong code hash, and propagate changed immutable dependencies. Produce the actual replacement report before the protocol release. |
+| R3: Model old and new bindings | Explicit controller/resolver transitions retain previous code pins. `CompatibleRegistrationController` accepts v9 four-field registration proofs, original consent and signed terms through the retained factory and registry. New funders can be prepared before the pointer changes. | Solidity registration tests and Anvil transition/retry tests pass. The adapter targets the checked v9 protocol. Funded v9 deposits on a Sepolia fork remain an acceptance gate; do not infer compatibility with another legacy controller. |
+| R4: Support the canonical frontend | `target: canonical-staging` fixes the hostname, profile, API, AWS account, region and passkey RP. Generation targets retain their restrictions. | Saved request tests reject changed desired inputs and wait for contract dependencies. The wallet workflow builds and publishes the exact reviewed revision. |
+| R5: Retain the canonical account API and data | Canonical observation pins the existing ECS service, task/image identities, database parameter version, registration authority and actual test mode. It does not create a schema or run a migration. | Adapter tests reject API, authority and database drift. Capture these values with authenticated reads before planning. |
+| R6: Pin and promote a release | The request includes profile bytes, artifact catalog, serving configuration, proxy identity, protected stamps and static runtime checksums. Assets are verified before entrypoints; completion is written last. | Publisher tests verify ordering, authenticated delivery and drift. Shared SQLite runtime bytes must remain unchanged until versioned URLs exist. Proxy changes require a separate plan. |
+| R7: Preserve account and source identity | Historical factories and ClaimFPC policies determine account identity. Artifact loading verifies SHA256 and live class IDs. Public Oxide APIs select legacy recovery addresses, registration consent/proofs and broadcaster signatures for legacy source tuples. | Identity, sponsorship, source-exit, artifact and legacy wire-format tests pass. Existing-account browser, paylink and funded-deposit canaries remain required before promotion. |
+| R8: Recover the canonical release | Content-addressed release bytes and an immutable journal precede a conditional ownership lock. Retries reload exact bytes. A residual plan must name the observed request in `supersedes`. Rollback retains all activated profile history. | Interruption, lost-response, no-write completed retry, concurrent-write and residual ownership tests pass. Older publishers and direct AWS writers still require operational coordination. |
 
 R1, R4, R5, R6 and R8 are needed for the zero-contract-change release. R2 and R3 gate any mixed old/new protocol deployment. R7 is required whenever the candidate changes identity, artifacts or sponsorship behavior.
 
-Relevant source boundaries: `yarn-project/scripts/src/deploy/desired/{spec,resolve,graph,environment_contracts,frontend,account_service,cutover}.ts`; wallet `.github/scripts/{desired-web-wallet.mjs,generation-document.mjs,web-wallet-publish.sh}` and `.github/workflows/deploy-web-wallet.yml`. An HTTP 401 must be handled as authenticated observation, never as an absent object. S3 verification does not replace an authenticated browser delivery test.
+Relevant source boundaries: `yarn-project/scripts/src/deploy/desired/{spec,adopted_label,environment_contracts,canonical_frontend,canonical_claim_fpc,graph}.ts`; wallet `.github/scripts/canonical-{wallet,release,store}.mjs`, `packages/backend/src/canonicalPreflight.ts` and `.github/workflows/deploy-web-wallet.yml`. The wallet vendor pin is the committed public legacy API layer `fc13f74d6bb8554aec7cb844caba67be914c5ae7`; no private Oxide implementation is copied into the wallet. An HTTP 401 must be handled as authenticated observation, never as an absent object. S3 verification does not replace an authenticated browser delivery test.
 
-Related work exists outside these stacks: Oxide `mitch-preserve-registry-roll-factory` (worktree `mitch-preserve-registry-roll-factory`) and wallet `mitch/factory-roll-user-continuity`. The inspected commits include Oxide `375722dc4` and wallet `59936e656` / `c2445434f`. Review and integrate the needed logic; do not run the old `--roll-account-factory` orchestration or copy its scripts around the saved-plan guards. Other worktrees were inspected read-only for this plan.
+Related work exists outside these stacks: Oxide `mitch-preserve-registry-roll-factory` (worktree `mitch-preserve-registry-roll-factory`) and wallet `mitch/factory-roll-user-continuity`. The inspected commits include Oxide `375722dc4` and wallet continuity work through `282b712f0`. The needed wallet identity logic is integrated into the stack. Do not run the old `--roll-account-factory` orchestration or copy its scripts around the saved-plan guards. Other worktrees remain unchanged.
 
 ## 5. End-to-end execution plan
 
@@ -119,7 +119,7 @@ Refresh the real bootstrap/IAM plans for this target. Do not apply the old fresh
 
 ### B. Rehearse adoption without changing chain identity
 
-Implement R1 and the canonical target. Use an isolated scratch Terraform state to rehearse imports of resources already owned outside the new roots. Confirm the old owner/state first; move ownership once, not into two active states. Use `adopt-environment --plan-only` where applicable; it does not import L1 contracts or solve adopted-label support. Existing fleet adoption is a separate operation.
+Use the adopted-label and canonical target paths. Use an isolated scratch Terraform state to rehearse imports of resources already owned outside the new roots. Confirm the old owner/state first; move ownership once, not into two active states. Use `adopt-environment --plan-only` where applicable; it does not import L1 contracts or solve adopted-label support. Existing fleet adoption is a separate operation.
 
 Build a desired file for canonical staging from the current baseline. Keep v9 active, keep v6–v8 and all profile history, and pin existing L1/L2 identities, runtime images and EIF bytes. Run the real desired CLI and review the complete graph, including dependencies of selected targets.
 
@@ -213,10 +213,20 @@ Stop promotion for any account identity change, missing historical balance, new 
 
 ## 8. Delivery and command boundary
 
-Deliver implementation as reviewable stack layers: adopted-label/resource reuse; canonical release observation and publication; preserved-registry transitions; wallet identity/artifact compatibility; and the complete CLI/browser rehearsal. Use `gh stack` for those layers. The current task writes this plan; it does not implement or deploy those extensions.
+Deliver implementation as reviewable stack layers: adopted-label/resource reuse; canonical release observation and publication; preserved-registry transitions; wallet identity/artifact compatibility; and the complete CLI/browser rehearsal. Use `gh stack` for those layers. The current task implements and validates those extensions; it does not deploy them.
 
-Existing `plan`, saved-plan `apply`, artifact targets and separate `approve-pcr0`, `publish`, `cutover`, `fund` and `frontend` operations remain the execution interface. Once R1–R8 are implemented, check in a canonical desired file and use the same file, source revisions and AWS profiles for every plan/apply pair. Save each plan after prerequisite outputs exist. Keep its private `.files` directory with the plan. Do not reuse the earlier fresh-generation saved plans after changing contract identities or publication targets.
+Existing `plan`, saved-plan `apply`, artifact targets and separate `approve-pcr0`, `publish`, `cutover`, `fund` and `frontend` operations remain the execution interface. After baseline capture, check in a canonical desired file and use the same file, source revisions and AWS profiles for every plan/apply pair. Save each plan after prerequisite outputs exist. Keep its private `.files` directory with the plan. Do not reuse the earlier fresh-generation saved plans after changing contract identities or publication targets.
 
-No ready-to-run canonical desired file is provided here: the current schema rejects it, and a permissive example would hide the missing adoption and canonical-publication work. The operational command sequence must be captured from the passing end-to-end rehearsal before this plan is marked executable.
+The schema now accepts a canonical desired file. A ready-to-run file is not supplied because the protected live baseline, versioned viewer credential reference, code/instance hashes and complete historical artifact catalog have not been captured for this release. Do not substitute placeholders for those inputs. Use `labels.v9.mode: adopted`, retain v6–v8 as external snapshots, select the actual external environment addresses, and omit `zkMoney.claimFpc` for the first release.
+
+After those inputs exist, the read-only command is:
+
+```sh
+./deploy/deploy plan --env staging --file deployments/canonical-staging.json --operation frontend --target frontend/canonical-staging --out /tmp/canonical-staging-frontend.plan.json --profile oxide --frontend-profile obsidion --frontend-checkout /home/mitch/.herdr/worktrees/obsidion-wallet/mitch-desired-wallet-source-exits
+```
+
+`oxide` and `obsidion` are the local AWS profile names used in the earlier preparation; verify their account identities. Review the saved graph for zero contract creations, no account-service writes, unchanged history and the exact publication baseline. Keep the plan and its `.files` directory. The later authorized execution uses the same arguments with `frontend --plan /tmp/canonical-staging-frontend.plan.json` in place of `plan --operation frontend --target frontend/canonical-staging --out ...`. Do not execute it under the current code-and-plan authorization.
+
+For a later managed label, declare `contracts.mode: mixed`, explicit `runtimeGeneration`, per-node pins and reviewed pointer transitions. `zkMoney.claimFpc` can prepare a new managed ClaimFPC; it is rejected for an adopted label. Save separate plans for prerequisites and each publication/cutover phase. Do not bypass a blocked compatibility observation.
 
 Completion means the canonical wallet is deployed through the framework, the first release used zero new contracts, the user-continuity matrix passed, and any later protocol release has an explicit, minimal replacement report. It does not mean the previous generation was retired.

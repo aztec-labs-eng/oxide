@@ -32,7 +32,8 @@ export function addClaimFpc(
     run: (operation: 'inspect' | 'deploy' | 'configure') => Promise<ClaimFpcStatus>;
   },
 ): string[] {
-  const config = context.spec.zkMoney!.claimFpc!;
+  const frontend = context.spec.zkMoney!;
+  const config = frontend.claimFpc!;
   const prefix = `labels/${label.version}/claim-fpc`;
   const guard = digest(options.inputs);
   const contract = resources.add({

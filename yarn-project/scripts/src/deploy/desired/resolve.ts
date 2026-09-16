@@ -82,7 +82,12 @@ export async function resolveLabel(context: DesiredContext, version: string, con
       subsidyPerProverClaim: BigInt(config.pricing.subsidyPerProverClaim),
     },
   };
-  const predicted = predictTuple(inputs);
+  const predicted = predictTuple(
+    inputs,
+    Object.fromEntries(
+      Object.entries(config.existing ?? {}).map(([name, contract]) => [name, contract.address as Address]),
+    ),
+  );
   const l2 = await predictL2Tuple({
     deploymentEnv: spec.environment,
     version,
@@ -113,7 +118,6 @@ export type ResolvedLabel = Awaited<ReturnType<typeof resolveLabel>>;
 export async function resolveChainResources(context: DesiredContext) {
   const resources = new Resources();
   const { spec, client } = context;
-  const signer = await context.signer(spec.l1.deployer);
   const external: Record<string, string> = {};
   for (const [name, contract] of Object.entries({
     token: spec.l1.token,
@@ -140,7 +144,11 @@ export async function resolveChainResources(context: DesiredContext) {
           {},
           contract.codeHash as Hex | undefined,
         );
-        if (name !== 'sipaFactory' || !observed.complete) {
+        if (
+          name !== 'sipaFactory' ||
+          !observed.complete ||
+          !Object.values(spec.labels).some(label => label.mode === 'managed')
+        ) {
           return observed;
         }
         try {
@@ -173,6 +181,7 @@ export async function resolveChainResources(context: DesiredContext) {
     if (config.mode !== 'managed') {
       continue;
     }
+    const signer = await context.signer(spec.l1.deployer);
     const label = await resolveLabel(context, version, config);
     labels.set(version, label);
     const networkInputs = {
@@ -222,6 +231,8 @@ export async function resolveChainResources(context: DesiredContext) {
     const tupleIds = addL1Resources(resources, {
       inputs: label.inputs,
       predicted: label.predicted,
+      existing: label.config.existing,
+      bindingWrites: label.config.bindingWrites,
       network: label.network,
       client,
       signer: signer.identity,
@@ -229,6 +240,7 @@ export async function resolveChainResources(context: DesiredContext) {
         Promise.resolve({ publicClient: client, walletClient: signer.wallet, account: signer.account.address }),
       externalDependencies: dependencies,
       sipaFactoryId: external.sipaFactory,
+      readOnlySipaFactory: 'mode' in spec.contracts && Boolean(spec.contracts.existing?.sipaFactory),
     });
     ids.set(version, tupleIds);
   }

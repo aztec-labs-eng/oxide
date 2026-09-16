@@ -269,9 +269,11 @@ export async function addLabelServices(
       OXIDE_RESOLVER_HTTP_PORT: '8083',
       OXIDE_RESOLVER_PROXY_KIND: 'none',
       OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: context.contracts.nameRegistry.address,
-      ...('mode' in spec.contracts
-        ? { OXIDE_RESOLVER_DB_SCHEMA: `oxide_${context.contracts.nameRegistry.address.slice(2)}` }
-        : {}),
+      ...(spec.runtimeGeneration
+        ? { OXIDE_RESOLVER_DB_SCHEMA: `oxide_runtime_${spec.runtimeGeneration.replaceAll('-', '_')}` }
+        : 'mode' in spec.contracts
+          ? { OXIDE_RESOLVER_DB_SCHEMA: `oxide_${context.contracts.nameRegistry.address.slice(2)}` }
+          : {}),
       OXIDE_RESOLVER_ADDRESS: context.contracts.sipaResolver.address,
       OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: context.contracts.sipaFactory.address,
       OXIDE_RESOLVER_DEPOSIT_TOKENS: spec.l1.token.address,

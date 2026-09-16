@@ -58,14 +58,13 @@ function generation(name: string) {
       registrationFee: '10',
     },
     registrationOwner: { kind: 'secret', signer: { address: deployer.address, key: input.l1.deployer.key } },
-    labels: { v10: { mode: 'external', snapshot: 'unused', snapshotSha256: '0'.repeat(64) } },
+    labels: { v10: { ...input.labels.v10, owner: deployer.address.toLowerCase() } },
     activeLabel: 'v10',
   });
   return spec;
 }
 
-async function graph(name: string) {
-  const spec = generation(name);
+async function graph(name: string, spec = generation(name)) {
   const resources = new Resources();
   const external: Record<string, string> = {};
   for (const key of ['token', 'aztecRegistry', 'entryPoint', 'resolverProofVerifier']) {
@@ -92,6 +91,127 @@ async function graph(name: string) {
 }
 
 describe('managed environment generation on Anvil', () => {
+  test('adopts existing identities without deploying contracts or writing registry pointers', async () => {
+    const old = await graph('reuse-source');
+    await applyResources(old.plan, old.resources, old.identity, () => {});
+    const spec = generation('reuse-target');
+    if (!('mode' in spec.contracts)) {
+      throw new Error('Expected managed fixture');
+    }
+    spec.contracts.mode = 'mixed';
+    spec.runtimeGeneration = 'isolated';
+    spec.contracts.existing = {};
+    for (const name of [
+      'nameRegistry',
+      'sipaFactory',
+      'accountFactory',
+      'accountMetadataRegistry',
+      'namePortal',
+      'sipaResolver',
+      'registrationController',
+    ] as const) {
+      const address = old.context.contracts[name].address as Address;
+      spec.contracts.existing[name] = { address, codeHash: keccak256((await client.getCode({ address }))!) };
+    }
+    const adopted = await graph('reuse-target', spec);
+    expect(adopted.context.contracts).toEqual(old.context.contracts);
+    for (const resource of adopted.resources.byId.values()) {
+      expect(resource.declaration.operation).toBe('read');
+      expect(resource.apply).toBeUndefined();
+    }
+    const nonce = await client.getTransactionCount({ address: deployer.address });
+    await applyResources(adopted.plan, adopted.resources, adopted.identity, () => {});
+    expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
+    spec.contracts.existing.accountFactory!.codeHash = `0x${'00'.repeat(32)}`;
+    const wrong = await graph('reuse-target', spec);
+    await expect(applyResources(wrong.plan, wrong.resources, wrong.identity, () => {})).rejects.toThrow('blocked');
+    expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
+  }, 120000);
+
+  test('deploys beside a shared registry, then applies only reviewed pointer transitions', async () => {
+    const old = await graph('transition-source');
+    await applyResources(old.plan, old.resources, old.identity, () => {});
+    const spec = generation('transition-target');
+    if (!('mode' in spec.contracts)) {
+      throw new Error('Expected managed fixture');
+    }
+    spec.contracts.mode = 'mixed';
+    spec.runtimeGeneration = 'isolated';
+    spec.contracts.existing = {};
+    for (const name of ['nameRegistry', 'accountFactory', 'accountMetadataRegistry', 'namePortal'] as const) {
+      const address = old.context.contracts[name].address as Address;
+      spec.contracts.existing[name] = { address, codeHash: keccak256((await client.getCode({ address }))!) };
+    }
+    const legacy = old.context.contracts.registrationController.address as Address;
+    const resolver = old.context.contracts.sipaResolver.address as Address;
+    spec.contracts.legacyRegistrationController = {
+      address: legacy,
+      codeHash: keccak256((await client.getCode({ address: legacy }))!),
+    };
+    spec.contracts.transitions = {
+      registrationController: spec.contracts.legacyRegistrationController,
+      sipaResolver: { address: resolver, codeHash: keccak256((await client.getCode({ address: resolver }))!) },
+    };
+    const next = await graph('transition-target', spec);
+    await applyResources(next.plan, next.resources, next.identity, () => {});
+    const registry = old.context.contracts.nameRegistry.address as Address;
+    const funder = next.context.contracts.accountFactory.address;
+    const label = {
+      version: 'v10',
+      inputs: { nameRegistry: registry },
+      predicted: { addresses: { fpcFunder: funder } },
+    } as unknown as ResolvedLabel;
+    const allowlist = await addFunderBinding(
+      next.resources,
+      next.context,
+      label,
+      'environment/contracts/accountFactory',
+      next.environmentBindings,
+    );
+    expect((await next.resources.byId.get(allowlist)!.observe()).complete).toBe(false);
+    await next.resources.byId.get(allowlist)!.apply!();
+    expect((await next.resources.byId.get(allowlist)!.observe()).complete).toBe(true);
+    expect(
+      (
+        await client.readContract({ address: registry, abi: NameRegistryAbi, functionName: 'registrationController' })
+      ).toLowerCase(),
+    ).toBe(legacy);
+    const plan = savePlan({ ...next.identity, phase: 'cutover', targets: [], nodes: await next.resources.observe() });
+    await applyResources(plan, next.resources, next.identity, () => {});
+    expect(
+      (
+        await client.readContract({ address: registry, abi: NameRegistryAbi, functionName: 'registrationController' })
+      ).toLowerCase(),
+    ).toBe(next.context.contracts.registrationController.address);
+    expect(
+      (
+        await client.readContract({ address: registry, abi: NameRegistryAbi, functionName: 'accountMetadataRegistry' })
+      ).toLowerCase(),
+    ).toBe(old.context.contracts.accountMetadataRegistry.address);
+    const nonce = await client.getTransactionCount({ address: deployer.address });
+    await applyResources(plan, next.resources, next.identity, () => {});
+    expect(await client.getTransactionCount({ address: deployer.address })).toBe(nonce);
+  }, 120000);
+
+  test('mixed prediction propagates only changed immutable dependencies', () => {
+    const spec = generation('mixed-prediction');
+    const before = predictEnvironment(spec);
+    if (!('mode' in spec.contracts)) {
+      throw new Error('Expected managed fixture');
+    }
+    spec.contracts.mode = 'mixed';
+    spec.runtimeGeneration = 'isolated';
+    spec.contracts.existing = {
+      nameRegistry: { address: before.contracts.nameRegistry.address, codeHash: `0x${'11'.repeat(32)}` },
+    };
+    spec.contracts.generation = 'new-factory';
+    const after = predictEnvironment(spec);
+    expect(after.contracts.nameRegistry).toEqual(before.contracts.nameRegistry);
+    expect(after.nodes.accountMetadataRegistry.immutables.NAME_REGISTRY).toBe(before.contracts.nameRegistry.address);
+    expect(after.nodes.registrationController.immutables.SIPA_FACTORY).toBe(after.contracts.sipaFactory.address);
+    expect(after.contracts.sipaFactory).not.toEqual(before.contracts.sipaFactory);
+  });
+
   test('recovers the saved plan after a confirmed write, isolates accounts, and preserves old registry pointers', async () => {
     const old = await graph('old-test');
     await applyResources(old.plan, old.resources, old.identity, () => {});

@@ -55,6 +55,9 @@ export async function addFrontend(
   },
 ) {
   const config = context.spec.zkMoney!;
+  if (config.target !== 'staging') {
+    throw new Error('This operation requires a generation frontend.');
+  }
   const checkout = path.resolve(options.checkout);
   const revision = await assertFrontendCheckout(context, checkout);
   const bytes = readFileSync(path.resolve(options.sourceDirectory, config.profileSnapshot));

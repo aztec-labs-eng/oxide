@@ -35,3 +35,18 @@ test('invalid deposit bounds are rejected in desired state before planning trans
   input.labels.v10.deposits.approximateMinProfit = String(BigInt(input.labels.v10.deposits.minFee) + 1n);
   expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('fee floor');
 });
+
+test('adoption-only plans cannot create a managed environment', () => {
+  const input = JSON.parse(readFileSync(fixture, 'utf8'));
+  input.labels.v10 = { mode: 'external', snapshot: 'old.json', snapshotSha256: 'a'.repeat(64) };
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('Adoption-only');
+});
+
+test('mixed contracts require runtime isolation without forcing a registry replacement', () => {
+  const input = JSON.parse(readFileSync(fixture, 'utf8'));
+  input.contracts.mode = 'mixed';
+  input.contracts.existing = { nameRegistry: { address: '0x' + '11'.repeat(20), codeHash: '0x' + '22'.repeat(32) } };
+  expect(() => DesiredEnvironmentSchema.parse(input)).toThrow('runtime isolation');
+  input.runtimeGeneration = 'next-runtime';
+  expect(DesiredEnvironmentSchema.parse(input).runtimeGeneration).toBe('next-runtime');
+});

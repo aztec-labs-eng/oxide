@@ -1,6 +1,8 @@
 import {
   AccountMetadataRegistryAbi,
   AccountMetadataRegistryBytecode,
+  CompatibleRegistrationControllerAbi,
+  CompatibleRegistrationControllerBytecode,
   NamePortalAbi,
   NamePortalBytecode,
   NameRegistryAbi,
@@ -45,7 +47,14 @@ export function predictEnvironment(spec: DesiredEnvironment) {
     spec.registrationOwner.kind === 'kms' ? spec.registrationOwner.address : spec.registrationOwner.signer.address;
   const nodes: Record<
     string,
-    { address: Address; salt: Hex; initcode: Hex; dependencies: string[]; immutables: Record<string, string> }
+    {
+      address: Address;
+      salt: Hex;
+      initcode: Hex;
+      dependencies: string[];
+      immutables: Record<string, string>;
+      codeHash?: Hex;
+    }
   > = {};
   const add = (
     name: string,
@@ -57,8 +66,16 @@ export function predictEnvironment(spec: DesiredEnvironment) {
   ) => {
     const salt = keccak256(stringToHex(`${spec.environment}/generations/${config.generation}/${name}`));
     const initcode = encodeDeployData({ abi, bytecode, args });
-    const address = create2Address(salt, initcode).toLowerCase() as Address;
-    nodes[name] = { address, salt, initcode, dependencies, immutables };
+    const existing = config.existing?.[name as keyof NonNullable<typeof config.existing>];
+    const address = (existing?.address ?? create2Address(salt, initcode)).toLowerCase() as Address;
+    nodes[name] = {
+      address,
+      salt,
+      initcode,
+      dependencies,
+      immutables,
+      ...(existing ? { codeHash: existing.codeHash as Hex } : {}),
+    };
     return address;
   };
   const nameRegistry = add('nameRegistry', NameRegistryAbi, NameRegistryBytecode, [owner, domainOwner], [], {
@@ -94,19 +111,28 @@ export function predictEnvironment(spec: DesiredEnvironment) {
   );
   const registrationController = add(
     'registrationController',
-    RegistrationControllerAbi,
-    RegistrationControllerBytecode,
+    config.legacyRegistrationController ? CompatibleRegistrationControllerAbi : RegistrationControllerAbi,
+    config.legacyRegistrationController ? CompatibleRegistrationControllerBytecode : RegistrationControllerBytecode,
+    config.legacyRegistrationController
+      ? [config.legacyRegistrationController.address, sipaFactory]
+      : [
+          nameRegistry,
+          sipaFactory,
+          accountFactory,
+          namePortal,
+          spec.l1.token.address,
+          BigInt(config.registrationMin),
+          BigInt(config.registrationFee),
+          domainOwner,
+        ],
     [
-      nameRegistry,
-      sipaFactory,
-      accountFactory,
-      namePortal,
-      spec.l1.token.address,
-      BigInt(config.registrationMin),
-      BigInt(config.registrationFee),
-      domainOwner,
+      'nameRegistry',
+      'sipaFactory',
+      'accountFactory',
+      'namePortal',
+      'token',
+      ...(config.legacyRegistrationController ? ['legacyRegistrationController'] : []),
     ],
-    ['nameRegistry', 'sipaFactory', 'accountFactory', 'namePortal', 'token'],
     {
       NAME_REGISTRY: nameRegistry,
       SIPA_FACTORY: sipaFactory,
@@ -115,6 +141,9 @@ export function predictEnvironment(spec: DesiredEnvironment) {
       FEE_TOKEN: spec.l1.token.address,
       REGISTRATION_MIN: config.registrationMin,
       REGISTRATION_FEE: config.registrationFee,
+      ...(config.legacyRegistrationController
+        ? { LEGACY_CONTROLLER: config.legacyRegistrationController.address }
+        : {}),
     },
   );
   const contracts: EnvironmentContracts = {
@@ -141,6 +170,33 @@ export async function addEnvironmentContracts(
   }
   const { nodes, contracts } = predictEnvironment(context.spec);
   const { client } = context;
+  const config = context.spec.contracts;
+  if (config.legacyRegistrationController) {
+    const legacy = config.legacyRegistrationController;
+    external.legacyRegistrationController = resources.add({
+      declaration: {
+        id: 'external/legacy-registration-controller',
+        kind: 'external',
+        operation: 'read',
+        dependencies: [],
+        inputs: legacy,
+      },
+      observe: () =>
+        observeContract(
+          client,
+          legacy.address as Address,
+          {
+            NAME_REGISTRY: contracts.nameRegistry.address,
+            ACCOUNT_FACTORY: contracts.accountFactory.address,
+            NAME_PORTAL: contracts.namePortal.address,
+            FEE_TOKEN: context.spec.l1.token.address,
+            REGISTRATION_MIN: config.registrationMin,
+            REGISTRATION_FEE: config.registrationFee,
+          },
+          legacy.codeHash as Hex,
+        ),
+    });
+  }
   const signer = await context.signer(context.spec.l1.deployer);
   const proxy = resources.add({
     declaration: {
@@ -159,35 +215,39 @@ export async function addEnvironmentContracts(
     resources.add({
       declaration: {
         id: external[name],
-        kind: 'l1-contract',
-        operation: 'converge',
-        dependencies: [proxy, ...node.dependencies.map(dep => external[dep])].sort(),
+        kind: node.codeHash ? 'external' : 'l1-contract',
+        operation: node.codeHash ? 'read' : 'converge',
+        dependencies: [...(node.codeHash ? [] : [proxy]), ...node.dependencies.map(dep => external[dep])].sort(),
         inputs: {
           generation: context.spec.contracts.generation,
           address: node.address,
           salt: node.salt,
-          initcodeHash: keccak256(node.initcode),
+          ...(node.codeHash ? { codeHash: node.codeHash } : { initcodeHash: keccak256(node.initcode) }),
           immutables: node.immutables,
           signer: signer.identity,
         },
       },
-      observe: () => observeContract(client, node.address, node.immutables),
-      apply: async () => {
-        const canonical = await observeContract(client, CREATE2_DEPLOYER, {}, CREATE2_DEPLOYER_CODE_HASH);
-        if (!canonical.complete) {
-          throw new Error('The deterministic deployer differs from its pinned runtime.');
-        }
-        const hash = await signer.wallet.sendTransaction({
-          account: signer.account,
-          chain: signer.wallet.chain,
-          to: CREATE2_DEPLOYER,
-          data: concatHex([node.salt, node.initcode]),
-        });
-        const receipt = await client.waitForTransactionReceipt({ hash });
-        if (receipt.status !== 'success') {
-          throw new Error(`Deployment of ${name} reverted.`);
-        }
-      },
+      observe: () => observeContract(client, node.address, node.immutables, node.codeHash),
+      ...(node.codeHash
+        ? {}
+        : {
+            apply: async () => {
+              const canonical = await observeContract(client, CREATE2_DEPLOYER, {}, CREATE2_DEPLOYER_CODE_HASH);
+              if (!canonical.complete) {
+                throw new Error('The deterministic deployer differs from its pinned runtime.');
+              }
+              const hash = await signer.wallet.sendTransaction({
+                account: signer.account,
+                chain: signer.wallet.chain,
+                to: CREATE2_DEPLOYER,
+                data: concatHex([node.salt, node.initcode]),
+              });
+              const receipt = await client.waitForTransactionReceipt({ hash });
+              if (receipt.status !== 'success') {
+                throw new Error(`Deployment of ${name} reverted.`);
+              }
+            },
+          }),
     });
   }
   const registry = contracts.nameRegistry.address as Address;
@@ -196,67 +256,89 @@ export async function addEnvironmentContracts(
     ['sipaResolver', 'updateResolver'],
     ['registrationController', 'updateRegistrationController'],
   ] as const;
-  return bindings.map(([target, functionName]) => {
-    const getter = target === 'sipaResolver' ? 'resolver' : target;
-    const address = contracts[target].address as Address;
-    const observe = async (): Promise<Observation> => {
-      const code = await client.getCode({ address: registry });
-      if (!code || code === '0x') {
+  return bindings
+    .map(([target, functionName]) => {
+      const transition = target === 'accountMetadataRegistry' ? undefined : config.transitions?.[target];
+      const readOnly = Boolean(nodes.nameRegistry.codeHash) && !transition;
+      const getter = target === 'sipaResolver' ? 'resolver' : target;
+      const address = contracts[target].address as Address;
+      const observe = async (): Promise<Observation> => {
+        const code = await client.getCode({ address: registry });
+        if (!code || code === '0x') {
+          return {
+            state: null,
+            complete: false,
+            recoveryAfter: [external.nameRegistry],
+            recoveryStates: [{ pointer: zeroAddress, owner: context.spec.l1.deployer.address }],
+            delta: { registry, getter, address },
+          };
+        }
+        const [pointer, owner] = await Promise.all([
+          client.readContract({ address: registry, abi: NameRegistryAbi, functionName: getter }),
+          client.readContract({ address: registry, abi: NameRegistryAbi, functionName: 'owner' }),
+        ]);
+        const matches = pointer.toLowerCase() === address;
+        if (transition) {
+          const old = await observeContract(client, transition.address as Address, {}, transition.codeHash as Hex);
+          if (!old.complete) {
+            return { ...old, blocked: 'The previous registry binding changed code.' };
+          }
+        }
         return {
-          state: null,
-          complete: false,
-          recoveryAfter: [external.nameRegistry],
-          recoveryStates: [{ pointer: zeroAddress, owner: context.spec.l1.deployer.address }],
+          state: { pointer: pointer.toLowerCase(), owner: owner.toLowerCase() },
+          complete: matches,
+          ...(!matches &&
+          (pointer.toLowerCase() !== (transition?.address ?? zeroAddress) ||
+            owner.toLowerCase() !== context.spec.l1.deployer.address)
+            ? { blocked: 'The registry has a conflicting pointer or owner.' }
+            : {}),
           delta: { registry, getter, address },
         };
-      }
-      const [pointer, owner] = await Promise.all([
-        client.readContract({ address: registry, abi: NameRegistryAbi, functionName: getter }),
-        client.readContract({ address: registry, abi: NameRegistryAbi, functionName: 'owner' }),
-      ]);
-      const matches = pointer.toLowerCase() === address;
-      return {
-        state: { pointer: pointer.toLowerCase(), owner: owner.toLowerCase() },
-        complete: matches,
-        ...(!matches && (pointer !== zeroAddress || owner.toLowerCase() !== context.spec.l1.deployer.address)
-          ? { blocked: 'The fresh registry has a conflicting pointer or owner.' }
-          : {}),
-        delta: { registry, getter, address },
       };
-    };
-    return resources.add({
-      declaration: {
-        id: `environment/bindings/${getter}`,
-        kind: 'l1-binding',
-        operation: 'converge',
-        dependencies: [external.nameRegistry, external[target]].sort(),
-        inputs: {
-          registry,
-          calldata: encodeFunctionData({ abi: NameRegistryAbi, functionName, args: [address] }),
-          signer: signer.identity,
+      return resources.add({
+        declaration: {
+          id: `environment/bindings/${getter}`,
+          kind: readOnly ? 'external' : 'l1-binding',
+          operation: readOnly ? 'read' : 'converge',
+          ...(transition ? { phase: 'cutover' as const } : {}),
+          dependencies: [
+            external.nameRegistry,
+            external[target],
+            ...(transition ? [external.legacyRegistrationController] : []),
+          ].sort(),
+          inputs: {
+            registry,
+            ...(transition ? { previous: transition } : {}),
+            calldata: encodeFunctionData({ abi: NameRegistryAbi, functionName, args: [address] }),
+            signer: signer.identity,
+          },
         },
-      },
-      observe,
-      apply: async () => {
-        const before = await observe();
-        if (before.blocked) {
-          throw new Error(before.blocked);
-        }
-        if (before.complete) {
-          return;
-        }
-        const hash = await signer.wallet.writeContract({
-          account: signer.account,
-          chain: signer.wallet.chain,
-          address: registry,
-          abi: NameRegistryAbi,
-          functionName,
-          args: [address],
-        });
-        if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') {
-          throw new Error(`Registry binding ${getter} reverted.`);
-        }
-      },
-    });
-  });
+        observe,
+        ...(readOnly
+          ? {}
+          : {
+              apply: async () => {
+                const before = await observe();
+                if (before.blocked) {
+                  throw new Error(before.blocked);
+                }
+                if (before.complete) {
+                  return;
+                }
+                const hash = await signer.wallet.writeContract({
+                  account: signer.account,
+                  chain: signer.wallet.chain,
+                  address: registry,
+                  abi: NameRegistryAbi,
+                  functionName,
+                  args: [address],
+                });
+                if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') {
+                  throw new Error(`Registry binding ${getter} reverted.`);
+                }
+              },
+            }),
+      });
+    })
+    .filter(id => resources.byId.get(id)!.declaration.phase !== 'cutover');
 }
