@@ -1,8 +1,8 @@
 import type { PackedUserOperation } from '@oxide/l1-contracts';
+import { CANONICAL_ENTRY_POINT_V08 } from '@oxide/l1-contracts';
 
 import type { Router } from 'express';
 
-import { ENTRY_POINT } from '../../entrypoint.js';
 import { PimlicoClient, type PimlicoConfig } from '../../pimlico_client.js';
 import type { PaymasterService, Sponsorship } from './paymaster_service.js';
 import { paymasterRouter } from './router.js';
@@ -26,7 +26,7 @@ export class PimlicoPaymasterService implements PaymasterService {
   }
 
   getInfo(): Record<string, unknown> {
-    return { entryPoint: ENTRY_POINT, mode: 'pimlico' };
+    return { entryPoint: CANONICAL_ENTRY_POINT_V08, mode: 'pimlico' };
   }
 
   /** Validity is embedded in Pimlico's paymasterData; it is not surfaced, so 0/0 here. */

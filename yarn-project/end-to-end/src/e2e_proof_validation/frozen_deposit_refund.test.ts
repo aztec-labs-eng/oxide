@@ -19,7 +19,7 @@ import type { Abi } from 'viem';
 
 import type { Portal } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
-import { maybeExportFixture, recipientPreimageAndFbsk, verifyDirectly } from '../test_utils/proof_validation.js';
+import { maybeExportFixture, verifyDirectly } from '../test_utils/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
 
 // Freeze-flow budget: the pipelined sequencer runs real 12s slots, so the portal setup + prove-wait
@@ -63,10 +63,7 @@ describe('proof_validation frozen-deposit refund', () => {
     'FrozenDepositRefundVerifier accepts a real proof',
     async () => {
       const archive = await portal.getFrozenArchive();
-      const { addressPreimage, masterFallbackSecretKey, masterNullifierHidingKey } = await recipientPreimageAndFbsk(
-        rollupSetup,
-        bob,
-      );
+      const recipient = await rollupSetup.refundRecipient(bob);
 
       const { proof, publicInputs } = await buildFrozenDepositRefundProof(portal.portal, {
         chain: rollupSetup.context.aztecNode,
@@ -77,10 +74,7 @@ describe('proof_validation frozen-deposit refund', () => {
         amount: DEPOSIT_AMOUNT,
         processorTip: 0n,
         sharedSecretSalt: depositSecret,
-        l2Recipient: bob,
-        l2RecipientAddressPreimage: addressPreimage,
-        l2RecipientMasterFallbackSecretKey: masterFallbackSecretKey,
-        l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+        ...recipient,
         messageKey: depositHandle.event!.messageKey,
         messageLeafIndex: depositHandle.event!.leafIndex,
       });

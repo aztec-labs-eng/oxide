@@ -15,8 +15,8 @@ export interface ResolutionProofOptions {
   logger?: (msg: string) => void;
   /** Proving thread count; absent → the bb default (min(16, cores)). */
   threads?: number;
-  /** Native acvm binary solving the witness; absent → the wasm solver bundled with noir_js. */
-  acvmBinaryPath?: string;
+  /** Native `noir-execute` binary solving the witness; absent → the wasm solver bundled with noir_js. */
+  noirExecuteBinaryPath?: string;
 }
 
 export interface ResolutionProof {

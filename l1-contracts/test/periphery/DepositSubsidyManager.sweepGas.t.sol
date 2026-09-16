@@ -10,6 +10,8 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
+import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -61,6 +63,8 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     (bootstrapAddr, kCheapest) = makeAddrAndKey("gasCheapest");
     owner = _ownerOf(kCheapest);
     accountFactory.deploy(bootstrapAddr);
+    vm.prank(address(entryPoint));
+    OxideAccount(payable(owner)).addAuthKey(r1Key, "");
     rdCheapest = _regDataFor(keccak256("gas.cheapest"), owner, bytes32(0));
     regCheapestSipa = _deployAndFund(rdCheapest, DEPOSIT);
   }
@@ -117,8 +121,11 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
     _warmInbox(8);
     _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
 
-    bytes memory cd =
-      _cd(address(regCheapestSipa), rdCheapest, _proofsFor(kCheapest, rdCheapest, keccak256("gas.cheapest")));
+    bytes memory cd = _cd(
+      address(regCheapestSipa),
+      rdCheapest,
+      _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, rdCheapest, keccak256("gas.cheapest"))
+    );
     uint256 fee = registrationSIPAImplementation.DEPOSIT_FEE();
     uint256 priced = _pricedGas(_submit(cd), fee);
     uint256 cheapest = _lastCallCost(cd);
@@ -164,7 +171,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -184,9 +191,24 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   }
 
   function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash) internal returns (bytes memory) {
+    return _proofsWithConsent(_consentSig(_key, _rd), _key, _rd, _nameHash);
+  }
+
+  function _proofsWithConsent(bytes memory _consent, uint256 _key, bytes memory _rd, bytes32 _nameHash)
+    internal
+    returns (bytes memory)
+  {
     return _regProofs(
-      _consentSig(_key, _rd), _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days), _noTerms()
+      vm.addr(_key),
+      _consent,
+      _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
+      _noTerms(),
+      _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())
     );
+  }
+
+  function _credentialId() internal pure returns (bytes memory) {
+    return abi.encodePacked(keccak256("credential-id.hi"), keccak256("credential-id.lo"));
   }
 
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
@@ -212,7 +234,7 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[16] memory a = [
+    address[18] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
@@ -228,7 +250,9 @@ contract DepositSubsidyManagerSweepGasTest is SweepGasFixture {
       address(metadataRegistry),
       address(namePortal),
       address(registrationController),
-      address(accountFactory)
+      address(accountFactory),
+      address(entryPoint),
+      OxideAccountFactory(address(accountFactory)).implementation()
     ];
     for (uint256 i = 0; i < a.length; i++) {
       VmCool(address(vm)).cool(a[i]);

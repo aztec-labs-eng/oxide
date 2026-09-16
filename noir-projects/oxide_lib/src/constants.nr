@@ -7,10 +7,32 @@
 use aztec::hash::compute_secret_hash;
 use aztec::protocol::hash::sha256_to_field;
 
-// Domain separators for the per-flow refund authorization signatures (poseidon2 separators).
+// Domain separators for the per-flow refund authorization messages (poseidon2 separators). The owner's passkey signs
+// each message through a WebAuthn assertion that the refund circuits verify.
 pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+
+// Passkey binding. A zk.money account commits its single P-256 passkey in the `immutables_hash` of its address
+// preimage: `immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, y_lo], DOM_SEP__PASSKEY_IMMUTABLES)`,
+// where `x_hi, x_lo, y_hi, y_lo` are the 128-bit big-endian limbs of the key coordinates. The recipe is meant to equal
+// `compute_key_commitment` in the wallet's alpha account library (obsidion-wallet, `contracts/alpha/lib/src/keys.nr`),
+// whose separator `DOM_SEP__ALPHA_KEY_ID` is "ALPHA_KEY" as bytes.
+pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = 0x414c5048415f4b4559;
+
+// WebAuthn assertion layout. `authenticatorData` is rpIdHash (32) + flags (1) + signCount (4) with no extensions.
+// `clientDataJSON` starts with `{"type":"webauthn.get","challenge":"` (36 bytes) followed by the base64url challenge
+// (43 bytes for a 32-byte challenge) and a closing quote. The maximum JSON length matches the alpha account contract:
+// it keeps `sha256_var` at the same block count and covers Chromium's anti-templating suffix on long origins.
+pub global WEBAUTHN_AUTHENTICATOR_DATA_LEN: u32 = 37;
+pub global WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN: u32 = 319;
+pub global WEBAUTHN_CHALLENGE_OFFSET: u32 = 36;
+pub global WEBAUTHN_CHALLENGE_LEN: u32 = 43;
+// The flags byte of `authenticatorData` follows the 32-byte rpIdHash. Bit 0 tells that the user was present, and bit 2
+// tells that the authenticator verified the user with a biometric or a PIN. The verifier requires both bits.
+pub global WEBAUTHN_FLAGS_OFFSET: u32 = 32;
+pub global WEBAUTHN_FLAG_USER_PRESENT: u8 = 0x01;
+pub global WEBAUTHN_FLAG_USER_VERIFIED: u8 = 0x04;
 
 pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
 
@@ -69,24 +91,10 @@ pub global K1_N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
 pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
 pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
-// L1 operation broadcast (SIPABroadcaster). The enqueued `l1_operation_event()` calldata is
-// [fn selector, metadata (target, payout_token, l1_calldata_bytes_len), l1_calldata]. Tier field
-// counts are ceil(bytes / 31); the 128k tier covers an Ethereum tx's maximum calldata. The 2k tier
-// carries a SIPA deploy-and-sweep bundle (about 900 bytes) and the 4k tier a registration bundle
-// (the record plus its signatures); `broadcast_sipa` rides the 2k tier.
-pub global L1_OPERATION_METADATA_FIELDS: u32 = 3;
+pub global L1_OPERATION_METADATA_FIELDS: u32 = 6;
 pub global L1_OPERATION_CALLDATA_FIELDS_2K: u32 = 67;
 pub global L1_OPERATION_CALLDATA_FIELDS_4K: u32 = 133;
 pub global L1_OPERATION_CALLDATA_FIELDS_16K: u32 = 529;
 pub global L1_OPERATION_CALLDATA_FIELDS_32K: u32 = 1058;
 pub global L1_OPERATION_CALLDATA_FIELDS_64K: u32 = 2115;
 pub global L1_OPERATION_CALLDATA_FIELDS_128K: u32 = 4229;
-
-// SIPA intent broadcast (SIPABroadcaster). The enqueued `sipa_broadcast_event()` calldata is
-// [fn selector, metadata, payload]. The metadata is what the relayer predicts the SIPA address from plus the
-// payload byte length: [implementation, recovery_address, deposit_pool, resweepable, intent_payload_bytes_len].
-// The payload is the opaque abi-encoded (intentData, proofs) the relayer sweeps with.
-pub global SIPA_INTENT_BROADCAST_METADATA_FIELDS: u32 = 5;
-pub global SIPA_INTENT_PAYLOAD_FIELDS_SMALL: u32 = 8;
-pub global SIPA_INTENT_PAYLOAD_FIELDS_LARGE: u32 = 80;
-pub global SIPA_INTENT_PAYLOAD_FIELDS_XLARGE: u32 = 800;

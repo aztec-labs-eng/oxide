@@ -21,6 +21,8 @@ export interface ResolverSipaBroadcasterBlock {
   sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
+  operationExecutor: string;
+  depositSubsidyManager?: string;
   /** Version-scoped so each version's published-note state stays isolated across cutovers. */
   dataDir: string;
   /** Cutover version, stamped as service.version on metrics and as the CloudWatch log stream. */
@@ -121,6 +123,10 @@ export async function stageServices(
     env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
+    env.OXIDE_RESOLVER_OPERATION_EXECUTOR = opts.resolver.operationExecutor;
+    if (opts.resolver.depositSubsidyManager) {
+      env.OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER = opts.resolver.depositSubsidyManager;
+    }
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
     if (otelEndpoint) {
       env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = otelEndpoint;

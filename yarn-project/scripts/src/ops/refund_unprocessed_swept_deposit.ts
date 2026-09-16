@@ -90,7 +90,8 @@ async function main() {
 
   const recipient = accounts[alias].address;
   const stored = loadAccount(alias);
-  const { addressPreimage, masterFallbackSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
+  const recipientKeys = await recipientKeysFor(stored);
+  const masterNullifierHidingKey = recipientKeys.l2RecipientMasterNullifierHidingKey;
 
   // Same discovery path as ops:refund-swept-deposit: the metadata record names the resolver whose L2
   // account published the SIPA notes; each note's shared_secret_salt identifies one deposit.
@@ -176,10 +177,7 @@ async function main() {
             l1Recipient,
             amount,
             sharedSecretSalt,
-            l2Recipient: recipient,
-            l2RecipientAddressPreimage: addressPreimage,
-            l2RecipientMasterFallbackSecretKey: masterFallbackSecretKey,
-            l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+            ...recipientKeys,
             messageLeafIndex: leafIndex,
             inboxSiblingPath,
           },

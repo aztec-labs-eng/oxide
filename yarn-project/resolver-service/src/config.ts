@@ -14,6 +14,8 @@ export type SipaBroadcasterConfig = {
   sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
+  operationExecutor: EthAddress;
+  depositSubsidyManager?: EthAddress;
 };
 
 /**
@@ -74,8 +76,8 @@ export type ResolverConfig = {
   redisUrl?: string;
   /** Explicit proving thread count; absent → the bb default (min(16, cores)). */
   proverThreads?: number;
-  /** Native acvm binary solving the circuit witness; absent → the wasm solver bundled with noir_js. */
-  acvmBinaryPath?: string;
+  /** Native `noir-execute` binary solving the circuit witness; absent → the wasm solver bundled with noir_js. */
+  noirExecuteBinaryPath?: string;
   /** Absent in gateway mode — only the watcher broadcasts. */
   sipaBroadcaster?: SipaBroadcasterConfig;
 };
@@ -108,7 +110,14 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     sipaBroadcasterAddress: AztecAddress.fromStringUnsafe(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
+    operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
+    depositSubsidyManager: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER'),
   };
+}
+
+function optionalAddress(name: string): EthAddress | undefined {
+  const value = optionalEnv(name);
+  return value === undefined ? undefined : EthAddress.fromString(value);
 }
 
 function loadMode(): ResolverMode {
@@ -191,7 +200,7 @@ export function loadConfig(): ResolverConfig {
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
     redisUrl,
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
-    acvmBinaryPath: optionalEnv('OXIDE_RESOLVER_ACVM_BINARY_PATH'),
+    noirExecuteBinaryPath: optionalEnv('OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH'),
     sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
   };
 }

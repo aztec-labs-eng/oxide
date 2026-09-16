@@ -7,10 +7,8 @@ import type { AccountManager } from '@aztec/aztec.js/wallet';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -19,14 +17,16 @@ import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { ALIAS_FEE_JUICE_BRIDGE_AMOUNT, type FundingContext, ensureAccountFunded } from './fee_juice.js';
 import { withL1PriorityFee } from './l1_fees.js';
+import { PasskeyTestEmbeddedWallet } from './passkey_test_account/index.js';
 import { withResilientReads } from './resilient_node.js';
 import { loadTeeSigner } from './tee.js';
 
 export interface ScriptContext {
   node: AztecNode;
   info: NodeInfo;
-  wallet: EmbeddedWallet;
+  wallet: PasskeyTestEmbeddedWallet;
   l1Client: ExtendedViemWalletClient;
+  /** The alias accounts, passkey test accounts (see {@link loadAliasAccount}). */
   accounts: Record<string, AccountManager>;
   teeSigner: TeeSigner;
   /** OxidePortal handle (set when `portal: true`). */
@@ -58,20 +58,14 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   const info = await node.getNodeInfo();
   console.log(`  version=${info.nodeVersion} l1ChainId=${info.l1ChainId} rollupVersion=${info.rollupVersion}`);
 
-  const wallet = await EmbeddedWallet.create(node, {
+  const wallet = await PasskeyTestEmbeddedWallet.create(node, {
     ephemeral: true,
     pxe: { proverEnabled: info.realProofs },
   });
 
   const accounts: Record<string, AccountManager> = {};
   for (const alias of opts.aliases ?? []) {
-    const stored = accountStore.load(alias);
-    accounts[alias] = await wallet.createSchnorrAccount(
-      stored.secret,
-      stored.salt,
-      deriveSchnorrSigningKey(stored.secret),
-    );
-    console.log(`  loaded ${alias} → ${stored.address.toString()}`);
+    accounts[alias] = await loadAliasAccount(alias, wallet);
   }
 
   // Register every other stored alias as a sender so the PXE can derive
@@ -139,24 +133,36 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 }
 
 /**
- * Resolve `alias` to a Schnorr account that is deployed on the live rollup and holds fee juice.
- * Reuses the persisted keypair when present, generates a fresh one otherwise, and in both cases
- * bridges juice and deploys claim-and-pay if the account is not already initialized there (see
- * {@link ensureAccountFunded}). Returns once the account is usable.
+ * Register the stored alias as a passkey test account in `wallet`. Refuses a store entry whose address does not
+ * derive from the passkey test account contract: such an alias was created as a Schnorr account and must be
+ * re-created.
+ */
+export async function loadAliasAccount(alias: string, wallet: PasskeyTestEmbeddedWallet): Promise<AccountManager> {
+  const stored = accountStore.load(alias);
+  const account = await wallet.createPasskeyTestAccount(stored.secret, stored.salt);
+  if (!account.address.equals(stored.address)) {
+    throw new Error(
+      `Alias '${alias}' is stored at ${stored.address.toString()} but its secret derives the passkey test account ` +
+        `${account.address.toString()}. The alias predates the passkey test account; re-create it with ` +
+        `\`yarn workspace @oxide/scripts deploy:create-l2-account\`.`,
+    );
+  }
+  console.log(`  loaded ${alias} → ${stored.address.toString()}`);
+  return account;
+}
+
+/**
+ * Resolve `alias` to a passkey test account that holds fee juice on the live rollup. Reuses the persisted keypair
+ * when present, generates a fresh one otherwise, and in both cases bridges juice and claims it if the account has
+ * none (see {@link ensureAccountFunded}). Returns once the account is usable.
  *
- * A generated keypair is persisted before the bridge, not after the deploy: the bridge's pending
+ * A generated keypair is persisted before the bridge, not after the claim: the bridge's pending
  * claim is stored against the alias, and the claim secret is the only spend path for the funds it
  * moves. Saving first means a crash mid-bridge leaves a resumable alias rather than an orphaned one.
  */
 export async function getOrCreateAccount(alias: string, ctx: FundingContext): Promise<AccountManager> {
   if (accountStore.exists(alias)) {
-    const stored = accountStore.load(alias);
-    const account = await ctx.wallet.createSchnorrAccount(
-      stored.secret,
-      stored.salt,
-      deriveSchnorrSigningKey(stored.secret),
-    );
-    console.log(`  loaded ${alias} → ${stored.address.toString()}`);
+    const account = await loadAliasAccount(alias, ctx.wallet);
     await ensureAccountFunded(alias, account, ctx, accountStore.claimStore(alias), {
       bridgeAmount: ALIAS_FEE_JUICE_BRIDGE_AMOUNT,
     });
@@ -165,7 +171,7 @@ export async function getOrCreateAccount(alias: string, ctx: FundingContext): Pr
 
   const secret = Fr.random();
   const salt = Fr.random();
-  const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
+  const account = await ctx.wallet.createPasskeyTestAccount(secret, salt);
   console.log(`  generated ${alias} → ${account.address.toString()}`);
   accountStore.save(alias, secret, salt, account.address);
   await ensureAccountFunded(alias, account, ctx, accountStore.claimStore(alias), {

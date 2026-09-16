@@ -7,11 +7,26 @@ import { BlockNumber } from '@aztec/foundation/branded-types';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
+import type { TxHash } from '@aztec/stdlib/tx';
 
-import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
+import {
+  MULTICALL3_ADDRESS,
+  OperationExecutorAbi,
+  OperationExecutorBytecode,
+  SIPAAbi,
+  SIPAFactoryAbi,
+  TestERC20Abi,
+  TestERC20Bytecode,
+  deployContract,
+  predictSIPA,
+} from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
-import { extractSipaBroadcasts, sipaBroadcastEventSelector } from '@oxide/oxide-relayer/deposits/sipa_broadcast.js';
+import {
+  type BroadcastL1Operation,
+  extractL1Operations,
+  l1OperationEventSelector,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -23,6 +38,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Address,
+  type Hex,
   type PublicClient,
   type WalletClient,
   bytesToHex,
@@ -30,9 +46,10 @@ import {
   createTestClient,
   createWalletClient,
   decodeAbiParameters,
+  decodeFunctionData,
   encodeFunctionData,
   http,
-  keccak256,
+  multicall3Abi,
   parseAbi,
   parseAbiParameters,
 } from 'viem';
@@ -78,6 +95,7 @@ describe('resolver service e2e', () => {
   let sipaResolverAddress: Address;
   let depositPoolAddress: Address;
   let depositToken: Address;
+  let operationExecutor: Address;
   let service: ResolverService;
   let rollupSetup: RollupSetup;
   let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
@@ -146,6 +164,15 @@ describe('resolver service e2e', () => {
       'OXT',
       deployer.address,
     ]);
+    // The executor the broadcast sweeps name as their paid relayer. Nothing executes here; the broadcast is the
+    // subject.
+    operationExecutor = await deployContract(
+      deployerWallet,
+      publicClient,
+      OperationExecutorAbi,
+      OperationExecutorBytecode,
+      [],
+    );
 
     // Deploy the broadcaster account the service will use, paid from the fee juice genesis credited it above.
     const account = await ctx.wallet.createSchnorrAccount(broadcasterSecret, broadcasterSalt, broadcasterSigningKey);
@@ -174,6 +201,9 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = broadcaster.address.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = broadcasterSecret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = broadcasterSalt.toString();
+    process.env.OXIDE_RESOLVER_OPERATION_EXECUTOR = operationExecutor;
+    // No subsidy manager: the mock pool has none, so the broadcast sweeps the SIPA directly.
+    delete process.env.OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER;
     // The gateway's rate limiter is fleet-wide, so it always needs its store — see the workflow's valkey service.
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await ResolverService.create(loadConfig());
@@ -225,44 +255,88 @@ describe('resolver service e2e', () => {
     await publicClient.waitForTransactionReceipt({ hash });
   };
 
-  /** The SIPAs broadcast on L2 since `fromBlock`, recomputed from each broadcast tx's recovered intent fields. */
-  const broadcastSipasSince = async (fromBlock: number): Promise<string[]> => {
+  /**
+   * The L1 operations broadcast on L2 since `fromBlock`, recovered from each broadcast tx's public call arguments
+   * the way a relayer recovers them, with the tx hash they rode in.
+   */
+  const operationsSince = async (fromBlock: number) => {
     const node = rollupSetup.context.aztecNode;
     const head = await node.getBlockNumber();
+    const found: { operation: BroadcastL1Operation; txHash: TxHash }[] = [];
     if (head <= fromBlock) {
-      return [];
+      return found;
     }
-    const selector = await sipaBroadcastEventSelector();
-    const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.SIPABroadcast, {
+    const selector = await l1OperationEventSelector();
+    const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.L1Operation, {
       contractAddress: broadcasterAddress,
-      fromBlock: BlockNumber(fromBlock),
+      fromBlock: BlockNumber(fromBlock + 1),
       toBlock: BlockNumber(head + 1),
     });
-    const sipas: string[] = [];
     for (const event of events) {
-      const eventTxHash = event.metadata.txHash;
-      if (!eventTxHash) {
+      const txHash = event.metadata.txHash;
+      if (!txHash) {
         continue;
       }
-      const tx = await node.getTxByHash(eventTxHash);
-      for (const broadcast of tx ? extractSipaBroadcasts(tx, selector) : []) {
-        const sipa = await predictSIPA(
-          publicClient,
-          sipaFactoryAddress,
-          broadcast.implementation.toString(),
-          keccak256(broadcast.intentData),
-          broadcast.recoveryAddress.toString(),
-          ROLLUP_VERSION,
-          broadcast.resweepable,
-        );
-        sipas.push(sipa.toLowerCase());
+      const tx = await node.getTxByHash(txHash);
+      for (const operation of tx ? extractL1Operations(tx, selector) : []) {
+        found.push({ operation, txHash });
       }
+    }
+    return found;
+  };
+
+  /**
+   * The SIPA a broadcast operation sweeps, and the deploy it commits to. An unfunded SIPA has no code, so the
+   * resolver broadcasts the deploy-and-sweep bundle: Multicall3 `aggregate3([deploySIPA, sweep])`, the sweep aimed
+   * at the SIPA itself because no subsidy manager is configured here.
+   */
+  const decodeSweep = async (operation: BroadcastL1Operation) => {
+    expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase());
+    expect(operation.payoutToken.toString().toLowerCase()).toBe(depositToken.toLowerCase());
+    const bundle = decodeFunctionData({ abi: multicall3Abi, data: `0x${operation.calldata.toString('hex')}` });
+    const [deploy, sweep] = bundle.args[0]!;
+    expect(deploy.target.toLowerCase()).toBe(sipaFactoryAddress.toLowerCase());
+    const deployArgs = decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData });
+    expect(deployArgs.functionName).toBe('deploySIPA');
+    const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable] = deployArgs.args as readonly [
+      Address,
+      Hex,
+      Hex,
+      bigint,
+      boolean,
+    ];
+    expect(rollupVersion).toBe(ROLLUP_VERSION);
+    expect(resweepable).toBe(true);
+    const sweepArgs = decodeFunctionData({ abi: SIPAAbi, data: sweep.callData });
+    expect(sweepArgs.functionName).toBe('sweep');
+    const [token, relayer] = sweepArgs.args as readonly [Address, Address, Hex, Hex];
+    expect(token.toLowerCase()).toBe(depositToken.toLowerCase());
+    expect(relayer.toLowerCase()).toBe(operationExecutor.toLowerCase());
+    // The SIPA the deploy commits to is the one the sweep targets, and the one the name resolved to.
+    const predicted = await predictSIPA(
+      publicClient,
+      sipaFactoryAddress,
+      implementation,
+      intentHash,
+      recoveryCommitment,
+      rollupVersion,
+      resweepable,
+    );
+    expect(sweep.target.toLowerCase()).toBe(predicted.toLowerCase());
+    return predicted.toLowerCase();
+  };
+
+  /** The SIPAs broadcast on L2 since `fromBlock`. */
+  const broadcastSipasSince = async (fromBlock: number): Promise<string[]> => {
+    const sipas: string[] = [];
+    for (const { operation } of await operationsSince(fromBlock)) {
+      sipas.push(await decodeSweep(operation));
     }
     return sipas;
   };
 
   it(
-    'resolves a name, then broadcasts a SIPA to L2 once the corresponding SIPA gets funded',
+    'resolves a name, then broadcasts the SIPA to L2 as an L1 operation once it gets funded',
     async () => {
       const node = rollupSetup.context.aztecNode;
       const resolvedSipa = await resolveSipa();
@@ -272,50 +346,18 @@ describe('resolver service e2e', () => {
       const fromBlock = await node.getBlockNumber();
       await mint(resolvedSipa);
 
-      // A single SIPA is broadcast once. The `SIPABroadcast` log is only a signal; the intent rides the broadcast tx's
-      // public call arguments, recovered the same way the relayer's syncer does.
-      const selector = await sipaBroadcastEventSelector();
-      const { broadcast, txHash } = await retryUntil(
-        async () => {
-          const head = await node.getBlockNumber();
-          if (head <= fromBlock) {
-            return undefined;
-          }
-          const { events } = await getPublicEvents(node, SIPABroadcasterContract.events.SIPABroadcast, {
-            contractAddress: broadcasterAddress,
-            fromBlock: BlockNumber(fromBlock),
-            toBlock: BlockNumber(head + 1),
-          });
-          for (const event of events) {
-            const eventTxHash = event.metadata.txHash;
-            if (!eventTxHash) {
-              continue;
-            }
-            const tx = await node.getTxByHash(eventTxHash);
-            const [broadcast] = tx ? extractSipaBroadcasts(tx, selector) : [];
-            if (broadcast) {
-              return { broadcast, txHash: eventTxHash };
-            }
-          }
-          return undefined;
-        },
+      // A single SIPA is broadcast once. The `L1Operation` log is only a signal; the operation rides the broadcast
+      // tx's public call arguments, recovered the same way a relayer's syncer does.
+      const { operation, txHash } = await retryUntil(
+        async () => (await operationsSince(fromBlock))[0],
         'SIPA broadcast to L2',
         120,
         1,
       );
 
-      // Recomputing the SIPA from the recovered broadcast fields must reproduce the resolved SIPA, tying the L2
-      // broadcast back to the CCIP resolution. The relayer never decodes the intent; the SIPA commits to its keccak.
-      const predicted = await predictSIPA(
-        publicClient,
-        sipaFactoryAddress,
-        broadcast.implementation.toString(),
-        keccak256(broadcast.intentData),
-        broadcast.recoveryAddress.toString(),
-        ROLLUP_VERSION,
-        broadcast.resweepable,
-      );
-      expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
+      // The deploy the bundle commits to must reproduce the resolved SIPA, tying the L2 broadcast back to the CCIP
+      // resolution. A relayer never decodes the bundle; the SIPA commits to the intent's keccak.
+      expect(await decodeSweep(operation)).toBe(resolvedSipa.toLowerCase());
 
       // The recipient's SIPANote was inserted in the broadcasting tx.
       const txEffect = await node.getTxEffect(txHash);

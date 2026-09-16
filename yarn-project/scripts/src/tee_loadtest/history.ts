@@ -1,5 +1,4 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import type { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { SpongeBlob } from '@aztec/blob-lib';
 import {
   type BlockBlobData,
@@ -16,10 +15,8 @@ import {
 } from '@aztec/constants';
 import { BlockNumber, SlotNumber } from '@aztec/foundation/branded-types';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import type { Point } from '@aztec/foundation/curves/grumpkin';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import { EthAddress } from '@aztec/stdlib/block';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
 import {
   AppendOnlyTreeSnapshot,
   NullifierLeaf,
@@ -51,11 +48,8 @@ export interface SpendableNote {
   amount: Fr;
   randomness: Fr;
   uniqueNoteHash: Fr;
-  ownerAddressPreimage: CompleteAddress;
-  masterNullifierHidingKey: GrumpkinScalar;
-  /** Fallback secret of the note's owner — signs refund auth messages. */
-  fallbackSecretKey: GrumpkinScalar;
-  fbpkM: Point;
+  /** The note's owner. Every note of a spend history has the same owner: a frozen-notes refund needs one signer. */
+  owner: SyntheticOwner;
   signature: K1NoteSignature;
 }
 
@@ -100,7 +94,7 @@ export interface DepositHistory extends FrozenTip {
   portalContext: PortalContext;
   anchorBlockHeader: BlockHeader;
   deposits: SpentDeposit[];
-  /** Recipients in deposit order — refunds need their fallback secrets to sign the auth message. */
+  /** Recipients in deposit order — refunds need their passkeys to sign the auth message. */
   recipients: SyntheticOwner[];
   /** First message index the fabricated tree has not filled: an unprocessed-deposit refund must sit at or above it. */
   unprocessedLeafIndexBase: number;
@@ -178,6 +172,9 @@ export async function buildSpendHistory(args: {
   const creationTee = new CreationTee();
   // Stands in for the hash of the (older) block the creation operation anchored to.
   const metadataAnchorHash = Fr.random();
+  // One owner for every note: a frozen-notes refund is authorized by the single owner of all its notes, and a
+  // spend of several notes by one user is the realistic shape anyway.
+  const owner = await makeSyntheticOwner();
 
   const txs: TxEffect[] = [];
   const notes: SpendableNote[] = [];
@@ -203,6 +200,7 @@ export async function buildSpendHistory(args: {
       portal: portalContext,
       creationTee,
       metadataAnchorHash,
+      owner,
       amounts: Array.from({ length: args.notesPerTx }, () => INPUT_UNIT_AMOUNT),
       withdrawals,
     });
@@ -214,10 +212,7 @@ export async function buildSpendHistory(args: {
         amount: note.amount,
         randomness: note.randomness,
         uniqueNoteHash: note.uniqueNoteHash,
-        ownerAddressPreimage: note.owner.completeAddress,
-        masterNullifierHidingKey: note.owner.masterNullifierHidingKey,
-        fallbackSecretKey: note.owner.fallbackSecretKey,
-        fbpkM: note.owner.fbpkM,
+        owner: note.owner,
         signature: note.signature,
       })),
     );

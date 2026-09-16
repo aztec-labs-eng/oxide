@@ -80,7 +80,7 @@ contract PoolUngatedDepositTest is OxidePortalBase {
       sipaFactory.deploySIPA(
         address(depositSIPAImplementation),
         keccak256(abi.encode(RECIPIENT_HASH)),
-        makeAddr("recovery"),
+        _recoveryCommitment("recovery"),
         ROLLUP_VERSION,
         true
       )

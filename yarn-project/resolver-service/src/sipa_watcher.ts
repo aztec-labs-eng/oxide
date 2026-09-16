@@ -1,3 +1,4 @@
+import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 import { TxHash, TxStatus } from '@aztec/stdlib/tx';
@@ -7,11 +8,11 @@ import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
 import type { TransferIngester } from '@oxide/watcher-lib/ingester';
 import { type SipaScreener, UnscreenableSipaError } from '@oxide/watcher-lib/sanctions';
 
-import type { PublicClient } from 'viem';
+import { type Address, type PublicClient, erc20Abi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
-import type { ResolverStore } from './resolver_store.js';
+import type { ResolutionRecord, ResolverStore } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import type { SipaBroadcaster } from './sipa_broadcaster.js';
 
@@ -27,7 +28,7 @@ export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
   publicClient: PublicClient;
-  broadcaster: SipaBroadcaster;
+  broadcaster: Pick<SipaBroadcaster, 'broadcast'>;
   transferStore: TransferEventStore;
   transferIngester: TransferIngester;
   /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
@@ -151,7 +152,6 @@ export class SIPAWatcher {
    */
   async #broadcastFunded(): Promise<void> {
     const { store, broadcaster, sipaScreener, telemetry, log } = this.deps;
-    // TODO(benesjan): Shall we try to `BatchCall` these?
     for (const record of await store.getFundedResolutions()) {
       try {
         if (await sipaScreener.isSanctioned(record)) {
@@ -160,7 +160,12 @@ export class SIPAWatcher {
           log.warn(`sipa ${record.sipa} was funded by or recovers to a sanctioned address, resolution blocked`);
           continue;
         }
-        const broadcastTxHash = await broadcaster.broadcast(record);
+        const tokens = await this.#fundedTokens(record);
+        if (tokens.length === 0) {
+          log.warn(`sipa ${record.sipa} is funded but holds no deposit token balance; will retry`);
+          continue;
+        }
+        const broadcastTxHash = await broadcaster.broadcast(record, tokens);
         await store.flipToBroadcasted(record.sipa, broadcastTxHash);
         telemetry?.broadcastOutcome('sent');
       } catch (err) {
@@ -175,6 +180,25 @@ export class SIPAWatcher {
         }
       }
     }
+  }
+
+  /**
+   * The configured deposit tokens the SIPA holds a balance of. The transfer index says a SIPA is funded but not
+   * in which token, and a sweep drains one token, so each funded token gets its own operation.
+   */
+  async #fundedTokens(record: ResolutionRecord): Promise<EthAddress[]> {
+    const { config, publicClient } = this.deps;
+    const balances = await Promise.all(
+      config.depositTokens.map(token =>
+        publicClient.readContract({
+          address: token.toString() as Address,
+          abi: erc20Abi,
+          functionName: 'balanceOf',
+          args: [record.sipa.toString() as Address],
+        }),
+      ),
+    );
+    return config.depositTokens.filter((_, i) => balances[i] > 0n);
   }
 
   async start(): Promise<void> {

@@ -31,7 +31,8 @@
 
 - Frozen recovery trusts only proven archive state.
 - A freeze is terminal and does not make a stranded note recoverable.
-- Fallback keys authorize frozen-fund recovery.
+- The account passkey authorizes frozen-fund recovery.
+- Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
 - Portal freeze is a rare terminal event.
 - Recovery-kit builds refund proofs locally.

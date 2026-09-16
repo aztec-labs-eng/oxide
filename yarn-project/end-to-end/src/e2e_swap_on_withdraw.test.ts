@@ -5,6 +5,7 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { sleep } from '@aztec/foundation/sleep';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
@@ -22,13 +23,14 @@ import {
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Address, type Hex, createPublicClient, encodePacked, getContract, http, keccak256 } from 'viem';
+import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -178,11 +180,8 @@ describe('e2e_swap_on_withdraw', () => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
           state: { backend: 'sqlite', sqlitePath: statePath },
-          resolverScope: 'all',
-          resolverAllowlist: [],
           workerId: 'e2e-swap-withdrawal-relayer',
           leaseTtlMs: 30_000,
-          depositPollIntervalMs: 10_000,
           disableSubmission: false,
           // The production profit policy. The waiting mechanism under test depends on it: the unfunded escrow
           // quotes payout 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup),
@@ -195,7 +194,10 @@ describe('e2e_swap_on_withdraw', () => {
           },
         };
 
-        relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+        relayerPromise = runRelayer(relayerConfig, {
+          shutdownSignal: shutdownRelayer.signal,
+          teeSigner: portal.signer,
+        }).catch(err => {
           relayerError = err;
         });
 
@@ -237,12 +239,14 @@ describe('e2e_swap_on_withdraw', () => {
         );
 
         const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
-        const operationId = keccak256(
-          encodePacked(
-            ['address', 'address', 'bytes'],
-            [swapEscrowFactory, dai.toString(), `0x${deployCalldata.toString('hex')}` as Hex],
-          ),
-        );
+        // The escrow only holds anything once the withdrawal that funds it settles.
+        const swapCondition: L1OperationCondition = L1OperationCondition.balance(dai, swap.escrow);
+        const operationId = computeL1OperationId({
+          target: EthAddress.fromString(swapEscrowFactory),
+          payoutToken: dai,
+          calldata: deployCalldata,
+          condition: swapCondition,
+        });
         const discovered = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -256,40 +260,25 @@ describe('e2e_swap_on_withdraw', () => {
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
 
-        // The waiting mechanism, end-to-end with the stock relayer: while the withdrawal is in flight the factory's
-        // balance gate makes the quote return payout 0, and the operation stays `pending`/`unprofitable` across
-        // re-quotes with `attempts` untouched (deferrals must not consume the retry budget).
-        const firstDefer = await retryUntil(
-          async () => {
-            assertRelayerHealthy(relayerError);
-            const row = await store.getPendingL1Operation(operationId);
-            return row?.lastReason === 'unprofitable' ? row : undefined;
-          },
-          'first unprofitable defer of the unfunded swap operation',
-          120,
-          1,
-        );
-        expect(firstDefer.status).toBe('pending');
-        expect(firstDefer.attempts).toBe(0);
-        const requoted = await retryUntil(
-          async () => {
-            assertRelayerHealthy(relayerError);
-            const row = await store.getPendingL1Operation(operationId);
-            return row?.lastCheckedAt && row.lastCheckedAt > firstDefer.lastCheckedAt! ? row : undefined;
-          },
-          'a re-quote of the still-unfunded swap operation',
-          120,
-          1,
-        );
-        expect(requoted.status).toBe('pending');
-        expect(requoted.lastReason).toBe('unprofitable');
-        expect(requoted.attempts).toBe(0);
-        // Quoting is simulation-only: nothing was deployed and nothing moved.
+        // The condition mechanism, end-to-end with the stock relayer. The escrow is empty until the withdrawal
+        // settles, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
+        // no RPC cost per poll.
+        expect(discovered.condition).toEqual(swapCondition);
+        expect(discovered.status).toBe('waiting');
+        await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
+        await sleep(2 * relayerConfig.l1OperationsPollIntervalMs!);
+        const stillWaiting = (await store.getPendingL1Operation(operationId))!;
+        expect(stillWaiting.status).toBe('waiting');
+        expect(stillWaiting.lastCheckedAt).toBeUndefined();
+        expect(stillWaiting.lastReason).toBeUndefined();
+        expect(stillWaiting.attempts).toBe(0);
+        // Nothing was deployed and nothing moved: a waiting operation is a database row and no more.
         await expectNoContractCode(l1Client, escrow);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
 
         logger.info('Finalising the withdrawal on L1 through Pool.processWithdrawals');
         await rollupSetup.waitForReceiptProven(receipt);
+
         const archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
         const request = await buildProcessWithdrawalRequest(
           {
@@ -305,6 +294,7 @@ describe('e2e_swap_on_withdraw', () => {
         });
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(ESCROW_FUNDING);
 
+        // The escrow is funded: the condition fires and the operation joins the quote loop.
         await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
