@@ -1,0 +1,243 @@
+import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@oxide/l1-contracts';
+
+import { type Address, type Hex, type PublicClient, keccak256, parseAbi } from 'viem';
+
+import {
+  CREATE2_DEPLOYER,
+  CREATE2_DEPLOYER_CODE_HASH,
+  type PredictedTuple,
+  TUPLE_NODES,
+  type TupleClients,
+  type TupleInputs,
+  type TupleNode,
+  applyTupleBinding,
+  applyTupleContract,
+  bindingCalldata,
+  readBindings,
+  tupleBindingCalls,
+} from '../steps/l1_tuple.js';
+import type { Json, Observation } from './plan.js';
+import type { Resources } from './resources.js';
+
+export const L1_DEPENDENCIES: Record<TupleNode, TupleNode[]> = {
+  frozenNotesRelationsLib: [],
+  frozenDepositRelationsLib: [],
+  unprocessedDepositRelationsLib: [],
+  frozenNotes: ['frozenNotesRelationsLib'],
+  frozenDeposit: ['frozenDepositRelationsLib'],
+  unprocessedDeposit: ['unprocessedDepositRelationsLib'],
+  operationExecutor: [],
+  fpcFunder: [],
+  pool: [],
+  depositSIPAImplementation: ['pool'],
+  registrationSIPAImplementation: ['pool'],
+  firstProverProofSubmitter: ['pool'],
+  portal: ['pool', 'fpcFunder', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'],
+  depositSubsidyManager: ['portal'],
+  withdrawalSubsidyManager: ['portal'],
+};
+
+export interface RollupImmutables {
+  inbox: Address;
+  outbox: Address;
+  feeAsset: Address;
+  feeAssetPortal: Address;
+  tokenDecimals: number;
+}
+
+export function tupleImmutables(
+  i: TupleInputs,
+  p: PredictedTuple,
+  network: RollupImmutables,
+): Record<TupleNode, Record<string, string>> {
+  const a = p.addresses;
+  const subsidy = {
+    PORTAL: a.portal,
+    POOL: a.pool,
+    TOKEN: i.token,
+    TOKEN_DECIMALS: String(network.tokenDecimals),
+    PRICE_FEED: i.priceFeed,
+  };
+  return {
+    frozenNotesRelationsLib: {},
+    frozenDepositRelationsLib: {},
+    unprocessedDepositRelationsLib: {},
+    frozenNotes: {},
+    frozenDeposit: {},
+    unprocessedDeposit: {},
+    operationExecutor: {},
+    fpcFunder: {
+      FEE_ASSET: network.feeAsset,
+      FEE_JUICE_PORTAL: network.feeAssetPortal,
+      L2_BENEFICIARY: i.fpcBeneficiary,
+      ...(i.chainId === '1' ? { ETH_USD_FEED: i.priceFeed } : { TESTNET_TOKEN: i.token }),
+    },
+    pool: {
+      ROLLUP: i.rollup,
+      OUTBOX: network.outbox,
+      ROLLUP_VERSION: String(i.rollupVersion),
+      NAME_REGISTRY: i.nameRegistry,
+    },
+    depositSIPAImplementation: { DEPOSIT_POOL: a.pool, DEPOSIT_FEE: String(DEPOSIT_SWEEP_FEE) },
+    registrationSIPAImplementation: { DEPOSIT_POOL: a.pool, DEPOSIT_FEE: String(REGISTRATION_SWEEP_FEE) },
+    firstProverProofSubmitter: { ROLLUP: i.rollup, POOL: a.pool },
+    portal: {
+      UNDERLYING: i.token,
+      INBOX: network.inbox,
+      OUTBOX: network.outbox,
+      ROLLUP: i.rollup,
+      REGISTRY: i.registry,
+      FROZEN_NOTES_REFUND_VERIFIER: a.frozenNotes,
+      FROZEN_DEPOSIT_REFUND_VERIFIER: a.frozenDeposit,
+      UNPROCESSED_DEPOSIT_REFUND_VERIFIER: a.unprocessedDeposit,
+      TEE_CERT_MANAGER: i.certManager,
+      TEE_NITRO_VALIDATOR: i.nitroValidator,
+      ROLLUP_VERSION: String(i.rollupVersion),
+      POOL: a.pool,
+      FPC_FUNDER: a.fpcFunder,
+      FPC_FUNDING_CUT: String(i.fpcFundingCut),
+      RATE: String(i.rate),
+      GLOBAL_LIMIT: String(i.globalLimit),
+    },
+    depositSubsidyManager: { ...subsidy, SIPA_FACTORY: i.sipaFactory },
+    withdrawalSubsidyManager: subsidy,
+  };
+}
+
+export async function observeContract(
+  client: PublicClient,
+  address: Address,
+  expected: Record<string, string>,
+  expectedCodeHash?: Hex,
+): Promise<Observation> {
+  const code = await client.getCode({ address });
+  const codeHash = code && code !== '0x' ? keccak256(code) : null;
+  const actual: Record<string, string> = {};
+  if (codeHash) {
+    for (const [name, value] of Object.entries(expected)) {
+      const type = value.startsWith('0x') ? (value.length === 42 ? 'address' : 'bytes32') : 'uint256';
+      const abi = parseAbi([`function ${name}() view returns (${type})`]);
+      actual[name] = String(await client.readContract({ address, abi, functionName: name })).toLowerCase();
+    }
+  }
+  const mismatches = Object.keys(expected).filter(key => codeHash && actual[key] !== expected[key].toLowerCase());
+  if (codeHash && expectedCodeHash && codeHash !== expectedCodeHash) {
+    mismatches.push('runtime code');
+  }
+  return {
+    state: { codeHash, immutables: actual },
+    complete: Boolean(codeHash) && !mismatches.length,
+    ...(mismatches.length ? { blocked: `Contract ${address} differs at ${mismatches.join(', ')}.` } : {}),
+    delta: codeHash ? { address, verify: expected } : { deploy: address, immutables: expected },
+  };
+}
+
+export function addL1Resources(
+  resources: Resources,
+  options: {
+    inputs: TupleInputs;
+    predicted: PredictedTuple;
+    network: RollupImmutables;
+    client: PublicClient;
+    signer: Json;
+    clients: () => Promise<TupleClients>;
+    externalDependencies: Record<TupleNode, string[]>;
+    sipaFactoryId: string;
+  },
+): { contracts: Record<TupleNode, string>; bindings: string[] } {
+  const { inputs: i, predicted: p, client } = options;
+  const factory = resources.add({
+    declaration: {
+      id: 'external/create2-deployer',
+      kind: 'external',
+      operation: 'read',
+      dependencies: [],
+      inputs: { chainId: i.chainId, address: CREATE2_DEPLOYER, codeHash: CREATE2_DEPLOYER_CODE_HASH },
+    },
+    observe: () => observeContract(client, CREATE2_DEPLOYER, {}, CREATE2_DEPLOYER_CODE_HASH),
+  });
+  const contracts = Object.fromEntries(
+    TUPLE_NODES.map(node => [node, `l1/${node}/${p.addresses[node].toLowerCase()}`]),
+  ) as Record<TupleNode, string>;
+  const immutables = tupleImmutables(i, p, options.network);
+  for (const node of TUPLE_NODES) {
+    resources.add({
+      declaration: {
+        id: contracts[node],
+        kind: 'l1-contract',
+        operation: 'converge',
+        dependencies: [
+          ...options.externalDependencies[node],
+          factory,
+          ...L1_DEPENDENCIES[node].map(dep => contracts[dep]),
+        ].sort(),
+        inputs: {
+          chainId: i.chainId,
+          address: p.addresses[node].toLowerCase(),
+          salt: p.salts[node],
+          initcodeHash: keccak256(p.initcodes[node]),
+          immutables: immutables[node],
+          signer: options.signer,
+        },
+      },
+      observe: () => observeContract(client, p.addresses[node], immutables[node]),
+      apply: async () => {
+        await applyTupleContract(await options.clients(), p, node);
+      },
+    });
+  }
+  const calls = tupleBindingCalls(i, p.addresses);
+  const id = (name: string) => `labels/${i.version}/bindings/${name.replaceAll(' ', '-').replaceAll('=', 'to')}`;
+  const bindings = calls.map(call =>
+    resources.add({
+      declaration: {
+        id: id(call.name),
+        kind: 'l1-binding',
+        operation: 'converge',
+        dependencies: [
+          ...call.dependencies.map(dep => contracts[dep]),
+          ...call.after.map(id),
+          ...(call.functionName === 'bless' ? [options.sipaFactoryId] : []),
+        ].sort(),
+        inputs: {
+          chainId: i.chainId,
+          target: call.address.toLowerCase(),
+          calldata: bindingCalldata(call),
+          signer: options.signer,
+        },
+      },
+      observe: async () => {
+        const status = (await readBindings(client, i, p.addresses)).find(b => b.name === call.name)!;
+        return {
+          state: status.observed,
+          ...(status.observed === null
+            ? {
+                recoveryAfter: call.dependencies.map(dep => contracts[dep]),
+                recoveryStates: [
+                  call.functionName === 'setDepositConfig'
+                    ? ['0', '0', '0']
+                    : call.functionName === 'setPricing'
+                      ? Object.keys(i.pricing).map(k => `${k}=0`)
+                      : i.owner.toLowerCase(),
+                ],
+              }
+            : {}),
+          complete: status.done,
+          ...(status.blocked &&
+          !(
+            call.functionName === 'bless' &&
+            status.blocked === 'The SIPA factory holds no code.' &&
+            options.sipaFactoryId.startsWith('environment/contracts/')
+          )
+            ? { blocked: status.blocked }
+            : {}),
+          delta: { call: call.name, target: call.address },
+        };
+      },
+      apply: async () => {
+        await applyTupleBinding(await options.clients(), i, p.addresses, call.name);
+      },
+    }),
+  );
+  return { contracts, bindings };
+}

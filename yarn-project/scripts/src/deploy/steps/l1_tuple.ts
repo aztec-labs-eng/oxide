@@ -47,6 +47,7 @@ import {
   type WalletClient,
   concatHex,
   encodeDeployData,
+  encodeFunctionData,
   getContractAddress,
   keccak256,
   stringToHex,
@@ -309,6 +310,7 @@ const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCas
 export interface BindingStatus {
   name: string;
   done: boolean;
+  observed: string | string[] | null;
   blocked?: string;
 }
 
@@ -329,16 +331,30 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
       ).map(async n => [n, await hasCode(client, a[n])] as const),
     ),
   ) as Record<string, boolean>;
+  const factoryExists = await hasCode(client, i.sipaFactory);
+  const factoryOwner = factoryExists
+    ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'owner')) as Address)
+    : undefined;
   for (const [impl, intent] of [
     ['depositSIPAImplementation', SipaIntent.Deposit],
     ['registrationSIPAImplementation', SipaIntent.Registration],
   ] as const) {
-    const blessed = codes.pool
-      ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [a.pool, intent])) as Address)
-      : ZERO;
-    const status: BindingStatus = { name: `bless ${impl}`, done: same(blessed, a[impl]) };
+    const blessed =
+      codes.pool && factoryExists
+        ? ((await read(client, i.sipaFactory, SIPAFactoryAbi as Abi, 'implementationFor', [a.pool, intent])) as Address)
+        : ZERO;
+    const status: BindingStatus = {
+      name: `bless ${impl}`,
+      done: same(blessed, a[impl]),
+      observed: blessed.toLowerCase(),
+    };
     if (!status.done && !same(blessed, ZERO)) {
       status.blocked = `SIPAFactory already names ${blessed} for the pool's ${impl}.`;
+    }
+    if (!status.done && !status.blocked && (!factoryOwner || !same(factoryOwner, i.owner))) {
+      status.blocked = factoryOwner
+        ? `The SIPA factory is owned by ${factoryOwner}; the configured signer cannot bless an implementation.`
+        : 'The SIPA factory holds no code.';
     }
     out.push(status);
   }
@@ -346,14 +362,25 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
   const portalFor = codes.pool
     ? ((await read(client, a.pool, PoolAbi as Abi, '$portalFor', [i.token])) as Address)
     : ZERO;
-  const register: BindingStatus = { name: 'pool.registerPortal', done: same(portalFor, a.portal) };
+  const register: BindingStatus = {
+    name: 'pool.registerPortal',
+    done: same(portalFor, a.portal),
+    observed: portalFor.toLowerCase(),
+  };
   if (!register.done && !same(portalFor, ZERO)) {
     register.blocked = `the pool already admits portal ${portalFor} for the token.`;
   } else if (!register.done && codes.pool && !same(poolOwner, i.owner)) {
     register.blocked = `the pool is owned by ${poolOwner}, not the deployer.`;
   }
   out.push(register);
-  out.push({ name: 'pool.renounceOwnership', done: codes.pool && same(poolOwner, ZERO) });
+  out.push({
+    name: 'pool.renounceOwnership',
+    done: codes.pool && same(poolOwner, ZERO),
+    observed: codes.pool ? poolOwner.toLowerCase() : null,
+    ...(codes.pool && !same(poolOwner, ZERO) && !same(poolOwner, i.owner)
+      ? { blocked: `The pool owner ${poolOwner} cannot be changed by the configured signer.` }
+      : {}),
+  });
   if (codes.depositSubsidyManager) {
     const [minProfit, max, minFee] = (await read(
       client,
@@ -365,9 +392,10 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
     out.push({
       name: 'depositSubsidyManager.setDepositConfig',
       done: minProfit === c.approximateMinProfit && max === c.max && minFee === c.minFee,
+      observed: [minProfit, max, minFee].map(String),
     });
   } else {
-    out.push({ name: 'depositSubsidyManager.setDepositConfig', done: false });
+    out.push({ name: 'depositSubsidyManager.setDepositConfig', done: false, observed: null });
   }
   if (codes.withdrawalSubsidyManager) {
     const p = i.pricing;
@@ -380,16 +408,37 @@ export async function readBindings(client: PublicClient, i: TupleInputs, a: Tupl
           ] as const,
       ),
     );
-    out.push({ name: 'withdrawalSubsidyManager.setPricing', done: values.every(([k, v]) => v === p[k]) });
+    out.push({
+      name: 'withdrawalSubsidyManager.setPricing',
+      done: values.every(([k, v]) => v === p[k]),
+      observed: values.map(([k, v]) => `${k}=${v}`),
+    });
   } else {
-    out.push({ name: 'withdrawalSubsidyManager.setPricing', done: false });
+    out.push({ name: 'withdrawalSubsidyManager.setPricing', done: false, observed: null });
   }
   for (const manager of ['depositSubsidyManager', 'withdrawalSubsidyManager'] as const) {
     const wanted = i.postDeployOwner ?? i.owner;
     const owner = codes[manager]
       ? ((await read(client, a[manager], DepositSubsidyManagerAbi as Abi, 'owner')) as Address)
       : i.owner;
-    out.push({ name: `${manager}.owner = ${wanted}`, done: codes[manager] && same(owner, wanted) });
+    const config = out.find(
+      b =>
+        b.name ===
+        (manager === 'depositSubsidyManager'
+          ? 'depositSubsidyManager.setDepositConfig'
+          : 'withdrawalSubsidyManager.setPricing'),
+    )!;
+    if (codes[manager] && !config.done && !same(owner, i.owner)) {
+      config.blocked = `${manager} is owned by ${owner}; the configured signer cannot change its settings.`;
+    }
+    out.push({
+      name: `${manager}.owner = ${wanted}`,
+      done: codes[manager] && same(owner, wanted),
+      observed: codes[manager] ? owner.toLowerCase() : null,
+      ...(codes[manager] && !same(owner, wanted) && !same(owner, i.owner)
+        ? { blocked: `${manager} is owned by ${owner}; the configured signer cannot transfer ownership.` }
+        : {}),
+    });
   }
   return out;
 }
@@ -409,19 +458,140 @@ async function send(c: TupleClients, what: string, tx: Record<string, unknown>):
   }
 }
 
-async function write(
+export interface TupleBindingCall {
+  name: string;
+  address: Address;
+  abi: Abi;
+  functionName: string;
+  args: unknown[];
+  dependencies: TupleNode[];
+  after: string[];
+}
+
+export function tupleBindingCalls(i: TupleInputs, a: TupleAddresses): TupleBindingCall[] {
+  const calls: TupleBindingCall[] = [];
+  const add = (
+    name: string,
+    address: Address,
+    abi: Abi,
+    functionName: string,
+    args: unknown[],
+    dependencies: TupleNode[],
+    after: string[] = [],
+  ) => {
+    calls.push({ name, address, abi, functionName, args, dependencies, after });
+  };
+  for (const impl of ['depositSIPAImplementation', 'registrationSIPAImplementation'] as const) {
+    add(`bless ${impl}`, i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a[impl]], ['pool', impl]);
+  }
+  add('pool.registerPortal', a.pool, PoolAbi as Abi, 'registerPortal', [a.portal], ['pool', 'portal']);
+  add('pool.renounceOwnership', a.pool, PoolAbi as Abi, 'renounceOwnership', [], ['pool'], ['pool.registerPortal']);
+  add(
+    'depositSubsidyManager.setDepositConfig',
+    a.depositSubsidyManager,
+    DepositSubsidyManagerAbi as Abi,
+    'setDepositConfig',
+    [i.depositConfig.approximateMinProfit, i.depositConfig.max, i.depositConfig.minFee],
+    ['depositSubsidyManager'],
+  );
+  add(
+    'withdrawalSubsidyManager.setPricing',
+    a.withdrawalSubsidyManager,
+    WithdrawalSubsidyManagerAbi as Abi,
+    'setPricing',
+    [i.pricing],
+    ['withdrawalSubsidyManager'],
+  );
+  for (const manager of ['depositSubsidyManager', 'withdrawalSubsidyManager'] as const) {
+    const wanted = i.postDeployOwner ?? i.owner;
+    add(
+      `${manager}.owner = ${wanted}`,
+      a[manager],
+      DepositSubsidyManagerAbi as Abi,
+      'transferOwnership',
+      [wanted],
+      [manager],
+      [
+        manager === 'depositSubsidyManager'
+          ? 'depositSubsidyManager.setDepositConfig'
+          : 'withdrawalSubsidyManager.setPricing',
+      ],
+    );
+  }
+  return calls;
+}
+
+export function bindingCalldata(call: TupleBindingCall): Hex {
+  return encodeFunctionData({ abi: call.abi, functionName: call.functionName, args: call.args });
+}
+
+export async function applyTupleContract(
   c: TupleClients,
-  what: string,
-  address: Address,
-  abi: Abi,
-  functionName: string,
-  args: unknown[],
-): Promise<void> {
-  const hash = await c.walletClient.writeContract({ address, abi, functionName, args } as never);
+  predicted: PredictedTuple,
+  node: TupleNode,
+): Promise<boolean> {
+  if (await hasCode(c.publicClient, predicted.addresses[node])) {
+    return false;
+  }
+  if (predicted.given.includes(node)) {
+    throw new Error(`External ${node} ${predicted.addresses[node]} holds no code.`);
+  }
+  const code = await c.publicClient.getCode({ address: CREATE2_DEPLOYER });
+  if (!code || keccak256(code) !== CREATE2_DEPLOYER_CODE_HASH) {
+    throw new Error('The deterministic deployer does not hold the canonical proxy code.');
+  }
+  await send(c, `deploy ${node}`, {
+    to: CREATE2_DEPLOYER,
+    data: concatHex([predicted.salts[node], predicted.initcodes[node]]),
+  });
+  if (!(await hasCode(c.publicClient, predicted.addresses[node]))) {
+    throw new Error(`${node} holds no code after deployment.`);
+  }
+  return true;
+}
+
+export async function applyTupleBinding(
+  c: TupleClients,
+  i: TupleInputs,
+  a: TupleAddresses,
+  name: string,
+): Promise<boolean> {
+  const call = tupleBindingCalls(i, a).find(b => b.name === name);
+  if (!call) {
+    throw new Error(`Unknown tuple binding '${name}'.`);
+  }
+  const statuses = await readBindings(c.publicClient, i, a);
+  const status = statuses.find(b => b.name === name)!;
+  if (status.blocked) {
+    throw new Error(status.blocked);
+  }
+  if (status.done) {
+    return false;
+  }
+  for (const prerequisite of call.after) {
+    if (!statuses.find(b => b.name === prerequisite)?.done) {
+      throw new Error(`${name} requires binding '${prerequisite}'.`);
+    }
+  }
+  for (const node of call.dependencies) {
+    if (!(await hasCode(c.publicClient, a[node]))) {
+      throw new Error(`${name} requires contract '${node}'.`);
+    }
+  }
+  const hash = await c.walletClient.writeContract({
+    address: call.address,
+    abi: call.abi,
+    functionName: call.functionName,
+    args: call.args,
+  } as never);
   const receipt = await c.publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') {
-    throw new Error(`${what} reverted in ${hash}.`);
+    throw new Error(`${name} reverted in ${hash}.`);
   }
+  if (!(await readBindings(c.publicClient, i, a)).find(b => b.name === name)?.done) {
+    throw new Error(`${name} did not satisfy its postcondition.`);
+  }
+  return true;
 }
 
 export interface TupleApply {
@@ -466,72 +636,19 @@ export async function applyTuple(
     if (a[node] === undefined) {
       continue;
     }
-    if (predicted.given.includes(node)) {
-      if (!(await hasCode(c.publicClient, a[node]))) {
-        throw new Error(`recorded ${node} ${a[node]} holds no code.`);
-      }
-      continue;
+    log(`  ${node} -> ${a[node]}`);
+    if (await applyTupleContract(c, predicted, node)) {
+      deployed.push(node);
     }
-    if (await hasCode(c.publicClient, a[node])) {
-      log(`  ${node} ${a[node]} has code; reused.`);
-      continue;
+  }
+  const bound: string[] = [];
+  for (const call of tupleBindingCalls(i, a)) {
+    log(`  ${call.name}`);
+    if (await applyTupleBinding(c, i, a, call.name)) {
+      bound.push(call.name);
     }
-    log(`  ${node} -> ${a[node]} deploying...`);
-    await send(c, `deploy ${node}`, {
-      to: CREATE2_DEPLOYER,
-      data: concatHex([predicted.salts[node], predicted.initcodes[node]]),
-    });
-    if (!(await hasCode(c.publicClient, a[node]))) {
-      throw new Error(
-        `${node} was deployed but ${a[node]} holds no code; the deployer or the salt disagree with the prediction.`,
-      );
-    }
-    deployed.push(node);
   }
 
-  const bound: string[] = [];
-  const bindings = await readBindings(c.publicClient, i, a);
-  const blocked = bindings.filter(b => b.blocked);
-  if (blocked.length > 0) {
-    throw new Error(`the tuple cannot be bound: ${blocked.map(b => `${b.name}: ${b.blocked}`).join(' ')}`);
-  }
-  const pending = new Set(bindings.filter(b => !b.done).map(b => b.name));
-  const bind = async (name: string, run: () => Promise<void>): Promise<void> => {
-    if (!pending.has(name)) {
-      return;
-    }
-    log(`  ${name}...`);
-    await run();
-    bound.push(name);
-  };
-  await bind('bless depositSIPAImplementation', () =>
-    write(c, 'bless', i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a.depositSIPAImplementation]),
-  );
-  await bind('bless registrationSIPAImplementation', () =>
-    write(c, 'bless', i.sipaFactory, SIPAFactoryAbi as Abi, 'bless', [a.registrationSIPAImplementation]),
-  );
-  await bind('pool.registerPortal', () =>
-    write(c, 'registerPortal', a.pool, PoolAbi as Abi, 'registerPortal', [a.portal]),
-  );
-  await bind('pool.renounceOwnership', () =>
-    write(c, 'renounceOwnership', a.pool, PoolAbi as Abi, 'renounceOwnership', []),
-  );
-  await bind('depositSubsidyManager.setDepositConfig', () =>
-    write(c, 'setDepositConfig', a.depositSubsidyManager, DepositSubsidyManagerAbi as Abi, 'setDepositConfig', [
-      i.depositConfig.approximateMinProfit,
-      i.depositConfig.max,
-      i.depositConfig.minFee,
-    ]),
-  );
-  await bind('withdrawalSubsidyManager.setPricing', () =>
-    write(c, 'setPricing', a.withdrawalSubsidyManager, WithdrawalSubsidyManagerAbi as Abi, 'setPricing', [i.pricing]),
-  );
-  for (const manager of ['depositSubsidyManager', 'withdrawalSubsidyManager'] as const) {
-    const wanted = i.postDeployOwner ?? i.owner;
-    await bind(`${manager}.owner = ${wanted}`, () =>
-      write(c, 'transferOwnership', a[manager], DepositSubsidyManagerAbi as Abi, 'transferOwnership', [wanted]),
-    );
-  }
   const after = await readBindings(c.publicClient, i, a);
   const undone = after.filter(b => !b.done);
   if (undone.length > 0) {

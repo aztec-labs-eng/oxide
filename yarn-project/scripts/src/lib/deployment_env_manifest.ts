@@ -38,6 +38,8 @@ export interface SharedConfig {
   /** Permanent CREATE2 deployer every SIPA address commits to, and the add-only register of blessed intent
    *  implementations each version's deploy adds its pair to. */
   sipaFactory: string;
+  sipaRecoveryProtocol?: 'legacy-eoa' | 'account';
+  environmentGeneration?: string;
   sipaResolver: string;
   namePortal: string;
   zkTranscriptLib: string;
@@ -92,6 +94,7 @@ export async function readSharedConfig(state: DeploymentEnvState): Promise<Share
 }
 
 export type Deployment = SharedConfig & {
+  withdrawalProtocol?: 'legacy' | 'l1-operation';
   portal: string;
   label: string;
   deployedAt: string;

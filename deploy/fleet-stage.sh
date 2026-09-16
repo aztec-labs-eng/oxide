@@ -6,6 +6,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 export SOURCE_DATE_EPOCH=0
+ARTIFACT_KIND="${ARTIFACT_KIND:-all}"
+case "$ARTIFACT_KIND" in all|enclave|bundle|proxy|router|registrar|relayer|resolver|account|observer) ;; *) echo 'Invalid ARTIFACT_KIND' >&2; exit 1;; esac
+check_input_hash() {
+  [ -z "${EXPECTED_INPUT_HASH:-}" ] || [ "$1" = "$EXPECTED_INPUT_HASH" ] || die 'Artifact inputs changed after planning.'
+}
 log() { echo "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION PROXY_URI ROUTER_URI REGISTRAR_URI EIF_BUCKET; do
@@ -72,11 +77,13 @@ read_artifact() {
   [ "$actual_sha" = "$EIF_SHA" ] || die 'Stored EIF bytes disagree with the recorded digest.'
 }
 
+if [ "$ARTIFACT_KIND" = all ] || [ "$ARTIFACT_KIND" = enclave ]; then
 if [ -n "${ENCLAVE_ARTIFACT:-}" ]; then
   printf '%s' "$ENCLAVE_ARTIFACT" > "$INDEX"
   log 'Using the explicitly supplied enclave artifact.'
 else
   INPUT_HASH="$(node "$SCRIPT_DIR/artifact-inputs.mjs" enclave "$WORK/enclave")"
+  check_input_hash "$INPUT_HASH"
   INDEX_KEY="artifacts/enclave-inputs/${INPUT_HASH}/artifact.json"
   if get_object "$INDEX_KEY" "$INDEX"; then
     log "Reusing stored EIF for inputs ${INPUT_HASH}."
@@ -116,8 +123,13 @@ fi
 
 read_artifact
 TAG="eif-${EIF_SHA}"
+if [ "$ARTIFACT_KIND" = enclave ]; then cat "$INDEX"; exit 0; fi
+fi
+
+if [ "$ARTIFACT_KIND" = all ] || [ "$ARTIFACT_KIND" = bundle ]; then
 
 BUNDLE_HASH="$(node "$SCRIPT_DIR/artifact-inputs.mjs" bundle "$WORK/boot")"
+check_input_hash "$BUNDLE_HASH"
 BUNDLE_S3_KEY="artifacts/boot/${BUNDLE_HASH}/boot-bundle.tar.gz"
 mkdir -p "$WORK/bundle/systemd"
 chmod 0755 "$WORK/bundle" "$WORK/bundle/systemd"
@@ -134,17 +146,31 @@ else
   with_retry aws s3 cp "$WORK/boot-bundle.tar.gz" "s3://${EIF_BUCKET}/${BUNDLE_S3_KEY}" --no-progress >&2
 fi
 
+if [ "$ARTIFACT_KIND" = bundle ]; then
+  jq -nc --arg key "$BUNDLE_S3_KEY" --arg hash "$BUNDLE_HASH" '{bundleS3Key:$key,inputHash:$hash}'
+  exit 0
+fi
+fi
+
 service_image() {
-  local kind="$1" uri="$2" supplied="$3" hash tag digest
+  local kind="$1" uri="$2" supplied="$3" hash tag digest dockerfile
   if [ -n "$supplied" ]; then
     digest="$(aws ecr describe-images --repository-name "${uri#*/}" --image-ids "imageDigest=${supplied##*@}" --query 'imageDetails[0].imageDigest' --output text)"
   else
     hash="$(node "$SCRIPT_DIR/artifact-inputs.mjs" "$kind" "$WORK/$kind")"
+    check_input_hash "$hash"
+    case "$kind" in
+      proxy|router|registrar) dockerfile="yarn-project/tee-${kind}/Dockerfile" ;;
+      relayer) dockerfile="yarn-project/oxide-relayer/Dockerfile" ;;
+      resolver) dockerfile="yarn-project/resolver-service/Dockerfile" ;;
+      account) dockerfile="yarn-project/account-service/Dockerfile" ;;
+      observer) dockerfile="yarn-project/l1-observer/Dockerfile" ;;
+    esac
     tag="inputs-${hash}"
     if ! digest="$(aws ecr describe-images --repository-name "${uri#*/}" --image-ids "imageTag=${tag}" \
       --query 'imageDetails[0].imageDigest' --output text 2> "$WORK/ecr-error")"; then
       grep -q '(ImageNotFoundException)' "$WORK/ecr-error" || { cat "$WORK/ecr-error" >&2; die "Cannot read ${kind} image."; }
-      docker build --platform linux/amd64 -f "$WORK/$kind/yarn-project/tee-${kind}/Dockerfile" -t "${uri}:${tag}" "$WORK/$kind" >&2
+      docker build --platform linux/amd64 -f "$WORK/$kind/$dockerfile" -t "${uri}:${tag}" "$WORK/$kind" >&2
       with_retry ecr_login "$uri"
       with_retry docker push "${uri}:${tag}" >&2 || log "Push failed; checking stored ${kind} image."
       digest="$(aws ecr describe-images --repository-name "${uri#*/}" --image-ids "imageTag=${tag}" --query 'imageDetails[0].imageDigest' --output text)"
@@ -153,6 +179,12 @@ service_image() {
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "Invalid ${kind} image digest."
   printf '%s@%s\n' "$uri" "$digest"
 }
+if [ "$ARTIFACT_KIND" != all ]; then
+  [ -n "${ARTIFACT_URI:-}" ] || die 'ARTIFACT_URI is required for a selected service image.'
+  SERVICE_IMAGE="$(service_image "$ARTIFACT_KIND" "$ARTIFACT_URI" "${ARTIFACT_IMAGE:-}")"
+  jq -nc --arg image "$SERVICE_IMAGE" '{image:$image}'
+  exit 0
+fi
 PROXY_IMAGE="$(service_image proxy "$PROXY_URI" "${PROXY_IMAGE:-}")"
 ROUTER_IMAGE="$(service_image router "$ROUTER_URI" "${ROUTER_IMAGE:-}")"
 REGISTRAR_IMAGE="$(service_image registrar "$REGISTRAR_URI" "${REGISTRAR_IMAGE:-}")"

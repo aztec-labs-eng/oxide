@@ -197,6 +197,7 @@ export async function applyL2Tuple(
   portal: L2Portal,
   tuple: L2Tuple,
   sender: { wallet: Wallet; address: AztecAddress },
+  targets: readonly ('token' | 'portal' | 'broadcaster')[] = ['token', 'portal', 'broadcaster'],
 ): Promise<L2TupleStatus> {
   const generated = await predictL2Tuple(tuple.inputs);
   for (const name of ['token', 'broadcaster'] as const) {
@@ -213,7 +214,7 @@ export async function applyL2Tuple(
     immutablesHash: Fr.fromHexString(record.immutablesHash),
   });
   let status = await readL2Tuple(node, portal, tuple);
-  if (!status.tokenInitialized) {
+  if (targets.includes('token') && !status.tokenInitialized) {
     const i = tuple.inputs;
     const deploy = OxideTokenContract.deploy(
       sender.wallet,
@@ -232,7 +233,10 @@ export async function applyL2Tuple(
       throw new Error('The token transaction did not complete initialization.');
     }
   }
-  if (!status.portalInitialized) {
+  if (targets.includes('portal') && !status.portalInitialized) {
+    if (!status.tokenInitialized) {
+      throw new Error('The L1 portal binding requires the initialized L2 token.');
+    }
     await expectL1Success(
       'portal.initialize',
       portal.initialize(AztecAddress.fromStringUnsafe(tuple.token.instance.address).toField(), {
@@ -244,7 +248,7 @@ export async function applyL2Tuple(
       throw new Error('The L1 portal transaction did not complete initialization.');
     }
   }
-  if (!status.broadcasterPublished) {
+  if (targets.includes('broadcaster') && !status.broadcasterPublished) {
     const deploy = SIPABroadcasterContract.deploy(sender.wallet, instantiation(tuple.broadcaster.instance));
     if (
       !(await deploy.getInstance()).address.equals(AztecAddress.fromStringUnsafe(tuple.broadcaster.instance.address))

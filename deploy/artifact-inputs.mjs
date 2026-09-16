@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [kind, destination] = process.argv.slice(2);
-if (!["enclave", "proxy", "router", "registrar", "bundle"].includes(kind) || !destination) {
+if (
+  !["enclave", "proxy", "router", "registrar", "bundle", "relayer", "resolver", "account", "observer"].includes(kind) ||
+  !destination
+) {
   throw new Error(
     "Usage: node deploy/artifact-inputs.mjs <enclave|proxy|router|registrar|bundle> <snapshot-directory>",
   );
@@ -46,7 +49,16 @@ if (kind === "bundle") {
   collect("enclave/fleet");
   collect("enclave/systemd");
 } else {
-  const dockerfile = kind === "enclave" ? "enclave/Dockerfile" : `yarn-project/tee-${kind}/Dockerfile`;
+  const dockerfile = {
+    enclave: "enclave/Dockerfile",
+    proxy: "yarn-project/tee-proxy/Dockerfile",
+    router: "yarn-project/tee-router/Dockerfile",
+    registrar: "yarn-project/tee-registrar/Dockerfile",
+    relayer: "yarn-project/oxide-relayer/Dockerfile",
+    resolver: "yarn-project/resolver-service/Dockerfile",
+    account: "yarn-project/account-service/Dockerfile",
+    observer: "yarn-project/l1-observer/Dockerfile",
+  }[kind];
   if (existsSync(path.join(root, `${dockerfile}.dockerignore`))) {
     throw new Error("Dockerfile-specific ignore files need explicit artifact snapshot rules.");
   }
@@ -58,7 +70,11 @@ if (kind === "bundle") {
       throw new Error(`Unsupported artifact input instruction: ${line}`);
     }
     if (!/^\s*COPY\s/i.test(line) || /^\s*COPY\s+--from=/i.test(line)) continue;
-    const parts = line.trim().split(/\s+/).slice(1, -1);
+    const parts = line
+      .trim()
+      .split(/\s+/)
+      .slice(1, -1)
+      .filter((part) => /^--chmod=[0-7]{3,4}$/.test(part) === false);
     if (
       !parts.length ||
       parts.some(
@@ -94,6 +110,7 @@ hash.update(JSON.stringify({ schema: 1, kind, platform: "linux/amd64", sourceDat
 for (const [relative, { bytes, mode }] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
   hash.update(JSON.stringify([relative, mode, bytes.length]));
   hash.update(bytes);
+  if (destination === "-") continue;
   const target = path.join(destination, relative);
   mkdirSync(path.dirname(target), { recursive: true });
   writeFileSync(target, bytes);
