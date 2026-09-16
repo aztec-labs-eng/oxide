@@ -30,11 +30,7 @@ export async function buildProcessRefundFrozenNotesRequest(
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
     owner: RefundOwner;
-    /**
-     * User-funded tip that the L1 portal deducts from the refund amount. Subsidies do not guarantee zero-tip relaying.
-     * The tip plus the available subsidy must cover the relayer's gas budget at submission time.
-     * There is no fixed minimum tip. Direct L1 refunds can use zero tips; the sender pays L1 gas.
-     */
+    /** User-funded tip the L1 portal deducts from the refund amount. */
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
@@ -90,11 +86,6 @@ export async function buildProcessRefundFrozenDepositRequest(
   args: {
     l1Recipient: EthAddress;
     amount: bigint;
-    /**
-     * User-funded tip that the L1 portal deducts from the refund amount. Subsidies do not guarantee zero-tip relaying.
-     * The tip plus the available subsidy must cover the relayer's gas budget at submission time.
-     * There is no fixed minimum tip. Direct L1 refunds can use zero tips; the sender pays L1 gas.
-     */
     processorTip: bigint;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
@@ -152,11 +143,6 @@ export async function buildProcessRefundUnprocessedDepositRequest(
   args: {
     l1Recipient: EthAddress;
     amount: bigint;
-    /**
-     * User-funded tip that the L1 portal deducts from the refund amount. Subsidies do not guarantee zero-tip relaying.
-     * The tip plus the available subsidy must cover the relayer's gas budget at submission time.
-     * There is no fixed minimum tip. Direct L1 refunds can use zero tips; the sender pays L1 gas.
-     */
     processorTip: bigint;
     sharedSecretSalt: Fr;
     l2Recipient: RefundOwner;
