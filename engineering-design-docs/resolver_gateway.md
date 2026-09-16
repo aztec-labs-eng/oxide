@@ -54,3 +54,11 @@ Reserved concurrency defaults to 80 to accommodate deployment overlap. Terraform
 Successful cleanup removes only the recorded previous pool. Cleanup failure stops staging and retains pending metadata for manual recovery. Failed candidate cleanup never removes the serving pool. Interrupted deployments can leave allocations for manual cleanup. For manual rollback after cleanup, provision the previous version before moving the alias.
 
 Bootstrap and the initial routing migration still use on-demand invocation until the first normal capacity deployment. This layer protects routine version replacement, not spillover beyond the provisioned count.
+
+## Proof warm-up
+
+The gateway initializes the native prover before it opens its listener. During provisioned-concurrency initialization, it also generates one resolver proof from fixed synthetic inputs. It discards the result. On-demand initialization skips the synthetic proof.
+
+A 20-second timeout covers both operations. A failure prevents gateway readiness and can cause the candidate allocation to fail. The deployment stage then preserves the serving version.
+
+The synthetic proof exercises deferred proving work before the first request. Benchmark its latency benefit and startup cost before enabling this layer in production. This change does not establish a measured performance benefit.

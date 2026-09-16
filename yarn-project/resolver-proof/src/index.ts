@@ -10,6 +10,8 @@ import { ResolverCircuitVk } from './resolver_circuit/vk.js';
 import { generateWitness } from './resolver_circuit/witness.js';
 
 export { ResolverCircuit } from './resolver_circuit/artifact.js';
+export { warmProver } from './warm_prover.js';
+export type { WarmProverOptions } from './warm_prover.js';
 export type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
 
 // bb.js's `verifierTarget: 'evm'` settings. Must match the pinned ZK Honk verifier
