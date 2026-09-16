@@ -18,6 +18,8 @@ locals {
   function_name = "oxide-${var.name}"
   function_arn  = "arn:aws:lambda:${var.region}:${var.account_id}:function:${local.function_name}"
   log_group     = "/aws/lambda/${local.function_name}"
+  # The deployment creates this alias after Terraform provisions the API.
+  alias_arn = "${local.function_arn}:live"
 }
 
 # ---------- Execution role ----------
@@ -350,12 +352,11 @@ resource "aws_apigatewayv2_api" "this" {
   tags = var.tags
 }
 
-# The function ARN is constructed rather than referenced: API Gateway does not validate that the target exists, which
-# is what lets the substrate exist before the first image is ever built.
+# The stage creates the alias and invoke permission after Terraform provisions the API.
 resource "aws_apigatewayv2_integration" "this" {
   api_id                 = aws_apigatewayv2_api.this.id
   integration_type       = "AWS_PROXY"
-  integration_uri        = local.function_arn
+  integration_uri        = local.alias_arn
   payload_format_version = "2.0"
   timeout_milliseconds   = var.integration_timeout_ms
 }
