@@ -252,6 +252,7 @@ export {
   encodeRegistrationIntentData,
   decodeRegistrationIntentData,
   encodeRegistrationProofs,
+  encodeLegacyRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
 export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';

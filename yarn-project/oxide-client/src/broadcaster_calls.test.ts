@@ -10,7 +10,14 @@ import {
 
 import { expect, jest, test } from '@jest/globals';
 
-import { type SipaNoteReader, broadcastL1OperationPair, broadcastSipa, fetchSipaNotes } from './broadcaster_calls.js';
+import {
+  type SipaNoteReader,
+  broadcastL1OperationPair,
+  broadcastLegacyL1Operation,
+  broadcastLegacySipa,
+  broadcastSipa,
+  fetchSipaNotes,
+} from './broadcaster_calls.js';
 
 test('note discovery retains the full registration intent hash across pages', async () => {
   const recipient = AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000000001');
@@ -100,4 +107,30 @@ test('paired broadcasts preserve both operations and reject an oversized member 
     broadcastL1OperationPair(broadcaster, [withdrawal, { ...swap, calldata: Buffer.alloc(67 * 31 + 1) }]),
   ).toThrow('capacity');
   expect(build).toHaveBeenCalledTimes(1);
+});
+
+test('legacy broadcasts omit conditions while retaining calldata and note identity', () => {
+  const call = jest.fn((..._args: unknown[]) => ({}) as ContractFunctionInteraction);
+  const broadcaster = {
+    methods: { broadcast_sipa: call, broadcast_l1_operation_2k: call },
+  } as unknown as SipaBroadcaster & import('@oxide/oxide-lib/l1_operation_calldata.js').L1OperationBroadcaster;
+  const note = {
+    recipient: AztecAddress.fromStringUnsafe(`0x${'0'.repeat(63)}1`),
+    sharedSecretSalt: new Fr(2n),
+    resweepable: false,
+    intentHash: `0x${'11'.repeat(32)}` as `0x${string}`,
+  };
+  const operation = {
+    target: EthAddress.ZERO,
+    payoutToken: EthAddress.ZERO,
+    calldata: Buffer.from('1234', 'hex'),
+    condition: L1OperationCondition.balance(EthAddress.ZERO, EthAddress.ZERO),
+  };
+  broadcastLegacySipa(broadcaster, note, operation);
+  expect(call.mock.calls[0]).toHaveLength(9);
+  expect(call.mock.calls[0].slice(0, 3)).toEqual([note.recipient, note.sharedSecretSalt, false]);
+  broadcastLegacyL1Operation(broadcaster, operation);
+  expect(call.mock.calls[1]).toHaveLength(4);
+  broadcastSipa(broadcaster, note, operation);
+  expect(call.mock.calls[2]).toHaveLength(10);
 });

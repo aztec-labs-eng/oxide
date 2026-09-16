@@ -92,6 +92,36 @@ export function broadcastSipa(
   );
 }
 
+export function broadcastLegacySipa(
+  broadcaster: SipaBroadcaster,
+  note: SipaNoteArgs,
+  operation: BroadcastL1Operation,
+): ContractFunctionInteraction {
+  const fields = packBytesToFields(operation.calldata, SIPA_BROADCAST_CALLDATA_FIELDS);
+  const intentHash = BigInt(note.intentHash);
+  const call = broadcaster.methods.broadcast_sipa as unknown as (...args: unknown[]) => ContractFunctionInteraction;
+  return call(
+    note.recipient,
+    note.sharedSecretSalt,
+    note.resweepable,
+    intentHash >> 128n,
+    intentHash & ((1n << 128n) - 1n),
+    operation.target,
+    operation.payoutToken,
+    operation.calldata.length,
+    fields,
+  );
+}
+
+export function broadcastLegacyL1Operation(
+  broadcaster: L1OperationBroadcaster,
+  operation: BroadcastL1Operation,
+): ContractFunctionInteraction {
+  const { tier, bytesLen, fields } = encodeL1OperationCalldata(operation.calldata);
+  const call = broadcaster.methods[tier.method] as unknown as (...args: unknown[]) => ContractFunctionInteraction;
+  return call(operation.target, operation.payoutToken, bytesLen, fields);
+}
+
 export interface SipaNote {
   sharedSecretSalt: Fr;
   resweepable: boolean;
