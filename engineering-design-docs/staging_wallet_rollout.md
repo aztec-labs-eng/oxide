@@ -217,19 +217,9 @@ Deliver implementation as reviewable stack layers: adopted-label/resource reuse;
 
 Existing `plan`, saved-plan `apply`, artifact targets and separate `approve-pcr0`, `publish`, `cutover`, `fund` and `frontend` operations remain the execution interface. After baseline capture, check in a canonical desired file and use the same file, source revisions and AWS profiles for every plan/apply pair. Save each plan after prerequisite outputs exist. Keep its private `.files` directory with the plan. Do not reuse the earlier fresh-generation saved plans after changing contract identities or publication targets.
 
-The schema now accepts a canonical desired file. A ready-to-run file is not supplied because the protected live baseline, versioned viewer credential reference, code/instance hashes and complete historical artifact catalog have not been captured for this release. Do not substitute placeholders for those inputs. Use `labels.v9.mode: adopted`, retain v6–v8 as external snapshots, select the actual external environment addresses, and omit `zkMoney.claimFpc` for the first release.
+The prepared local bundle is `.deploy-plans/staging/`. It contains `adopt.json`, `upgrade.json`, profile snapshots, checked historical artifacts, the replacement report, verifier comparisons and `release.json`. The release file pins the source revisions and checksums. The operator interface is [deploy/STAGING.md](../deploy/STAGING.md); use its two entry scripts instead of the earlier fresh-generation commands. The first script selects only artifact and canonical frontend writes. The second uses the mixed shared-registry configuration and the separate `next` runtime.
 
-After those inputs exist, the read-only command is:
-
-```sh
-./deploy/deploy plan --env staging --file deployments/canonical-staging.json --operation frontend --target frontend/canonical-staging --out /tmp/canonical-staging-frontend.plan.json --profile oxide --frontend-profile obsidion --frontend-checkout /home/mitch/.herdr/worktrees/obsidion-wallet/mitch-desired-wallet-source-exits
-```
-
-`oxide` and `obsidion` are the local AWS profile names used in the earlier preparation; verify their account identities. Review the saved graph for zero contract creations, no account-service writes, unchanged history and the exact publication baseline. Keep the plan and its `.files` directory. The later authorized execution uses the same arguments with `frontend --plan /tmp/canonical-staging-frontend.plan.json` in place of `plan --operation frontend --target frontend/canonical-staging --out ...`. Do not execute it under the current code-and-plan authorization.
-
-For a later managed label, declare `contracts.mode: mixed`, explicit `runtimeGeneration`, per-node pins and reviewed pointer transitions. `zkMoney.claimFpc` can prepare a new managed ClaimFPC; it is rejected for an adopted label. Save separate plans for prerequisites and each publication/cutover phase. Do not bypass a blocked compatibility observation.
-
-Completion means the canonical wallet is deployed through the framework, the first release used zero new contracts, the user-continuity matrix passed, and any later protocol release has an explicit, minimal replacement report. It does not mean the previous generation was retired.
+Completion requires the canonical wallet to use the new framework, the first release to create zero contracts, and the user-continuity matrix to pass. A successful local rehearsal does not complete live acceptance or retire the old generation.
 
 
 ## 9. Prepared two-command rollout
