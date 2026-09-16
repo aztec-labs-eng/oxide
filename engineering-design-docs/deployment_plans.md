@@ -57,6 +57,10 @@ The recovery commitment helper lives in `@oxide/oxide-lib/sipa_recovery.js`. The
 
 The L1 and L2 identity functions and enclave artifact cache are implemented. The saved-plan model, provider adapters, expanded Terraform ownership, actions, publication and zk.money workflows are implemented. Full deployment rehearsals and the final staging inputs are still incomplete. This document records the reviewed target behavior and must be updated with the completed command flow.
 
+## Canonical staging rollout
+
+The [staging wallet rollout plan](staging_wallet_rollout.md) describes adoption of the current deployment and a later minimal protocol upgrade at `wallet.staging.zk.money`. It preserves existing user identities and distinguishes required framework extensions from current generation-only behavior. Use that plan for the canonical host; the fresh-registry example below remains an isolated test deployment.
+
 ## Separate registry generations
 
 A managed environment generation creates a separate NameRegistry, account factory, account metadata registry, name portal, SIPA factory, resolver and registration controller. The generation name is part of each deployment salt. A published generation must keep its contract addresses. Change the generation name when these identities must change. Existing manifest entries retain their old registry and service addresses.
