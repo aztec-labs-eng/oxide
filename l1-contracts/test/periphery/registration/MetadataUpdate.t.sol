@@ -28,14 +28,6 @@ contract MetadataUpdateCaller is SIPABase {
   }
 }
 
-contract IncompatibleLegacyMetadata {
-  mapping(address => bytes) public compressedKeys;
-
-  function set(address user, bytes calldata key) external {
-    compressedKeys[user] = key;
-  }
-}
-
 contract MetadataUpdateTest is RegistrationTestBase {
   MetadataUpdateCaller internal updateImplementation;
   AccountMetadataRegistry internal destination;
@@ -97,10 +89,24 @@ contract MetadataUpdateTest is RegistrationTestBase {
     return abi.encodePacked(r, s, v);
   }
 
+  function _prepareUpdate(MetadataUpdateIntent memory intent)
+    internal
+    returns (bytes memory data, MetadataUpdateCaller caller, bytes memory signature)
+  {
+    data = abi.encode(intent);
+    caller = _caller(data, false);
+    signature = _signature(data, address(caller));
+  }
+
   function _apply(MetadataUpdateIntent memory intent) internal {
-    bytes memory data = abi.encode(intent);
-    MetadataUpdateCaller caller = _caller(data, false);
-    caller.applyUpdate(registrationController, data, _signature(data, address(caller)));
+    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(intent);
+    caller.applyUpdate(registrationController, data, signature);
+  }
+
+  function _expectUpdateRevert(MetadataUpdateIntent memory intent, bytes4 error) internal {
+    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(intent);
+    vm.expectRevert(error);
+    caller.applyUpdate(registrationController, data, signature);
   }
 
   function test_insertMissingRecord() public {
@@ -120,46 +126,39 @@ contract MetadataUpdateTest is RegistrationTestBase {
     assertEq(destination.getUserRecord(defaultOwner).l2Address, bytes32(uint256(123)));
   }
 
-  function test_incompatibleLegacyRegistryIsNotRead() public {
-    IncompatibleLegacyMetadata legacy = new IncompatibleLegacyMetadata();
-    legacy.set(defaultOwner, hex"02abcdef");
-    vm.startPrank(OWNER);
-    nameRegistry.updateAccountMetadataRegistry(address(legacy));
-    nameRegistry.updateAccountMetadataRegistry(address(destination));
-    vm.stopPrank();
+  function test_rejectUpdateAfterRecordChanges() public {
     _apply(_intent());
-    assertEq(legacy.compressedKeys(defaultOwner), hex"02abcdef");
-    assertTrue(destination.hasUserRecord(defaultOwner));
-  }
-
-  function test_rejectStaleState() public {
     MetadataUpdateIntent memory intent = _intent();
-    intent.expectedStateHash = bytes32(uint256(1));
-    bytes memory data = abi.encode(intent);
-    MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory sig = _signature(data, address(caller));
+    intent.metadata = abi.encode(
+      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), bytes32(uint256(123)), resolverOperatorAddr, ROLLUP_VERSION)
+    );
+    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(intent);
+
+    vm.prank(defaultOwner);
+    destination.updateL2Address(defaultOwner, bytes32(uint256(456)), ROLLUP_VERSION);
+
     vm.expectRevert(Errors.MetadataUpdate__StaleRecord.selector);
-    caller.applyUpdate(registrationController, data, sig);
+    caller.applyUpdate(registrationController, data, signature);
+    assertEq(destination.getUserRecord(defaultOwner).l2Address, bytes32(uint256(456)));
   }
 
-  function test_rejectDifferentRegistry() public {
-    MetadataUpdateIntent memory intent = _intent();
-    intent.metadataRegistry = address(0x123);
-    bytes memory data = abi.encode(intent);
-    MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory sig = _signature(data, address(caller));
+  function test_rejectUpdateAfterRegistryReplacement() public {
+    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(_intent());
+
+    AccountMetadataRegistry replacement = new AccountMetadataRegistry(nameRegistry);
+    vm.prank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(replacement));
+
     vm.expectRevert(Errors.MetadataUpdate__WrongRegistry.selector);
-    caller.applyUpdate(registrationController, data, sig);
+    caller.applyUpdate(registrationController, data, signature);
+    assertFalse(destination.hasUserRecord(defaultOwner));
+    assertFalse(replacement.hasUserRecord(defaultOwner));
   }
 
   function test_rejectDifferentPortal() public {
     MetadataUpdateIntent memory intent = _intent();
     intent.namePortal = address(0x123);
-    bytes memory data = abi.encode(intent);
-    MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory sig = _signature(data, address(caller));
-    vm.expectRevert(Errors.MetadataUpdate__WrongNamePortal.selector);
-    caller.applyUpdate(registrationController, data, sig);
+    _expectUpdateRevert(intent, Errors.MetadataUpdate__WrongNamePortal.selector);
   }
 
   function test_rejectResweepable() public {
@@ -195,12 +194,10 @@ contract MetadataUpdateTest is RegistrationTestBase {
   }
 
   function test_rejectConsentOnOtherChain() public {
-    bytes memory data = abi.encode(_intent());
-    MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory sig = _signature(data, address(caller));
+    (bytes memory data, MetadataUpdateCaller caller, bytes memory signature) = _prepareUpdate(_intent());
     vm.chainId(block.chainid + 1);
     vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
-    caller.applyUpdate(registrationController, data, sig);
+    caller.applyUpdate(registrationController, data, signature);
   }
 
   function test_rejectRecordVersionMismatch() public {
@@ -208,11 +205,7 @@ contract MetadataUpdateTest is RegistrationTestBase {
     intent.metadata = abi.encode(
       _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION + 1)
     );
-    bytes memory data = abi.encode(intent);
-    MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory sig = _signature(data, address(caller));
-    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
-    caller.applyUpdate(registrationController, data, sig);
+    _expectUpdateRevert(intent, Errors.SIPA__RollupVersionMismatch.selector);
   }
 
   function test_rejectUnnamedOwner() public {
@@ -232,14 +225,10 @@ contract MetadataUpdateTest is RegistrationTestBase {
 
   function test_rejectRetiredBootstrap() public {
     _installPasskey(12_345);
-    bytes memory data = abi.encode(_intent());
-    MetadataUpdateCaller caller = _caller(data, false);
-    bytes memory sig = _signature(data, address(caller));
-    vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
-    caller.applyUpdate(registrationController, data, sig);
+    _expectUpdateRevert(_intent(), Errors.MetadataUpdate__InvalidConsent.selector);
   }
 
-  function _passkeySignature(bytes32 challenge) internal pure returns (bytes memory) {
+  function _passkeySignature(uint256 key, bytes32 challenge) internal pure returns (bytes memory) {
     WebAuthn.WebAuthnAuth memory auth;
     auth.clientDataJSON =
       string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
@@ -247,7 +236,7 @@ contract MetadataUpdateTest is RegistrationTestBase {
     auth.challengeIndex = 23;
     auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x05), bytes4(0));
     (auth.r, auth.s) =
-      vm.signP256(12_345, sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON)))));
+      vm.signP256(key, sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON)))));
     if (uint256(auth.s) > P256_N / 2) auth.s = bytes32(P256_N - uint256(auth.s));
     return abi.encodePacked(
       bytes32(0),
@@ -259,7 +248,18 @@ contract MetadataUpdateTest is RegistrationTestBase {
     _installPasskey(12_345);
     bytes memory data = abi.encode(_intent());
     MetadataUpdateCaller caller = _caller(data, false);
-    caller.applyUpdate(registrationController, data, _passkeySignature(_challenge(data, address(caller))));
+    caller.applyUpdate(registrationController, data, _passkeySignature(12_345, _challenge(data, address(caller))));
     assertTrue(destination.hasUserRecord(defaultOwner));
+  }
+
+  function test_rejectUnregisteredPasskey() public {
+    _installPasskey(12_345);
+    bytes memory data = abi.encode(_intent());
+    MetadataUpdateCaller caller = _caller(data, false);
+    bytes memory signature = _passkeySignature(67_890, _challenge(data, address(caller)));
+
+    vm.expectRevert(Errors.MetadataUpdate__InvalidConsent.selector);
+    caller.applyUpdate(registrationController, data, signature);
+    assertFalse(destination.hasUserRecord(defaultOwner));
   }
 }

@@ -74,19 +74,21 @@ The registration fee pays only a beneficiary the controller allowlists. The allo
 
 The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
 
-### Authorized metadata updates
-
-An existing named account can update its metadata through an `UpdateMetadata` SIPA, including when it has no record in a replacement registry. The wallet prepares the destination metadata. The controller checks the account's signature and writes the record.
-
-The signature authorizes only that update and SIPA. The controller rejects the update if the destination registry is no longer current or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
-
-A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee. It can also request a name notification through the controller's NamePortal.
-
 ## NamePortal
 
 The name portal sends an L1 -> L2 message that reports the name a user holds. `notify(user, l2Recipient, rollupVersion)` reads `nameOf(user)` from the `NameRegistry`, resolves the inbox of `rollupVersion` through the Aztec Registry, and sends `sha256ToField(abi.encodeWithSignature("name_ownership_verified(address,bytes32)", user, nameHash))` to `l2Recipient` with the constant public secret. It reverts when the user holds no name. Anyone can call it, because it only reports registry state.
 
 The portal is replaceable. A new Aztec Registry or a new inbox format needs a new portal and a new registration controller that binds it, and the owner blesses the controller with `updateRegistrationController`. The registries do not change.
+
+## Metadata updates
+
+An account that already holds a name in `NameRegistry` can update its metadata through an `UpdateMetadata` SIPA. The wallet prepares the complete metadata record. The controller checks the account's signature and writes the record to the current `AccountMetadataRegistry`.
+
+After the metadata registry is replaced, the account keeps its name in `NameRegistry` and uses the same update flow to create its metadata record in the new registry.
+
+The signature authorizes only that update and SIPA. The controller rejects the update if the destination registry is no longer current or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
+
+A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee.
 
 ## Other contracts
 
