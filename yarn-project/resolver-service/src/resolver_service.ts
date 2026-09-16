@@ -54,9 +54,12 @@ export class ResolverService {
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
-    const broadcaster = new SipaBroadcaster(sipaBroadcaster, depositPool =>
-      depositImplementation(publicClient, config.sipaFactoryAddress.toString(), depositPool),
-    );
+    const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
+      publicClient,
+      sipaFactory: config.sipaFactoryAddress,
+      depositSIPAImplementationFor: depositPool =>
+        depositImplementation(publicClient, config.sipaFactoryAddress.toString(), depositPool),
+    });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
     const cursorStore: CursorStore = {

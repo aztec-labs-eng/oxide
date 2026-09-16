@@ -9,6 +9,7 @@ import { DepositSubsidyManagerAbi, SIPAAbi, SIPAFactoryAbi } from './artifacts.j
 import { encodeDepositIntentData } from './intent.js';
 import {
   MULTICALL3_ADDRESS,
+  buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   encodeAggregate3,
   isContractDeployed,
@@ -34,13 +35,13 @@ const DEPLOY_ARGS = {
 const SWEEP_ARGS = { token: TOKEN, relayer: EXECUTOR, intentData: INTENT_DATA, proofs: '0x' as Hex };
 
 const BASE = {
-  deployed: false,
   sipa: SIPA,
-  sipaFactory: SIPA_FACTORY,
-  deployArgs: DEPLOY_ARGS,
   sweepArgs: SWEEP_ARGS,
   payoutToken: TOKEN,
+  condition: L1OperationCondition.immediate(),
 };
+
+const DEPLOY_BASE = { ...BASE, sipaFactory: SIPA_FACTORY, deployArgs: DEPLOY_ARGS };
 
 function decodeAggregate3(calldata: Buffer) {
   const { functionName, args } = decodeFunctionData({ abi: multicall3Abi, data: `0x${calldata.toString('hex')}` });
@@ -48,9 +49,9 @@ function decodeAggregate3(calldata: Buffer) {
   return args[0]!;
 }
 
-describe('buildSipaSweepOperation', () => {
+describe('buildSipaDeployAndSweepOperation', () => {
   test('deploys and sweeps an undeployed SIPA through Multicall3', () => {
-    const operation = buildSipaSweepOperation({ ...BASE, depositSubsidyManager: SUBSIDY_MANAGER });
+    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidyManager: SUBSIDY_MANAGER });
     expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase());
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
@@ -68,39 +69,53 @@ describe('buildSipaSweepOperation', () => {
     });
   });
 
-  test.each([false, true])('waits on the swept token reaching the SIPA (deployed: %s)', deployed => {
-    const operation = buildSipaSweepOperation({ ...BASE, deployed, depositSubsidyManager: SUBSIDY_MANAGER });
-    expect(operation.condition).toEqual(
-      L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA)),
-    );
+  test("carries the caller's condition", () => {
+    const condition = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA));
+    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, condition });
+    expect(operation.condition).toEqual(condition);
   });
 
+  test('sweeps the SIPA directly when no subsidy manager is configured', () => {
+    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, multicall3: EXECUTOR });
+    expect(operation.target.toString().toLowerCase()).toBe(EXECUTOR);
+    const [, sweep] = decodeAggregate3(operation.calldata);
+    expect(sweep.target).toBe(SIPA);
+    expect(decodeFunctionData({ abi: SIPAAbi, data: sweep.callData })).toEqual({
+      functionName: 'sweep',
+      args: [TOKEN, EXECUTOR, INTENT_DATA, '0x'],
+    });
+  });
+
+  test('a deposit bundle stays far below the broadcast_sipa calldata capacity', () => {
+    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidyManager: SUBSIDY_MANAGER });
+    // The 2k tier holds 67 fields of 31 bytes.
+    expect(operation.calldata.length).toBeLessThan(67 * 31);
+  });
+});
+
+describe('buildSipaSweepOperation', () => {
   test('sweeps a deployed SIPA through the subsidy manager in one call', () => {
-    const operation = buildSipaSweepOperation({ ...BASE, deployed: true, depositSubsidyManager: SUBSIDY_MANAGER });
+    const operation = buildSipaSweepOperation({ ...BASE, depositSubsidyManager: SUBSIDY_MANAGER });
     expect(operation.target.toString().toLowerCase()).toBe(SUBSIDY_MANAGER);
+    expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     expect(
       decodeFunctionData({ abi: DepositSubsidyManagerAbi, data: `0x${operation.calldata.toString('hex')}` }),
     ).toEqual({ functionName: 'sweepForSubsidy', args: [SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'] });
   });
 
+  test("carries the caller's condition", () => {
+    const condition = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA));
+    const operation = buildSipaSweepOperation({ ...BASE, condition });
+    expect(operation.condition).toEqual(condition);
+  });
+
   test('sweeps the SIPA directly when no subsidy manager is configured', () => {
-    const deployed = buildSipaSweepOperation({ ...BASE, deployed: true });
-    expect(deployed.target.toString().toLowerCase()).toBe(SIPA);
-    expect(decodeFunctionData({ abi: SIPAAbi, data: `0x${deployed.calldata.toString('hex')}` })).toEqual({
+    const operation = buildSipaSweepOperation(BASE);
+    expect(operation.target.toString().toLowerCase()).toBe(SIPA);
+    expect(decodeFunctionData({ abi: SIPAAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
       functionName: 'sweep',
       args: [TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
-
-    const undeployed = buildSipaSweepOperation({ ...BASE, multicall3: EXECUTOR });
-    expect(undeployed.target.toString().toLowerCase()).toBe(EXECUTOR);
-    const [, sweep] = decodeAggregate3(undeployed.calldata);
-    expect(sweep.target).toBe(SIPA);
-  });
-
-  test('a deposit bundle stays far below the broadcast_sipa calldata capacity', () => {
-    const operation = buildSipaSweepOperation({ ...BASE, depositSubsidyManager: SUBSIDY_MANAGER });
-    // The 2k tier holds 67 fields of 31 bytes.
-    expect(operation.calldata.length).toBeLessThan(67 * 31);
   });
 });
 

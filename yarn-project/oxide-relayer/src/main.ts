@@ -521,6 +521,7 @@ async function startL1OperationRelayer(
     supportedTokens,
     logScanWindow: config.logScanWindow,
     l1OperationsSubmission: config.l1OperationsSubmission,
+    allowUnprofitable: config.allowUnprofitable,
     executor: publicConfig.operationExecutor,
     l1TxUtils,
     l1SubmissionBatcher,

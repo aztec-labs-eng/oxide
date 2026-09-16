@@ -11,7 +11,8 @@ Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting
   the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
   `resolveWithProof` consumes to yield the SIPA.
 - **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
-  them to L2 via a `SipaBroadcaster`.
+  them to L2 via a `SipaBroadcaster`: the recipient's `SIPANote` plus, for relayers, the sweep as an ordinary L1
+  operation `(target, payoutToken, calldata)`.
 
 | mode      | runs               | store                                             | rate limiter          |
 | --------- | ------------------ | ------------------------------------------------- | --------------------- |
@@ -66,6 +67,8 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS`               | except gateway    | L2 `SIPABroadcaster` contract address (32-byte hex)                                                                                                                                             |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | except gateway    | L2 broadcasting account secret (32-byte hex)                                                                                                                                                    |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | except gateway    | L2 broadcasting account salt (32-byte hex)                                                                                                                                                      |
+| `OXIDE_RESOLVER_OPERATION_EXECUTOR`                     | except gateway    | `OperationExecutor` every broadcast sweep names as its paid relayer; the manifest's `operationExecutor` for the version                                                                        |
+| `OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER`                | no                | `DepositSubsidyManager` the broadcast sweeps run through, so relayers earn the subsidy; must serve the SIPAs' pool. Unset → sweeps earn the fee alone                                          |
 | `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | yes               | comma-separated ERC20s the watcher scans; pinned on first run, changing it fails startup                                                                                                        |
 | `OXIDE_RESOLVER_DB_URL`                                 | gateway + watcher | shared SQL store (`postgres://…`); absent in `all` mode → LMDB under the data dir                                                                                                               |
 | `OXIDE_RESOLVER_DB_CA_PATH`                             | no                | CA bundle the SQL store's TLS certificate is verified against; the image defaults it to a baked AWS bundle. Unset → no TLS (local Postgres)                                                     |

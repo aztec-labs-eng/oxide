@@ -33,6 +33,7 @@ export interface L1OperationRelayerConfig {
    * sync-only: operations are still discovered and persisted (the payload window is short-lived) but never executed.
    */
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
+  allowUnprofitable?: boolean;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
   executor?: EthAddress;
   l1TxUtils?: RelayerL1TxUtils;
@@ -110,6 +111,7 @@ export class L1OperationRelayer {
           config.predicate ? new PredicateScreener(config.predicate) : undefined,
         ),
         config: config.l1OperationsSubmission,
+        allowUnprofitable: config.allowUnprofitable,
         telemetry: config.telemetry,
         logger: log.createChild('l1-operation-submitter'),
       });
