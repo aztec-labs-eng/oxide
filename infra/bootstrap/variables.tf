@@ -91,6 +91,12 @@ variable "resolver_gateway_reserved_concurrency" {
   }
 }
 
+variable "resolver_gateway_use_alias" {
+  description = "Routes API Gateway through the live alias when true. Keep false until staging creates the alias. See engineering-design-docs/resolver_gateway.md."
+  type        = bool
+  default     = false
+}
+
 variable "resolver_api_throttle_rate" {
   description = "Steady-state requests/sec the gateway's API admits. Excess sheds as 429s at the edge for free. Must satisfy Little's law against the reserved concurrency; a check block asserts it."
   type        = number

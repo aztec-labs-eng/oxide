@@ -940,6 +940,7 @@ module "resolver_gateway" {
   alarm_sns_topic_arn = aws_sns_topic.resolver_budget.arn
   throttle_rate       = var.resolver_api_throttle_rate
   throttle_burst      = var.resolver_api_throttle_burst
+  use_alias           = var.resolver_gateway_use_alias
 
   failed_request_threshold                 = var.alert_thresholds.resolver_failure_count
   failed_request_window_minutes            = var.alert_thresholds.resolver_failure_window_minutes
@@ -1076,6 +1077,7 @@ module "deploy_role" {
   # The resolver gateway function is deploy-owned (Terraform provisions only its substrate), so the deploy role can
   # create/update it and PassRole its bootstrap-minted execution role.
   resolver_gateway_execution_role_arn = module.resolver_gateway.execution_role_arn
+  resolver_gateway_api_id             = module.resolver_gateway.api_id
   l1_observer_execution_role_arn      = module.l1_observer.execution_role_arn
 
   manifest_bucket_arn = module.deployment_env_manifest_bucket.bucket_arn
@@ -1360,6 +1362,10 @@ module "shared_config" {
     "shared/l1-observer/subnet-ids" = {
       description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
       value       = join(",", module.tee_fleet.private_subnet_ids)
+    }
+    "shared/resolver-gateway/integration-id" = {
+      description = "The API Gateway AWS_PROXY integration id. The deploy stage reads the integration's current target (apigatewayv2 get-integration) to decide whether the legacy unqualified invoke permission is safe to remove."
+      value       = module.resolver_gateway.integration_id
     }
     "shared/resolver-db/proxy-endpoint" = {
       description = "RDS Proxy hostname for the resolver store. Clients never connect to the instance directly."

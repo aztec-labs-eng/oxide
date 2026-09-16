@@ -133,3 +133,9 @@ variable "deployment_env_name" {
     error_message = "deployment_env_name must be a short lowercase slug."
   }
 }
+
+variable "use_alias" {
+  description = "Routes API Gateway through the live alias when true. The alias must already exist. The deploy stage owns Lambda invoke permissions."
+  type        = bool
+  default     = false
+}

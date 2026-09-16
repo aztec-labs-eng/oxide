@@ -1,0 +1,34 @@
+# Resolver gateway deployment
+
+Run one gateway deployment at a time. The deployment script does not serialize concurrent runs.
+
+## Versioned routing
+
+The resolver gateway runs as a Lambda function. Each deployment publishes an immutable version and moves the `live` alias to that version. API Gateway uses the alias after the routing migration.
+
+Terraform owns the API integration and deployment configuration. The deployment script owns the Lambda function, published versions, alias, and invoke permissions.
+
+The script reuses a published version when its managed configuration matches the latest function configuration. An alias revision check protects cutover against concurrent changes. After cutover, the script checks the gateway health endpoint. If that check fails, the script restores the previous alias version when one exists.
+
+## Routing migration
+
+1. Keep `resolver_gateway_use_alias` false during the initial infrastructure apply.
+2. Run the gateway stage with `BOOTSTRAP_ALIAS=true` to publish the serving configuration and prepare `live`.
+3. Set `resolver_gateway_use_alias` true and apply the infrastructure.
+4. Run the gateway stage normally to deploy the new image and remove the legacy invoke permission.
+
+The initial deployment keeps the unqualified permission while the integration still uses it. Terraform requires the alias to exist before the integration targets it.
+
+Health readiness at this layer covers application startup. It does not require prover initialization or a synthetic proof.
+
+Complete the migration steps together. Normal deployment stops until the integration targets `live`. Existing-function bootstrap changes neither serving code nor configuration. Fresh-function bootstrap creates the function, applies its reservation, grants both invoke permissions, and checks health. Bootstrap preserves an existing alias target.
+
+Smoke-failure rollback uses the revision returned by cutover, so it cannot overwrite a later operator change. Cutover atomically records the previous and candidate versions in the alias description. Health success or successful rollback clears that record. An interrupted run can leave the candidate serving traffic. A rerun refuses changes while that record remains.
+
+For recovery, inspect `aws lambda get-alias --function-name <function> --name live`. After checking health and pool readiness, restore the recorded previous version:
+
+```sh
+aws lambda update-alias --function-name <function> --name live --function-version <previous> --description '' --revision-id <inspected-revision>
+```
+
+Alternatively, accept the current candidate after checking health with the same command without `--function-version <previous>`. Both commands reject intervening alias changes.

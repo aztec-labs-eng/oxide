@@ -162,6 +162,12 @@ variable "resolver_gateway_execution_role_arn" {
   default     = ""
 }
 
+variable "resolver_gateway_api_id" {
+  description = "The resolver gateway's API Gateway (HTTP API) id, used to scope the stage's apigatewayv2 get-integration read to this API instead of every API in the region. Empty = no gateway in this env."
+  type        = string
+  default     = ""
+}
+
 variable "l1_observer_execution_role_arn" {
   description = "ARN of the L1 observer Lambda execution role. The deploy role may pass it only to Lambda."
   type        = string
