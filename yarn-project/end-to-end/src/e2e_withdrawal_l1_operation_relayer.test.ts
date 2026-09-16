@@ -6,7 +6,7 @@ import { sleep } from '@aztec/foundation/sleep';
 
 import { deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { buildWithdrawalBroadcast } from '@oxide/oxide-client/withdrawal_broadcast.js';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster_calls.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
@@ -124,28 +124,23 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
         logger.info('Alice submits the burn + broadcast as one L2 tx');
-        const broadcast = buildWithdrawalBroadcast(broadcaster, {
-          pool: portal.pool.address,
-          portal: portal.portal.address,
-          subsidyManager: portal.withdrawalSubsidyManagerAddress,
-          payoutToken: dai,
-        });
-        const { receipt } = await portal
-          .withdrawOps(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP)
-          .submit(alice, [broadcast]);
-
         // The broadcast carries no withdrawal fields: only the portal, the subsidy manager, and an empty batch
         // the relayer fills in.
         const broadcastCalldata = Buffer.from(
           encodeWithdrawalBroadcast(portal.portal.address, portal.withdrawalSubsidyManagerAddress).slice(2),
           'hex',
         );
-        const operationId = computeL1OperationId({
+        const operation = {
           target: portal.pool.address,
           payoutToken: dai,
           calldata: broadcastCalldata,
           condition: L1OperationCondition.messageInOutbox(),
-        });
+        };
+        const { receipt } = await portal
+          .withdrawOps(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP)
+          .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
+
+        const operationId = computeL1OperationId(operation);
         const discovered = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
