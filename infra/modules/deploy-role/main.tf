@@ -404,13 +404,16 @@ data "aws_iam_policy_document" "compute" {
         "lambda:GetPolicy",
         "lambda:TagResource",
         "lambda:ListTags",
-        # Versioned deploys and alias-qualified invocation. No lambda:DeleteFunction: unused versions cost
-        # nothing, so the stage keeps them rather than pruning.
+        # Versioned deploys, pool-first cutover, and alias-qualified invocation. No lambda:DeleteFunction: unused
+        # versions cost nothing, so the stage keeps them rather than pruning.
         "lambda:PublishVersion",
         "lambda:CreateAlias",
         "lambda:UpdateAlias",
         "lambda:GetAlias",
         "lambda:ListVersionsByFunction",
+        "lambda:PutProvisionedConcurrencyConfig",
+        "lambda:GetProvisionedConcurrencyConfig",
+        "lambda:DeleteProvisionedConcurrencyConfig",
       ]
       resources = ["arn:aws:lambda:${var.region}:${var.account_id}:function:oxide-resolver-gateway-*"]
     }
