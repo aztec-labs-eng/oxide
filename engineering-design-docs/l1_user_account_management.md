@@ -76,15 +76,11 @@ The registration controller also holds the address of the current `NamePortal` a
 
 ### Authorized metadata updates
 
-An existing named account can authorize an update through `updateUser(intentData, signature)`. The account need not have a record in the destination metadata registry. The controller accepts this operation only from a factory-authenticated, non-resweepable `UpdateMetadata` SIPA.
+An existing named account can update its metadata through an `UpdateMetadata` SIPA, including when it has no record in a replacement registry. The wallet prepares the destination metadata. The controller checks the account's signature and writes the record.
 
-The update intent contains the owner, destination metadata registry, metadata bytes, expected destination record hash, rollup version, NamePortal, notification recipient, and deposit recipient commitment. The consent digest binds the complete intent, chain ID, NameRegistry, and SIPA address. The SIPA address also binds the implementation, recovery address, version, and resweepable flag. The account validates consent through ERC-1271 with its ERC-7739 signature format. An installed passkey replaces bootstrap authority for these updates.
+The signature authorizes only that update and SIPA. The controller rejects the update if the destination registry is no longer current or its record no longer matches the state the account authorized. The SIPA can be swept only once to prevent replay.
 
-The controller checks the current metadata registry pointer before it writes. A signature for an old registry cannot authorize a write into a replacement registry. The expected state hash is zero when the destination record is absent. For the current schema, an existing record hash is `keccak256(abi.encode(record))`. The check prevents a prepared update from overwriting a different destination record.
-
-Metadata bytes are opaque to the intent transport. The destination controller implements `metadataStateHash` and `_writeMetadata` for its schema. The current controller decodes `AccountMetadataRegistry.UserRecord` and checks its rollup version. A later schema requires a matching controller; it does not require the relayer to decode the record. The wallet derives the destination metadata. The controller does not read or convert the old deployment's metadata.
-
-This operation does not claim a name or charge a name registration fee. If notification is requested, the intent must name the controller's NamePortal. A zero notification recipient requires a zero NamePortal address.
+A new metadata format requires a compatible wallet and controller; the relayer only forwards the data. The update keeps the existing name and has no name registration fee. It can also request a name notification through the controller's NamePortal.
 
 ## NamePortal
 
