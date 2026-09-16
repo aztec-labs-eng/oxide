@@ -9,6 +9,7 @@ import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec/stdlib/contract';
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { type PublicKeys, computeAddress, deriveKeys, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import { BlockHeader, StateReference, TxEffect } from '@aztec/stdlib/tx';
@@ -21,12 +22,13 @@ import {
   computePasskeyAccountAddress,
   computeWebAuthnChallenge,
 } from '@oxide/oxide-lib/account_address.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib/deposit_message_hashing.js';
 import { SCHNORR_CHALLENGE_DST } from '@oxide/oxide-lib/grumpkin_schnorr_signature.js';
-import { computeSiloedNoteHash, computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
   TX_AMOUNT_CAP,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
@@ -200,7 +202,19 @@ describe('LocalTeeSigner token operations', () => {
     const output = await signer.signTokenOperation(op);
     const anchorBlockHash = await op.anchorBlockHeader.hash();
     const noteHash = await computeSiloedNoteHash({ ...note, l2Portal: portalContext.l2Portal });
-    const withdrawalMessageHash = computeWithdrawMessageHash(portalContext, outgoing);
+    const withdrawalMessageHash = computeL2ToL1MessageHash({
+      l2Sender: portalContext.l2Portal,
+      l1Recipient: portalContext.l1Portal,
+      content: getWithdrawContentHash(
+        outgoing.l1Recipient,
+        outgoing.amount,
+        outgoing.processorTip,
+        outgoing.proverTip,
+        outgoing.randomness,
+      ),
+      rollupVersion: new Fr(portalContext.rollupVersion),
+      chainId: new Fr(portalContext.l1ChainId),
+    });
 
     expectFields(output.requiredNullifiers, deposits.nullifiers);
     expectFields(output.teeNotes, [noteHash]);
@@ -226,13 +240,19 @@ describe('LocalTeeSigner token operations', () => {
     });
     expect(verifiesK1Signature(output.withdrawalSignatures[0]!, withdrawalDigest, signer.publicKey)).toBe(true);
 
-    const otherPortalHash = computeWithdrawMessageHash(
-      {
-        ...portalContext,
-        l1Portal: EthAddress.fromField(new Fr(99)),
-      },
-      outgoing,
-    );
+    const otherPortalHash = computeL2ToL1MessageHash({
+      l2Sender: portalContext.l2Portal,
+      l1Recipient: EthAddress.fromField(new Fr(99)),
+      content: getWithdrawContentHash(
+        outgoing.l1Recipient,
+        outgoing.amount,
+        outgoing.processorTip,
+        outgoing.proverTip,
+        outgoing.randomness,
+      ),
+      rollupVersion: new Fr(portalContext.rollupVersion),
+      chainId: new Fr(portalContext.l1ChainId),
+    });
     const wrongWithdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
       tokenAddress: portalContext.l2Portal,
@@ -300,6 +320,7 @@ describe('LocalTeeSigner token operations', () => {
 describe('LocalTeeSigner creation-effect checks', () => {
   const signer = LocalTeeSigner.random(portalContext) as unknown as {
     validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void;
+    validateMessageHashInWithdrawalMessageHashes(messageHash: Fr, withdrawalMessageHashes: Fr[]): void;
     validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void;
     validateSiloedNoteHashInTeeNotes(siloedNoteHash: Fr, teeNotes: Fr[]): void;
   };
@@ -333,6 +354,18 @@ describe('LocalTeeSigner creation-effect checks', () => {
 
   it('accepts an empty attested withdrawal list', () => {
     expect(() => signer.validateWithdrawalMessageHashesInL2ToL1Msgs([], effectWithL2ToL1Msgs([h1, h1]))).not.toThrow();
+  });
+
+  // `signWithdrawalFinalization` takes the message hash from its caller, so this membership check is the only
+  // thing that ties that hash to a withdrawal the creation tx attested.
+  it('rejects a finalization message hash the creation tx never attested', () => {
+    expect(() => signer.validateMessageHashInWithdrawalMessageHashes(h2, [h1, h2])).not.toThrow();
+    expect(() => signer.validateMessageHashInWithdrawalMessageHashes(h3, [h1, h2])).toThrow(
+      /not found in withdrawal message hashes/,
+    );
+    expect(() => signer.validateMessageHashInWithdrawalMessageHashes(Fr.ZERO, [])).toThrow(
+      /not found in withdrawal message hashes/,
+    );
   });
 
   it('rejects a required nullifier absent from the tx', () => {

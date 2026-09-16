@@ -489,7 +489,8 @@ export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
   hints: ArchivedTxEffectsHints;
   signature: K1NoteSignature;
-  withdrawal: OutboxWithdrawal;
+  /** L2->L1 message hash of the withdrawal being finalized. */
+  messageHash: Fr;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
@@ -506,7 +507,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
     archiveRoot: schemas.Fr,
     hints: ArchivedTxEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
-    withdrawal: OutboxWithdrawalSchema,
+    messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: publicDataWitnessSchema,
   }),
@@ -519,8 +520,6 @@ export interface WithdrawalFinalizationOutput {
    * finalization independently of the outbox leaf used to prove message membership.
    */
   withdrawalId: Buffer32;
-  /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
-  messageHash: Fr;
   /** 32-byte ECDSA preimage hash `OxidePortal.withdraw` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
@@ -530,7 +529,6 @@ export interface WithdrawalFinalizationOutput {
 export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationOutput>()(
   z.object({
     withdrawalId: buffer32Schema,
-    messageHash: schemas.Fr,
     finalDigest: buffer32Schema,
     signature: Signature.schema,
   }),

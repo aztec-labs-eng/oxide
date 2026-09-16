@@ -320,6 +320,7 @@ The user submits the L2 transaction the same way as a transfer, publishing `requ
 After the transaction is included, the user collects data from an L2 node to convince an enclave that the L2 operation was performed faithfully. They pick a recent `archiveRoot` and collect:
 
 - An ancestor tx-effects proof relative to `archiveRoot`
+- The L2-to-L1 message hash of the withdrawal to finalize
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
 - A membership proof for `withdrawalSignerPublicKey` in the public data tree at `archiveRoot`
