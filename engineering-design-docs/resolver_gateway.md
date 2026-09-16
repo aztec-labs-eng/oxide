@@ -42,3 +42,9 @@ Bootstrap does not allocate capacity. Normal staging requires alias routing. If 
 An allocation failure stops the stage. Inspect the live alias and follow the recovery procedure before retrying a pending cutover. A failed health check restores the previous version before pool replacement. An interrupted deployment can leave allocations for manual cleanup.
 
 This layer provisions application environments. Native prover initialization and synthetic proof warm-up are separate changes. Keeping both versions warm during deployment is a later change.
+
+## Native prover selection
+
+The resolver proof library requires the native bb backend. The resolver image selects the binary from its matching bb.js dependency and checks that it is executable. Both resolver image build paths target linux/amd64.
+
+A native initialization failure rejects the proof request instead of selecting WASM. This layer does not initialize the prover during gateway startup. Enclave hashing keeps its separate WASM configuration.
