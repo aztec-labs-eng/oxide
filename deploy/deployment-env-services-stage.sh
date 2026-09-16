@@ -116,7 +116,7 @@ if [ "$build_account" = true ]; then
 fi
 if [ "$build_resolver" = true ]; then
   log "== Build resolver-service image =="
-  docker build --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+  docker build --platform linux/amd64 --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
     -f "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
     -t oxide-resolver-service:latest "${REPO_ROOT}"
 fi
