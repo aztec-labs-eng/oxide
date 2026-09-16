@@ -74,3 +74,8 @@ export {
 } from './abis/ResolverVerifier.js';
 export { ZKTranscriptLibAbi, ZKTranscriptLibBytecode } from './abis/ZKTranscriptLib.js';
 export { ResolverRelationsLibAbi, ResolverRelationsLibBytecode } from './abis/ResolverRelationsLib.js';
+
+export {
+  CompatibleRegistrationControllerAbi,
+  CompatibleRegistrationControllerBytecode,
+} from './abis/CompatibleRegistrationController.js';

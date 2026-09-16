@@ -77,6 +77,7 @@ const TARGETS = {
   AccountMetadataRegistry: { root: FOUNDRY_OUT, rel: 'AccountMetadataRegistry.sol/AccountMetadataRegistry.json' },
   // The registration payment policy (fee token, floor, fee, beneficiary allowlist, waiver). Plain deploy — not
   // library-linked — so the deploy helper needs only its ABI + bytecode.
+  CompatibleRegistrationController: { root: FOUNDRY_OUT, rel: 'CompatibleRegistrationController.sol/CompatibleRegistrationController.json' },
   RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
   // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
   NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },

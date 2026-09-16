@@ -19,7 +19,7 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract RegistrationController is IRegistrationController, EIP712 {
-  bytes32 private constant SIGNED_TERMS_TYPEHASH = keccak256(
+  bytes32 internal constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
 
@@ -125,7 +125,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
       DomainAuth memory domainAuth,
       SignedTerms memory terms,
       R1Install memory r1
-    ) = abi.decode(proofs, (bytes, address, DomainAuth, SignedTerms, R1Install));
+    ) = _decodeProofs(proofs);
     (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
       abi.decode(a.recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
@@ -141,6 +141,15 @@ contract RegistrationController is IRegistrationController, EIP712 {
     }
 
     _installR1Key(owner, r1);
+  }
+
+  function _decodeProofs(bytes calldata proofs)
+    internal
+    view
+    virtual
+    returns (bytes memory, address, DomainAuth memory, SignedTerms memory, R1Install memory)
+  {
+    return abi.decode(proofs, (bytes, address, DomainAuth, SignedTerms, R1Install));
   }
 
   function _installR1Key(address owner, R1Install memory r1) internal {
@@ -176,7 +185,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
     address bootstrap,
     address owner,
     address sipa
-  ) internal {
+  ) internal virtual {
     address account = ACCOUNT_FACTORY.deploy(bootstrap);
     require(account == owner, Errors.RegistrationController__AccountMismatch(account, owner));
     bytes4 result = IERC1271(owner).isValidSignature(_consentDigest(recordData, sipa), consentSig);
@@ -198,15 +207,21 @@ contract RegistrationController is IRegistrationController, EIP712 {
     uint256 floor = minDeposit + a.fee;
     require(a.balance >= floor, Errors.RegistrationController__BalanceBelowFloor(a.balance, floor));
     if (a.fee > 0) {
-      require(isBeneficiary[a.beneficiary], Errors.RegistrationController__BeneficiaryNotAllowlisted(a.beneficiary));
+      require(
+        _allowedBeneficiary(a.beneficiary), Errors.RegistrationController__BeneficiaryNotAllowlisted(a.beneficiary)
+      );
     }
+  }
+
+  function _allowedBeneficiary(address beneficiary) internal view virtual returns (bool) {
+    return isBeneficiary[beneficiary];
   }
 
   function _consentDigest(bytes memory recordData, address sipa) internal view returns (bytes32) {
     return keccak256(abi.encode(recordData, block.chainid, NAME_REGISTRY.accountMetadataRegistry(), sipa));
   }
 
-  function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
+  function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view virtual {
     require(
       SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == SIPABase.Intent.Registration,
       Errors.RegistrationController__CallerNotSIPA(caller)
@@ -218,6 +233,7 @@ contract RegistrationController is IRegistrationController, EIP712 {
 
   function _consumeSignedTermsIfPresent(bytes32 nameHash, address owner, SignedTerms memory terms)
     internal
+    virtual
     returns (bool)
   {
     if (terms.signature.length == 0) return false;
