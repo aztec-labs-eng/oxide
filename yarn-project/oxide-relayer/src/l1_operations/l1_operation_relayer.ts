@@ -13,10 +13,11 @@ import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
-import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
+import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import { L1OperationSubmitter } from './submitter.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
 
@@ -44,6 +45,8 @@ export interface L1OperationRelayerConfig {
   /** When set, addresses the Predicate policy declines also block the operation. */
   predicate?: PredicateScreenerConfig;
   l1SubmissionBatcher?: L1SubmissionBatcher;
+  /** Completes `MessageInOutbox` withdrawal operations. */
+  withdrawalCompletion: WithdrawalCompletion;
   priceOracle: ChainlinkPriceOracle;
   telemetry?: RelayerTelemetry;
   pollIntervalMs?: number;
@@ -84,11 +87,11 @@ export class L1OperationRelayer {
         logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         logger: log.createChild('l1-operation-balance-watcher'),
       }),
-      provenWatcher: new ProvenWatcher({
-        node: config.node,
+      outboxWatcher: new OutboxWatcher({
+        completion: config.withdrawalCompletion,
         store: config.store,
         telemetry: config.telemetry,
-        logger: log.createChild('l1-operation-proven-watcher'),
+        logger: log.createChild('l1-operation-outbox-watcher'),
       }),
       telemetry: config.telemetry,
       logger: log.createChild('l1-operation-syncer'),
@@ -113,6 +116,7 @@ export class L1OperationRelayer {
           config.predicate ? new PredicateScreener(config.predicate) : undefined,
         ),
         config: config.l1OperationsSubmission,
+        withdrawalCompletion: config.withdrawalCompletion,
         allowUnprofitable: config.allowUnprofitable,
         telemetry: config.telemetry,
         logger: log.createChild('l1-operation-submitter'),

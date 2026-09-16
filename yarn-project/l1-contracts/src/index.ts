@@ -51,7 +51,14 @@ export {
   type TEEKeys,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
+export {
+  type ProcessWithdrawalRequest,
+  type ProverClaim,
+  type RewardContext,
+  PoolContract,
+  encodeWithdrawalBroadcast,
+  spliceWithdrawalRequest,
+} from './pool.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

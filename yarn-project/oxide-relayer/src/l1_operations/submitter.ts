@@ -3,6 +3,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import {
   type ChainlinkPriceOracle,
@@ -21,6 +22,7 @@ import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /**
  * The fee ceiling is 112.5% of the market fee.
@@ -40,6 +42,8 @@ export interface L1OperationSubmitterDeps {
   priceOracle: ChainlinkPriceOracle;
   screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
+  /** Completes a `MessageInOutbox` operation's calldata; unused by every other condition. */
+  withdrawalCompletion: WithdrawalCompletion;
   allowUnprofitable?: boolean;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
@@ -113,6 +117,20 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
+    let calldata: Hex;
+    try {
+      calldata = await this.resolveCalldata(operation);
+    } catch (err) {
+      this.log.warn('L1 operation calldata completion failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'completion_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, 'completion_error', summary, { cause: 'completion_error' });
+      return;
+    }
+
     let simulation: Simulation;
     let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     try {
@@ -122,7 +140,7 @@ export class L1OperationSubmitter {
         maxFeePerGas: (price.maxFeePerGas * FEE_CEILING_BUMP) / 1_000n,
         maxPriorityFeePerGas: price.maxPriorityFeePerGas,
       };
-      simulation = await this.simulateExecution(operation, price.maxFeePerGas);
+      simulation = await this.simulateExecution(operation, calldata, price.maxFeePerGas);
     } catch (err) {
       // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
       this.log.warn('L1 operation simulation failed; deferring', {
@@ -166,7 +184,7 @@ export class L1OperationSubmitter {
       const estimatedGas = await this.deps.l1TxUtils.client.estimateGas({
         account: sender,
         to: this.deps.executor.toString(),
-        data: this.executeCalldata(operation, 0n),
+        data: this.executeCalldata(operation, calldata, 0n),
         maxFeePerGas: gasPrice.maxFeePerGas,
         maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
         stateOverride: [{ address: sender, balance: maxUint256 }],
@@ -204,7 +222,7 @@ export class L1OperationSubmitter {
     await this.broadcast(
       sender,
       operation,
-      this.executeCalldata(operation, minPayout),
+      this.executeCalldata(operation, calldata, minPayout),
       payout,
       gasLimit,
       gasPrice,
@@ -392,7 +410,11 @@ export class L1OperationSubmitter {
    * Priced at `gasPriceWei`, the fee the transaction will carry, so a payout the execution makes out of its own gas
    * price is in the result. The balance override keeps the priced call from being capped by what the sender holds.
    */
-  private async simulateExecution(operation: PendingL1Operation, gasPriceWei: bigint): Promise<Simulation> {
+  private async simulateExecution(
+    operation: PendingL1Operation,
+    calldata: Hex,
+    gasPriceWei: bigint,
+  ): Promise<Simulation> {
     const sender = this.deps.l1TxUtils.getSenderAddress().toString();
     const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
       blocks: [
@@ -403,12 +425,7 @@ export class L1OperationSubmitter {
               to: this.deps.executor.toString(),
               abi: OperationExecutorAbi,
               functionName: 'execute',
-              args: [
-                operation.target.toString(),
-                `0x${operation.calldata.toString('hex')}`,
-                operation.payoutToken.toString(),
-                0n,
-              ],
+              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), 0n],
               from: sender,
               gasPrice: gasPriceWei,
             },
@@ -424,17 +441,23 @@ export class L1OperationSubmitter {
     return { status: 'success', payout: call.result, logs: call.logs ?? [] };
   }
 
-  private executeCalldata(operation: PendingL1Operation, minPayout: bigint): Hex {
+  private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
     return encodeFunctionData({
       abi: OperationExecutorAbi,
       functionName: 'execute',
-      args: [
-        operation.target.toString(),
-        `0x${operation.calldata.toString('hex')}`,
-        operation.payoutToken.toString(),
-        minPayout,
-      ],
+      args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
     });
+  }
+
+  /**
+   * A `MessageInOutbox` broadcast carries `Pool.processWithdrawals` with an empty batch; every other condition
+   * broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
+   */
+  private async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
+    if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {
+      return `0x${operation.calldata.toString('hex')}`;
+    }
+    return await this.deps.withdrawalCompletion.resolveCalldata(operation);
   }
 
   /** Records the deferral and returns whether its cause is new for this operation. */

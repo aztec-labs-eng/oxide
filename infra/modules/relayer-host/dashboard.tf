@@ -6,21 +6,17 @@ locals {
   relayer_dims_outcome_reason = "${local.relayer_dims_outcome}, \"oxide.relayer.defer_reason\""
   relayer_dims_subsystem      = "${local.relayer_dims_base}, \"oxide.relayer.subsystem\""
   relayer_dims_stream         = "${local.relayer_dims_base}, \"oxide.relayer.stream\""
-  relayer_dims_job_status     = "${local.relayer_dims_base}, \"oxide.relayer.job_status\""
 
   relayer_where = "WHERE \"service.name\" = 'oxide-relayer' AND \"deployment.environment.name\" = '${var.deployment_env_name}'"
 
   relayer_mi = {
-    l1_ops_by_outcome      = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} GROUP BY \"oxide.relayer.outcome\""
-    withdrawals_by_outcome = "SELECT SUM(\"oxide.relayer.withdrawal.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} GROUP BY \"oxide.relayer.outcome\""
-    l1_op_defer_reasons    = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} GROUP BY \"oxide.relayer.defer_reason\""
-    withdrawal_jobs        = "SELECT MAX(\"oxide.relayer.withdrawal.jobs\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_job_status}) ${local.relayer_where} GROUP BY \"oxide.relayer.job_status\""
-    l1_op_backlog          = "SELECT MAX(\"oxide.relayer.l1_operation.pending\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
-    watcher_age            = "SELECT MAX(\"oxide.relayer.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_stream}) ${local.relayer_where} GROUP BY \"service.version\", \"oxide.relayer.stream\""
-    gas_spent              = "SELECT SUM(\"oxide.relayer.gas.spent\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
-    tips_received          = "SELECT SUM(\"oxide.relayer.tips.received\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
-    eth_balance            = "SELECT MIN(\"oxide.relayer.eth_balance\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
-    sdn_list_age           = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
+    l1_ops_by_outcome   = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome}) ${local.relayer_where} GROUP BY \"oxide.relayer.outcome\""
+    l1_op_defer_reasons = "SELECT SUM(\"oxide.relayer.l1_operation.count\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_outcome_reason}) ${local.relayer_where} GROUP BY \"oxide.relayer.defer_reason\""
+    l1_op_backlog       = "SELECT MAX(\"oxide.relayer.l1_operation.pending\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
+    watcher_age         = "SELECT MAX(\"oxide.relayer.watcher.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_stream}) ${local.relayer_where} GROUP BY \"service.version\", \"oxide.relayer.stream\""
+    gas_spent           = "SELECT SUM(\"oxide.relayer.gas.spent\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_subsystem}) ${local.relayer_where} GROUP BY \"oxide.relayer.subsystem\""
+    eth_balance         = "SELECT MIN(\"oxide.relayer.eth_balance\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
+    sdn_list_age        = "SELECT MAX(\"oxide.relayer.sdn_list.age\") FROM SCHEMA(\"Oxide\", ${local.relayer_dims_base}) ${local.relayer_where} GROUP BY \"service.version\""
   }
 
   # No GROUP BY: one series per deployment env, so one alarm covers every relayer version.
@@ -74,21 +70,6 @@ resource "aws_cloudwatch_dashboard" "relayer" {
         width  = 8
         height = 6
         properties = {
-          title   = "Withdrawals settled / failed (per min)"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          stacked = true
-          metrics = [[{ expression = local.relayer_mi.withdrawals_by_outcome, id = "wd" }]]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 16
-        y      = 2
-        width  = 8
-        height = 6
-        properties = {
           title   = "L1 operation defers by reason (per min)"
           region  = var.region
           period  = 60
@@ -98,23 +79,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 0
-        y      = 8
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Withdrawal jobs by status"
-          region  = var.region
-          period  = 60
-          view    = "timeSeries"
-          metrics = [[{ expression = local.relayer_mi.withdrawal_jobs, id = "jobs" }]]
-          yAxis   = { left = { min = 0 } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 8
-        y      = 8
+        x      = 16
+        y      = 2
         width  = 8
         height = 6
         properties = {
@@ -128,23 +94,8 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       },
       {
         type   = "metric"
-        x      = 16
-        y      = 8
-        width  = 8
-        height = 6
-        properties = {
-          title   = "Tips received by subsystem (portal tokens per 5 min)"
-          region  = var.region
-          period  = 300
-          view    = "timeSeries"
-          stacked = true
-          metrics = [[{ expression = local.relayer_mi.tips_received, id = "tips" }]]
-        }
-      },
-      {
-        type   = "metric"
         x      = 0
-        y      = 14
+        y      = 8
         width  = 8
         height = 6
         properties = {
@@ -159,7 +110,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 8
-        y      = 14
+        y      = 8
         width  = 8
         height = 6
         properties = {
@@ -174,7 +125,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 16
-        y      = 14
+        y      = 8
         width  = 8
         height = 6
         properties = {
@@ -189,7 +140,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 0
-        y      = 20
+        y      = 14
         width  = 8
         height = 6
         properties = {
@@ -206,7 +157,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "metric"
         x      = 8
-        y      = 20
+        y      = 14
         width  = 8
         height = 6
         properties = {
@@ -221,7 +172,7 @@ resource "aws_cloudwatch_dashboard" "relayer" {
       {
         type   = "log"
         x      = 0
-        y      = 26
+        y      = 20
         width  = 24
         height = 8
         properties = {

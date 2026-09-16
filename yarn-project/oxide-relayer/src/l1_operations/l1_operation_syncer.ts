@@ -17,7 +17,7 @@ import { addressKey } from '@oxide/watcher-lib/address-key';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { type L1OperationStatus, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import type { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
+import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -32,8 +32,8 @@ export interface L1OperationSyncerDeps {
   supportedTokens: EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
-  /** Marks waiting `BroadcastBlockProven` operations pending. */
-  provenWatcher?: ProvenWatcher;
+  /** Marks waiting `MessageInOutbox` operations pending. */
+  outboxWatcher?: OutboxWatcher;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
 }
@@ -63,7 +63,7 @@ export class L1OperationSyncer {
 
     if (head < fromBlock) {
       await this.advanceCursor(BigInt(lastProcessed));
-      return { discovered: 0, markedPending: await this.runWatchers(provenBlock) };
+      return { discovered: 0, markedPending: await this.runWatchers() };
     }
 
     let discovered = 0;
@@ -91,13 +91,13 @@ export class L1OperationSyncer {
     // calls, or a load balancer routed them to differently-synced nodes). Logs were only fetched through `head`, so
     // committing past it would permanently skip the blocks in between.
     await this.advanceCursor(BigInt(Math.min(provenBlock, head)));
-    return { discovered, markedPending: await this.runWatchers(provenBlock) };
+    return { discovered, markedPending: await this.runWatchers() };
   }
 
-  private async runWatchers(provenBlock: number): Promise<number> {
-    const byProven = (await this.deps.provenWatcher?.runOnce(provenBlock)) ?? 0;
+  private async runWatchers(): Promise<number> {
+    const byOutbox = (await this.deps.outboxWatcher?.runOnce()) ?? 0;
     const byBalance = (await this.deps.balanceWatcher?.runOnce()) ?? 0;
-    return byProven + byBalance;
+    return byOutbox + byBalance;
   }
 
   /** Fetch the broadcast tx and persist every operation it carries. */
@@ -106,7 +106,7 @@ export class L1OperationSyncer {
     const known = await this.deps.store.l2BlockForL2Tx(this.deps.sipaBroadcaster, l2TxHash);
     if (known !== undefined) {
       // A pruned and re-included broadcast comes back under the same tx hash in a new block. Its operations are
-      // already stored; only where they are anchored changed, and the proven watcher reads that.
+      // already stored; only where they are anchored changed.
       if (known !== l2BlockNumber) {
         await this.deps.store.setL1OperationL2Block(this.deps.sipaBroadcaster, l2TxHash, l2BlockNumber);
         this.log.info('Broadcast tx re-included in another L2 block; re-anchoring its operations', {

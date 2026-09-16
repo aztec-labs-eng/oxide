@@ -1,5 +1,5 @@
 [Unit]
-Description=Oxide relayer (L1 operation executor + tipped withdrawal processor)
+Description=Oxide relayer
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service

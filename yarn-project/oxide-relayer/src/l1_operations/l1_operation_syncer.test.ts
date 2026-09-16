@@ -21,8 +21,9 @@ import type { PublicClient } from 'viem';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
-import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
+import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
+import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TARGET = EthAddress.random();
@@ -88,19 +89,27 @@ function fakePublicClient(balance = 0n) {
   } as unknown as PublicClient;
 }
 
-function buildSyncer(store: StateStore, node: AztecNode, balance = 0n): L1OperationSyncer {
+function fakeCompletion(status: OutboxStatus): WithdrawalCompletion {
+  return { outboxStatus: jest.fn(() => Promise.resolve(status)) } as unknown as WithdrawalCompletion;
+}
+
+function buildSyncer(
+  store: StateStore,
+  node: AztecNode,
+  opts: { balance?: bigint; outboxStatus?: OutboxStatus } = {},
+): L1OperationSyncer {
   return new L1OperationSyncer({
     node,
     store,
     sipaBroadcaster: BROADCASTER,
     supportedTokens: [WATCHED_TOKEN],
     balanceWatcher: new BalanceWatcher({
-      publicClient: fakePublicClient(balance),
+      publicClient: fakePublicClient(opts.balance ?? 0n),
       store,
       tokens: [WATCHED_TOKEN],
       logWindow: 1_000n,
     }),
-    provenWatcher: new ProvenWatcher({ node, store }),
+    outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? 'waiting'), store }),
   });
 }
 
@@ -147,7 +156,7 @@ describe('L1OperationSyncer', () => {
   it('marks a Balance operation pending whose recipient is already funded on the poll that discovers it', async () => {
     await withStore(async store => {
       const node = fakeNode(10, 4, { condition: BALANCE_CONDITION });
-      await expect(buildSyncer(store, node, 1_000n).runOnce()).resolves.toMatchObject({
+      await expect(buildSyncer(store, node, { balance: 1_000n }).runOnce()).resolves.toMatchObject({
         discovered: 1,
         markedPending: 1,
       });
@@ -185,18 +194,19 @@ describe('L1OperationSyncer', () => {
     });
   });
 
-  it('holds a proven-kind operation until the proven tip reaches its broadcast block', async () => {
+  it('holds a MessageInOutbox operation until its message reaches the Outbox', async () => {
     await withStore(async store => {
-      const condition: L1OperationCondition = L1OperationCondition.broadcastBlockProven();
-      const unproven = fakeNode(10, 4, { condition });
-      await expect(buildSyncer(store, unproven).runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
+      const condition: L1OperationCondition = L1OperationCondition.messageInOutbox();
+      const node = fakeNode(10, 4, { condition });
+      await expect(buildSyncer(store, node, { outboxStatus: 'waiting' }).runOnce()).resolves.toMatchObject({
+        discovered: 1,
+        markedPending: 0,
+      });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      await expect(store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven)).resolves.toHaveLength(
-        1,
-      );
+      await expect(store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox)).resolves.toHaveLength(1);
 
-      // The same broadcast, now below the proven tip.
-      await expect(buildSyncer(store, fakeNode(10, 6, { condition })).runOnce()).resolves.toMatchObject({
+      // The same broadcast, now with a witness on the Outbox.
+      await expect(buildSyncer(store, node, { outboxStatus: 'ready' }).runOnce()).resolves.toMatchObject({
         markedPending: 1,
       });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(1);

@@ -26,6 +26,12 @@ import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSubmitter } from './submitter.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
+
+/** Every operation here is conditioned on something other than the Outbox, so completion is never reached. */
+const NO_WITHDRAWALS = {
+  resolveCalldata: () => Promise.reject(new Error('unexpected withdrawal completion')),
+} as unknown as WithdrawalCompletion;
 
 const SENDER = EthAddress.random();
 const EXECUTOR = EthAddress.random();
@@ -153,6 +159,7 @@ function buildSubmitter(
       maxRetries: 2,
       ...overrides.config,
     },
+    withdrawalCompletion: NO_WITHDRAWALS,
     allowUnprofitable: overrides.allowUnprofitable,
   });
   return { submitter, ...l1, simulateBlocks, estimateGas };

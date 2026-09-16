@@ -110,12 +110,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
-    withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
-    withdrawalMaxRetries: opts.withdrawalMaxRetries,
-    withdrawalDeferralBackoffMs: opts.withdrawalDeferralBackoffMs,
-    withdrawalMinTip: toOptionalBigInt(opts.withdrawalMinTip),
-    withdrawalMinBatchProfit: toOptionalBigInt(opts.withdrawalMinBatchProfit),
-    withdrawalMinBatchProfitMarginBps: toOptionalBigInt(opts.withdrawalMinBatchProfitMarginBps),
     predicate: toPredicateConfig(opts),
   };
 }
@@ -199,10 +193,6 @@ function parseEnumValue<const T extends readonly string[]>(value: string, allowe
   } catch {
     throw new Error(`invalid ${label} '${value}'. Expected one of: ${allowed.join(', ')}.`);
   }
-}
-
-function toOptionalBigInt(value: string | number | undefined): bigint | undefined {
-  return value === undefined ? undefined : BigInt(value);
 }
 
 function missing(label: string): never {

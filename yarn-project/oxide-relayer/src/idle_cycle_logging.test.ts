@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
+import type { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { LogRecorder, OPERATOR_LEVELS } from './log_recorder.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './state/test_fixtures.js';
@@ -94,6 +95,11 @@ function unprofitableOperationTxUtils(): RelayerL1TxUtils {
 }
 
 const CLEAN_LIST: SanctionsList = { isListed: () => false };
+/** The cycled operation is unconditioned, so no withdrawal is ever polled or completed. */
+const NO_WITHDRAWALS = {
+  outboxStatus: () => Promise.resolve('waiting' as const),
+  resolveCalldata: () => Promise.reject(new Error('unexpected withdrawal completion')),
+} as unknown as WithdrawalCompletion;
 const IDENTITY_ORACLE = { weiToUSD: (wei: bigint) => Promise.resolve(wei) } as unknown as ChainlinkPriceOracle;
 
 async function withStore(run: (store: StateStore) => Promise<void>): Promise<void> {
@@ -140,6 +146,7 @@ describe('idle-cycle logging', () => {
         executor: EXECUTOR,
         l1TxUtils: unprofitableOperationTxUtils(),
         sanctionsList: CLEAN_LIST,
+        withdrawalCompletion: NO_WITHDRAWALS,
         priceOracle: IDENTITY_ORACLE,
         logger: recorder.logger('oxide-relayer:l1-operation-relayer'),
       });

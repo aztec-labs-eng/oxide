@@ -49,12 +49,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_SDN_URL',
   'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
-  'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
-  'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
-  'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
-  'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
@@ -138,7 +132,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     flags: '--modes <list>',
     description: 'comma-separated modes',
     env: 'OXIDE_RELAYER_MODES',
-    defaultValue: 'withdrawals,l1-operations',
+    defaultValue: 'l1-operations',
   },
   {
     flags: '--signer <backend>',
@@ -172,7 +166,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--state <path>',
-    description: 'state path; use {portal} when the manifest contains multiple matching deployments',
+    description: "state path; {portal} expands to the pinned deployment's portal",
     env: 'OXIDE_RELAYER_STATE_PATH',
     defaultValue: DEFAULT_SQLITE_PATH,
   },
@@ -206,44 +200,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
   },
   {
-    flags: '--withdrawal-start-checkpoint <n>',
-    description: 'fresh-DB withdrawal discovery start checkpoint (ignored once the store has a cursor)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
-    parseVal: value => parseNonNegativeInteger(value, 'withdrawal start checkpoint'),
-  },
-  {
-    flags: '--withdrawal-max-retries <n>',
-    description: 'times a withdrawal job may be re-queued after a failed build or submission before it is dropped',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
-    parseVal: value => parseNonNegativeInteger(value, 'withdrawal max retries'),
-  },
-  {
-    flags: '--withdrawal-deferral-backoff-ms <ms>',
-    description:
-      'how long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_DEFERRAL_BACKOFF_MS',
-    parseVal: value => parseNonNegativeInteger(value, 'withdrawal deferral backoff ms'),
-  },
-  {
-    flags: '--withdrawal-min-tip <amount>',
-    description:
-      'minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_TIP',
-    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min tip'),
-  },
-  {
-    flags: '--withdrawal-min-batch-profit <amount>',
-    description: "minimum withdrawal batch profit in the price oracle's common quote currency",
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT',
-    parseVal: value => parseNonNegativeIntString(value, 'withdrawal min batch profit'),
-  },
-  {
-    flags: '--withdrawal-min-batch-profit-margin-bps <bps>',
-    description: 'minimum withdrawal batch profit margin in basis points of the reward value (0-9999)',
-    env: 'OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS',
-    parseVal: value => parseBps(value, 'withdrawal min batch profit margin'),
-  },
-  {
     flags: '--l1-operations-poll-interval-ms <ms>',
     description: 'interval between L1 operation poll cycles',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
@@ -273,7 +229,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--allow-unprofitable [value]',
-    description: 'submit withdrawal batches even when unprofitable (L1 operations always enforce their payout floor)',
+    description: 'submit even when unprofitable',
     env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
@@ -358,23 +314,6 @@ function parsePositiveGwei(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive decimal gwei amount of at least one wei.`);
   }
   return gwei;
-}
-
-function parseNonNegativeInteger(value: string | boolean, label: string): number {
-  const result = schemas.Integer.safeParse(value);
-  if (!result.success || result.data < 0) {
-    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
-  }
-  return result.data;
-}
-
-/** A profit margin of 100% or more can never be met (profit is always below the reward), so cap bps below 10000. */
-function parseBps(value: string | boolean, label: string): number {
-  const result = schemas.Integer.safeParse(value);
-  if (!result.success || result.data < 0 || result.data >= 10_000) {
-    throw new InvalidArgumentError(`${label} must be an integer between 0 and 9999.`);
-  }
-  return result.data;
 }
 
 /** Validate a non-negative integer and return it as a string (bigint defaults crash Commander help). */

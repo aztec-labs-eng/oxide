@@ -4,7 +4,6 @@ import {
   HTTP_ROUTE,
   L1_OBSERVER_TOKEN_SYMBOL,
   RELAYER_DEFER_REASON,
-  RELAYER_JOB_STATUS,
   RELAYER_OUTCOME,
   RELAYER_STREAM,
   RELAYER_SUBSYSTEM,
@@ -127,16 +126,6 @@ export const RELAYER_L1_OPERATION_COUNT = defineMetric({
   optionalAttributes: [RELAYER_DEFER_REASON] as const,
 });
 
-export const RELAYER_WITHDRAWAL_COUNT = defineMetric({
-  kind: 'counter',
-  name: 'oxide.relayer.withdrawal.count',
-  description: 'Withdrawal job outcomes: settled on the Outbox, or tombstoned as failed.',
-  unit: '{withdrawal}',
-  valueType: 'int',
-  requiredAttributes: [RELAYER_OUTCOME] as const,
-  optionalAttributes: [],
-});
-
 export const RELAYER_L1_OPERATION_PENDING = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.relayer.l1_operation.pending',
@@ -157,16 +146,6 @@ export const RELAYER_L1_OPERATION_WAITING = defineMetric({
   optionalAttributes: [],
 });
 
-export const RELAYER_WITHDRAWAL_JOBS = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.relayer.withdrawal.jobs',
-  description: 'Withdrawal jobs in the job store, by status.',
-  unit: '{job}',
-  valueType: 'int',
-  requiredAttributes: [RELAYER_JOB_STATUS] as const,
-  optionalAttributes: [],
-});
-
 export const RELAYER_WATCHER_AGE = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.relayer.watcher.age',
@@ -184,19 +163,6 @@ export const RELAYER_GAS_SPENT = defineMetric({
   name: 'oxide.relayer.gas.spent',
   description: 'ETH spent on mined relayer L1 transactions, in whole ETH.',
   unit: '{eth}',
-  valueType: 'double',
-  requiredAttributes: [RELAYER_SUBSYSTEM] as const,
-  optionalAttributes: [],
-});
-
-// Portal-token amounts only: withdrawal processor tips are denominated in the portal underlying. L1
-// operation payouts, deposit sweeps included, use broadcaster-chosen tokens and stay unmetered until a
-// real price oracle lands (GK-894).
-export const RELAYER_TIPS_RECEIVED = defineMetric({
-  kind: 'counter',
-  name: 'oxide.relayer.tips.received',
-  description: 'Relaying rewards received, in whole portal underlying tokens.',
-  unit: '{token}',
   valueType: 'double',
   requiredAttributes: [RELAYER_SUBSYSTEM] as const,
   optionalAttributes: [],
@@ -522,13 +488,10 @@ export const METRIC_DEFINITIONS = [
   TEE_REGISTRAR_ETH_BALANCE,
   TEE_REGISTRAR_FEE_JUICE_BALANCE,
   RELAYER_L1_OPERATION_COUNT,
-  RELAYER_WITHDRAWAL_COUNT,
   RELAYER_L1_OPERATION_PENDING,
   RELAYER_L1_OPERATION_WAITING,
-  RELAYER_WITHDRAWAL_JOBS,
   RELAYER_WATCHER_AGE,
   RELAYER_GAS_SPENT,
-  RELAYER_TIPS_RECEIVED,
   RELAYER_ETH_BALANCE,
   RELAYER_SDN_LIST_AGE,
   RESOLVER_RESOLVE_COUNT,

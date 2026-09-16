@@ -50,7 +50,7 @@ describe('createCliProgram', () => {
         '--keystore-password-file',
         '/run/secrets/password',
         '--modes',
-        'withdrawals,l1-operations',
+        'l1-operations,fpc-funding',
       ],
       {},
     );
@@ -58,7 +58,7 @@ describe('createCliProgram', () => {
     expect(config.signer.backend).toBe('keystore');
     expect(config.signer.keystorePath).toBe('/data/relayer.json');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
-    expect(config.modes).toEqual(['withdrawals', 'l1-operations']);
+    expect(config.modes).toEqual(['l1-operations', 'fpc-funding']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
     expect(config.l1OperationsSubmission).toBeDefined();
@@ -237,8 +237,8 @@ describe('createCliProgram', () => {
     );
   });
 
-  it('omits the L1 operation submission policy for a withdrawals-only relayer', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'withdrawals'], {});
+  it('omits the L1 operation submission policy when the mode is off', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'fpc-funding'], {});
     expect(config.l1OperationsSubmission).toBeUndefined();
   });
 
@@ -250,34 +250,6 @@ describe('createCliProgram', () => {
   it('parses the unprofitable opt-in', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--allow-unprofitable'], {});
     expect(config.allowUnprofitable).toBe(true);
-  });
-
-  it('parses withdrawal batch policy overrides', async () => {
-    const config = await parseRunConfig(
-      [...REQUIRED_ARGS, '--withdrawal-min-batch-profit', '1000', '--withdrawal-min-batch-profit-margin-bps', '2500'],
-      {},
-    );
-    expect(config.withdrawalMinBatchProfit).toBe(1000n);
-    expect(config.withdrawalMinBatchProfitMarginBps).toBe(2500n);
-  });
-
-  it('leaves the withdrawal batch policy unset when its flags are omitted', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(config.withdrawalMinBatchProfit).toBeUndefined();
-    expect(config.withdrawalMinBatchProfitMarginBps).toBeUndefined();
-  });
-
-  it('rejects a profit margin of 100% or more', async () => {
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--withdrawal-min-batch-profit-margin-bps', '10000'], {}),
-    ).rejects.toThrow(/between 0 and 9999/);
-  });
-
-  it('parses withdrawal batch policy overrides from env vars', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS], {
-      OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS: '100',
-    });
-    expect(config.withdrawalMinBatchProfitMarginBps).toBe(100n);
   });
 
   it('leaves sanctions screening off when no Predicate options are set', async () => {

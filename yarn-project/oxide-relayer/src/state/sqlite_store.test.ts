@@ -25,7 +25,7 @@ const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009')
 const CONDITION_BY_ID: Array<[Hex, L1OperationCondition]> = [
   [`0x${'01'.repeat(32)}`, L1OperationCondition.immediate()],
   [`0x${'02'.repeat(32)}`, L1OperationCondition.balance(TOKEN, SIPA)],
-  [`0x${'03'.repeat(32)}`, L1OperationCondition.broadcastBlockProven()],
+  [`0x${'03'.repeat(32)}`, L1OperationCondition.messageInOutbox()],
 ];
 
 const PENDING_L1_OPERATION: PendingL1Operation = {
@@ -260,9 +260,7 @@ describe('SqliteStateStore L1 operations', () => {
         await expect(store.getPendingL1Operation(id)).resolves.toMatchObject({ condition });
       }
       await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(1);
-      await expect(store.listWaitingL1Operations(L1OperationConditionKind.BroadcastBlockProven)).resolves.toHaveLength(
-        1,
-      );
+      await expect(store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox)).resolves.toHaveLength(1);
     });
   });
 

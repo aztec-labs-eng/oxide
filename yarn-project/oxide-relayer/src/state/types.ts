@@ -1,8 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
-import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import type { L1OperationCondition, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
@@ -15,7 +13,12 @@ export const LogCursorSources = {
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
 /** Last observed reason an L1 operation stayed pending after a retry check. */
-export const PENDING_L1_OPERATION_REASONS = ['unprofitable', 'simulation_reverted', 'screening_error'] as const;
+export const PENDING_L1_OPERATION_REASONS = [
+  'unprofitable',
+  'simulation_reverted',
+  'screening_error',
+  'completion_error',
+] as const;
 export type PendingL1OperationReason = (typeof PENDING_L1_OPERATION_REASONS)[number];
 
 export const L1_OPERATION_STATUSES = ['waiting', 'pending', 'executed', 'dropped', 'blocked'] as const;
@@ -116,6 +119,4 @@ export interface StateStore {
   markL1OperationPending(operationId: Hex): Promise<boolean>;
   updatePendingL1OperationRetry(operationId: Hex, retry: PendingL1OperationRetry): Promise<boolean>;
   setL1OperationStatus(operationId: Hex, status: L1OperationStatus): Promise<boolean>;
-  // Write-through withdrawal job store for the withdrawal processor, keyed to the given portal contexts.
-  createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore>;
 }
