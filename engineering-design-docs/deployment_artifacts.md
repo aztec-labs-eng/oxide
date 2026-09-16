@@ -20,41 +20,25 @@ On reuse, the stage downloads the EIF and checks its SHA-256 digest. It also che
 
 These checks trust the measured PCR0 stored by the artifact producer. They do not measure the EIF again. The host checks the EIF digest, and enclave registration must satisfy the portal's on-chain PCR0 approval.
 
-The stage resolves service images to ECR digests. Terraform receives digest references for the proxy, router, and registrar. The stage can accept prebuilt service images through `OXIDE_FLEET_PROXY_IMAGE`, `OXIDE_FLEET_ROUTER_IMAGE`, and `OXIDE_FLEET_REGISTRAR_IMAGE`. Each value must use `<configured-repository>@sha256:<digest>`.
+Service images resolve to ECR digests before Terraform planning. Declare each image as `source` or `pinned` in the desired-state file. A pinned image uses `<configured-repository>@sha256:<digest>`. Environment overrides and numbered deployment steps are not accepted by the desired-state CLI.
 
-`--force` still requests a fleet apply through the current step command. It does not invalidate the artifact cache. The stage selects the recorded portal and checks the RPC chain before it checks the PCR0 and applies the fleet. An equal SSM PCR0 does not bypass that chain check.
+## Prepare artifacts
+
+Save and inspect an artifact plan before building or publishing cache entries:
+
+```sh
+deploy/deploy plan --env staging --file deployments/staging.json --profile oxide-staging --target artifacts --out .deploy-plans/artifacts.json
+deploy/deploy apply --env staging --file deployments/staging.json --profile oxide-staging --plan .deploy-plans/artifacts.json
+```
+
+A desired file that selects zk.money also needs `--frontend-checkout` and `--frontend-profile` on both commands. Use the reviewed frontend revision. See [the saved-plan command flow](deployment_plans.md).
+
+After artifact preparation, save a new deployment plan. Inspect its resolved image digests, EIF digest and PCR0. Artifact preparation does not approve a PCR0 or change a running fleet.
 
 ## Existing versions
 
-Existing fleet rows and artifact keys stay valid. Their source hash is unknown. Do not create an input-hash index from a release tag or the current checkout.
+Existing fleet rows and artifact keys stay valid. Their source hash is unknown. Do not create an input-hash index from a release tag or the current checkout. Keep an existing version as an external snapshot until its ownership and artifact inputs have been reviewed.
 
-For an existing version, prepare an artifact document from the live launch template and its stored measurements. Read the EIF key and digest from the launch template. Read the PCR0 from the measurements object. Use this format:
+The low-level fleet stage retains its legacy explicit-artifact support for adoption and rehearsal. The desired-state CLI does not expose that path. Do not use the removed numbered-step or `--force` commands to update a live fleet.
 
-```json
-{
-  "schema": 1,
-  "eifS3Key": "versions/v9/<old-tag>/oxide-tee.eif",
-  "eifSha256": "<64 hexadecimal characters>",
-  "measurementsS3Key": "versions/v9/<old-tag>/measurements.json",
-  "pcr0": "<96 hexadecimal characters>"
-}
-```
-
-Set `OXIDE_FLEET_ENCLAVE_ARTIFACT` to that JSON document for the fleet stage:
-
-```sh
-OXIDE_FLEET_ENCLAVE_ARTIFACT="$(cat enclave-artifact.json)" \
-  deploy/deploy --deployment-env staging --version v9 --only 03-enclave-fleet --force
-```
-
-This path checks the stored artifact and requires its PCR0 to be approved on the recorded portal. Portal ownership alone does not permit explicit artifact reuse. It creates no source-hash index. The existing version reaches the same fleet apply with the same EIF and PCR0. An unadopted fleet still requires `deploy/deploy adopt-fleet` before the apply.
-
-Keep the artifact document for later service updates to that version. To deploy changed enclave inputs, use a new version and the normal input-hash path. To return to an earlier service, supply its digest reference and the approved enclave artifact.
-
-The router and registrar updates take effect through their Terraform services. A proxy update changes the launch template. Existing hosts keep their current proxy until replacement. After the stage, run `04-register` to replace the hosts:
-
-```sh
-deploy/deploy --deployment-env staging --version v9 --only 04-register
-```
-
-This step drains the fleet to zero before it raises the capacity. It interrupts fleet service until the new hosts register. The same replacement step applies to a proxy rollback. It keeps the approved PCR0 when the EIF stays the same.
+Router and registrar updates take effect through their Terraform services. A proxy update changes the launch template. Existing hosts keep their current proxy until replacement. Inspect the saved capacity and drain actions before applying a proxy change or rollback.

@@ -12,7 +12,7 @@ A cache hit can skip preparation. Later outputs, such as the wallet profile snap
 
 ## Local command flow
 
-Build the Oxide deployment packages with `deploy/build.sh`. Build the frontend checkout at the revision declared in desired state. Set the two AWS profiles through SSO: one for Oxide and one for the wallet registration owner's KMS key. The frontend checkout must have no tracked changes. The account API Terraform root is read from Git objects at the declared wallet commit, including its provider lockfile and templates. Local and ignored Terraform files cannot change this root.
+Run the desired-state CLI from a reviewed local checkout. The obsolete seed/version dispatch workflow is removed. Build the Oxide deployment packages with `deploy/build.sh`. Build the frontend checkout at the revision declared in desired state. Set the two AWS profiles through SSO: one for Oxide and one for the wallet registration owner's KMS key. The frontend checkout must have no tracked changes. The account API Terraform root is read from Git objects at the declared wallet commit, including its provider lockfile and templates. Local and ignored Terraform files cannot change this root.
 
 Use the same desired file and checkout for each command. The example below uses the proposed staging v10 file. It is not ready for a live apply until its frontend revision is committed, the compatibility work is complete, and the bootstrap IAM change and required imports are applied.
 
