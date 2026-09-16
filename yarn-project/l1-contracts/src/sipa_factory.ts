@@ -106,7 +106,12 @@ export async function readSIPAImplementations(
     });
   } catch (error) {
     const cause = error instanceof BaseError ? error.walk() : error;
-    if (!(cause instanceof ContractFunctionRevertedError) && !(cause instanceof ContractFunctionZeroDataError)) {
+    // Viem also wraps internal RPC errors as reverts. Those must not select legacy discovery.
+    const emptyRevert =
+      cause instanceof ContractFunctionRevertedError &&
+      (cause.raw === undefined || cause.raw === '0x') &&
+      cause.reason === 'execution reverted';
+    if (!(cause instanceof ContractFunctionZeroDataError) && !emptyRevert) {
       throw error;
     }
     implementations = await Promise.all([
