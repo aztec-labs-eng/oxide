@@ -63,6 +63,9 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     require(
       factory != SIPA_FACTORY && !trustedLegacyFactory[factory], Errors.MetadataUpdate__IncompatibleLegacyController()
     );
+    try legacy.legacyRegistrationControllers(0) returns (RegistrationController) {
+      revert Errors.MetadataUpdate__IncompatibleLegacyController();
+    } catch {}
     trustedLegacyFactory[factory] = true;
     legacyRegistrationControllers.push(legacy);
     emit LegacyRegistrationControllerAdded(address(legacy), factory);
