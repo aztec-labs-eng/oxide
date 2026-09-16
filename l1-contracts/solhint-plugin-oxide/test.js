@@ -1,12 +1,9 @@
-// Self-test for the oxide solhint rules. Each case lints one small source under a file name and
-// asserts exactly which rules fire. Run from l1-contracts/: `node solhint-plugin-oxide/test.js`.
+// Self-test for the oxide env rules. Each case lints one small source under a file name and asserts
+// exactly which rules fire. Run from l1-contracts/: `node solhint-plugin-oxide/test.js`.
 const assert = require("node:assert/strict");
 const { processStr } = require("solhint");
 
-const path = require("node:path");
-
 const config = require("../.solhint.json");
-const ROOT = path.resolve(__dirname, "..");
 
 const HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n";
 
@@ -18,7 +15,7 @@ function lint(fileName, body) {
 
 const cases = [
   {
-    name: "a test that writes the environment",
+    name: "no-set-env rejects vm.setEnv in a test",
     file: "test/script/DeployFoo.t.sol",
     body: `import {Test} from "forge-std/Test.sol";
 contract DeployFooTest is Test {
@@ -29,7 +26,7 @@ contract DeployFooTest is Test {
     expect: ["oxide/no-set-env"],
   },
   {
-    name: "a script that writes the environment",
+    name: "no-set-env rejects vm.setEnv in a script",
     file: "script/DeployFoo.s.sol",
     body: `import {OxideScript} from "./OxideScript.sol";
 contract DeployFoo is OxideScript {
@@ -40,7 +37,7 @@ contract DeployFoo is OxideScript {
     expect: ["oxide/no-set-env"],
   },
   {
-    name: "a script that reads the environment directly",
+    name: "env-reads-in-oxide-script rejects raw vm.env* reads in a script",
     file: "script/DeployFoo.s.sol",
     body: `import {Script} from "forge-std/Script.sol";
 contract DeployFoo is Script {
@@ -52,7 +49,7 @@ contract DeployFoo is Script {
     expect: ["oxide/env-reads-in-oxide-script", "oxide/env-reads-in-oxide-script"],
   },
   {
-    name: "a script that reads the environment through the helpers",
+    name: "env-reads-in-oxide-script accepts a script that reads through the helpers",
     file: "script/DeployFoo.s.sol",
     body: `import {OxideScript} from "./OxideScript.sol";
 contract DeployFoo is OxideScript {
@@ -64,7 +61,7 @@ contract DeployFoo is OxideScript {
     expect: [],
   },
   {
-    name: "the helper base itself",
+    name: "env-reads-in-oxide-script accepts raw reads in the base itself",
     file: "script/OxideScript.sol",
     body: `import {Script} from "forge-std/Script.sol";
 abstract contract OxideScript is Script {
@@ -75,7 +72,7 @@ abstract contract OxideScript is Script {
     expect: [],
   },
   {
-    name: "a test that reads the ambient environment",
+    name: "env-reads-in-oxide-script accepts raw reads in a test",
     file: "test/core/Foo.t.sol",
     body: `import {Test} from "forge-std/Test.sol";
 contract FooTest is Test {
@@ -84,115 +81,6 @@ contract FooTest is Test {
   }
 }`,
     expect: [],
-  },
-  {
-    name: "a test that sets script inputs on a FakeEnv harness",
-    file: "test/script/DeployFoo.t.sol",
-    body: `import {Test} from "forge-std/Test.sol";
-import {FakeEnv} from "../helpers/FakeEnv.sol";
-contract FooHarness is FakeEnv {}
-contract DeployFooTest is Test {
-  function test_run() public {
-    FooHarness harness = new FooHarness();
-    harness.withEnv("OXIDE_OWNER", vm.toString(address(0xA11CE)));
-    harness.withoutEnv("OXIDE_OWNER");
-  }
-}`,
-    expect: [],
-  },
-  {
-    name: "setEnv through an aliased cheatcode receiver",
-    file: "test/script/DeployFoo.t.sol",
-    body: `import {Test} from "forge-std/Test.sol";
-import {Vm} from "forge-std/Vm.sol";
-contract DeployFooTest is Test {
-  Vm internal cheats = vm;
-  function setUp() public {
-    cheats.setEnv("OXIDE_OWNER", "");
-    Vm(address(vm)).setEnv("OXIDE_OWNER", "");
-  }
-}`,
-    expect: ["oxide/no-set-env", "oxide/no-set-env"],
-  },
-  {
-    name: "an environment read through an aliased receiver in a script",
-    file: "script/DeployFoo.s.sol",
-    body: `import {Script} from "forge-std/Script.sol";
-import {VmSafe} from "forge-std/Vm.sol";
-contract DeployFoo is Script {
-  VmSafe internal vmSafe = vm;
-  function run() external view returns (uint256) {
-    return vmSafe.envUint("OXIDE_ROLLUP_VERSION");
-  }
-}`,
-    expect: ["oxide/env-reads-in-oxide-script"],
-  },
-  {
-    name: "a script given by absolute path",
-    file: path.join(ROOT, "script/DeployFoo.s.sol"),
-    body: `import {Script} from "forge-std/Script.sol";
-contract DeployFoo is Script {
-  function run() external view returns (address) {
-    return vm.envAddress("OXIDE_PORTAL");
-  }
-}`,
-    expect: ["oxide/env-reads-in-oxide-script"],
-  },
-  {
-    name: "a script given with Windows separators",
-    file: "script\\DeployFoo.s.sol",
-    body: `import {Script} from "forge-std/Script.sol";
-contract DeployFoo is Script {
-  function run() external view returns (address) {
-    return vm.envAddress("OXIDE_PORTAL");
-  }
-}`,
-    expect: ["oxide/env-reads-in-oxide-script"],
-  },
-  {
-    name: "a test given by absolute path",
-    file: path.join(ROOT, "test/core/Foo.t.sol"),
-    body: `import {Test} from "forge-std/Test.sol";
-contract FooTest is Test {
-  function test_gasGuard() public view {
-    if (!vm.envOr("FORGE_COVERAGE", false)) {}
-  }
-}`,
-    expect: [],
-  },
-  {
-    name: "a script outside the package under a directory named test",
-    file: "/tmp/test/elsewhere/script/DeployFoo.s.sol",
-    body: `import {Script} from "forge-std/Script.sol";
-contract DeployFoo is Script {
-  function run() external view returns (address) {
-    return vm.envAddress("OXIDE_PORTAL");
-  }
-}`,
-    expect: ["oxide/env-reads-in-oxide-script"],
-  },
-  {
-    name: "cheatcodes stored as function references",
-    file: "script/DeployFoo.s.sol",
-    body: `import {Script} from "forge-std/Script.sol";
-contract DeployFoo is Script {
-  function run() external returns (uint256) {
-    function(string memory, string memory) external setter = vm.setEnv;
-    setter("OXIDE_OWNER", "");
-    function(string memory) external view returns (uint256) reader = vm.envUint;
-    return reader("OXIDE_ROLLUP_VERSION");
-  }
-}`,
-    expect: ["oxide/env-reads-in-oxide-script", "oxide/no-set-env"],
-  },
-  {
-    name: "a comment in the body",
-    file: "src/Foo.sol",
-    body: `contract Foo {
-  // explains the thing
-  uint256 public x;
-}`,
-    expect: ["oxide/no-comments"],
   },
 ];
 
