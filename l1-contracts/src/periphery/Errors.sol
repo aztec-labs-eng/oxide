@@ -19,6 +19,7 @@ library Errors {
 
   error SIPAFactory__ZeroImplementation();
   error SIPAFactory__PortalIntentAlreadyPointed(address portal, uint8 intent, address implementation);
+  error SIPAFactory__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__NoImplementationForPortal(address portal);
@@ -58,7 +59,8 @@ library Errors {
   error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
   error RegistrationController__ZeroNamePortal();
-  error RegistrationController__InvalidConsent(address recovered, address owner);
+  error RegistrationController__InvalidConsent(address owner);
+  error RegistrationController__AccountMismatch(address account, address owner);
   error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotDomainOwner();
   error RegistrationController__CallerNotSIPA(address caller);
@@ -71,6 +73,7 @@ library Errors {
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
+  error RegistrationController__R1KeyNotInstalled();
 
   error NamePortal__ZeroNameRegistry();
   error NamePortal__ZeroAztecRegistry();
@@ -83,6 +86,7 @@ library Errors {
   error SIPA__ZeroDepositFee();
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
+  error SIPA__RecoveryCommitmentMismatch();
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
   error SIPA__AlreadySwept();

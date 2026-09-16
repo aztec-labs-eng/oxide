@@ -4,7 +4,6 @@ import type { SentL1Tx } from './relayer_l1_tx_utils.js';
 
 /** Identifies the relayer flow that produced an L1 submission. */
 export enum L1SubmissionType {
-  SipaSweep = 'sipa-sweep',
   Withdrawal = 'withdrawal',
   L1Operation = 'l1-operation',
   ProverClaim = 'prover-claim',

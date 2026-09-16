@@ -1,7 +1,9 @@
-import type { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec/aztec.js/fields';
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 
 import type { Hex } from 'viem';
 
@@ -24,27 +26,31 @@ export async function buildProverClaim(
 ): Promise<ProverClaim> {
   const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
+  const messageHash = computeL2ToL1MessageHash({
+    l2Sender: ctx.l2Token,
+    l1Recipient: ctx.portal.address,
+    content: getWithdrawContentHash(
+      inputs.l1Recipient,
+      inputs.amount,
+      inputs.processorTip,
+      inputs.proverTip,
+      inputs.randomness,
+    ),
+    rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
+    chainId: new Fr(ctx.portal.getChainId()),
+  });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,
     anchorBlockHash: inputs.anchorBlockHash,
     withdrawalSignature: inputs.withdrawalSignature,
     archive,
-    l1Recipient: inputs.l1Recipient,
-    amount: inputs.amount,
-    processorTip: inputs.processorTip,
-    proverTip: inputs.proverTip,
-    randomness: inputs.randomness,
+    messageHash,
   });
 
-  const witness = await computeProverClaimWitness(ctx.portal, {
+  const witness = await computeProverClaimWitness({
     chain: ctx.chain,
-    l2Token: ctx.l2Token,
     txHash: inputs.txHash,
-    l1Recipient: inputs.l1Recipient,
-    amount: inputs.amount,
-    processorTip: inputs.processorTip,
-    proverTip: inputs.proverTip,
-    randomness: inputs.randomness,
+    messageHash,
     claimProofLength: args.proofLength,
   });
 

@@ -14,7 +14,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     return block.timestamp + 1 days;
   }
 
-  function _parallelSIPA(bytes memory registrationData, address recovery, bool resweepable)
+  function _parallelSIPA(bytes memory registrationData, bytes32 recovery, bool resweepable)
     internal
     returns (SIPABase sipa)
   {
@@ -30,7 +30,7 @@ contract SettlingAddressTest is RegistrationTestBase {
   function test_aParallelSIPAOverTheSameIntentCannotSettle() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase victim = _deployAndFund(registrationData, DEPOSIT);
-    SIPABase parallel = _parallelSIPA(registrationData, makeAddr("attackerRecovery"), true);
+    SIPABase parallel = _parallelSIPA(registrationData, _recoveryCommitment("attackerRecovery"), true);
     assertNotEq(address(parallel), address(victim));
 
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -53,7 +53,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     SIPABase victim = _deployAndFund(registrationData, DEPOSIT);
     SIPABase parallel = _parallelSIPA(registrationData, regRecovery, false);
     assertNotEq(address(parallel), address(victim));
-    assertEq(parallel.recoveryAddress(), victim.recoveryAddress());
+    assertEq(parallel.recoveryCommitment(), victim.recoveryCommitment());
     assertEq(parallel.intentHash(), victim.intentHash());
 
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
@@ -79,7 +79,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     );
     assertNotEq(keccak256(reRouted), keccak256(registrationData));
 
-    SIPABase reRoutedSipa = _parallelSIPA(reRouted, makeAddr("attackerRecovery"), true);
+    SIPABase reRoutedSipa = _parallelSIPA(reRouted, _recoveryCommitment("attackerRecovery"), true);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
@@ -96,7 +96,11 @@ contract SettlingAddressTest is RegistrationTestBase {
 
     SIPABase reRoutedSipa = SIPABase(
       sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation), keccak256(reRouted), makeAddr("attackerRecovery"), ROLLUP_VERSION, true
+        address(registrationSIPAImplementation),
+        keccak256(reRouted),
+        _recoveryCommitment("attackerRecovery"),
+        ROLLUP_VERSION,
+        true
       )
     );
     underlying.mint(address(reRoutedSipa), DEPOSIT);
@@ -121,7 +125,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     assertTrue(registrationController.isBeneficiary(rival));
     assertNotEq(keccak256(diverted), keccak256(registrationData));
 
-    SIPABase divertedSipa = _parallelSIPA(diverted, makeAddr("rivalRecovery"), true);
+    SIPABase divertedSipa = _parallelSIPA(diverted, _recoveryCommitment("rivalRecovery"), true);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(rival);
@@ -153,7 +157,7 @@ contract SettlingAddressTest is RegistrationTestBase {
   function test_aConsentIsUsableAtExactlyOneAddress() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase first = _deployAndFund(registrationData, DEPOSIT);
-    SIPABase second = _parallelSIPA(registrationData, makeAddr("secondRecovery"), true);
+    SIPABase second = _parallelSIPA(registrationData, _recoveryCommitment("secondRecovery"), true);
     underlying.mint(address(second), DEPOSIT);
 
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());

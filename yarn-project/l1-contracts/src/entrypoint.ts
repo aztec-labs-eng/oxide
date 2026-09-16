@@ -5,6 +5,9 @@ import { EntryPointAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 import { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 
+/// The canonical ERC-4337 EntryPoint v0.8, the singleton `OxideAccount.entryPoint()` pins on every chain.
+export const CANONICAL_ENTRY_POINT_V08: Address = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
+
 /// EntryPoint v0.8 `PackedUserOperation`.
 export type PackedUserOperation = {
   sender: Address;

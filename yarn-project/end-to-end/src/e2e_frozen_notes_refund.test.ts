@@ -16,10 +16,12 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
+import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildFrozenNotesRefundProof, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
 import { createCaptureSources } from '@oxide/snapshot-service/capture_sources.js';
@@ -94,8 +96,9 @@ describe('e2e_frozen_notes_refund', () => {
   jest.setTimeout(TIMEOUT);
 
   /** Build a frozen-notes refund proof + finalization through `oxide-client`. Resolves the
-   *  archive (default: portal's freeze archive) and notes (default: all of `owner`'s spendable
-   *  notes) before delegating to `buildFrozenNotesRefundProof`. */
+   *  archive (default: portal's freeze archive), notes (default: all of `owner`'s spendable
+   *  notes) and the owner's passkey handle (default: the funded account at `owner`) before
+   *  delegating to `buildFrozenNotesRefundProof`. */
   async function buildWithdrawalProof(
     portal: Portal,
     owner: AztecAddress,
@@ -105,6 +108,7 @@ describe('e2e_frozen_notes_refund', () => {
       notes?: NullificationEffectData[];
       signer?: TeeSigner;
       resolveSpendMetadata?: SpendMetadataResolver;
+      ownerAccount?: RefundOwner;
       expectedAmount?: bigint;
     } = {},
   ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
@@ -126,6 +130,7 @@ describe('e2e_frozen_notes_refund', () => {
       processorTip: 0n,
       notes,
       resolveSpendMetadata,
+      owner: opts.ownerAccount ?? rollupSetup.passkeyAccount(owner),
     });
   }
 
@@ -429,27 +434,26 @@ describe('e2e_frozen_notes_refund', () => {
     );
 
     it(
-      "TEE refuses to sign when the spend's masterFallbackSecretKey doesn't derive a fbpk_m that matches fbpk_m_hash",
+      "refund is refused when it is authorized with a passkey the owner's address does not commit to",
       async () => {
-        // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
-        // the owner's master fallback public key (`fbpk_m`). The client derives `fbpkM` from the
-        // supplied `masterFallbackSecretKey` and threads it through to the TEE; tampering that
-        // scalar yields a `fbpkM` that no longer hashes to `publicKeys.fbpkMHash`, so the TEE's
-        // matching constraint rejects the refund before the signature verification step. A leak of
-        // `nhk_m` alone is not enough to escape a note — the prover must additionally hold
-        // `fbsk_m`.
-        const tamperedResolver: SpendMetadataResolver = async nullified => {
-          const original = await portalA.resolveSpendMetadata(nullified);
-          return { ...original, masterFallbackSecretKey: GrumpkinScalar.random() };
+        // Second authorization factor: the refund carries a WebAuthn assertion by the owner's passkey, and the
+        // owner's address commits to that passkey through the `immutables_hash` of its preimage. Signing with any
+        // other P-256 key gives a preimage that no longer hashes to `owner`, so the refund builder rejects the
+        // refund before the TEE or the circuit sees it; the TEE and the circuit make the same check. A leak of
+        // `nhk_m` alone is not enough to escape a note — the prover must additionally hold the passkey.
+        const otherPasskey = StubPasskeySigner.random();
+        const tamperedOwner: RefundOwner = {
+          ...rollupSetup.passkeyAccount(alice),
+          authorizer: { kind: 'passkey', signer: otherPasskey },
         };
 
         await expect(
           buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
             notes: aliceNotesOnPortalA,
-            resolveSpendMetadata: tamperedResolver,
+            ownerAccount: tamperedOwner,
           }),
-        ).rejects.toThrow(/fbpk_m does not hash to its address-bound fbpk_m_hash/);
+        ).rejects.toThrow(/authorization mode do not belong to this account/);
       },
       TIMEOUT,
     );
@@ -518,6 +522,43 @@ describe('e2e_frozen_notes_refund', () => {
         buildWithdrawalProof(portalB, alice, ALICE_L1_RECIPIENT, { notes: [aliceOriginalDepositOnPortalB] }),
       ).rejects.toThrow(/Could not compute low-nullifier witness.*Cannot prove nullifier non-inclusion/);
     });
+
+    it(
+      'refund is refused when the note set mixes owners',
+      async () => {
+        // One refund proof spends the notes of exactly one owner. The builder compares each note's spend
+        // metadata owner against the refund owner and refuses the whole set on the first mismatch, before the
+        // TEE or the circuit sees it. Without that check a prover who holds one owner's keys could pad the set
+        // with somebody else's note and send the total to their own L1 recipient. The build fails offline, so
+        // nothing is consumed and both accounts keep their refundable notes for the tests below.
+        const bobNotes = await getRefundableFrozenNotes(
+          portalB.portal,
+          portalB.contract,
+          snapshot,
+          bob,
+          portalB.resolveSpendMetadata,
+        );
+        expect(bobNotes).toHaveLength(2);
+        const aliceNotes = await getRefundableFrozenNotes(
+          portalB.portal,
+          portalB.contract,
+          snapshot,
+          alice,
+          portalB.resolveSpendMetadata,
+        );
+        expect(aliceNotes).toHaveLength(1);
+
+        await expect(
+          buildWithdrawalProof(portalB, bob, BOB_L1_RECIPIENT, {
+            notes: [...bobNotes, aliceNotes[0]],
+            // Bob's two notes (300 + 600) plus Alice's 1900 change note: the helper's own amount check
+            // agrees, so the build reaches the owner check the test is after.
+            expectedAmount: BOB_DEPOSIT_AMOUNT_B + TRANSFER_AMOUNT + (ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT),
+          }),
+        ).rejects.toThrow(/does not match the refund owner/);
+      },
+      TIMEOUT,
+    );
 
     it(
       'Bob refunds 2 frozen notes from portal B (his own deposit + transfer from Alice)',

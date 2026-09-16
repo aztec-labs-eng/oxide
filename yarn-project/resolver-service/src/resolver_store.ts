@@ -20,7 +20,7 @@ export enum SIPAState {
 export type ResolutionRecord = {
   recipientCommitment: Hex;
   sharedSecretSalt: Hex;
-  recoveryAddress: EthAddress;
+  recoveryCommitment: Hex;
   recipientL2Address: Hex;
   rollupVersion: bigint;
   portal: EthAddress;

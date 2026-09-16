@@ -1,8 +1,8 @@
-import type { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -18,6 +18,7 @@ export async function buildRefundFrozenNotesPortalCalldata(
   args: {
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
+    owner: RefundOwner;
     /** User-funded tip the L1 portal deducts from the refund amount. */
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
@@ -33,6 +34,7 @@ export async function buildRefundFrozenNotesPortalCalldata(
     l1Recipient: args.l1Recipient,
     processorTip: args.processorTip,
     notes: args.notesToRefund,
+    owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
@@ -55,9 +57,7 @@ export async function buildRefundFrozenDepositPortalCalldata(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -75,8 +75,6 @@ export async function buildRefundFrozenDepositPortalCalldata(
     processorTip: args.processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
@@ -100,9 +98,7 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     amount: bigint;
     processorTip: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
@@ -120,8 +116,6 @@ export async function buildRefundUnprocessedDepositPortalCalldata(
     processorTip: args.processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });

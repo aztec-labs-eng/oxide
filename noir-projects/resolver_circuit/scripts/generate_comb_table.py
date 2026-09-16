@@ -3,7 +3,7 @@
 
 Run from the resolver_circuit directory:
 
-    ./scripts/generate_comb_table.py && nargo fmt
+    ./scripts/generate_comb_table.py && aztec-nargo fmt
 
 The table is a pure function of `G`, `WINDOW_BITS` and the offset generator below, so rerun it only
 when one of those changes. The Noir tests re-derive every entry from curve arithmetic.

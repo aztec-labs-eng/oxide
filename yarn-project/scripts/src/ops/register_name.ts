@@ -122,7 +122,7 @@ export async function run(): Promise<void> {
 
   // TODO(benesjan): names are registered only through `RegistrationController.register`, driven by a funded
   // registration SIPA. Rewire this step to the registration-by-deposit flow (see
-  // e2e_deposit_relayer_submission.test.ts for a driver of that rail).
+  // e2e_registration_relayer_submission.test.ts for a driver of that rail).
   throw new Error(
     `cannot register '${name}': registration goes through the RegistrationController on a funded registration ` +
       `SIPA, which this script does not drive yet.`,

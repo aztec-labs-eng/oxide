@@ -2,9 +2,10 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { type DeploymentEnvProfile, profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
-import { CANONICAL_ENTRY_POINT_V08, DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
+import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
 import {
+  CANONICAL_ENTRY_POINT_V08,
   deployAccountMetadataRegistry,
   deployNamePortal,
   deployNameRegistry,
@@ -39,6 +40,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { ZERO_ADDRESS } from '../../lib/deployment_env_manifest.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import type { StepOpts } from '../cli_args.js';
+import { FORGE } from '../foundry.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
@@ -155,8 +157,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Registration policy lives in the RegistrationController the NameRegistry blesses, so the fee schedule can roll
   // without redeploying the registries or re-pinning names. The fee is paid in the shared bridge underlying (the
-  // funder's input token); the beneficiary allowlist is seeded with the operator as id 0, and the operator adds the
-  // real FPC funder via `addBeneficiary` once the per-version funder exists.
+  // funder's input token); the beneficiary allowlist is seeded with the domain owner as id 0, and 01-l1 adds each
+  // version's FPC funder via `addBeneficiary` once it exists (05-manifest refuses a funder that is not listed).
   const feeToken = (await state.token()) as Address;
   const { registrationMin, registrationFee } = resolveRegistrationSchedule(profile, process.argv);
   const registrationController = await deployRegistrationController(
@@ -616,7 +618,7 @@ function forgeVerify(
     args.push('--constructor-args', opts.ctorArgs);
   }
   try {
-    execFileSync('forge', args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
+    execFileSync(FORGE, args, { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' });
   } catch {
     console.error(`  WARNING: verification of ${source} @ ${address} did not complete.`);
   }

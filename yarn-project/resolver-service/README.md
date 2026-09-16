@@ -7,11 +7,12 @@ emitted for relayers.
 Two legs, one binary (`node dest/main.js`), with `OXIDE_RESOLVER_MODE` selecting which run in this process:
 
 - **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry through the NameRegistry,
-  allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryAddress`, generates
+  allocates a fresh `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryCommitment`, generates
   the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
   `resolveWithProof` consumes to yield the SIPA.
 - **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded broadcasts
-  them to L2 via a `SipaBroadcaster`.
+  them to L2 via a `SipaBroadcaster`: the recipient's `SIPANote` plus, for relayers, the sweep as an ordinary L1
+  operation `(target, payoutToken, calldata)`.
 
 | mode      | runs               | store                                             | rate limiter          |
 | --------- | ------------------ | ------------------------------------------------- | --------------------- |
@@ -66,12 +67,14 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS`               | except gateway    | L2 `SIPABroadcaster` contract address (32-byte hex)                                                                                                                                             |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | except gateway    | L2 broadcasting account secret (32-byte hex)                                                                                                                                                    |
 | `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | except gateway    | L2 broadcasting account salt (32-byte hex)                                                                                                                                                      |
+| `OXIDE_RESOLVER_OPERATION_EXECUTOR`                     | except gateway    | `OperationExecutor` every broadcast sweep names as its paid relayer; the manifest's `operationExecutor` for the version                                                                        |
+| `OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER`                | no                | `DepositSubsidyManager` the broadcast sweeps run through, so relayers earn the subsidy; must serve the SIPAs' pool. Unset → sweeps earn the fee alone                                          |
 | `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | yes               | comma-separated ERC20s the watcher scans; pinned on first run, changing it fails startup                                                                                                        |
 | `OXIDE_RESOLVER_DB_URL`                                 | gateway + watcher | shared SQL store (`postgres://…`); absent in `all` mode → LMDB under the data dir                                                                                                               |
 | `OXIDE_RESOLVER_DB_CA_PATH`                             | no                | CA bundle the SQL store's TLS certificate is verified against; the image defaults it to a baked AWS bundle. Unset → no TLS (local Postgres)                                                     |
 | `OXIDE_RESOLVER_REDIS_URL`                              | except watcher    | shared rate-limiter store (`rediss://…`)                                                                                                                                                        |
 | `OXIDE_RESOLVER_PROVER_THREADS`                         | no                | proving threads (default `min(16, cores)`)                                                                                                                                                      |
-| `OXIDE_RESOLVER_ACVM_BINARY_PATH`                       | no                | native acvm binary solving the circuit witness, ~0.4 s a resolve faster than the wasm solver noir_js bundles; the image bakes one and points here. Unset → wasm                                 |
+| `OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH`               | no                | `noir-execute` binary from a noir release that solves the circuit witness natively, faster than the wasm solver noir_js bundles and to the same witness; the image bakes one and points here. Unset → wasm |
 | `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no                | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)                                                                                                               |
 | `OXIDE_RESOLVER_SDN_URL`                                | no                | OFAC SDN list (`SDN.XML`) the watcher screens SIPA funders and recovery addresses against (default: the OFAC Sanctions List Service export)                                                     |
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no                | listener bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                                                                                                                   |

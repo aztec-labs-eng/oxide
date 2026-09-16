@@ -391,7 +391,7 @@ module "ecr" {
       description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
     }
     (local.ecr_relayer_repo) = {
-      description = "relayer image: SIPA deposit sweeper + tipped withdrawal processor."
+      description = "relayer image: L1 operation executor including deposit sweeps + tipped withdrawal processor."
     }
     (local.ecr_tee_router_repo) = {
       description = "TEE fleet identity router image. Runs as a Fargate service per version."

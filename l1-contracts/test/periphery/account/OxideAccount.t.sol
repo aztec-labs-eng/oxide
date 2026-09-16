@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
-import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Account as OZAccount} from "@openzeppelin/contracts/account/Account.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
@@ -12,9 +11,12 @@ import {PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract OxideAccountTest is Test {
   uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
+  bytes1 internal constant AUTH_FLAGS_UP = WebAuthn.AUTH_DATA_FLAGS_UP;
+  bytes1 internal constant AUTH_FLAGS_UP_UV = WebAuthn.AUTH_DATA_FLAGS_UP | WebAuthn.AUTH_DATA_FLAGS_UV;
 
   address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
 
@@ -45,30 +47,16 @@ contract OxideAccountTest is Test {
     key.qy = bytes32(y);
   }
 
-  function _r1Signature(uint256 keyIndex, uint256 privateKey, bytes32 challenge) internal pure returns (bytes memory) {
-    WebAuthn.WebAuthnAuth memory auth;
-    auth.clientDataJSON =
-      string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
-    auth.typeIndex = 1;
-    auth.challengeIndex = 23;
-    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x01), bytes4(0));
-
-    bytes32 messageHash = sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON))));
-    (bytes32 r, bytes32 s) = vm.signP256(privateKey, messageHash);
-    if (uint256(s) > P256_N / 2) {
-      s = bytes32(P256_N - uint256(s));
-    }
-    auth.r = r;
-    auth.s = s;
-
-    bytes memory encodedAuth =
-      abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON);
-    return abi.encodePacked(bytes32(keyIndex), encodedAuth);
+  function _r1Signature(uint256 keyIndex, uint256 privateKey, bytes32 challenge, bytes1 flags)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return AccountSignatures.r1(keyIndex, privateKey, challenge, flags);
   }
 
   function _k1Signature(uint256 privateKey, bytes32 hash) internal pure returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(privateKey, hash);
-    return abi.encodePacked(r, s, v);
+    return AccountSignatures.k1(privateKey, hash);
   }
 
   function _deploy() internal returns (OxideAccount) {
@@ -169,28 +157,35 @@ contract OxideAccountTest is Test {
   function test_validateUserOp_r1SucceedsWithHeldKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_SUCCESS);
+  }
+
+  function test_validateUserOp_r1FailsWithoutUserVerification() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 userOpHash = keccak256("op");
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP), userOpHash);
+    assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(0, p256Key2, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key2, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_r1FailsOnOutOfBoundsKeyIndex() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(5, p256Key1, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(5, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_r1FailsBeforeAnyKeyRegistered() public {
     OxideAccount account = _deploy();
     bytes32 userOpHash = keccak256("op");
-    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash), userOpHash);
+    uint256 result = _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
@@ -198,7 +193,7 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deployWithR1Key();
     PackedUserOperation memory op;
     op.sender = address(account);
-    op.signature = _r1Signature(0, p256Key1, keccak256("op"));
+    op.signature = _r1Signature(0, p256Key1, keccak256("op"), AUTH_FLAGS_UP_UV);
     vm.expectRevert(abi.encodeWithSelector(OZAccount.AccountUnauthorized.selector, address(this)));
     account.validateUserOp(op, keccak256("op"), 0);
   }
@@ -210,7 +205,6 @@ contract OxideAccountTest is Test {
 
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
-  bytes32 internal constant PERSONAL_SIGN_TYPEHASH = keccak256("PersonalSign(bytes prefixed)");
 
   function _domainSeparator(string memory name, address verifyingContract) internal view returns (bytes32) {
     return keccak256(
@@ -219,8 +213,7 @@ contract OxideAccountTest is Test {
   }
 
   function _personalSignDigest(OxideAccount account, bytes32 hash) internal view returns (bytes32) {
-    bytes32 structHash = keccak256(abi.encode(PERSONAL_SIGN_TYPEHASH, hash));
-    return keccak256(abi.encodePacked("\x19\x01", _domainSeparator("OxideAccount", address(account)), structHash));
+    return AccountSignatures.personalSignDigest(address(account), hash);
   }
 
   function test_isValidSignature_k1SucceedsWhileNoR1Key() public {
@@ -248,14 +241,21 @@ contract OxideAccountTest is Test {
   function test_isValidSignature_r1SucceedsWithHeldKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash));
+    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP_UV);
     assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
+  }
+
+  function test_isValidSignature_r1FailsWithoutUserVerification() public {
+    OxideAccount account = _deployWithR1Key();
+    bytes32 hash = keccak256("message");
+    bytes memory sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP);
+    assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
   function test_isValidSignature_r1FailsWithWrongKey() public {
     OxideAccount account = _deployWithR1Key();
     bytes32 hash = keccak256("message");
-    bytes memory sig = _r1Signature(0, p256Key2, _personalSignDigest(account, hash));
+    bytes memory sig = _r1Signature(0, p256Key2, _personalSignDigest(account, hash), AUTH_FLAGS_UP_UV);
     assertEq(account.isValidSignature(hash, sig), ERC1271_INVALID);
   }
 
@@ -287,7 +287,11 @@ contract OxideAccountTest is Test {
     bytes32 digest = keccak256(abi.encodePacked("\x19\x01", appSeparator, structHash));
 
     bytes memory sig = abi.encodePacked(
-      _r1Signature(0, p256Key1, digest), appSeparator, contentsHash, contentsDescr, uint16(bytes(contentsDescr).length)
+      _r1Signature(0, p256Key1, digest, AUTH_FLAGS_UP_UV),
+      appSeparator,
+      contentsHash,
+      contentsDescr,
+      uint16(bytes(contentsDescr).length)
     );
     assertEq(account.isValidSignature(hash, sig), ERC1271_VALID);
   }
@@ -312,7 +316,7 @@ contract OxideAccountTest is Test {
 
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
-    bytes memory r1Sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash));
+    bytes memory r1Sig = _r1Signature(0, p256Key1, _personalSignDigest(account, hash), AUTH_FLAGS_UP_UV);
     assertEq(account.isValidSignature(hash, r1Sig), ERC1271_VALID);
     assertEq(_validateAs(account, r1Sig, hash), ERC4337Utils.SIG_VALIDATION_FAILED);
   }
@@ -327,7 +331,7 @@ contract OxideAccountTest is Test {
 
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
-    bytes memory r1Sig = _r1Signature(0, p256Key1, userOpHash);
+    bytes memory r1Sig = _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV);
     assertEq(_validateAs(account, r1Sig, userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS);
     assertEq(account.isValidSignature(userOpHash, r1Sig), ERC1271_INVALID);
   }
@@ -336,14 +340,15 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deploy();
 
     vm.expectEmit(address(account));
-    emit OxideAccount.AuthKeyAdded(r1Key1);
+    emit OxideAccount.AuthKeyAdded(0, r1Key1, "passkey:alice");
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key1, "passkey:alice");
 
     assertEq(account.getAuthKeys().length, 1);
     bytes32 userOpHash = keccak256("op");
     assertEq(
-      _validateAs(account, _r1Signature(0, p256Key1, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS
+      _validateAs(account, _r1Signature(0, p256Key1, userOpHash, AUTH_FLAGS_UP_UV), userOpHash),
+      ERC4337Utils.SIG_VALIDATION_SUCCESS
     );
     assertEq(
       _validateAs(account, _k1Signature(bootstrapKey, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED
@@ -354,14 +359,15 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deployWithR1Key();
 
     vm.expectEmit(address(account));
-    emit OxideAccount.AuthKeyAdded(r1Key2);
+    emit OxideAccount.AuthKeyAdded(1, r1Key2, "passkey:backup");
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key2, "passkey:backup");
 
     assertEq(account.getAuthKeys().length, 2);
     bytes32 userOpHash = keccak256("op");
     assertEq(
-      _validateAs(account, _r1Signature(1, p256Key2, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS
+      _validateAs(account, _r1Signature(1, p256Key2, userOpHash, AUTH_FLAGS_UP_UV), userOpHash),
+      ERC4337Utils.SIG_VALIDATION_SUCCESS
     );
   }
 
@@ -392,14 +398,15 @@ contract OxideAccountTest is Test {
     account.addAuthKey(r1Key2, "passkey:backup");
 
     vm.expectEmit(address(account));
-    emit OxideAccount.AuthKeyRemoved(r1Key2);
+    emit OxideAccount.AuthKeyRemoved(1, r1Key2);
     vm.prank(ENTRY_POINT);
     account.removeAuthKey(1, r1Key2);
 
     assertEq(account.getAuthKeys().length, 1);
     bytes32 userOpHash = keccak256("op");
     assertEq(
-      _validateAs(account, _r1Signature(1, p256Key2, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED
+      _validateAs(account, _r1Signature(1, p256Key2, userOpHash, AUTH_FLAGS_UP_UV), userOpHash),
+      ERC4337Utils.SIG_VALIDATION_FAILED
     );
   }
 
@@ -418,6 +425,40 @@ contract OxideAccountTest is Test {
     vm.prank(ENTRY_POINT);
     vm.expectRevert(Errors.OxideAccount__AuthKeyMismatch.selector);
     account.removeAuthKey(0, r1Key2);
+  }
+
+  function test_authKeyCount_tracksAddsAndRemoves() public {
+    OxideAccount account = _deploy();
+    assertEq(account.authKeyCount(), 0);
+
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key1, "passkey:alice");
+    assertEq(account.authKeyCount(), 1);
+
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key2, "passkey:backup");
+    assertEq(account.authKeyCount(), 2);
+
+    vm.prank(ENTRY_POINT);
+    account.removeAuthKey(0, r1Key1);
+    assertEq(account.authKeyCount(), 1);
+  }
+
+  function test_getAuthKey_returnsTheEntryAtIndex() public {
+    OxideAccount account = _deployWithR1Key();
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key2, "passkey:backup");
+
+    OxideAccount.AuthKeyEntry memory entry = account.getAuthKey(1);
+    assertEq(entry.key.qx, r1Key2.qx);
+    assertEq(entry.key.qy, r1Key2.qy);
+    assertEq(entry.metadata, "passkey:backup");
+  }
+
+  function test_getAuthKey_revertsOnIndexOutOfBounds() public {
+    OxideAccount account = _deployWithR1Key();
+    vm.expectRevert(Errors.OxideAccount__AuthKeyIndexOutOfBounds.selector);
+    account.getAuthKey(1);
   }
 
   function test_setData_storesAndEmits() public {

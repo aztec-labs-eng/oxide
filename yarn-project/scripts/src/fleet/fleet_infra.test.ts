@@ -8,6 +8,12 @@ import {
   ModifyListenerCommand,
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import {
+  CreateFunctionCommand,
+  GetFunctionCommand,
+  type LambdaClient,
+  UpdateFunctionConfigurationCommand,
+} from '@aws-sdk/client-lambda';
+import {
   ChangeResourceRecordSetsCommand,
   ListResourceRecordSetsCommand,
   type Route53Client,
@@ -19,6 +25,7 @@ import {
   deleteFleetDnsRecord,
   enforceAlbHttpsOnly,
   ensureAlbListeners,
+  ensureRegistrarLambda,
   resolveFleetHttpsConfig,
 } from './fleet_infra.js';
 
@@ -166,5 +173,105 @@ describe('deleteFleetDnsRecord', () => {
     expect((deletion as ChangeResourceRecordSetsCommand).input.ChangeBatch?.Changes).toEqual([
       { Action: 'DELETE', ResourceRecordSet: record },
     ]);
+  });
+});
+
+describe('ensureRegistrarLambda', () => {
+  const opts = {
+    name: 'oxide-registrar-v2',
+    image: 'registrar:new',
+    roleArn: 'arn:aws:iam::1:role/registrar',
+    deploymentEnvName: 'staging',
+    version: 'v2',
+    cloudMapServiceId: 'srv-1',
+    subnetIds: ['subnet-a', 'subnet-b'],
+    securityGroupId: 'sg-1',
+    otelCollectorEndpoint: 'http://otel:4318',
+    l1PriorityFeeGwei: undefined,
+  };
+  const baseVariables = {
+    OXIDE_DEPLOYMENT_ENV: 'staging',
+    OXIDE_VERSION: 'v2',
+    OXIDE_CLOUDMAP_SERVICE_ID: 'srv-1',
+    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: 'http://otel:4318',
+    HOME: '/tmp',
+    CRS_PATH: '/tmp/.bb-crs',
+  };
+
+  function lambdaClient(existing?: { image: string; variables: Record<string, string> }) {
+    let live = existing;
+    const send = jest.fn((command: unknown): Promise<Record<string, unknown>> => {
+      if (command instanceof GetFunctionCommand) {
+        if (!live) {
+          return Promise.reject(new Error('ResourceNotFoundException'));
+        }
+        return Promise.resolve({
+          Code: { ImageUri: live.image },
+          Configuration: {
+            FunctionArn: 'arn:aws:lambda:us-east-1:1:function:oxide-registrar-v2',
+            State: 'Active',
+            LastUpdateStatus: 'Successful',
+            VpcConfig: { SubnetIds: opts.subnetIds, SecurityGroupIds: [opts.securityGroupId] },
+            Environment: { Variables: live.variables },
+          },
+        });
+      }
+      if (command instanceof CreateFunctionCommand) {
+        live = { image: command.input.Code!.ImageUri!, variables: command.input.Environment!.Variables! };
+        return Promise.resolve({ FunctionArn: 'arn:aws:lambda:us-east-1:1:function:oxide-registrar-v2' });
+      }
+      return Promise.resolve({});
+    });
+    return { clients: { lambda: { send } as unknown as LambdaClient } as FleetClients, send };
+  }
+
+  function sentEnvironment(
+    send: jest.Mock,
+    kind: typeof CreateFunctionCommand | typeof UpdateFunctionConfigurationCommand,
+  ) {
+    const commands = send.mock.calls.map(([command]) => command).filter(command => command instanceof kind);
+    expect(commands).toHaveLength(1);
+    return (commands[0] as CreateFunctionCommand | UpdateFunctionConfigurationCommand).input.Environment?.Variables;
+  }
+
+  test('carries the priority fee override through a real update', async () => {
+    const { clients, send } = lambdaClient({ image: 'registrar:old', variables: baseVariables });
+
+    await ensureRegistrarLambda(clients, { ...opts, l1PriorityFeeGwei: '0.05' });
+
+    expect(sentEnvironment(send, UpdateFunctionConfigurationCommand)).toEqual({
+      ...baseVariables,
+      OXIDE_L1_PRIORITY_FEE_GWEI: '0.05',
+    });
+  });
+
+  test('removes a stale priority fee override when the deploy environment does not set one', async () => {
+    const { clients, send } = lambdaClient({
+      image: opts.image,
+      variables: { ...baseVariables, OXIDE_L1_PRIORITY_FEE_GWEI: '0.05' },
+    });
+
+    await ensureRegistrarLambda(clients, opts);
+
+    expect(sentEnvironment(send, UpdateFunctionConfigurationCommand)).toEqual(baseVariables);
+  });
+
+  test('skips the update when the image, wiring and environment already match', async () => {
+    const { clients, send } = lambdaClient({
+      image: opts.image,
+      variables: { ...baseVariables, OXIDE_L1_PRIORITY_FEE_GWEI: '0.05' },
+    });
+
+    await ensureRegistrarLambda(clients, { ...opts, l1PriorityFeeGwei: '0.05' });
+
+    expect(send.mock.calls.some(([command]) => command instanceof UpdateFunctionConfigurationCommand)).toBe(false);
+  });
+
+  test('creates the function without the variable when the override is unset', async () => {
+    const { clients, send } = lambdaClient();
+
+    await ensureRegistrarLambda(clients, opts);
+
+    expect(sentEnvironment(send, CreateFunctionCommand)).toEqual(baseVariables);
   });
 });

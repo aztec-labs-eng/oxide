@@ -14,7 +14,7 @@ import {
   ensureAccountFunded,
   feeJuiceBridgeAmount,
 } from '@oxide/deploy-lib/fee_juice.js';
-import { setupContext } from '@oxide/deploy-lib/setup.js';
+import { loadAliasAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
 import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
@@ -29,10 +29,11 @@ import { runAsScript } from '../lib/entrypoint.js';
  * Two shapes, matching the two places account keys live:
  *
  *   ops:fund-l2-account --alias alice
- *       a local `.accounts/` alias. Reads AZTEC_NODE_URL / L1_PRIVATE_KEY from scripts/.env.
+ *       a local `.accounts/` alias (a passkey test account). Reads AZTEC_NODE_URL / L1_PRIVATE_KEY from
+ *       scripts/.env.
  *
  *   ops:fund-l2-account --deployment-env dev --version v5 --role resolver
- *       a version's SSM-pinned `operator` or `resolver` account, with its config hydrated from SSM.
+ *       a version's SSM-pinned `operator` or `resolver` Schnorr account, with its config hydrated from SSM.
  *
  * Idempotent and resumable: an account already at the minimum balance is left alone, and a crash
  * between the L1 bridge and the L2 claim resumes from the persisted claim on the next run.
@@ -45,7 +46,9 @@ export async function run(): Promise<void> {
   }
 
   const ctx = alias ? await forAlias(alias) : await forRole(version!);
-  const account = await ctx.wallet.createSchnorrAccount(ctx.secret, ctx.salt, deriveSchnorrSigningKey(ctx.secret));
+  const account = alias
+    ? await loadAliasAccount(alias, ctx.wallet)
+    : await ctx.wallet.createSchnorrAccount(ctx.secret, ctx.salt, deriveSchnorrSigningKey(ctx.secret));
   console.log(`Funding ${ctx.label} → ${account.address.toString()}`);
   await ensureAccountFunded(ctx.label, account, ctx, ctx.claims, { bridgeAmount: ctx.bridgeAmount, topUp: true });
 }

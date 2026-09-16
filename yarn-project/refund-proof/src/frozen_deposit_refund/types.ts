@@ -6,12 +6,12 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { MembershipWitness } from '@aztec/foundation/trees';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import type { PublicKey } from '@aztec/stdlib/keys';
+import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
+import type { RefundAuthorization } from '@oxide/oxide-lib/refund_authorization.js';
 
 /**
  * Witnesses + public inputs the `frozen_deposit_refund` Noir circuit needs to refund a
@@ -33,14 +33,14 @@ export interface FrozenDepositRefundProofInput {
   l1Portal: EthAddress;
   sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
-  l2RecipientAddressPreimage: CompleteAddress;
+  l2RecipientPublicKeys: PublicKeys;
+  l2RecipientInstance: AccountInstancePreimage;
+  l2RecipientNhkM: GrumpkinScalar;
   messageLeafIndex: Fr;
   messageMembershipSiblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   lowNullifierPreimage: NullifierLeafPreimage;
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
-  l2RecipientFbpkM: PublicKey;
-  l2RecipientNhkM: GrumpkinScalar;
-  authSignature: GrumpkinPoseidonSignature;
+  auth: RefundAuthorization;
 }
 
 export interface FrozenDepositRefundProofOptions {

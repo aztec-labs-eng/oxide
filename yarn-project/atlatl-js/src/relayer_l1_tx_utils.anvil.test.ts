@@ -10,11 +10,10 @@
  * either.
  */
 import type { GasPrice } from '@aztec/ethereum/l1-tx-utils';
+import { startAnvil } from '@aztec/ethereum/test';
 import { TimeoutError } from '@aztec/foundation/error';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
-import { type ChildProcess, spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import {
   type Hex,
   type PublicClient,
@@ -37,7 +36,7 @@ const TX_TIMEOUT_MS = 24_000;
 const REQUEST = { to: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex, data: '0x' as Hex };
 
 describe('RelayerL1TxUtils against anvil', () => {
-  let anvil: ChildProcess;
+  let stopAnvil: () => Promise<void>;
   let url: string;
   let publicClient: PublicClient;
   let testClient: TestClient;
@@ -46,23 +45,17 @@ describe('RelayerL1TxUtils against anvil', () => {
   let sent: SentL1Tx[];
 
   beforeAll(async () => {
-    const port = await freePort();
-    url = `http://127.0.0.1:${port}`;
-    // Mining off: blocks are produced only by the test, which is what makes the expiry clock deterministic.
-    anvil = spawn('anvil', ['--host', '127.0.0.1', '--port', String(port), '--chain-id', '31337', '--no-mining'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    await waitForListening(anvil);
+    ({ rpcUrl: url, stop: stopAnvil } = await startAnvil({ port: 0 }));
     publicClient = createTestClient({ chain: foundry, mode: 'anvil', transport: http(url) }).extend(
       publicActions,
     ) as unknown as PublicClient;
     testClient = createTestClient({ chain: foundry, mode: 'anvil', transport: http(url) });
+    // Mining off: blocks are produced only by the test, which is what makes the expiry clock deterministic.
+    await testClient.setAutomine(false);
   }, 30_000);
 
-  afterAll(() => {
-    anvil?.kill('SIGKILL');
-    anvil?.stdout?.destroy();
-    anvil?.stderr?.destroy();
+  afterAll(async () => {
+    await stopAnvil?.();
   });
 
   // The loser of a nonce race is still being monitored when its test ends. Interrupting is not enough on its own:
@@ -163,33 +156,3 @@ describe('RelayerL1TxUtils against anvil', () => {
     expect(await senderNonce()).toBe(before + 3);
   }, 30_000);
 });
-
-/** Binds port 0 to learn a free port, then hands it to anvil. */
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number };
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-function waitForListening(child: ChildProcess): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let stderr = '';
-    const onStdout = (data: Buffer) => {
-      if (data.toString().includes('Listening on')) {
-        child.stdout!.off('data', onStdout);
-        child.stdout!.resume();
-        child.stderr!.resume();
-        resolve();
-      }
-    };
-    child.stdout!.on('data', onStdout);
-    child.stderr!.on('data', (data: Buffer) => (stderr += data.toString()));
-    child.on('error', reject);
-    child.on('exit', code => reject(new Error(`anvil exited with ${code}: ${stderr}`)));
-  });
-}

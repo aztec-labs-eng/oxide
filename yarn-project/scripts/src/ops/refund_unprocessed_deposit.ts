@@ -74,8 +74,7 @@ async function main() {
   if (AztecAddress.fromStringUnsafe(residual.recipient).toString() !== l2Recipient.toString()) {
     throw new Error(`Residual recipient ${residual.recipient} != loaded ${alias} address ${l2Recipient.toString()}`);
   }
-  const stored = loadAccount(alias);
-  const { addressPreimage, masterFallbackSecretKey, masterNullifierHidingKey } = await recipientKeysFor(stored);
+  const recipient = await recipientKeysFor(loadAccount(alias));
 
   const messageLeafIndex = BigInt(residual.messageLeafIndex);
   const { inboxAddress } = (await node.getNodeInfo()).l1ContractAddresses;
@@ -91,10 +90,7 @@ async function main() {
       l1Recipient,
       amount,
       sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
-      l2Recipient,
-      l2RecipientAddressPreimage: addressPreimage,
-      l2RecipientMasterFallbackSecretKey: masterFallbackSecretKey,
-      l2RecipientMasterNullifierHidingKey: masterNullifierHidingKey,
+      ...recipient,
       messageLeafIndex,
       inboxSiblingPath,
     },

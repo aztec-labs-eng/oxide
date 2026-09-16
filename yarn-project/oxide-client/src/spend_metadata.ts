@@ -48,6 +48,5 @@ export async function buildSpendMetadata(input: {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
     masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
-    masterFallbackSecretKey: keys.masterFallbackSecretKey,
   };
 }

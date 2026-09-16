@@ -4,27 +4,74 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type L1OperationBroadcaster, encodeL1OperationCalldata } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
+import {
+  type BroadcastL1Operation,
+  type L1OperationBroadcaster,
+  SIPA_BROADCAST_CALLDATA_FIELDS,
+  type SipaBroadcaster,
+  encodeL1OperationCalldata,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
+
+import type { Hex } from 'viem';
 
 /** Matches aztec.nr `view_notes`' per-call cap */
 const MAX_NOTES_PER_PAGE = 10;
 
 /**
  * Publish an L1 operation for relayers to execute through the OperationExecutor: `target` is called with
- * `calldata` and the execution must pay out in `payoutToken`. Dispatches to the smallest broadcast size
- * tier the calldata fits (up to 128 KiB). The payload rides as public call arguments, so it is only
- * recoverable while the node holds the tx (until finalization).
+ * `calldata` and the execution must pay out in `payoutToken`, once the operation's condition
+ * fires. Dispatches to the smallest broadcast size tier the calldata fits (up to 128 KiB). The payload
+ * rides as public call arguments, so it is only recoverable while the node holds the tx (until finalization).
  */
 export function broadcastL1Operation(
   broadcaster: L1OperationBroadcaster,
-  target: EthAddress,
-  payoutToken: EthAddress,
-  calldata: Buffer,
+  operation: BroadcastL1Operation,
 ): ContractFunctionInteraction {
-  const { tier, bytesLen, fields } = encodeL1OperationCalldata(calldata);
-  return broadcaster.methods[tier.method](target, payoutToken, bytesLen, fields);
+  const { tier, bytesLen, fields } = encodeL1OperationCalldata(operation.calldata);
+  return broadcaster.methods[tier.method](
+    operation.target,
+    operation.payoutToken,
+    bytesLen,
+    fields,
+    operation.condition,
+  );
+}
+
+/** The `SIPANote` a `broadcast_sipa` delivers: what the recipient re-derives the SIPA address from. */
+export interface SipaNoteArgs {
+  recipient: AztecAddress;
+  sharedSecretSalt: Fr;
+  resweepable: boolean;
+  /** `keccak256(intentData)`, the word the SIPA address commits to; carried as two big-endian u128 limbs. */
+  intentHash: Hex;
+}
+
+/**
+ * Publish a funded SIPA: the recipient's `SIPANote` plus the L1 operation that sweeps it, which relayers
+ * discover and execute exactly like a {@link broadcastL1Operation} broadcast. The calldata must fit the 2k
+ * tier; a deposit bundle uses less than half of it.
+ */
+export function broadcastSipa(
+  broadcaster: SipaBroadcaster,
+  note: SipaNoteArgs,
+  operation: BroadcastL1Operation,
+): ContractFunctionInteraction {
+  const fields = packBytesToFields(operation.calldata, SIPA_BROADCAST_CALLDATA_FIELDS);
+  const intentHash = BigInt(note.intentHash);
+  return broadcaster.methods.broadcast_sipa(
+    note.recipient,
+    note.sharedSecretSalt,
+    note.resweepable,
+    intentHash >> 128n,
+    intentHash & ((1n << 128n) - 1n),
+    operation.target,
+    operation.payoutToken,
+    operation.calldata.length,
+    fields,
+    operation.condition,
+  );
 }
 
 /** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */

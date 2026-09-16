@@ -7,7 +7,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
-import {IRegistrationController, SignedTerms} from "./interfaces/IRegistrationController.sol";
+import {IRegistrationController, SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract RegistrationRouter {
@@ -21,15 +21,17 @@ contract RegistrationRouter {
   }
 
   struct RegisterParams {
-    address recoveryAddress;
+    bytes32 recoveryCommitment;
     address portal;
     bool resweepable;
     address token;
     uint256 amount;
     bytes registrationData;
     bytes consentSig;
+    address bootstrap;
     DomainAuth domainAuth;
     SignedTerms signedTerms;
+    R1Install r1Install;
   }
 
   function register(RegisterParams calldata p) external returns (address sipa) {
@@ -42,12 +44,18 @@ contract RegistrationRouter {
     sipa = factory.deploySIPA(
       implementation,
       keccak256(p.registrationData),
-      p.recoveryAddress,
+      p.recoveryCommitment,
       IOxidePortal(p.portal).ROLLUP_VERSION(),
       p.resweepable
     );
 
     IERC20(p.token).safeTransferFrom(msg.sender, sipa, p.amount);
-    SIPABase(sipa).sweep(p.token, msg.sender, p.registrationData, abi.encode(p.consentSig, p.domainAuth, p.signedTerms));
+    SIPABase(sipa)
+      .sweep(
+        p.token,
+        msg.sender,
+        p.registrationData,
+        abi.encode(p.consentSig, p.bootstrap, p.domainAuth, p.signedTerms, p.r1Install)
+      );
   }
 }

@@ -21,7 +21,7 @@ type ResolutionRow = {
   sipa: string;
   recipient_commitment: string;
   shared_secret_salt: string;
-  recovery_address: string;
+  recovery_commitment: string;
   recipient_l2_address: string;
   rollup_version: string;
   portal: string;
@@ -35,7 +35,7 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
   return {
     recipientCommitment: row.recipient_commitment as Hex,
     sharedSecretSalt: row.shared_secret_salt as Hex,
-    recoveryAddress: EthAddress.fromString(row.recovery_address),
+    recoveryCommitment: row.recovery_commitment as Hex,
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
     portal: EthAddress.fromString(row.portal),
@@ -99,7 +99,7 @@ export class PgResolverStore implements ResolverStore {
         sipa TEXT PRIMARY KEY,
         recipient_commitment TEXT NOT NULL,
         shared_secret_salt TEXT NOT NULL,
-        recovery_address TEXT NOT NULL,
+        recovery_commitment TEXT NOT NULL,
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
         portal TEXT NOT NULL,
@@ -110,17 +110,16 @@ export class PgResolverStore implements ResolverStore {
       );
       -- Databases already in service carry a NOT NULL deposit_fee_store, which nothing supplies any more.
       ALTER TABLE resolutions DROP COLUMN IF EXISTS deposit_fee_store;
-      -- Databases already in service carry the column under its pre-purge name.
+      -- Databases already in service named the column recovery_address. An old value is a 20-byte address; abi.encode
+      -- left-pads it to the same 32 bytes the SIPA was deployed with, so it broadcasts unchanged as a commitment.
       DO $$ BEGIN
-        IF EXISTS (
-          SELECT 1 FROM information_schema.columns
-          WHERE table_name = 'resolutions' AND column_name = 'deposit_pool'
-        ) AND NOT EXISTS (
-          SELECT 1 FROM information_schema.columns
-          WHERE table_name = 'resolutions' AND column_name = 'portal'
-        ) THEN
-          ALTER TABLE resolutions RENAME COLUMN deposit_pool TO portal;
-        END IF;
+        ALTER TABLE resolutions RENAME COLUMN recovery_address TO recovery_commitment;
+      EXCEPTION WHEN undefined_column THEN NULL;
+      END $$;
+      -- Databases already in service named the column deposit_pool, before SIPAs settled straight into the Portal.
+      DO $$ BEGIN
+        ALTER TABLE resolutions RENAME COLUMN deposit_pool TO portal;
+      EXCEPTION WHEN undefined_column THEN NULL;
       END $$;
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON resolutions (sipa_state, day);
       CREATE TABLE IF NOT EXISTS last_scanned_block (
@@ -160,13 +159,13 @@ export class PgResolverStore implements ResolverStore {
   async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
     await this.pool.query({
       text: `
-        INSERT INTO resolutions (sipa, recipient_commitment, shared_secret_salt, recovery_address, recipient_l2_address,
+        INSERT INTO resolutions (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
           rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
           shared_secret_salt = EXCLUDED.shared_secret_salt,
-          recovery_address = EXCLUDED.recovery_address,
+          recovery_commitment = EXCLUDED.recovery_commitment,
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
           portal = EXCLUDED.portal,
@@ -179,7 +178,7 @@ export class PgResolverStore implements ResolverStore {
         record.sipa.toString(),
         record.recipientCommitment,
         record.sharedSecretSalt,
-        record.recoveryAddress.toString(),
+        record.recoveryCommitment,
         record.recipientL2Address,
         record.rollupVersion.toString(),
         record.portal.toString(),

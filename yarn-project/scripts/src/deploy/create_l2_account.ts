@@ -1,19 +1,15 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
 import * as accountStore from '@oxide/deploy-lib/account_store.js';
-import { setupContext } from '@oxide/deploy-lib/setup.js';
-import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
+import { loadAliasAccount, setupContext } from '@oxide/deploy-lib/setup.js';
 
 import { ensureAccountDeployedSponsored } from '../ops/sponsored_fpc.js';
 
 /**
- * Create (or repair) a local alias account, deployed with a sponsored fee (the canonical SponsoredFPC pays).
- *
- * A persisted keypair does not imply the account contract is live on the rollup the node currently
- * serves — a clean-room run rebuilds the rollup while `.accounts/` survives, so the constructor that
- * emits the Schnorr signing-key note never ran on the fresh chain and acting as the alias later fails
- * private execution with `Failed to get a note`. The deploy gate on the live initialization status
- * repairs that case.
+ * Create (or load) a local alias account. Aliases are passkey test accounts (see
+ * `noir-projects/passkey_test_account_contract`): the passkey derives from the stored secret and the address commits
+ * to it, so the refund ops can authorize refunds for the alias. The account is initializerless, so no deployment tx
+ * runs; the wallet registers the instance and stores the passkey in its PXE when it loads the alias.
  */
 async function main() {
   const alias = process.argv[2];
@@ -25,13 +21,11 @@ async function main() {
   const ctx = await setupContext({});
   let account;
   if (existed) {
-    const stored = accountStore.load(alias);
-    account = await ctx.wallet.createSchnorrAccount(stored.secret, stored.salt, deriveSchnorrSigningKey(stored.secret));
-    console.log(`  loaded ${alias} → ${stored.address.toString()}`);
+    account = await loadAliasAccount(alias, ctx.wallet);
   } else {
     const secret = Fr.random();
     const salt = Fr.random();
-    account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSchnorrSigningKey(secret));
+    account = await ctx.wallet.createPasskeyTestAccount(secret, salt);
     accountStore.save(alias, secret, salt, account.address);
     console.log(`  generated ${alias} → ${account.address.toString()}`);
   }

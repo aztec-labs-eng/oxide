@@ -33,7 +33,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up toolchain (foundry + aztec)
+      - name: Set up toolchain (aztec)
         uses: ./.github/actions/setup-aztec-toolchain
         with:
           install-node: "false"

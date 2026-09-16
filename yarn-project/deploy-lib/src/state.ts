@@ -574,9 +574,9 @@ export class VersionState {
   getFeeJuiceBridgeAmount(): Promise<string | undefined> {
     return this.getOptional(this.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount));
   }
-  async seedInputs(): Promise<{ aztecNodeUrl?: string }> {
-    const aztecNodeUrl = await this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
-    return { aztecNodeUrl };
+
+  getSeededAztecNodeUrl(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
   }
   /** The version's FPC beneficiary (bytes32 L2 address), or undefined until seeded. */
   async getFpcBeneficiary(): Promise<string | undefined> {

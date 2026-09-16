@@ -3,13 +3,13 @@ pragma solidity >=0.8.27;
 
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
+import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract Resolver is IExtendedResolver, SupportsInterface {
@@ -19,8 +19,6 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   uint256 private constant SECONDS_PER_DAY = 86_400;
   uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
-
-  uint256 private constant SECP256K1_N = (uint256(OxideConstants.K1_N_HI) << 128) | uint256(OxideConstants.K1_N_LO);
 
   struct ResolutionPublicInputs {
     bytes32 recipientCommitment;
@@ -49,11 +47,12 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     internal
     view
     returns (
+      address userAddress,
       AccountMetadataRegistry.UserRecord memory user,
       AccountMetadataRegistry.ResolverOperator memory resolverOperator
     )
   {
-    address userAddress = NAME_REGISTRY.ownerOf(nameHash);
+    userAddress = NAME_REGISTRY.ownerOf(nameHash);
     if (userAddress == address(0)) revert Errors.Resolver__UserNotFound();
 
     AccountMetadataRegistry registry = AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry());
@@ -68,7 +67,7 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
   function resolve(bytes calldata name, bytes calldata data) external view override returns (bytes memory) {
     bytes32 nameHash = _extractNameHash(data);
-    (, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
+    (,, AccountMetadataRegistry.ResolverOperator memory resolverOperator) = _loadResolutionRecords(nameHash);
 
     string[] memory urls = new string[](1);
     urls[0] = resolverOperator.url;
@@ -87,8 +86,11 @@ contract Resolver is IExtendedResolver, SupportsInterface {
 
   function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns (bytes memory) {
     bytes32 nameHash = abi.decode(extraData, (bytes32));
-    (AccountMetadataRegistry.UserRecord memory user, AccountMetadataRegistry.ResolverOperator memory resolverOperator) =
-      _loadResolutionRecords(nameHash);
+    (
+      address userAddress,
+      AccountMetadataRegistry.UserRecord memory user,
+      AccountMetadataRegistry.ResolverOperator memory resolverOperator
+    ) = _loadResolutionRecords(nameHash);
 
     (bytes memory proof, bytes32[] memory publicInputs, address expectedSIPA) =
       abi.decode(response, (bytes, bytes32[], address));
@@ -110,21 +112,29 @@ contract Resolver is IExtendedResolver, SupportsInterface {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
-    address portal = resolverOperator.oxidePortal;
-    address implementation = SIPA_FACTORY.implementationFor(portal, SIPABase.Intent.Deposit);
-    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPortal(portal);
-
-    address sipa = SIPA_FACTORY.predictSIPA(
-      implementation,
-      keccak256(abi.encode(resolution.recipientCommitment)),
-      _deriveRecoveryAddress(user.publicKey, uint256(resolution.sharedSecretSalt)),
-      user.rollupVersion,
-      true
-    );
+    address sipa = _predictSIPA(resolution, userAddress, user.rollupVersion, resolverOperator.oxidePortal);
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
     return abi.encode(sipa);
+  }
+
+  function _predictSIPA(
+    ResolutionPublicInputs memory resolution,
+    address userAddress,
+    uint256 rollupVersion,
+    address portal
+  ) internal view returns (address) {
+    address implementation = SIPA_FACTORY.implementationFor(portal, SIPABase.Intent.Deposit);
+    if (implementation == address(0)) revert Errors.Resolver__NoImplementationForPortal(portal);
+
+    return SIPA_FACTORY.predictSIPA(
+      implementation,
+      keccak256(abi.encode(resolution.recipientCommitment)),
+      RecoveryCommitmentLib.deriveRecoveryCommitment(resolution.sharedSecretSalt, userAddress),
+      rollupVersion,
+      true
+    );
   }
 
   function _deserializePublicInputs(bytes32[] memory publicInputs)
@@ -148,16 +158,6 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     returns (bool)
   {
     return a.x == b.x && a.y == b.y;
-  }
-
-  function _deriveRecoveryAddress(AccountMetadataRegistry.K1Point memory pk, uint256 salt)
-    internal
-    pure
-    returns (address)
-  {
-    uint8 v = uint8(27 + (pk.y & 1));
-    bytes32 r = bytes32(pk.x);
-    return ecrecover(bytes32(SECP256K1_N - mulmod(salt, pk.x, SECP256K1_N)), v, r, r);
   }
 
   function _deserializeK1Point(bytes32[] memory publicInputs, uint256 offset)

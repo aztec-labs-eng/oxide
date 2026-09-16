@@ -13,4 +13,4 @@ runs:
       uses: actions/cache@v5
       with:
         path: noir-projects/*/target
-        key: noir-build-${{ runner.os }}-${{ hashFiles('noir-projects/**', 'yarn-project/yarn.lock', '.github/actions/setup-aztec-toolchain/action.yml', '.github/actions/restore-noir-build-cache/action.yml') }}
+        key: noir-build-${{ runner.os }}-${{ hashFiles('noir-projects/**', 'aztec-toolchain.sh', '.github/actions/setup-aztec-toolchain/action.yml', '.github/actions/restore-noir-build-cache/action.yml') }}

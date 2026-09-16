@@ -166,11 +166,8 @@ describe('e2e_fpc_funding', () => {
       modes: ['fpc-funding'],
       signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
       state: { backend: 'sqlite', sqlitePath: statePath },
-      resolverScope: 'all',
-      resolverAllowlist: [],
       workerId: 'e2e-fpc-funding-relayer',
       leaseTtlMs: 30_000,
-      depositPollIntervalMs: 10_000,
       disableSubmission: false,
       // Profit policy is not this test's subject.
       allowUnprofitable: true,

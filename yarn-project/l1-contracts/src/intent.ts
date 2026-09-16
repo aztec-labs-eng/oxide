@@ -4,24 +4,11 @@ import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
 
 /**
- * The intent codec a SIPA broadcast and sweep share. Each SIPA commits to `intentHash = keccak256(intentData)`; the
- * data plus any `proofs` are revealed at sweep. The L2 broadcast carries the two blobs opaquely — `encodeIntentPayload`
- * frames them, `@oxide/oxide-lib` packs the frame into fields — and the relayer feeds them straight into
- * `SIPA.sweep(token, relayer, intentData, proofs)` without knowing the intent. Only the per-intent
- * encoders below understand a specific record; the transport is generic.
+ * The intent codec a SIPA sweep reveals. Each SIPA commits to `intentHash = keccak256(intentData)`; the data plus any
+ * `proofs` are fed to `SIPA.sweep(token, relayer, intentData, proofs)` inside the L1 operation a broadcaster
+ * publishes (`buildSipaSweepOperation`), so a relayer never inspects them. Only the per-intent encoders below
+ * understand a specific record.
  */
-
-/** `abi.encode(bytes intentData, bytes proofs)` — the opaque frame the broadcast payload carries. */
-const INTENT_PAYLOAD_ABI = [{ type: 'bytes' }, { type: 'bytes' }] as const;
-
-export function encodeIntentPayload(intentData: Hex, proofs: Hex): Hex {
-  return encodeAbiParameters(INTENT_PAYLOAD_ABI, [intentData, proofs]);
-}
-
-export function decodeIntentPayload(payload: Hex): { intentData: Hex; proofs: Hex } {
-  const [intentData, proofs] = decodeAbiParameters(INTENT_PAYLOAD_ABI, payload);
-  return { intentData, proofs };
-}
 
 /** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment)`. Proofs are empty. */
 export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
@@ -120,14 +107,28 @@ export interface SignedTermsArg {
   signature: Hex;
 }
 
+/** Mirrors `IRegistrationController.R1Install`: the P-256 key the sweep installs on the owner's account, and the
+ *  bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
+export interface R1InstallArg {
+  qx: Hex;
+  qy: Hex;
+  metadata: Hex;
+  signature: Hex;
+}
+
 /** The registration intent's `proofs`: the authorizations the controller and registries verify but the intent hash does not commit. */
 export interface RegistrationProofs {
-  /** Owner bootstrap-key signature over the consent digest. */
+  /** The owner account's ERC-1271 signature over the consent digest, wrapped as an ERC-7739 PersonalSign
+   *  (see `accountPersonalSignHash`). The bootstrap key signs while the account holds no r1 key; an r1 key signs after. */
   consentSig: Hex;
+  /** The bootstrap key of the account contract. */
+  bootstrap: Address;
   /** The NameClaim the domain owner signed. */
   domainAuth: DomainAuthArg;
   /** Operator-signed terms; an empty `signature` reads as "no terms" and the immutable schedule applies. */
   signedTerms: SignedTermsArg;
+  /** The r1 key install the sweep bundles through the EntryPoint; skipped when the account already holds a key. */
+  r1Install: R1InstallArg;
 }
 
 /** The empty `SignedTerms` the terms contract reads as "no signed terms". */
@@ -159,17 +160,38 @@ const SIGNED_TERMS_TUPLE = {
   ],
 } as const;
 
-const REGISTRATION_PROOFS_ABI = [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE] as const;
+const R1_INSTALL_TUPLE = {
+  type: 'tuple',
+  components: [
+    { name: 'qx', type: 'bytes32' },
+    { name: 'qy', type: 'bytes32' },
+    { name: 'metadata', type: 'bytes' },
+    { name: 'signature', type: 'bytes' },
+  ],
+} as const;
+
+const REGISTRATION_PROOFS_ABI = [
+  { type: 'bytes' },
+  { type: 'address' },
+  SWEEP_SIG_TUPLE,
+  SIGNED_TERMS_TUPLE,
+  R1_INSTALL_TUPLE,
+] as const;
 
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [
     proofs.consentSig,
+    proofs.bootstrap,
     proofs.domainAuth,
     proofs.signedTerms ?? EMPTY_SIGNED_TERMS,
+    proofs.r1Install,
   ]);
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, domainAuth, signedTerms] = decodeAbiParameters(REGISTRATION_PROOFS_ABI, proofs);
-  return { consentSig, domainAuth, signedTerms } as RegistrationProofs;
+  const [consentSig, bootstrap, domainAuth, signedTerms, r1Install] = decodeAbiParameters(
+    REGISTRATION_PROOFS_ABI,
+    proofs,
+  );
+  return { consentSig, bootstrap, domainAuth, signedTerms, r1Install } as RegistrationProofs;
 }

@@ -1,40 +1,39 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-
 import { describe, expect, it } from '@jest/globals';
 
-import type { RunConfig } from './cli/config.js';
-import type {
-  DeploymentEnvManifestPublicConfig,
-  ResolvedManifestDeployment,
-} from './config/deployment_env_manifest.js';
-import { assertSubsidyManagersPublished } from './main.js';
+import { assertSimulateV1Supported } from './main.js';
 
-const config = (modes: RunConfig['modes'], disableSubmission = false): RunConfig =>
-  ({ modes, disableSubmission }) as RunConfig;
+const READ_RPC_URL = 'https://eth-mainnet.example.com/v2/secret-api-key';
 
-const deployment = (withdrawalSubsidyManager: EthAddress): ResolvedManifestDeployment => ({
-  label: 'v4',
-  publicConfig: {
-    portal: EthAddress.random(),
-    depositSubsidyManager: EthAddress.random(),
-    withdrawalSubsidyManager,
-  } as DeploymentEnvManifestPublicConfig,
-});
+function clientAnsweringWith(outcome: Promise<unknown>) {
+  return { simulateBlocks: () => outcome } as unknown as Parameters<typeof assertSimulateV1Supported>[0];
+}
 
-describe('assertSubsidyManagersPublished', () => {
-  it('does not require a withdrawal subsidy manager for withdrawals-only operation', () => {
-    expect(() => assertSubsidyManagersPublished(config(['withdrawals']), deployment(EthAddress.ZERO))).not.toThrow();
+describe('assertSimulateV1Supported', () => {
+  it('passes when the read RPC answers the probe', async () => {
+    await expect(
+      assertSimulateV1Supported(clientAnsweringWith(Promise.resolve([{ calls: [] }])), READ_RPC_URL),
+    ).resolves.toBeUndefined();
   });
 
-  it('requires a withdrawal subsidy manager for epoch-proofs operation', () => {
-    expect(() => assertSubsidyManagersPublished(config(['epoch-proofs']), deployment(EthAddress.ZERO))).toThrow(
-      'publishes the zero address for withdrawalSubsidyManager',
+  it('fails startup on a method-not-found error, naming the host but not the URL', async () => {
+    const error = Object.assign(new Error('the method eth_simulateV1 does not exist/is not available'), {
+      code: -32601,
+    });
+    await expect(assertSimulateV1Supported(clientAnsweringWith(Promise.reject(error)), READ_RPC_URL)).rejects.toThrow(
+      'l1-operations mode needs a read RPC that supports eth_simulateV1; eth-mainnet.example.com answered: ' +
+        'the method eth_simulateV1 does not exist/is not available',
     );
+    await expect(
+      assertSimulateV1Supported(clientAnsweringWith(Promise.reject(error)), READ_RPC_URL),
+    ).rejects.not.toThrow('secret-api-key');
   });
 
-  it('requires nothing when submission is disabled', () => {
-    expect(() =>
-      assertSubsidyManagersPublished(config(['epoch-proofs'], true), deployment(EthAddress.ZERO)),
-    ).not.toThrow();
+  it('fails startup on a plain-text HTTP error', async () => {
+    await expect(
+      assertSimulateV1Supported(
+        clientAnsweringWith(Promise.reject(new Error('HTTP request failed. Status: 403 only core evm requests'))),
+        READ_RPC_URL,
+      ),
+    ).rejects.toThrow('eth-mainnet.example.com answered: HTTP request failed. Status: 403 only core evm requests');
   });
 });

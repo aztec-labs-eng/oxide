@@ -3,6 +3,7 @@ import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import {
   type ChainlinkPriceOracle,
@@ -14,12 +15,23 @@ import {
   type SentL1Tx,
   enqueueL1Submission,
 } from '@atlatl/atlatl-js';
-import { type Hex, type TransactionReceipt, encodeFunctionData } from 'viem';
+import { type Hex, type Log, type TransactionReceipt, encodeFunctionData, maxUint256 } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
+import type { L1OperationScreener } from './l1_operation_screener.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
+
+/**
+ * The fee ceiling is 112.5% of the market fee.
+ *
+ * Against this fee we compute OperationExecutor's minPayout such that the relayer is break even. If minPayout is not
+ * satisfied or maxFeePerGas is lower than inclusion-time gas price the tx is simply dropped and realyers will retry
+ * this.
+ */
+const FEE_CEILING_BUMP = 1_125n;
 
 export interface L1OperationSubmitterDeps {
   /** OperationExecutor deployment the relayer executes through. */
@@ -28,7 +40,10 @@ export interface L1OperationSubmitterDeps {
   l1SubmissionBatcher?: L1SubmissionBatcher;
   store: StateStore;
   priceOracle: ChainlinkPriceOracle;
+  screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
+  withdrawalCompletion: WithdrawalCompletion;
+  allowUnprofitable?: boolean;
   telemetry?: RelayerTelemetry;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
@@ -43,20 +58,11 @@ export interface L1OperationRunSummary {
   deferred: number;
   /** Deferrals whose cause differs from the one the operation was last deferred with. The cycle summary reads this. */
   deferredChanged: number;
+  blocked: number;
 }
 
 /**
- * Polls due L1 operations, quotes each through the executor, and submits the profitable ones.
- *
- * An `eth_call` of `OperationExecutor.execute` with `minPayout = 0` returns the payout the operation yields right
- * now. The submitted transaction pins `minPayout` to its own break-even — gas limit times the maxFeePerGas it is
- * sent with, converted into DAI units through the price oracle — so it reverts instead of executing at a loss
- * when raced or when the payout shrinks. Those reverts are free on a chain with a Flashbots Protect endpoint,
- * because submission routes through it on its own (`relayer_submission.ts`).
- *
- * A poll broadcasts all prepared operations in its application batch before their monitors settle. Monitor results
- * update the store in the background. There is no persisted tx state; an operation whose process dies between mine
- * and status write is later marked `dropped` (its re-quote reverts through the retry budget) instead of `executed`.
+ * Polls due L1 operations, simulates each through the executor, and submits the profitable ones.
  *
  * TODO(benesjan): the min profit check assumes every operation pays out in DAI. `weiToUSD` returns 18-decimal USD,
  * which is a payout-token amount only because DAI is USD-pegged with 18 decimals.
@@ -70,6 +76,7 @@ export class L1OperationSubmitter {
     dropped: 0,
     deferred: 0,
     deferredChanged: 0,
+    blocked: 0,
   };
   /** The cause each operation was last deferred with, so a held cause logs once. */
   private readonly deferrals = new CauseTransitions();
@@ -109,31 +116,84 @@ export class L1OperationSubmitter {
     operation: PendingL1Operation,
     summary: L1OperationRunSummary,
   ): Promise<void> {
-    let payout: bigint;
+    let calldata: Hex;
     try {
-      payout = await this.quotePayout(operation);
+      calldata = await this.resolveCalldata(operation);
     } catch (err) {
-      await this.handleQuoteFailure(operation, err, summary);
+      this.log.warn('L1 operation calldata completion failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'completion_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, 'completion_error', summary, { cause: 'completion_error' });
+      return;
+    }
+
+    let simulation: Simulation;
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+    try {
+      // We run the simulation and at current gas price as that's necessary for subsidy to kick in.
+      const price = await this.deps.l1TxUtils.getGasPrice({ stallTimeMs: 0 });
+      gasPrice = {
+        maxFeePerGas: (price.maxFeePerGas * FEE_CEILING_BUMP) / 1_000n,
+        maxPriorityFeePerGas: price.maxPriorityFeePerGas,
+      };
+      simulation = await this.simulateExecution(operation, calldata, price.maxFeePerGas);
+    } catch (err) {
+      // A transport or provider error, not a revert: no attempt is charged, the same as a failed gas estimate.
+      this.log.warn('L1 operation simulation failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'evaluation_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, undefined, summary, { cause: 'evaluation_error' });
+      return;
+    }
+    if (simulation.status === 'failure') {
+      await this.handleSimulationFailure(operation, simulation.error, summary);
+      return;
+    }
+    const { payout, logs } = simulation;
+
+    let listed: EthAddress[];
+    try {
+      listed = await this.deps.screener.screen(operation, logs);
+    } catch (err) {
+      this.log.warn('L1 operation screening failed; deferring', {
+        event: 'l1_operation_deferred',
+        cause: 'screening_error',
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      });
+      await this.defer(operation, 'screening_error', summary, { cause: 'screening_error' });
+      return;
+    }
+    if (listed.length > 0) {
+      await this.block(operation, listed, summary);
       return;
     }
 
     let gasLimit: bigint;
-    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
     let minPayout: bigint;
     try {
-      // Estimate against `minPayout = 0`: the execution path is identical, and estimation cannot be raced into
-      // a revert by a payout change between the quote and here. Raise it to cover the non-zero `minPayout` of the
-      // sent transaction, so the `minPayout` below is the break-even of that exact transaction.
-      const estimatedGas = await this.deps.l1TxUtils.estimateGas(this.deps.l1TxUtils.getSenderAddress().toString(), {
+      // Estimate against `minPayout = 0`
+      const sender = this.deps.l1TxUtils.getSenderAddress().toString();
+      const estimatedGas = await this.deps.l1TxUtils.client.estimateGas({
+        account: sender,
         to: this.deps.executor.toString(),
-        data: this.executeCalldata(operation, 0n),
+        data: this.executeCalldata(operation, calldata, 0n),
+        maxFeePerGas: gasPrice.maxFeePerGas,
+        maxPriorityFeePerGas: gasPrice.maxPriorityFeePerGas,
+        stateOverride: [{ address: sender, balance: maxUint256 }],
       });
+      // Non-zero payout adds some calldata gas cost so we add it here
       gasLimit = estimatedGas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS;
-      const price = await this.deps.l1TxUtils.getGasPrice();
-      gasPrice = { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
-      // The target, calldata, and payout token are broadcaster-chosen (unauthenticated), so this floor is always
-      // enforced: unlike deposit/withdrawal submission, there is no `allowUnprofitable` bypass here.
-      minPayout = await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
+      // The floor is the fee ceiling the tx carries, so execution can never run at a loss.
+      minPayout = this.deps.allowUnprofitable
+        ? 0n
+        : await this.deps.priceOracle.weiToUSD(gasLimit * gasPrice.maxFeePerGas);
     } catch (err) {
       this.log.warn('L1 operation gas/minPayout evaluation failed; deferring', {
         event: 'l1_operation_deferred',
@@ -161,12 +221,29 @@ export class L1OperationSubmitter {
     await this.broadcast(
       sender,
       operation,
-      this.executeCalldata(operation, minPayout),
+      this.executeCalldata(operation, calldata, minPayout),
       payout,
       gasLimit,
       gasPrice,
       summary,
     );
+  }
+
+  /** Settles the operation with the terminal status `blocked`; `listed` is why. */
+  private async block(
+    operation: PendingL1Operation,
+    listed: EthAddress[],
+    summary: L1OperationRunSummary,
+  ): Promise<void> {
+    await this.deps.store.setL1OperationStatus(operation.operationId, 'blocked');
+    this.deferrals.forget(operation.operationId);
+    summary.blocked++;
+    this.deps.telemetry?.l1OperationOutcome('blocked');
+    this.log.warn('L1 operation blocked by sanctions screening', {
+      event: 'l1_operation_blocked',
+      listed: listed.map(address => address.toString().toLowerCase()),
+      ...operationLogFields(operation),
+    });
   }
 
   private async broadcast(
@@ -234,7 +311,7 @@ export class L1OperationSubmitter {
       receipt = await settled;
     } catch (err) {
       // A dropped tx (private mempools drop reverting txs silently) or a monitor error: defer without charging
-      // an attempt. If someone else executed the operation, the next quote reverts and the retry budget drops it.
+      // an attempt. If someone else executed the operation, the next simulation reverts and the retry budget drops it.
       this.log.warn('L1 operation tx finished without success; will re-evaluate', {
         event: 'l1_operation_tx_failed',
         txHash,
@@ -283,14 +360,15 @@ export class L1OperationSubmitter {
     this.backgroundSummary.dropped = 0;
     this.backgroundSummary.deferred = 0;
     this.backgroundSummary.deferredChanged = 0;
+    this.backgroundSummary.blocked = 0;
     return summary;
   }
 
   /**
-   * A reverting quote usually means the operation was executed by someone else or was never valid; either way it
+   * A reverting simulation usually means the operation was executed by someone else or was never valid; either way it
    * burns one attempt and the operation is dropped once the retry budget is spent.
    */
-  private async handleQuoteFailure(
+  private async handleSimulationFailure(
     operation: PendingL1Operation,
     err: unknown,
     summary: L1OperationRunSummary,
@@ -322,34 +400,63 @@ export class L1OperationSubmitter {
     });
   }
 
-  /** `eth_call` the exact execution with `minPayout = 0`: the return value is the payout the operation yields now. */
-  private async quotePayout(operation: PendingL1Operation): Promise<bigint> {
-    const { result } = await this.deps.l1TxUtils.client.simulateContract({
-      address: this.deps.executor.toString(),
-      abi: OperationExecutorAbi,
-      functionName: 'execute',
-      args: [
-        operation.target.toString(),
-        `0x${operation.calldata.toString('hex')}`,
-        operation.payoutToken.toString(),
-        0n,
+  /**
+   * `eth_simulateV1` the exact execution with `minPayout = 0`: the return value is the payout the operation yields
+   * now, and the logs expose the addresses the execution touches. `traceTransfers` adds a synthetic `Transfer` log
+   * for every ETH move. One block with one call is a thin wrapper over the RPC method; `simulateCalls` would append
+   * extra calls. The split transport routes the method to the read RPC, never to the Flashbots endpoint.
+   *
+   * Priced at `gasPriceWei`, the fee the transaction will carry, so a payout the execution makes out of its own gas
+   * price is in the result. The balance override keeps the priced call from being capped by what the sender holds.
+   */
+  private async simulateExecution(
+    operation: PendingL1Operation,
+    calldata: Hex,
+    gasPriceWei: bigint,
+  ): Promise<Simulation> {
+    const sender = this.deps.l1TxUtils.getSenderAddress().toString();
+    const [block] = await this.deps.l1TxUtils.client.simulateBlocks({
+      blocks: [
+        {
+          stateOverrides: [{ address: sender, balance: maxUint256 }],
+          calls: [
+            {
+              to: this.deps.executor.toString(),
+              abi: OperationExecutorAbi,
+              functionName: 'execute',
+              args: [operation.target.toString(), calldata, operation.payoutToken.toString(), 0n],
+              from: sender,
+              gasPrice: gasPriceWei,
+            },
+          ],
+        },
       ],
-      account: this.deps.l1TxUtils.getSenderAddress().toString(),
+      traceTransfers: true,
     });
-    return result;
+    const [call] = block.calls;
+    if (call.status === 'failure') {
+      return { status: 'failure', error: call.error };
+    }
+    return { status: 'success', payout: call.result, logs: call.logs ?? [] };
   }
 
-  private executeCalldata(operation: PendingL1Operation, minPayout: bigint): Hex {
+  private executeCalldata(operation: PendingL1Operation, calldata: Hex, minPayout: bigint): Hex {
     return encodeFunctionData({
       abi: OperationExecutorAbi,
       functionName: 'execute',
-      args: [
-        operation.target.toString(),
-        `0x${operation.calldata.toString('hex')}`,
-        operation.payoutToken.toString(),
-        minPayout,
-      ],
+      args: [operation.target.toString(), calldata, operation.payoutToken.toString(), minPayout],
     });
+  }
+
+  /**
+   * A `MessageInOutbox` broadcast carries `Pool.processWithdrawals` with an empty batch; every other condition
+   * broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
+   */
+  private async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
+    if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {
+      return `0x${operation.calldata.toString('hex')}`;
+    }
+    return await this.deps.withdrawalCompletion.resolveCalldata(operation);
   }
 
   /** Records the deferral and returns whether its cause is new for this operation. */
@@ -387,6 +494,8 @@ export class L1OperationSubmitter {
     return this.dateProvider.nowAsDate();
   }
 }
+
+type Simulation = { status: 'success'; payout: bigint; logs: Log[] } | { status: 'failure'; error: unknown };
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

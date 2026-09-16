@@ -70,7 +70,7 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
       )
     );
   }
@@ -96,7 +96,11 @@ contract DepositSubsidyManagerIntentPricingTest is SweepGasFixture {
 
     DepositSIPA sipa = DepositSIPA(
       sipaFactory.deploySIPA(
-        address(foreignImplementation), keccak256(_depositIntent("foreign")), makeAddr("recovery"), ROLLUP_VERSION, true
+        address(foreignImplementation),
+        keccak256(_depositIntent("foreign")),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true
       )
     );
     underlying.mint(address(sipa), DEPOSIT);

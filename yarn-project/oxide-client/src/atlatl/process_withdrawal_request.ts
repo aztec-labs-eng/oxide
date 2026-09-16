@@ -1,7 +1,10 @@
-import type { Fr } from '@aztec/aztec.js/fields';
+// TODO(benesjan): Inline this all in withdrawal_completion.ts
+import { Fr } from '@aztec/aztec.js/fields';
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -19,15 +22,23 @@ export async function buildWithdrawalPortalCalldata(
 ): Promise<Hex> {
   const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
-  const witness = await computeWithdrawalWitness(ctx.portal, {
+  const messageHash = computeL2ToL1MessageHash({
+    l2Sender: ctx.l2Token,
+    l1Recipient: ctx.portal.address,
+    content: getWithdrawContentHash(
+      inputs.l1Recipient,
+      inputs.amount,
+      inputs.processorTip,
+      inputs.proverTip,
+      inputs.randomness,
+    ),
+    rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
+    chainId: new Fr(ctx.portal.getChainId()),
+  });
+  const witness = await computeWithdrawalWitness({
     chain: ctx.chain,
-    l2Token: ctx.l2Token,
     txHash: inputs.txHash,
-    l1Recipient: inputs.l1Recipient,
-    amount: inputs.amount,
-    processorTip: inputs.processorTip,
-    proverTip: inputs.proverTip,
-    randomness: inputs.randomness,
+    messageHash,
     messageIndexInTx: args.messageIndexInTx,
   });
   const finalization = await signWithdrawFinalization(ctx, {
@@ -35,11 +46,7 @@ export async function buildWithdrawalPortalCalldata(
     anchorBlockHash: inputs.anchorBlockHash,
     withdrawalSignature: inputs.withdrawalSignature,
     archive,
-    l1Recipient: inputs.l1Recipient,
-    amount: inputs.amount,
-    processorTip: inputs.processorTip,
-    proverTip: inputs.proverTip,
-    randomness: inputs.randomness,
+    messageHash,
   });
 
   return encodeFunctionData({
