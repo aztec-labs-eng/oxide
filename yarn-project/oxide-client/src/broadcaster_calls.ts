@@ -50,8 +50,7 @@ export interface SipaNoteArgs {
 
 /**
  * Publish a funded SIPA: the recipient's `SIPANote` plus the L1 operation that sweeps it, which relayers
- * discover and execute exactly like a {@link broadcastL1Operation} broadcast. The calldata must fit the 2k
- * tier; a deposit bundle uses less than half of it.
+ * discover and execute exactly like a {@link broadcastL1Operation} broadcast. The calldata must fit the 4k tier.
  */
 export function broadcastSipa(
   broadcaster: SipaBroadcaster,

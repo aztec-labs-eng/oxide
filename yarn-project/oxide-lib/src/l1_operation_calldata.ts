@@ -98,8 +98,7 @@ export interface L1OperationBroadcaster {
   };
 }
 
-/** The calldata capacity of `broadcast_sipa`, in fields: the 2k tier, which a deposit bundle fits with room to spare. */
-export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_2K;
+export const SIPA_BROADCAST_CALLDATA_FIELDS = L1_OPERATION_CALLDATA_FIELDS_4K;
 
 /**
  * The slice of the SIPABroadcaster bindings that `broadcast_sipa` uses: the recipient's `SIPANote` plus the L1

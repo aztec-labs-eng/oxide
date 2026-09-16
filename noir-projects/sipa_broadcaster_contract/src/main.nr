@@ -43,7 +43,7 @@ pub contract SIPABroadcaster {
         target: EthAddress,
         payout_token: EthAddress,
         l1_calldata_bytes_len: u32,
-        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_2K],
+        l1_calldata: [Field; L1_OPERATION_CALLDATA_FIELDS_4K],
         condition: Condition,
     ) {
         let note = SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo };
