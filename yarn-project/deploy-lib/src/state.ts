@@ -141,6 +141,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'verifiers',
   'aztec-deployment',
   'l2-token',
+  'l2-instantiation',
   'l2-sipa-broadcaster',
 ] as const;
 
@@ -368,8 +369,8 @@ export class VersionState {
   }
 
   /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
-  putVersionParam(key: string, value: string): Promise<void> {
-    return this.put(this.versionParam(key), value);
+  putVersionParam(key: string, value: string, overwrite = true): Promise<void> {
+    return this.put(this.versionParam(key), value, false, overwrite);
   }
 
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */

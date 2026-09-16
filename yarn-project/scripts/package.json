@@ -90,5 +90,8 @@
     "@types/node": "^22.15.17",
     "jest": "^30.0.0",
     "typescript": "^5.3.3"
+  },
+  "exports": {
+    "./deploy/steps/l2_tuple.js": "./dest/deploy/steps/l2_tuple.js"
   }
 }

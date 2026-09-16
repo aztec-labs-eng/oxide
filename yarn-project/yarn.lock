@@ -6051,6 +6051,7 @@ __metadata:
     "@oxide/resolver-lib": "workspace:^"
     "@oxide/resolver-proof": "workspace:^"
     "@oxide/resolver-service": "workspace:^"
+    "@oxide/scripts": "workspace:^"
     "@oxide/snapshot-service": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
     "@swc/core": "npm:^1.10.12"
@@ -6285,7 +6286,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@oxide/scripts@workspace:scripts":
+"@oxide/scripts@workspace:^, @oxide/scripts@workspace:scripts":
   version: 0.0.0-use.local
   resolution: "@oxide/scripts@workspace:scripts"
   dependencies:

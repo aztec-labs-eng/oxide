@@ -102,6 +102,8 @@ const DEPLOY_FLAGS: ReadonlySet<string> = new Set([
   '--bucket',
   '--cloudfront-distribution-id',
   '--git-sha',
+  '--import-l2-token-artifact',
+  '--import-l2-broadcaster-artifact',
   '--frozen-notes-refund-vk-sha256',
   '--frozen-deposit-refund-vk-sha256',
   '--unprocessed-deposit-refund-vk-sha256',

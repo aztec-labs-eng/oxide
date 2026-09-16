@@ -51,11 +51,6 @@ export async function runVersionStep(
       await l1Step(opts);
       break;
     case '02-l2':
-      // Every L2 tx is sent from the version's operator account; provision and fund it before the
-      // token deploy it pays for.
-      if (!a.plan) {
-        await ensureL2Account(opts);
-      }
       await deployL2Token(opts);
       break;
     case '03-enclave-fleet':
