@@ -1,10 +1,10 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import {
-  ContractFunctionZeroDataError,
+  type Address,
   type Hex,
-  type PublicClient,
   createPublicClient,
   encodeErrorResult,
+  encodeFunctionData,
   encodeFunctionResult,
   http,
   zeroAddress,
@@ -15,73 +15,78 @@ import { readSIPAImplementations } from './sipa_factory.js';
 
 const FACTORY = '0x1111111111111111111111111111111111111111';
 const POOL = '0x2222222222222222222222222222222222222222';
-const IMPLEMENTATION = '0x3333333333333333333333333333333333333333';
+const DEPOSIT = '0x3333333333333333333333333333333333333333';
+const REGISTRATION = '0x4444444444444444444444444444444444444444';
+const METADATA = '0x5555555555555555555555555555555555555555';
 
-function clientWithGetterError(error: { code: number; message: string; data?: Hex }) {
-  const fetchFn = jest
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, error }))
-    .mockImplementation(() =>
-      Promise.resolve(
-        Response.json({
-          jsonrpc: '2.0',
-          id: 1,
-          result: encodeFunctionResult({
-            abi: SIPAFactoryAbi,
-            functionName: 'implementationFor',
-            result: IMPLEMENTATION,
-          }),
+function clientWithGetterResponse(
+  response: { result: Hex } | { error: { code: number; message: string; data?: Hex } },
+  registration: Address = REGISTRATION,
+) {
+  const fetchFn = jest.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, ...response }));
+  for (const implementation of [DEPOSIT, registration] as const) {
+    fetchFn.mockResolvedValueOnce(
+      Response.json({
+        jsonrpc: '2.0',
+        id: 1,
+        result: encodeFunctionResult({
+          abi: SIPAFactoryAbi,
+          functionName: 'implementationFor',
+          result: implementation,
         }),
-      ),
+      }),
     );
+  }
   const client = createPublicClient({ transport: http('https://rpc.example', { fetchFn, retryCount: 0 }) });
   return { client, fetchFn };
 }
 
+function expectDiscoveryCalls(fetchFn: jest.MockedFunction<typeof fetch>, legacy = false) {
+  const data = [encodeFunctionData({ abi: SIPAFactoryAbi, functionName: 'getImplementations', args: [POOL] })];
+  if (legacy) {
+    for (const intent of [1, 2]) {
+      data.push(encodeFunctionData({ abi: SIPAFactoryAbi, functionName: 'implementationFor', args: [POOL, intent] }));
+    }
+  }
+  expect(fetchFn.mock.calls.map(([, options]) => JSON.parse(options!.body as string))).toEqual(
+    data.map(data => expect.objectContaining({ method: 'eth_call', params: [{ to: FACTORY, data }, 'latest'] })),
+  );
+}
+
 describe('SIPA implementation discovery', () => {
   it('returns every configured intent and filters unset entries', async () => {
-    const readContract = jest.fn(() => Promise.resolve([zeroAddress, POOL, IMPLEMENTATION]));
-    expect(await readSIPAImplementations({ readContract } as unknown as PublicClient, FACTORY, POOL)).toEqual([
-      POOL,
-      IMPLEMENTATION,
-    ]);
-    expect(readContract).toHaveBeenCalledTimes(1);
-  });
-
-  it('falls back to the original two intent pointers on a legacy factory', async () => {
-    const readContract = jest.fn(({ functionName, args }: { functionName: string; args: unknown[] }) => {
-      if (functionName === 'getImplementations') {
-        return Promise.reject(new ContractFunctionZeroDataError({ functionName }));
-      }
-      return Promise.resolve(args[1] === 1 ? IMPLEMENTATION : zeroAddress);
+    const { client, fetchFn } = clientWithGetterResponse({
+      result: encodeFunctionResult({
+        abi: SIPAFactoryAbi,
+        functionName: 'getImplementations',
+        result: [DEPOSIT, zeroAddress, REGISTRATION, METADATA],
+      }),
     });
-    expect(await readSIPAImplementations({ readContract } as unknown as PublicClient, FACTORY, POOL)).toEqual([
-      IMPLEMENTATION,
-    ]);
-    expect(readContract).toHaveBeenCalledTimes(3);
+    expect(await readSIPAImplementations(client, FACTORY, POOL)).toEqual([DEPOSIT, REGISTRATION, METADATA]);
+    expectDiscoveryCalls(fetchFn);
   });
 
-  it('propagates RPC failures instead of assuming a legacy factory', async () => {
-    const readContract = jest.fn(() => Promise.reject(new Error('RPC unavailable')));
-    await expect(readSIPAImplementations({ readContract } as unknown as PublicClient, FACTORY, POOL)).rejects.toThrow(
-      'RPC unavailable',
-    );
-    expect(readContract).toHaveBeenCalledTimes(1);
+  it('falls back on a zero-data getter response and filters unset legacy entries', async () => {
+    const { client, fetchFn } = clientWithGetterResponse({ result: '0x' }, zeroAddress);
+    expect(await readSIPAImplementations(client, FACTORY, POOL)).toEqual([DEPOSIT]);
+    expectDiscoveryCalls(fetchFn, true);
   });
 
   it.each([undefined, '0x'] as const)('propagates a viem-wrapped internal RPC error with data %s', async data => {
-    const { client, fetchFn } = clientWithGetterError({ code: -32603, message: 'upstream state unavailable', data });
+    const { client, fetchFn } = clientWithGetterResponse({
+      error: { code: -32603, message: 'upstream state unavailable', data },
+    });
     await expect(readSIPAImplementations(client, FACTORY, POOL)).rejects.toMatchObject({
       name: 'ContractFunctionExecutionError',
       cause: { name: 'ContractFunctionRevertedError', reason: 'upstream state unavailable' },
     });
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expectDiscoveryCalls(fetchFn);
   });
 
   it.each([undefined, '0x'] as const)('falls back for a missing getter that reverts with data %s', async data => {
-    const { client, fetchFn } = clientWithGetterError({ code: 3, message: 'execution reverted', data });
-    expect(await readSIPAImplementations(client, FACTORY, POOL)).toEqual([IMPLEMENTATION, IMPLEMENTATION]);
-    expect(fetchFn).toHaveBeenCalledTimes(3);
+    const { client, fetchFn } = clientWithGetterResponse({ error: { code: 3, message: 'execution reverted', data } });
+    expect(await readSIPAImplementations(client, FACTORY, POOL)).toEqual([DEPOSIT, REGISTRATION]);
+    expectDiscoveryCalls(fetchFn, true);
   });
 
   it('propagates a getter revert with error data', async () => {
@@ -90,7 +95,7 @@ describe('SIPA implementation discovery', () => {
       errorName: 'Error',
       args: ['execution reverted'],
     });
-    const { client, fetchFn } = clientWithGetterError({ code: 3, message: 'execution reverted', data });
+    const { client, fetchFn } = clientWithGetterResponse({ error: { code: 3, message: 'execution reverted', data } });
     await expect(readSIPAImplementations(client, FACTORY, POOL)).rejects.toMatchObject({
       name: 'ContractFunctionExecutionError',
       functionName: 'getImplementations',
@@ -101,6 +106,6 @@ describe('SIPA implementation discovery', () => {
         data: { errorName: 'Error', args: ['execution reverted'] },
       },
     });
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expectDiscoveryCalls(fetchFn);
   });
 });
