@@ -26,8 +26,7 @@ class NoComments {
 
 const path = require("node:path");
 
-// The l1-contracts package root: this plugin lives in l1-contracts/solhint-plugin-oxide/. File names
-// arrive relative to solhint's working directory or absolute, and a fixture may use Windows separators.
+// Resolve paths from the package root to limit exemptions to test/ and script/OxideScript.sol.
 const PACKAGE_ROOT = path.resolve(__dirname, "..");
 
 function packageRelative(fileName) {
@@ -35,12 +34,8 @@ function packageRelative(fileName) {
   return path.relative(PACKAGE_ROOT, path.resolve(normalized)).replace(/\\/g, "/");
 }
 
-// Both rules match on the member name of every member access, so `vm.setEnv(...)`,
-// `cheats.setEnv(...)`, `Vm(addr).setEnv(...)` and a stored reference `f = vm.setEnv` are all caught.
-// The check is syntactic: it does not resolve the receiver's type, so an unrelated method that reuses
-// one of the reserved cheatcode names is rejected too.
-// Forge runs test contracts and their test functions in parallel, and `vm.setEnv` writes the one
-// process environment they all share. A test that needs script inputs drives a FakeEnv harness.
+// Both rules match member names to catch aliases and stored function references.
+// Receiver types are not checked, so unrelated methods with these names are also rejected.
 class NoSetEnv {
   constructor(reporter) {
     this.ruleId = "no-set-env";
@@ -58,9 +53,7 @@ class NoSetEnv {
   }
 }
 
-// Every environment read in a deploy script goes through the overridable helpers of OxideScript, so
-// a test harness can substitute values without touching the process environment. Tests read the
-// ambient environment freely (they never write it, see NoSetEnv).
+// Route script reads through OxideScript so tests can replace the environment source.
 const ENV_READ = /^env[A-Z]/;
 const ENV_BASE = "script/OxideScript.sol";
 

@@ -125,8 +125,7 @@ format() {
   fi
 }
 
-# The self-test lints small fixtures through the oxide rules first, so a rule that stops firing is caught
-# before the real sources are linted.
+# The self-test detects rules that no longer reject violations.
 lint() {
   ensure_node_modules
   echo "==> solhint-plugin-oxide self-test"

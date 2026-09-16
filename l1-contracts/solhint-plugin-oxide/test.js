@@ -1,5 +1,4 @@
-// Self-test for the oxide env rules. Each case lints one small source under a file name and asserts
-// exactly which rules fire. Run from l1-contracts/: `node solhint-plugin-oxide/test.js`.
+// Run the env rule fixtures from l1-contracts/: `node solhint-plugin-oxide/test.js`.
 const assert = require("node:assert/strict");
 const { processStr } = require("solhint");
 
@@ -47,6 +46,17 @@ contract DeployFoo is Script {
   }
 }`,
     expect: ["oxide/env-reads-in-oxide-script", "oxide/env-reads-in-oxide-script"],
+  },
+  {
+    name: "env-reads-in-oxide-script rejects raw reads under a test directory outside the package",
+    file: "/tmp/test/elsewhere/script/DeployFoo.s.sol",
+    body: `import {Script} from "forge-std/Script.sol";
+contract DeployFoo is Script {
+  function run() external view returns (address) {
+    return vm.envAddress("OXIDE_PORTAL");
+  }
+}`,
+    expect: ["oxide/env-reads-in-oxide-script"],
   },
   {
     name: "env-reads-in-oxide-script accepts a script that reads through the helpers",
