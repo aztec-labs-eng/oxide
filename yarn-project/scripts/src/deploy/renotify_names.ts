@@ -3,7 +3,7 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { DeploymentEnvState } from '@oxide/deploy-lib/deployment_env_state.js';
 import { withL1PriorityFee } from '@oxide/deploy-lib/l1_fees.js';
-import { type FpcBeneficiaryBurn, VersionState } from '@oxide/deploy-lib/state.js';
+import { VersionState } from '@oxide/deploy-lib/state.js';
 import {
   NamePortalAbi,
   NameRegistryAbi,
@@ -26,6 +26,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireVersionLabel } from './cli_args.js';
+import { recordedFactoryOf } from './fpc_beneficiary.js';
 
 /**
  * Standalone (NOT a deploy step): re-sends `NamePortal.notify(owner, fpc, rollupVersion)` for every account that
@@ -69,38 +70,6 @@ export interface RenotifyTarget {
 }
 
 const DEFAULT_CHUNK_BLOCKS = 10_000n;
-
-/**
- * The account factory the target ClaimFPC binds, taken from the recorded burns of that beneficiary.
- *
- * Every matching burn must carry the field and they must agree. A burn recorded before the field existed is absent
- * evidence, not evidence of the current factory, so it refuses rather than assume.
- */
-export function factoryOfTargetFpc(burns: readonly FpcBeneficiaryBurn[], beneficiary: string): string {
-  const matches = burns.filter(b => b.beneficiary?.toLowerCase() === beneficiary.toLowerCase());
-  if (matches.length === 0) {
-    throw new Error(
-      `no recorded FPC burn names beneficiary ${beneficiary}, so this pass cannot tell which account factory that ` +
-        'ClaimFPC binds. Run 01-l1 for the version, which records the burn.',
-    );
-  }
-  const recorded = matches.map(b => b.accountFactory);
-  const missing = recorded.filter(f => f === undefined).length;
-  if (missing > 0) {
-    throw new Error(
-      `${missing} of ${matches.length} recorded burns of ${beneficiary} carry no accountFactory, so this pass ` +
-        'cannot prove which factory that ClaimFPC binds. Back the field in first.',
-    );
-  }
-  const distinct = [...new Set(recorded.map(f => f!.toLowerCase()))];
-  if (distinct.length > 1) {
-    throw new Error(
-      `the recorded burns of ${beneficiary} name more than one accountFactory (${distinct.join(', ')}), which is ` +
-        'conflicting evidence. Reconcile the record before you notify.',
-    );
-  }
-  return recorded[0]!;
-}
 
 /**
  * Refuse the pass unless the factory derives every account it is about to notify.
@@ -270,7 +239,7 @@ export async function run(): Promise<void> {
   }
   await assertOwnersOfFactory(
     publicClient,
-    getAddress(factoryOfTargetFpc(burns, fpc)),
+    getAddress(recordedFactoryOf(burns, fpc)),
     pending.map(c => c.owner),
   );
   if (plan) {

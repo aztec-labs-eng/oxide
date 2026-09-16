@@ -2,7 +2,12 @@ import type { FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { type ClaimFpcEligibility, assertFpcBeneficiaryFresh, deriveClaimFpcAddress } from './fpc_beneficiary.js';
+import {
+  type ClaimFpcEligibility,
+  assertFpcBeneficiaryFresh,
+  deriveClaimFpcAddress,
+  recordedFactoryOf,
+} from './fpc_beneficiary.js';
 
 const A = `0x${'11'.repeat(32)}`;
 const B = `0x${'22'.repeat(32)}`;
@@ -176,5 +181,41 @@ describe('assertFpcBeneficiaryFresh on a derived address', () => {
   it('refuses an address baked against a retired registry', async () => {
     const a = await deriveClaimFpcAddress(inputs);
     expect(() => check(a, [burn({ beneficiary: a, nameRegistry: '0xreg0' })])).toThrow(/--claim-fpc-salt/);
+  });
+});
+
+describe('recordedFactoryOf', () => {
+  const FPC = `0x${'aa'.repeat(32)}`;
+  const OTHER_FPC = `0x${'bb'.repeat(32)}`;
+  const F1 = '0x1111111111111111111111111111111111111111';
+  const F2 = '0x2222222222222222222222222222222222222222';
+  const rec = (over: Record<string, unknown> = {}) => ({
+    portal: '0x3333333333333333333333333333333333333333',
+    beneficiary: FPC,
+    fpcFunder: '0x4444444444444444444444444444444444444444',
+    version: 'v3',
+    accountFactory: F1,
+    ...over,
+  });
+
+  it('takes the factory the burns of that beneficiary agree on', () => {
+    expect(recordedFactoryOf([rec({ beneficiary: OTHER_FPC, accountFactory: F2 }), rec()], FPC)).toBe(F1);
+  });
+
+  it('refuses a beneficiary with no recorded burn', () => {
+    expect(() => recordedFactoryOf([rec({ beneficiary: OTHER_FPC })], FPC)).toThrow(/no recorded FPC burn/);
+  });
+
+  // A burn recorded before the field existed says nothing, and the factory recorded now is not evidence of it.
+  it('refuses a record that mixes a known and an unknown factory, and names both exits', () => {
+    expect(() => recordedFactoryOf([rec(), rec({ accountFactory: undefined, version: 'v4' })], FPC)).toThrow(
+      /deploy:backfill-fpc-factory.*seed a new ClaimFPC salt/s,
+    );
+  });
+
+  it('refuses burns of one beneficiary that name different factories', () => {
+    expect(() => recordedFactoryOf([rec(), rec({ accountFactory: F2, version: 'v4' })], FPC)).toThrow(
+      /conflicting evidence/,
+    );
   });
 });

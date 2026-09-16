@@ -32,12 +32,6 @@ const frozen = (over: Partial<FrozenEntry> = {}) =>
 const reading = (over: Record<string, string> = {}) =>
   readingsByBeneficiary([{ beneficiary: FPC, accountFactory: FACTORY, source: SOURCE, ...over }]);
 
-describe('frozenByPortal', () => {
-  it('refuses a document that names one portal twice', () => {
-    expect(() => frozenByPortal([{ portal: PORTAL }, { portal: PORTAL.toUpperCase() }])).toThrow(/twice/);
-  });
-});
-
 describe('readingsByBeneficiary', () => {
   it('refuses two readings of one beneficiary', () => {
     expect(() =>
@@ -142,7 +136,7 @@ describe('applyBackfill', () => {
     const untouched = burn({ portal: OTHER_PORTAL, version: 'v4', beneficiary: `0x${'cc'.repeat(32)}` });
     const burns = [resolved, untouched];
     expect(applyBackfill(burns, planFpcFactoryBackfill(burns, frozen(), reading()))).toEqual([
-      { ...resolved, accountFactory: FACTORY },
+      { ...resolved, accountFactory: FACTORY, accountFactorySource: SOURCE },
       untouched,
     ]);
   });

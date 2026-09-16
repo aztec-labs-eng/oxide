@@ -55,7 +55,46 @@ function sameAddress(a: string | undefined, b: string | undefined): boolean {
   return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 }
 
+/**
+ * The account factory a beneficiary's ClaimFPC binds, from the recorded burns.
+ *
+ * One rule for every gate that reads this record: the deploy, the re-notify pass and the publish. Each burn of the
+ * beneficiary must carry the field and they must agree. A burn recorded before the field existed is absent
+ * evidence, not evidence of the factory the deployment env records now, and burns that disagree are a broken
+ * record rather than a choice to make.
+ */
+export function recordedFactoryOf(burns: readonly FpcBeneficiaryBurn[], beneficiary: string): string {
+  const matches = burns.filter(b => sameAddress(b.beneficiary, beneficiary));
+  if (matches.length === 0) {
+    throw new Error(
+      `no recorded FPC burn names beneficiary ${beneficiary}, so nothing says which account factory that ClaimFPC ` +
+        'binds. Run 01-l1 for the version, which records the burn.',
+    );
+  }
+  const missing = matches.filter(b => b.accountFactory === undefined).length;
+  if (missing > 0) {
+    throw new Error(
+      `${missing} of ${matches.length} recorded burns of ${beneficiary} carry no accountFactory, so nothing ` +
+        'proves which factory that ClaimFPC binds. Run deploy:backfill-fpc-factory to record it from a reading ' +
+        "of the FPC's own configuration, or seed a new ClaimFPC salt and re-run 01-l1 --force for the version, " +
+        'which records a burn that carries the field.',
+    );
+  }
+  const distinct = [...new Set(matches.map(b => b.accountFactory!.toLowerCase()))];
+  if (distinct.length > 1) {
+    throw new Error(
+      `the recorded burns of ${beneficiary} name more than one accountFactory (${distinct.join(', ')}), which is ` +
+        'conflicting evidence. Reconcile the record before you rely on it.',
+    );
+  }
+  return matches[0].accountFactory!;
+}
+
 /** Refuse a beneficiary whose ClaimFPC is bound to eligibility constants that have since moved.
+ *
+ *  This asks whether reuse is still legitimate, so one bake against the live constants answers it and a later
+ *  record that predates a field does not withdraw that answer. {@link recordedFactoryOf} asks a different
+ *  question — which factory the record proves for the whole beneficiary — so it refuses a record that mixes them.
  *  Reuse under unchanged constants passes silently — a portal-only redeploy does not strand it.
  *  There is no override: a false refusal costs one re-seed, a wrong override costs a portal redeploy. */
 export function assertFpcBeneficiaryFresh(

@@ -183,9 +183,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     registrationFee,
     domainOwner,
   );
-  if (pointers.updateAccountMetadataRegistry || pointers.updateResolver || pointers.updateRegistrationController) {
-    await requirePointersUnmoved(publicClient, nameRegistry, pointers.was);
-  }
+  await requirePointersUnmoved(publicClient, nameRegistry, pointers.was);
 
   if (pointers.updateAccountMetadataRegistry) {
     await updateAccountMetadataRegistry(wallet, publicClient, nameRegistry, accountMetadataRegistry);
@@ -358,7 +356,8 @@ function sameAddress(a: string, b: string | undefined): boolean {
  * this generation's controller admits only clones of the new SIPA factory. This step cannot enumerate those SIPAs,
  * and it cannot stop one being funded after any check, so the flag records a decision to retire them rather than
  * evidence that none exist. A retired SIPA that holds funds is not empty and not settleable: its funds leave only
- * through `SIPABase.recoverERC20` or `recoverETH`, signed by the recovery key the SIPA commits to.
+ * through the recovery call of the generation that deployed it, whose authorization this repository's current
+ * source does not describe for an earlier generation.
  */
 /** The three pointers of a NameRegistry this run deploys. The constructor sets none of them. */
 const UNSET_POINTERS: NameRegistryPointers = {
@@ -368,15 +367,10 @@ const UNSET_POINTERS: NameRegistryPointers = {
 };
 
 /**
- * The pointer plan, decided against the chain before the first broadcast.
- *
- * A refusal costs nothing here. The same refusal after the deployments leaves the resolver-proof verifier, the
- * transcript library, the SIPA factory, the SIPA resolver, the registration controller and, under a factory roll,
- * the account factory and its account implementation on chain with nothing recording them, because the run writes
- * the record last. The next run deploys all of them again.
- *
- * A registry this run deploys carries no pointer, so the plan reads nothing. The client is read-only, so this
- * function cannot broadcast.
+ * The pointer plan, decided against the chain before the first broadcast. A refusal costs nothing here, while the
+ * same refusal after the deployments leaves every contract of the run on chain with nothing recording them,
+ * because the run writes its record last. A registry this run deploys carries no pointer, so the plan reads
+ * nothing. The client is read-only, so this function cannot broadcast.
  */
 export async function planActivation(
   publicClient: PublicClient,
@@ -413,10 +407,13 @@ export function planPointerUpdates(
       `NameRegistry.registrationController names ${current.registrationController}, which the previous ` +
         "generation still settles registrations through. This generation's controller admits only clones of the " +
         'new SIPA factory, so moving the pointer retires every registration SIPA of that generation: one holding ' +
-        'funds, or funded after this run, can no longer register or sweep. Its funds leave through ' +
-        'SIPABase.recoverERC20 or recoverETH, which the holder of the recovery key the SIPA commits to signs, and ' +
-        'the payer needs that key. Stop issuing legacy registration addresses, settle the ones you can, then name ' +
-        `the controller you retire with --retire-legacy-registrations ${current.registrationController}.`,
+        'funds, or funded after this run, can no longer register or sweep. Its funds leave only through the ' +
+        'recovery call of the generation that deployed it, because a SIPA carries its own implementation: a SIPA ' +
+        'of a generation before the recovery change takes a signature of the recovery key it commits to, and a ' +
+        'later one takes the shared secret salt, the account of its recovery commitment, and a signature that ' +
+        'account answers. Read the artifact of the generation you retire, and prove the call on one of its SIPAs ' +
+        'before you move the pointer. Stop issuing legacy registration addresses, settle the ones you can, then ' +
+        `name the controller you retire with --retire-legacy-registrations ${current.registrationController}.`,
     );
   }
   return {

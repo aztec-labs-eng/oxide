@@ -196,6 +196,8 @@ export interface FpcBeneficiaryBurn {
   domainOwner?: string;
   /** The OxideAccountFactory live at the bake. ClaimFPC's configure binds it, so a factory roll rolls the FPC. */
   accountFactory?: string;
+  /** Where a backfilled `accountFactory` was read: the node, the block and the date. Absent when 01-l1 wrote it. */
+  accountFactorySource?: string;
 }
 
 /** Shared key holding the JSON `FpcBeneficiaryBurn[]`. A String param caps at 4096 chars, so this
@@ -644,6 +646,14 @@ export class VersionState {
     if (!Array.isArray(parsed)) {
       throw new Error(`SSM ${this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)} is not a JSON array.`);
     }
+    // A cast would let a malformed row reach a gate that reads it, or a tool that writes the whole record back.
+    const fields = ['portal', 'beneficiary', 'fpcFunder', 'version'] as const;
+    parsed.forEach((burn, i) => {
+      const bad = fields.filter(f => typeof (burn as Record<string, unknown>)?.[f] !== 'string');
+      if (bad.length > 0) {
+        throw new Error(`SSM ${this.sharedParam(FPC_BENEFICIARY_BURNS_KEY)} row ${i} is missing ${bad.join(', ')}.`);
+      }
+    });
     return parsed as FpcBeneficiaryBurn[];
   }
 

@@ -1,15 +1,7 @@
-import type { FpcBeneficiaryBurn } from '@oxide/deploy-lib/state.js';
-
 import { describe, expect, it } from '@jest/globals';
 import type { PublicClient } from 'viem';
 
-import {
-  type NameClaim,
-  type NameNotification,
-  assertOwnersOfFactory,
-  factoryOfTargetFpc,
-  planRenotify,
-} from './renotify_names.js';
+import { type NameClaim, type NameNotification, assertOwnersOfFactory, planRenotify } from './renotify_names.js';
 
 const ALICE = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const BOB = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -71,38 +63,6 @@ describe('planRenotify', () => {
 
 const FACTORY = '0x1111111111111111111111111111111111111111';
 const OTHER_FACTORY = '0x2222222222222222222222222222222222222222';
-const burn = (over: Partial<FpcBeneficiaryBurn> = {}): FpcBeneficiaryBurn => ({
-  portal: '0x3333333333333333333333333333333333333333',
-  beneficiary: NEW_FPC,
-  fpcFunder: '0x5555555555555555555555555555555555555555',
-  version: 'v9',
-  accountFactory: FACTORY,
-  ...over,
-});
-
-describe('factoryOfTargetFpc', () => {
-  it('takes the factory the recorded burns of the target agree on', () => {
-    expect(factoryOfTargetFpc([burn({ beneficiary: OLD_FPC, accountFactory: OTHER_FACTORY }), burn()], NEW_FPC)).toBe(
-      FACTORY,
-    );
-  });
-
-  it('refuses a target with no recorded burn', () => {
-    expect(() => factoryOfTargetFpc([burn({ beneficiary: OLD_FPC })], NEW_FPC)).toThrow(/no recorded FPC burn/);
-  });
-
-  // A burn taken before the field existed says nothing about the factory, and the current factory is not evidence
-  // of the factory of that day.
-  it('refuses a burn that carries no factory', () => {
-    expect(() => factoryOfTargetFpc([burn({ accountFactory: undefined })], NEW_FPC)).toThrow(/carry no accountFactory/);
-  });
-
-  it('refuses burns of one target that name different factories', () => {
-    expect(() => factoryOfTargetFpc([burn(), burn({ accountFactory: OTHER_FACTORY })], NEW_FPC)).toThrow(
-      /conflicting evidence/,
-    );
-  });
-});
 
 describe('assertOwnersOfFactory', () => {
   const BOOTSTRAP = '0x4444444444444444444444444444444444444444';

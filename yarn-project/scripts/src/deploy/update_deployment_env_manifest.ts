@@ -1,7 +1,7 @@
 import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { DeploymentEnvState, ccipGatewayUrl } from '@oxide/deploy-lib/deployment_env_state.js';
-import { type FpcBeneficiaryBurn, type VersionDeployment, VersionState } from '@oxide/deploy-lib/state.js';
+import { type VersionDeployment, VersionState } from '@oxide/deploy-lib/state.js';
 import { readControllerAccountFactory } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
@@ -26,6 +26,7 @@ import {
 } from '../lib/deployment_env_manifest.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { type StepOpts, rejectUnknownFlags } from './cli_args.js';
+import { recordedFactoryOf } from './fpc_beneficiary.js';
 import { assertFunderAllowlisted } from './fpc_funder_allowlist.js';
 import { chainGuard } from './guards.js';
 
@@ -150,12 +151,12 @@ export function composeDeployment(input: {
   return Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined)) as unknown as Deployment;
 }
 
-function burnOf(burns: readonly FpcBeneficiaryBurn[], tuple: VersionDeployment): FpcBeneficiaryBurn | undefined {
-  return burns.find(
-    b =>
-      b.beneficiary?.toLowerCase() === tuple.fpcBeneficiary?.toLowerCase() &&
-      b.portal?.toLowerCase() === tuple.portal.toLowerCase(),
-  );
+/** The version's ClaimFPC beneficiary, which `composeDeployment` also requires. */
+function requireFpcBeneficiary(tuple: VersionDeployment, version: string): string {
+  if (!tuple.fpcBeneficiary) {
+    throw new Error(`no fpcBeneficiary for '${version}'; run the deploy step that writes it before 05-manifest.`);
+  }
+  return tuple.fpcBeneficiary;
 }
 
 /**
@@ -171,17 +172,10 @@ function burnOf(burns: readonly FpcBeneficiaryBurn[], tuple: VersionDeployment):
 export function assertPublishedFactoryBound(a: {
   version: string;
   published: string;
-  burnFactory?: string;
+  burnFactory: string;
   controllerFactory: string;
 }): void {
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
-  if (a.burnFactory === undefined) {
-    throw new Error(
-      `05-manifest: the recorded FPC burn of '${a.version}' carries no accountFactory, so this publish cannot ` +
-        `prove that its ClaimFPC binds the published factory ${a.published}. Run deploy:backfill-fpc-factory to ` +
-        'record the factory of each burn from the published entry of its portal, review the plan, then apply it.',
-    );
-  }
   if (!same(a.burnFactory, a.published)) {
     throw new Error(
       `05-manifest: the ClaimFPC of '${a.version}' was derived against accountFactory ${a.burnFactory}, but the ` +
@@ -257,7 +251,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   assertPublishedFactoryBound({
     version,
     published: shared.accountFactory,
-    burnFactory: burnOf(burns, tuple)?.accountFactory,
+    burnFactory: recordedFactoryOf(burns, requireFpcBeneficiary(tuple, version)),
     controllerFactory: await readControllerAccountFactory(publicClient, controller),
   });
   const deployment = composeDeployment({

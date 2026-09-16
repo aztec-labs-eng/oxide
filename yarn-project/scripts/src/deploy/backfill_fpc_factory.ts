@@ -20,7 +20,8 @@ import { requireVersionLabel } from './cli_args.js';
  *
  * - The configuration the ClaimFPC itself holds. That contract lives on L2 and is not in this repository, so an
  *   operator reads `get_config` on each beneficiary and writes the readings into a file with the node, the block
- *   and the date they read it at. This is what proves the binding.
+ *   and the date they read it at. This is the operator's attestation, which the tool trusts and does not check,
+ *   and it is the only source that speaks about the binding. The record keeps it beside the value it resolves.
  * - The published entry whose portal and `fpcBeneficiary` both match the burn. The publish freezes both fields, so
  *   a later generation cannot rewrite them. This cross-checks the reading against the record of that day.
  *
@@ -38,14 +39,6 @@ import { requireVersionLabel } from './cli_args.js';
  *
  * Each reading is `{ "beneficiary": "0x…", "accountFactory": "0x…", "source": "<node, block, date>" }`.
  */
-
-/** One operator reading of a ClaimFPC's immutable configuration. */
-export interface FpcConfigReading {
-  beneficiary: string;
-  accountFactory: string;
-  /** Where the reading comes from: the node, the block and the date. A reading without it is not reviewable. */
-  source: string;
-}
 
 /** The frozen published entry that names one burn's portal. */
 export interface FrozenEntry {
@@ -90,6 +83,10 @@ const readingsSchema = z.array(
 );
 
 /** Parse and check the readings file. */
+/** One operator attestation of what a ClaimFPC's immutable configuration holds. `source` names the node, the
+ *  block and the date, so a reviewer can repeat the reading. */
+export type FpcConfigReading = z.infer<typeof readingsSchema>[number];
+
 export function parseFpcConfigReadings(raw: unknown): FpcConfigReading[] {
   const parsed = readingsSchema.safeParse(raw);
   if (!parsed.success) {
@@ -188,8 +185,11 @@ export function planFpcFactoryBackfill(
 
 /** The recorded burns with every resolved factory written in, in their recorded order. */
 export function applyBackfill(burns: readonly FpcBeneficiaryBurn[], plan: BackfillPlan): FpcBeneficiaryBurn[] {
-  const gained = new Map(plan.resolved.map(r => [r.burn, r.accountFactory]));
-  return burns.map(burn => (gained.has(burn) ? { ...burn, accountFactory: gained.get(burn)! } : burn));
+  const gained = new Map(plan.resolved.map(r => [r.burn, r]));
+  return burns.map(burn => {
+    const r = gained.get(burn);
+    return r ? { ...burn, accountFactory: r.accountFactory, accountFactorySource: r.source } : burn;
+  });
 }
 
 function readReadings(path: string | undefined): FpcConfigReading[] {
