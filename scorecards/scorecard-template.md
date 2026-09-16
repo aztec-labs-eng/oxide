@@ -135,10 +135,10 @@ Tier 2: everything else
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. _(example for Relayer)_ Ethereum L1 RPC - external - when it fails: relayer cannot submit sweeps or finalize withdrawals; user must self-relay
-2. _(example for Relayer)_ Aztec L2 RPC - external - when it fails: relayer cannot watch L2 for withdrawal/SIPA events; nothing gets picked up
+1. _(example for Relayer)_ Ethereum L1 RPC - external - when it fails: relayer cannot execute L1 operations or finalize withdrawals; user must self-relay
+2. _(example for Relayer)_ Aztec L2 RPC - external - when it fails: relayer cannot watch L2 for withdrawal and L1 operation events; nothing gets picked up
 3. _(example for Relayer)_ TEE / enclave - internal - when it fails: relayer cannot obtain the enclave co-signature needed to finalize a withdrawal
-4. _(example for Relayer)_ Resolver - internal - when it fails: no new SIPA broadcasts to act on, but in-flight relays unaffected
+4. _(example for Relayer)_ Resolver - internal - when it fails: no new deposit sweeps broadcast to act on, but in-flight relays unaffected
 5. ...
 
 [← All scorecards](README.md#component-groupings)

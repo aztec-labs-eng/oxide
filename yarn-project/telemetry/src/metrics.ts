@@ -117,16 +117,6 @@ export const TEE_REGISTRAR_FEE_JUICE_BALANCE = defineMetric({
 // ── Relayer ───────────────────────────────────────────────────────────────────
 // The relayer is a long-running service; levels are observable gauges read at each export.
 
-export const RELAYER_SWEEP_COUNT = defineMetric({
-  kind: 'counter',
-  name: 'oxide.relayer.sweep.count',
-  description: 'Deposit sweep work item checks, by outcome.',
-  unit: '{sweep}',
-  valueType: 'int',
-  requiredAttributes: [RELAYER_OUTCOME] as const,
-  optionalAttributes: [RELAYER_DEFER_REASON] as const,
-});
-
 export const RELAYER_L1_OPERATION_COUNT = defineMetric({
   kind: 'counter',
   name: 'oxide.relayer.l1_operation.count',
@@ -144,26 +134,6 @@ export const RELAYER_WITHDRAWAL_COUNT = defineMetric({
   unit: '{withdrawal}',
   valueType: 'int',
   requiredAttributes: [RELAYER_OUTCOME] as const,
-  optionalAttributes: [],
-});
-
-export const RELAYER_SWEEP_PENDING = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.relayer.sweep.pending',
-  description: 'Deposit sweep targets currently pending, due or backed off.',
-  unit: '{target}',
-  valueType: 'int',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RELAYER_KNOWN_SIPAS = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.relayer.known_sipas',
-  description: 'SIPAs the relayer acts on, excluding retired and blocked ones.',
-  unit: '{sipa}',
-  valueType: 'int',
-  requiredAttributes: [],
   optionalAttributes: [],
 });
 
@@ -207,16 +177,6 @@ export const RELAYER_WATCHER_AGE = defineMetric({
   optionalAttributes: [],
 });
 
-export const RELAYER_TX_STUCK = defineMetric({
-  kind: 'counter',
-  name: 'oxide.relayer.tx.stuck',
-  description: 'Checks that found a terminal L1 tx still occupying its nonce in the mempool.',
-  unit: '{check}',
-  valueType: 'int',
-  requiredAttributes: [RELAYER_SUBSYSTEM] as const,
-  optionalAttributes: [],
-});
-
 // Realized cost from mined receipts (gasUsed * effectiveGasPrice), including reverted txs. Cancellation
 // txs are not counted.
 export const RELAYER_GAS_SPENT = defineMetric({
@@ -229,8 +189,8 @@ export const RELAYER_GAS_SPENT = defineMetric({
   optionalAttributes: [],
 });
 
-// Portal-token amounts only: deposit sweep rewards and withdrawal processor tips are both denominated in
-// the portal underlying. L1 operation payouts use broadcaster-chosen tokens and stay unmetered until a
+// Portal-token amounts only: withdrawal processor tips are denominated in the portal underlying. L1
+// operation payouts, deposit sweeps included, use broadcaster-chosen tokens and stay unmetered until a
 // real price oracle lands (GK-894).
 export const RELAYER_TIPS_RECEIVED = defineMetric({
   kind: 'counter',
@@ -255,7 +215,8 @@ export const RELAYER_ETH_BALANCE = defineMetric({
 export const RELAYER_SDN_LIST_AGE = defineMetric({
   kind: 'observable-gauge',
   name: 'oxide.relayer.sdn_list.age',
-  description: 'Age of the OFAC SDN list the relayer screens SIPA funders against, since its last successful download.',
+  description:
+    'Age of the OFAC SDN list the relayer screens L1 operations against, since its last successful download.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [],
@@ -560,16 +521,12 @@ export const METRIC_DEFINITIONS = [
   TEE_ROUTER_UPSTREAM_FAILURE,
   TEE_REGISTRAR_ETH_BALANCE,
   TEE_REGISTRAR_FEE_JUICE_BALANCE,
-  RELAYER_SWEEP_COUNT,
   RELAYER_L1_OPERATION_COUNT,
   RELAYER_WITHDRAWAL_COUNT,
-  RELAYER_SWEEP_PENDING,
-  RELAYER_KNOWN_SIPAS,
   RELAYER_L1_OPERATION_PENDING,
   RELAYER_L1_OPERATION_WAITING,
   RELAYER_WITHDRAWAL_JOBS,
   RELAYER_WATCHER_AGE,
-  RELAYER_TX_STUCK,
   RELAYER_GAS_SPENT,
   RELAYER_TIPS_RECEIVED,
   RELAYER_ETH_BALANCE,

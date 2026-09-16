@@ -220,11 +220,8 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       modes: ['l1-operations'],
       signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
       state: { backend: 'sqlite', sqlitePath: statePath },
-      resolverScope: 'all',
-      resolverAllowlist: [],
       workerId: 'e2e-deposit-l1-operation-relayer',
       leaseTtlMs: 30_000,
-      depositPollIntervalMs: 10_000,
       sdnUrl: sdnFixtureUrl(sdnServer),
       disableSubmission: false,
       // The deposit fee is a few base units against a real settlement cost; the subsidy is what the assertions

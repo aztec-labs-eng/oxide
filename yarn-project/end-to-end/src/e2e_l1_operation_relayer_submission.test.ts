@@ -121,11 +121,8 @@ describe('e2e_l1_operation_relayer_submission', () => {
       signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
       state: { backend: 'sqlite', sqlitePath: statePath },
       sdnUrl: sdnFixtureUrl(sdnServer),
-      resolverScope: 'all',
-      resolverAllowlist: [],
       workerId: 'e2e-l1-operation-relayer',
       leaseTtlMs: 30_000,
-      depositPollIntervalMs: 10_000,
       disableSubmission: false,
       // Profit policy is not this test's subject; the operation settles whatever its payout quotes at.
       allowUnprofitable: true,

@@ -128,7 +128,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     READ_L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
-    OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'deposits,withdrawals,l1-operations,fpc-funding',
+    OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'withdrawals,l1-operations,fpc-funding',
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',
   };
   if (proverNodeUrl) {
