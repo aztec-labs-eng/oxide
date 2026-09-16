@@ -48,11 +48,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deploymentEnvState = DeploymentEnvState.forDeploymentEnv(deploymentEnv);
   const versionState = VersionState.forDeploymentEnv(deploymentEnv, version);
 
-  const [relayerKey, aztecNodeUrl, portal, deploymentStartCheckpoint] = await Promise.all([
+  const [relayerKey, aztecNodeUrl, portal] = await Promise.all([
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),
     versionState.getPortal(),
-    versionState.getDeploymentStartCheckpoint(),
   ]);
   if (!portal) {
     throw new Error(`no portal address for '${version}' — run the 01-l1 step first.`);
@@ -128,7 +127,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     READ_L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
-    OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'withdrawals,l1-operations,fpc-funding',
+    OXIDE_RELAYER_MODES: process.env.OXIDE_RELAYER_MODES ?? 'l1-operations,fpc-funding',
     OXIDE_RELAYER_ALLOW_UNPROFITABLE: process.env.OXIDE_RELAYER_ALLOW_UNPROFITABLE ?? 'true',
   };
   if (proverNodeUrl) {
@@ -149,11 +148,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   if (!shellEnv.OXIDE_RELAYER_STATE_PATH) {
     shellEnv.OXIDE_RELAYER_STATE_PATH = scopedStatePath;
-  }
-  // Fresh-DB withdrawal discovery starts at the portal's deploy-time checkpoint. Ignored once the store has a
-  // cursor, so it only matters on a first deploy or a state-loss rescan. An explicit env value wins.
-  if (!shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT && deploymentStartCheckpoint !== undefined) {
-    shellEnv.OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT = String(deploymentStartCheckpoint);
   }
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'relayer-stage.sh')], { stdio: 'inherit', env: shellEnv });
   if (result.status !== 0) {

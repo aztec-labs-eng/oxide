@@ -4,7 +4,7 @@ import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/inde
 import type { EarlySubmitPolicy } from '@oxide/atlatl-oxide/types.js';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
-export const RELAYER_MODES = ['withdrawals', 'l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
+export const RELAYER_MODES = ['l1-operations', 'fpc-funding', 'epoch-proofs'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
 
 /** Signer backends implemented in this scaffold. Remote signer backends can extend this union later. */
@@ -58,7 +58,7 @@ export interface RunConfig {
   /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
   logScanWindow?: bigint;
   disableSubmission: boolean;
-  /** Submit withdrawal batches even when unprofitable. Never zeroes the L1-operation payout floor. */
+  /** Submit even when unprofitable. */
   allowUnprofitable: boolean;
   /** Interval between L1 operation poll cycles (broadcast sync, quote, submission). */
   l1OperationsPollIntervalMs?: number;
@@ -66,18 +66,6 @@ export interface RunConfig {
   l1OperationsSubmission?: L1OperationsSubmissionConfig;
   /** Interval between FPC funder bounty checks. */
   fpcFundingPollIntervalMs?: number;
-  /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
-  withdrawalStartCheckpoint?: number;
-  /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
-  withdrawalMaxRetries?: number;
-  /** How long a Portal whose set of proven withdrawals did not change is left alone after a declined evaluation. */
-  withdrawalDeferralBackoffMs?: number;
-  /** Minimum per-withdrawal tip in portal token base units; withdrawals tipping less are parked until restart. */
-  withdrawalMinTip?: bigint;
-  /** Minimum withdrawal batch profit in the price oracle's common quote currency. */
-  withdrawalMinBatchProfit?: bigint;
-  /** Minimum withdrawal batch profit margin in basis points of the reward value. */
-  withdrawalMinBatchProfitMarginBps?: bigint;
   predicate?: PredicateScreenerConfig;
 }
 
@@ -122,12 +110,6 @@ export interface CommanderRunOptions {
   sdnUrl?: string;
   logScanWindow?: number;
   disableSubmission?: boolean;
-  withdrawalStartCheckpoint?: number;
-  withdrawalMaxRetries?: number;
-  withdrawalDeferralBackoffMs?: number;
-  withdrawalMinTip?: string;
-  withdrawalMinBatchProfit?: string;
-  withdrawalMinBatchProfitMarginBps?: number;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;
   l1OperationsRetryBackoffMs?: number;

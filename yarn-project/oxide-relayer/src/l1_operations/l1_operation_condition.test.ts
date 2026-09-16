@@ -1,6 +1,4 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { BlockHash } from '@aztec/stdlib/block';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -14,7 +12,8 @@ import { type Hex, type PublicClient, pad, toEventSelector } from 'viem';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
-import { BalanceWatcher, ProvenWatcher } from './l1_operation_condition.js';
+import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
+import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
 
 const BROADCASTER = AztecAddress.fromBigIntUnsafe(7n);
 const TOKEN = EthAddress.random();
@@ -186,68 +185,44 @@ describe('BalanceWatcher', () => {
   });
 });
 
-function fakeNode(receipt: { blockNumber: number; blockHash?: BlockHash } | undefined): AztecNode {
-  return { getTxReceipt: jest.fn(() => Promise.resolve(receipt)) } as unknown as AztecNode;
+function fakeCompletion(statuses: OutboxStatus[]): WithdrawalCompletion {
+  const outboxStatus = jest.fn(() => Promise.resolve(statuses.shift() ?? statuses[0]!));
+  return { outboxStatus } as unknown as WithdrawalCompletion;
 }
 
-describe('ProvenWatcher', () => {
-  const PROVEN: L1OperationCondition = L1OperationCondition.broadcastBlockProven();
+describe('OutboxWatcher', () => {
+  const IN_OUTBOX: L1OperationCondition = L1OperationCondition.messageInOutbox();
 
-  it('leaves an operation waiting while its block is above the proven tip', async () => {
+  it('leaves an operation waiting while its message has no Outbox witness', async () => {
     await withStore(async store => {
-      const waiting = operation(PROVEN);
+      const waiting = operation(IN_OUTBOX);
       await store.upsertPendingL1Operation(waiting);
 
-      const node = fakeNode({ blockNumber: 5 });
-      await expect(new ProvenWatcher({ node, store }).runOnce(4)).resolves.toBe(0);
-      expect((node.getTxReceipt as jest.Mock).mock.calls).toHaveLength(0);
+      const completion = fakeCompletion(['waiting']);
+      await expect(new OutboxWatcher({ completion, store }).runOnce()).resolves.toBe(0);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'waiting' });
     });
   });
 
-  it('marks an operation pending when its broadcast block is proven and still canonical', async () => {
+  it('marks an operation pending once its message is in the Outbox', async () => {
     await withStore(async store => {
-      const waiting = operation(PROVEN);
+      const waiting = operation(IN_OUTBOX);
       await store.upsertPendingL1Operation(waiting);
 
-      await expect(new ProvenWatcher({ node: fakeNode({ blockNumber: 5 }), store }).runOnce(6)).resolves.toBe(1);
+      const completion = fakeCompletion(['ready']);
+      await expect(new OutboxWatcher({ completion, store }).runOnce()).resolves.toBe(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });
 
-  it('re-anchors and keeps waiting when the broadcast landed in another block', async () => {
+  it('drops an operation whose tx carries no completable withdrawal', async () => {
     await withStore(async store => {
-      const waiting = operation(PROVEN);
+      const waiting = operation(IN_OUTBOX);
       await store.upsertPendingL1Operation(waiting);
 
-      const node = fakeNode({ blockNumber: 9, blockHash: BlockHash.random() });
-      await expect(new ProvenWatcher({ node, store }).runOnce(6)).resolves.toBe(0);
-
-      await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({
-        status: 'waiting',
-        l2BlockNumber: 9n,
-      });
-    });
-  });
-
-  it('drops an operation whose broadcast was pruned and never re-included', async () => {
-    await withStore(async store => {
-      const waiting = operation(PROVEN);
-      await store.upsertPendingL1Operation(waiting);
-
-      await expect(new ProvenWatcher({ node: fakeNode(undefined), store }).runOnce(6)).resolves.toBe(0);
+      const completion = fakeCompletion(['unrecoverable']);
+      await expect(new OutboxWatcher({ completion, store }).runOnce()).resolves.toBe(0);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'dropped' });
-    });
-  });
-
-  it('reads one receipt for a broadcast tx however many operations it carried', async () => {
-    await withStore(async store => {
-      await store.upsertPendingL1Operation(operation(PROVEN, { operationId: `0x${'11'.repeat(32)}` }));
-      await store.upsertPendingL1Operation(operation(PROVEN, { operationId: `0x${'22'.repeat(32)}` }));
-
-      const node = fakeNode({ blockNumber: 5 });
-      await expect(new ProvenWatcher({ node, store }).runOnce(6)).resolves.toBe(2);
-      expect((node.getTxReceipt as jest.Mock).mock.calls).toHaveLength(1);
     });
   });
 });

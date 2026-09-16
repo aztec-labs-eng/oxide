@@ -1,8 +1,6 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PortalContext } from '@oxide/atlatl-oxide/types.js';
-import type { WithdrawalJobStore } from '@oxide/atlatl-oxide/withdrawal_store.js';
 import { L1OperationCondition, L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { mkdir } from 'node:fs/promises';
@@ -12,7 +10,6 @@ import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqli
 import type { Hex } from 'viem';
 
 import { type Row, dateField, numberField, stringField } from './row_fields.js';
-import { SqliteWithdrawalJobStore } from './sqlite_withdrawal_job_store.js';
 import { L1_OPERATION_STATUSES, PENDING_L1_OPERATION_REASONS } from './types.js';
 import type {
   L1LogCursor,
@@ -31,16 +28,11 @@ type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 
 const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
-  private readonly extraConnections: SqliteDatabase[] = [];
-
-  private constructor(
-    private readonly db: SqliteDatabase,
-    private readonly filename: string,
-  ) {}
+  private constructor(private readonly db: SqliteDatabase) {}
 
   static async open(filename: string, deployment: RelayerDeployment): Promise<SqliteStateStore> {
     await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
@@ -49,16 +41,13 @@ export class SqliteStateStore implements StateStore {
     // eslint-disable-next-line import-x/no-named-as-default-member
     const db = await open({ filename, driver: sqlite3Driver.Database });
     await db.exec('PRAGMA busy_timeout = 5000');
-    const store = new SqliteStateStore(db, filename);
+    const store = new SqliteStateStore(db);
     await store.migrate();
     await store.ensureDeployment(deployment);
     return store;
   }
 
   async close(): Promise<void> {
-    for (const conn of this.extraConnections) {
-      await conn.close();
-    }
     await this.db.close();
   }
 
@@ -177,22 +166,6 @@ export class SqliteStateStore implements StateStore {
       source,
       address,
     );
-  }
-
-  // Build the write-through withdrawal job store for the withdrawal processor over this store's database. It gets a
-  // dedicated connection so its multi-statement transactions cannot capture (and roll back) unrelated writes from
-  // the L1 operation relayer, which shares the main connection. WAL (set at migrate) lets the two connections write
-  // concurrently, each waiting out the other via busy_timeout. `:memory:` databases cannot be shared across
-  // connections, so those reuse the main one.
-  async createWithdrawalJobStore(portals: PortalContext[]): Promise<WithdrawalJobStore> {
-    let db = this.db;
-    if (this.filename !== ':memory:') {
-      // eslint-disable-next-line import-x/no-named-as-default-member
-      db = await open({ filename: this.filename, driver: sqlite3Driver.Database });
-      await db.exec('PRAGMA busy_timeout = 5000');
-      this.extraConnections.push(db);
-    }
-    return SqliteWithdrawalJobStore.create(db, portals);
   }
 
   /**

@@ -69,7 +69,7 @@ export const RELAYER_SUBSYSTEM = defineAttribute({
   name: 'oxide.relayer.subsystem',
   description: 'Relayer subsystem that produced the measurement.',
   valueType: 'string',
-  allowedValues: ['l1_operation', 'withdrawal'] as const,
+  allowedValues: ['l1_operation'] as const,
   privacy: 'A fixed subsystem enum; it contains no user or transaction identifiers.',
 });
 
@@ -85,7 +85,14 @@ export const RELAYER_DEFER_REASON = defineAttribute({
   name: 'oxide.relayer.defer_reason',
   description: 'Persisted reason a deferred relayer work item stayed pending.',
   valueType: 'string',
-  allowedValues: ['unprofitable', 'screening_error', 'simulation_reverted', 'broadcast_failed', 'other'] as const,
+  allowedValues: [
+    'unprofitable',
+    'screening_error',
+    'simulation_reverted',
+    'completion_error',
+    'broadcast_failed',
+    'other',
+  ] as const,
   privacy: 'A fixed reason enum; error messages and work item identifiers are excluded.',
 });
 
@@ -95,14 +102,6 @@ export const RELAYER_STREAM = defineAttribute({
   valueType: 'string',
   allowedValues: ['l1_operation_broadcaster', 'l1_operation_transfer_discovery'] as const,
   privacy: 'A fixed stream enum matching the persisted cursor sources; addresses are excluded.',
-});
-
-export const RELAYER_JOB_STATUS = defineAttribute({
-  name: 'oxide.relayer.job_status',
-  description: 'Withdrawal job status in the relayer job store.',
-  valueType: 'string',
-  allowedValues: ['discovered', 'proven', 'candidate', 'retrying', 'unqualified', 'failed'] as const,
-  privacy: 'A fixed status enum; job and transaction identifiers are excluded.',
 });
 
 export const RESOLVER_OUTCOME = defineAttribute({
@@ -163,7 +162,6 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_OUTCOME,
   RELAYER_DEFER_REASON,
   RELAYER_STREAM,
-  RELAYER_JOB_STATUS,
   RESOLVER_OUTCOME,
   RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_SIPA_STATE,

@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { requireSubsidyManager, resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
+import { resolveDeploymentEnvManifest } from './deployment_env_manifest.js';
 
 const URL = 'https://manifest.example/prod.v4.json';
 const PORTAL = '0x0000000000000000000000000000000000000001';
@@ -46,11 +46,10 @@ function resolve(body: string, portal = PORTAL) {
 
 describe('resolveDeploymentEnvManifest', () => {
   it('pins the entry by portal (any case) and reads every field from the entry itself', async () => {
-    const { current, historical } = await resolve(document(entry()), PORTAL.toUpperCase().replace('0X', '0x'));
+    const { current } = await resolve(document(entry()), PORTAL.toUpperCase().replace('0X', '0x'));
     const { publicConfig } = current;
 
     expect(current.label).toBe('v4');
-    expect(historical).toEqual([]);
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.portal.toString()).toBe(PORTAL);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
@@ -78,11 +77,12 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(v3)).rejects.toThrow(/unsupported schemaVersion "3" \(want "4"/);
   });
 
-  it('watches the other same-rollup entries and excludes other rollups silently', async () => {
+  it('pins the requested portal and ignores every other entry', async () => {
     const v5 = entry({ label: 'v5', portal: OTHER_PORTAL });
     const v6 = entry({ label: 'v6', portal: THIRD_PORTAL, rollupVersion: '5' });
     const manifest = await resolve(document(v6, entry(), v5));
-    expect(manifest.historical.map(d => [d.label, d.publicConfig.portal.toString()])).toEqual([['v5', OTHER_PORTAL]]);
+    expect(manifest.current.label).toBe('v4');
+    expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
   });
 
   it('rejects a document with two entries that share a portal, whatever its case, naming both', async () => {
@@ -127,20 +127,6 @@ describe('resolveDeploymentEnvManifest', () => {
     );
     await expect(resolve(document(entry(), { label: 'v10' }))).rejects.toThrow(
       /deployment \(no portal\) \(v10\): portal missing/,
-    );
-  });
-});
-
-describe('requireSubsidyManager', () => {
-  it('returns the published address', async () => {
-    const { current } = await resolve(document(entry()));
-    expect(requireSubsidyManager(current, 'withdrawalSubsidyManager').toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
-  });
-
-  it('throws on the zero address, naming the field, the portal and the label', async () => {
-    const { current } = await resolve(document(entry({ withdrawalSubsidyManager: EthAddress.ZERO.toString() })));
-    expect(() => requireSubsidyManager(current, 'withdrawalSubsidyManager')).toThrow(
-      `deployment ${PORTAL} (v4) publishes the zero address for withdrawalSubsidyManager.`,
     );
   });
 });

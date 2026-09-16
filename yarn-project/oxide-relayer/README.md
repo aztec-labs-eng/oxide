@@ -5,7 +5,7 @@ The purpose of oxide relayer is to finish actions on L1 on behalf of users witho
 Users pay the relayer in USD (DAI stablecoin).
 The relayer prices each action against the L1 gas cost and only submits the ones that pay for themselves. Every flow is permissionless: nobody has to trust the relayer, and the relayer does not have to trust the data it reads.
 
-The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs all enabled modes for that deployment. The subsidy managers, the operation executor and the FPC funder come from the pinned entry. For withdrawals, it also runs for every other manifest entry with the same `rollupVersion`. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
+The relayer is a single long-running process. It reads the deployment env manifest `<env>.v4.json` (`--deployment-env-manifest`) and pins one entry by portal (`--portal`, or the `OXIDE_PORTAL` environment variable). It runs all enabled modes for that deployment. The subsidy managers, the operation executor and the FPC funder come from the pinned entry. The relayer does not start if the manifest has an entry that it cannot parse, or if the pinned entry publishes the zero address for a subsidy manager that an enabled mode needs.
 
 Run `oxide-relayer run --help` for the full option list.
 
@@ -22,7 +22,7 @@ oxide-relayer run \
   --signer keystore \
   --keystore /data/relayer.json \
   --keystore-password-file /run/secrets/relayer-keystore-password \
-  --modes l1-operations,withdrawals
+  --modes l1-operations
 ```
 
 Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxide-relayer run --help` prints the variable next to its flag.
@@ -31,23 +31,7 @@ Each flag has an environment variable equivalent, mostly `OXIDE_RELAYER_*`. `oxi
 
 The relayer runs one or more modes, selected with `--modes`. Each mode is one user flow.
 
-### 1. Withdrawals (`--modes withdrawals`)
-
-A user burns their L2 balance and asks to be paid on L1. The withdrawal message carries a processor tip and a prover tip, and the enclave signs the withdrawal content.
-
-The relayer:
-
-1. Reads the withdrawal messages, gets the TEE signature for each one from the enclave,
-2. groups the profitable ones into a batch (at most 100 items by default),
-3. submits the batch through the `OperationExecutor`, which finalizes the withdrawals on the Portal and checks on-chain that the realized reward is not below the `minPayout` the relayer supplied.
-
-The relayer keeps the processor tips plus the subsidy that the withdrawal subsidy manager pays. Batches that do not cover their gas are deferred and re-priced later, unless `--allow-unprofitable` is set. Recipients that fail the Predicate policy are filtered out before batching.
-
-The selected deployment uses its configured withdrawal start checkpoint. A historical deployment uses its saved cursor, or scans from genesis if it has no saved state. If a historical processor cannot start, the current deployment continues to run. The relayer retries the historical processor after 15 seconds, 60 seconds, and 5 minutes. If all four attempts fail, the relayer logs that the deployment is not watched until restart.
-
-During a version cutover, keep the old relayer host active until the new host logs that its historical withdrawal processor started. Then stop the old host manually. The overlap is safe because the portal and outbox prevent a withdrawal from settling twice, but both hosts can do duplicate work during the overlap.
-
-### 2. Early epoch proofs and prover claims (`--modes epoch-proofs`)
+### 1. Early epoch proofs and prover claims (`--modes epoch-proofs`)
 
 A withdrawal can only be finalized once the epoch that contains it is proven. Waiting for the full epoch delays every withdrawal in it.
 
@@ -57,7 +41,7 @@ The relayer watches the prover tips that accumulate in the current epoch and, wh
 
 The relayer then automatically claims the prover tips.
 
-### 3. L1 operations (`--modes l1-operations`)
+### 2. L1 operations (`--modes l1-operations`)
 
 A user needs an L1 call made from a rollup version that no longer has sequencers. This channel exists for withdrawals and refunds out of a frozen portal, but it carries an arbitrary L1 call: the user publishes `(target, payoutToken, l1Calldata)` on the canonical version as an L1 operation broadcast, and a relayer there can execute it without knowing anything about the old version. The relayer does not decode the call. It screens `target`, `payoutToken`, and every address the simulation's logs expose against the OFAC SDN list (and Predicate when configured); a match blocks the operation for good.
 
@@ -86,7 +70,7 @@ The floor raises `maxFeePerGas` by the same amount, and every mode prices its pa
 
 The relayer pays for gas in ETH and gets paid in DAI, a USD-pegged 18-decimal token.
 
-### Withdrawals, L1 Operations
+### L1 Operations
 
 An EIP-1559 transaction can never cost more than `gasLimit * maxFeePerGas`.
 The relayer therefore knows the worst-case cost of a transaction before it signs it.
@@ -94,10 +78,10 @@ The relayer therefore knows the worst-case cost of a transaction before it signs
 The gas limit is estimated using `eth_estimateGas`.
 Then based on that we can compute the minimum USD payoud as `minPayout = weiToUSD(gasLimit * maxFeePerGas)` (Chainlink ETH/USD feed is used for this conversion).
 
-Then in the case of withdrawals we use `OperationExecutor` contract that gurantees that the tx reverts if the min payout is not obtained.
+We use the `OperationExecutor` contract, which gurantees that the tx reverts if the min payout is not obtained.
 On mainnet this is then used along with Flashbots Protect, which the relayer submits through, and which drops reverting transactions to guarantee that a relayer doesn't turn a loss.
 
-In the case of withdrawals or L1 operations we don't have this guarantee of knowing total tips ahead of time becuase some of the withdrawals the relayer put into the batch might have already been relayed before and hence we will receive no tip from them.
+We don't have the guarantee of knowing the payout ahead of time, because the operation may have already been executed by another relayer, in which case we receive no tip from it.
 
 ### Early EpochProofs
 

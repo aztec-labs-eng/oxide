@@ -1,3 +1,4 @@
+// TODO(benesjan): Inline this all in withdrawal_completion.ts
 import { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';

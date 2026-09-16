@@ -77,13 +77,13 @@ describe('l1 operation condition codec', () => {
   it.each<L1OperationCondition>([
     L1OperationCondition.immediate(),
     L1OperationCondition.balance(token, recipient),
-    L1OperationCondition.broadcastBlockProven(),
+    L1OperationCondition.messageInOutbox(),
   ])('round-trips %j', condition => {
     expect(L1OperationCondition.decode(condition.kind, condition.token, condition.recipient)).toEqual(condition);
   });
 
   it('zeroes the fields a kind does not use', () => {
-    for (const condition of [L1OperationCondition.immediate(), L1OperationCondition.broadcastBlockProven()]) {
+    for (const condition of [L1OperationCondition.immediate(), L1OperationCondition.messageInOutbox()]) {
       expect(condition.token.isZero()).toBe(true);
       expect(condition.recipient.isZero()).toBe(true);
     }
@@ -98,7 +98,7 @@ describe('l1 operation condition codec', () => {
   });
 
   it('rejects a kind that carries a field it does not use', () => {
-    for (const kind of [L1OperationConditionKind.Immediate, L1OperationConditionKind.BroadcastBlockProven]) {
+    for (const kind of [L1OperationConditionKind.Immediate, L1OperationConditionKind.MessageInOutbox]) {
       expect(() => L1OperationCondition.decode(kind, token)).toThrow(/carries no token or recipient/);
       expect(() => L1OperationCondition.decode(kind, undefined, recipient)).toThrow(/carries no token or recipient/);
       expect(L1OperationCondition.decode(kind, EthAddress.ZERO, EthAddress.ZERO).kind).toBe(kind);
@@ -175,7 +175,7 @@ describe('l1 operation broadcast decoder', () => {
     expect(computeL1OperationId({ ...operation, target: payoutToken, payoutToken: target })).not.toBe(id);
     expect(computeL1OperationId({ ...operation, calldata: Buffer.from('deadbeef', 'hex') })).not.toBe(id);
     expect(computeL1OperationId({ ...operation, condition: balance })).not.toBe(id);
-    expect(computeL1OperationId({ ...operation, condition: L1OperationCondition.broadcastBlockProven() })).not.toBe(id);
+    expect(computeL1OperationId({ ...operation, condition: L1OperationCondition.messageInOutbox() })).not.toBe(id);
   });
 
   it('pins the id of a fixed tuple', () => {
