@@ -42,7 +42,6 @@ export interface L1OperationSubmitterDeps {
   priceOracle: ChainlinkPriceOracle;
   screener: L1OperationScreener;
   config: L1OperationsSubmissionConfig;
-  /** Completes a `MessageInOutbox` operation's calldata; unused by every other condition. */
   withdrawalCompletion: WithdrawalCompletion;
   allowUnprofitable?: boolean;
   telemetry?: RelayerTelemetry;

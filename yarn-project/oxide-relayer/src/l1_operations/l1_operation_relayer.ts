@@ -45,7 +45,6 @@ export interface L1OperationRelayerConfig {
   /** When set, addresses the Predicate policy declines also block the operation. */
   predicate?: PredicateScreenerConfig;
   l1SubmissionBatcher?: L1SubmissionBatcher;
-  /** Completes `MessageInOutbox` withdrawal operations. */
   withdrawalCompletion: WithdrawalCompletion;
   priceOracle: ChainlinkPriceOracle;
   telemetry?: RelayerTelemetry;
