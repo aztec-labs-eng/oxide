@@ -92,7 +92,14 @@ describe('SIPA implementation discovery', () => {
     });
     const { client, fetchFn } = clientWithGetterError({ code: 3, message: 'execution reverted', data });
     await expect(readSIPAImplementations(client, FACTORY, POOL)).rejects.toMatchObject({
-      cause: { name: 'ContractFunctionRevertedError', raw: data },
+      name: 'ContractFunctionExecutionError',
+      functionName: 'getImplementations',
+      cause: {
+        name: 'ContractFunctionRevertedError',
+        raw: data,
+        reason: 'execution reverted',
+        data: { errorName: 'Error', args: ['execution reverted'] },
+      },
     });
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });

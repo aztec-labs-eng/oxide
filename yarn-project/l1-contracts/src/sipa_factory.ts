@@ -106,7 +106,8 @@ export async function readSIPAImplementations(
     });
   } catch (error) {
     const cause = error instanceof BaseError ? error.walk() : error;
-    // Viem also wraps internal RPC errors as reverts. Those must not select legacy discovery.
+    // Viem also wraps provider failures as contract reverts.
+    // Do not treat those failures as evidence that the getter is missing.
     const emptyRevert =
       cause instanceof ContractFunctionRevertedError &&
       (cause.raw === undefined || cause.raw === '0x') &&
