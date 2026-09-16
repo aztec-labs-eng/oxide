@@ -18,13 +18,13 @@ import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol"
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {console2} from "forge-std/console2.sol";
 
-contract UpdateMetadataSIPATest is SweepGasFixture {
+abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
   UpdateMetadataSIPA internal updateImplementation;
   AccountMetadataRegistry internal destination;
   OxideAccount internal account;
   DepositSubsidyManager internal manager;
 
-  function setUp() public override {
+  function setUp() public virtual override {
     super.setUp();
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
@@ -115,7 +115,9 @@ contract UpdateMetadataSIPATest is SweepGasFixture {
     underlying.mint(address(sipa), amount);
     proofs = abi.encode(_signature(data, address(sipa)));
   }
+}
 
+contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
   function test_updateNotifyDeposit() public {
     (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(_intent(), 10 ether);
     uint256 escrowBefore = underlying.balanceOf(address(portal));
@@ -180,27 +182,50 @@ contract UpdateMetadataSIPATest is SweepGasFixture {
     sipa.sweep(address(underlying), relayer, data, proofs);
     assertFalse(sipa.swept());
   }
+}
 
-  function _measure(bool passkey) internal {
+abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
+  UpdateMetadataSIPA internal sipa;
+  bytes internal data;
+  bytes internal proofs;
+
+  function _prepareSweep(bool passkey) internal {
     if (passkey) _installPasskey(12_345);
-    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(_intent(), 10 ether);
+    (sipa, data, proofs) = _fund(_intent(), 10 ether);
     if (passkey) proofs = abi.encode(_passkeySignature(_challenge(data, address(sipa))));
+  }
+
+  function _measure() internal {
     bytes memory callData = abi.encodeCall(
       DepositSubsidyManager.sweepForSubsidy, (ISIPA(address(sipa)), address(underlying), relayer, data, proofs)
     );
     uint256 subsidy = manager.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, data, proofs);
     uint256 chainGas = _lastCallChainCost(callData);
-    console2.log(passkey ? "metadata passkey sweep chain gas" : "metadata bootstrap sweep chain gas", chainGas);
+    console2.log("metadata sweep chain gas", chainGas);
     assertGt(subsidy, 0);
     assertLe(chainGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING());
     assertEq(underlying.balanceOf(relayer), METADATA_UPDATE_SWEEP_FEE + subsidy);
   }
+}
+
+contract UpdateMetadataSIPABootstrapGasTest is UpdateMetadataSIPAGasFixture {
+  function setUp() public override {
+    super.setUp();
+    _prepareSweep(false);
+  }
 
   function test_priceBootstrapSweep() public {
-    _measure(false);
+    _measure();
+  }
+}
+
+contract UpdateMetadataSIPAPasskeyGasTest is UpdateMetadataSIPAGasFixture {
+  function setUp() public override {
+    super.setUp();
+    _prepareSweep(true);
   }
 
   function test_pricePasskeySweep() public {
-    _measure(true);
+    _measure();
   }
 }
