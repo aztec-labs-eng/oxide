@@ -979,12 +979,17 @@ module "resolver_cache" {
 
 # Admitted load must not exceed what the concurrency cap can actually serve (Little's law): if it does, the overflow
 # gets Lambda-throttle 5xx from inside the system instead of a clean 429 at the edge, and the operator loses the signal
-# that the knobs are mis-set.
+# that the knobs are mis-set. A pool-first deploy holds the OLD version's pool AND the NEW version's pool at once (the
+# old pool is only deleted after the new one passes smoke), so two separate constraints must both hold — they are NOT
+# additive, because the old pool's slots are already part of admitted traffic, not extra load on top of it:
+#   - peak concurrency: all admitted traffic plus the idle NEW pool must fit in reserved concurrency;
+#   - both pools allocatable at once: 2 * provisioned <= reserved (the design's stated invariant).
 check "resolver_throttle_fits_concurrency" {
   assert {
-    condition = (var.resolver_api_throttle_rate * local.resolve_time_worst_s
-    + var.resolver_api_throttle_burst) <= var.resolver_gateway_reserved_concurrency
-    error_message = "resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s) + burst (${var.resolver_api_throttle_burst}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle."
+    condition = (ceil(var.resolver_api_throttle_rate * local.resolve_time_worst_s)
+      + var.resolver_api_throttle_burst
+    + var.resolver_gateway_provisioned_concurrency) <= var.resolver_gateway_reserved_concurrency
+    error_message = "ceil(resolver_api_throttle_rate (${var.resolver_api_throttle_rate}/s) × ${local.resolve_time_worst_s}s worst-case resolve (typical ${local.resolve_time_typical_s}s)) + burst (${var.resolver_api_throttle_burst}) + provisioned concurrency (${var.resolver_gateway_provisioned_concurrency}) exceeds reserved concurrency (${var.resolver_gateway_reserved_concurrency}). Raise the concurrency or lower the throttle/provisioned values."
   }
 }
 
@@ -1364,7 +1369,7 @@ module "shared_config" {
       value       = join(",", module.tee_fleet.private_subnet_ids)
     }
     "shared/resolver-gateway/provisioned-concurrency" = {
-      description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."
+      description = "Provisioned concurrency (N) the deploy allocates on the served version during a pool-first cutover. See resolver_gateway.md."
       value       = tostring(var.resolver_gateway_provisioned_concurrency)
     }
     "shared/resolver-gateway/integration-id" = {

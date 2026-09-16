@@ -35,16 +35,22 @@ Alternatively, accept the current candidate after checking health with the same 
 
 ## Provisioned capacity
 
-The stage moves the alias and checks health. After health passes, it releases the previous version’s pool and provisions the serving version. It waits for `READY` before reporting success. Requests can encounter cold starts during allocation. The default provisioned count is 14 and reserved concurrency remains 70.
+The provisioned count defaults to 14. Basic provisioning allows cold starts after alias cutover. The later deployment-availability layer changes that sequence as described below.
 
-Bootstrap does not allocate capacity. Normal staging requires alias routing. If the account quota prevents reservation, the stage warns and skips allocation.
-
-An allocation failure stops the stage. Inspect the live alias and follow the recovery procedure before retrying a pending cutover. A failed health check restores the previous version before pool replacement. An interrupted deployment can leave allocations for manual cleanup.
-
-This layer provisions application environments. Native prover initialization and synthetic proof warm-up are separate changes. Keeping both versions warm during deployment is a later change.
+Bootstrap allocates no pool. Normal staging requires alias routing. If the account quota prevents reservation, the stage warns and skips allocation. Native initialization and proof warm-up remain separate startup features.
 
 ## Native prover selection
 
 The resolver proof library requires the native bb backend. The resolver image selects the binary from its matching bb.js dependency and checks that it is executable. Both resolver image build paths target linux/amd64.
 
 A native initialization failure rejects the proof request instead of selecting WASM. This layer does not initialize the prover during gateway startup. Enclave hashing keeps its separate WASM configuration.
+
+## Deployment-time warm capacity
+
+The stage provisions the candidate version before moving `live`. It waits for `READY`, switches traffic, and retains the previous pool through the health check. A failed allocation leaves traffic on the previous version. A failed health check can restore that version with its warm pool intact.
+
+Reserved concurrency defaults to 80 to accommodate deployment overlap. Terraform checks both the two-pool requirement and admitted traffic plus the idle candidate pool. Operators must size these values for their workload.
+
+Successful cleanup removes only the recorded previous pool. Cleanup failure stops staging and retains pending metadata for manual recovery. Failed candidate cleanup never removes the serving pool. Interrupted deployments can leave allocations for manual cleanup. For manual rollback after cleanup, provision the previous version before moving the alias.
+
+Bootstrap and the initial routing migration still use on-demand invocation until the first normal capacity deployment. This layer protects routine version replacement, not spillover beyond the provisioned count.

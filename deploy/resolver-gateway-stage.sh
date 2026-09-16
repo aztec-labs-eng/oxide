@@ -269,6 +269,84 @@ fi
 
 # ---------- Cutover ----------
 
+# Distinguishes "the alias genuinely does not exist yet" (first-ever run: safe, nothing is live) from "get-alias
+# errored" (unknown: an unknown serving version is not evidence deletion is safe). Prints the alias's function
+# version and returns 0 on success or confirmed absence (empty output); returns 1 without printing on any other
+# error, so callers must never delete an allocation when this fails.
+oxide::live_version_or_fail() {
+  local out err
+  if out="$(aws lambda get-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
+    --query FunctionVersion --output text 2>"$RUN_TMP/get-alias.err")"; then
+    printf '%s' "$out"
+    return 0
+  fi
+  err="$(cat "$RUN_TMP/get-alias.err" 2>/dev/null || true)"
+  if printf '%s' "$err" | grep -q 'ResourceNotFoundException'; then
+    printf ''
+    return 0
+  fi
+  oxide::log "  get-alias ${ALIAS_NAME} errored: ${err}"
+  return 1
+}
+
+# ---------- Warm the new version's pool ----------
+
+if [ "$BOOTSTRAP_ALIAS" = true ]; then
+  oxide::log "Bootstrap uses on-demand invocation. Capacity follows the routing migration."
+elif [ "$applied_concurrency" = "none" ]; then
+  # Reserved concurrency was skipped above (the account's quota is too low to reserve it, e.g. new accounts
+  # default to 10). The default pool needs PROVISIONED_CONCURRENCY (e.g. 14), so allocating a pool here would
+  # fail after $LATEST is already mutated. Skip the pool too, the same fallback as the reservation itself: the
+  # function serves uncapped and cold until the quota increase lands and a rerun can reserve + warm it.
+  oxide::log "== Skipping provisioned concurrency on version ${VERSION}: no reserved concurrency (account quota too low) =="
+else
+  new_pc_config="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+    --qualifier "$VERSION" 2>/dev/null || true)"
+  if [ -z "$new_pc_config" ]; then
+    new_pc_status="NONE"
+    new_pc_requested=""
+  else
+    new_pc_status="$(printf '%s' "$new_pc_config" | jq -r '.Status')"
+    new_pc_requested="$(printf '%s' "$new_pc_config" | jq -r '.RequestedProvisionedConcurrentExecutions')"
+  fi
+  # Put on first allocation, and also when a reused version already has a pool sized to a different N — the READY
+  # poll below then waits out the resulting IN_PROGRESS just as it does for a fresh allocation.
+  if [ "$new_pc_status" = "NONE" ] || [ "$new_pc_status" = "FAILED" ] || [ "$new_pc_requested" != "$PROVISIONED_CONCURRENCY" ]; then
+    oxide::log "== Warming version ${VERSION}: provisioned concurrency ${PROVISIONED_CONCURRENCY} =="
+    aws lambda put-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+      --qualifier "$VERSION" --provisioned-concurrent-executions "$PROVISIONED_CONCURRENCY" >/dev/null
+  fi
+
+  # Bounded at 10 minutes (60 attempts × 10s). On FAILED or timeout: delete the new allocation and exit non-zero;
+  # `live` is untouched, so serving is unaffected.
+  pc_status="IN_PROGRESS"
+  for _ in $(seq 1 60); do
+    pc_status="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+      --qualifier "$VERSION" --query Status --output text 2>/dev/null || echo IN_PROGRESS)"
+    [ "$pc_status" = "READY" ] && break
+    [ "$pc_status" = "FAILED" ] && break
+    sleep 10
+  done
+  if [ "$pc_status" != "READY" ]; then
+    oxide::log "  provisioned concurrency on version ${VERSION} did not reach READY (status=${pc_status})."
+    # On a rerun where the reused version is already the served one, keep its pool — deleting it would drop live
+    # traffic to cold. A get-alias ERROR (as opposed to a confirmed-absent alias) is not evidence deletion is
+    # safe, so abort without deleting anything on that path.
+    if live_now="$(oxide::live_version_or_fail)"; then
+      if [ "$live_now" = "$VERSION" ]; then
+        oxide::log "  version ${VERSION} is live; keeping its allocation."
+      else
+        oxide::log "  deleting the allocation."
+        aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" --qualifier "$VERSION" >/dev/null 2>&1 || true
+      fi
+      oxide::die "Pool allocation failed on version ${VERSION}. The live alias is unchanged."
+    else
+      oxide::die "pool-first warm-up failed on version ${VERSION}, and get-alias ${ALIAS_NAME} errored; refusing to delete any allocation — investigate before rerunning."
+    fi
+  fi
+  oxide::log "  version ${VERSION} pool is READY."
+fi
+
 cutover_revision_id=""
 if [ "$BOOTSTRAP_ALIAS" = true ] && [ -n "$previous_version" ]; then
   oxide::log "Bootstrap preserves the existing live alias."
@@ -346,31 +424,21 @@ if ! oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null; then
     aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
       --function-version "$previous_version" --description "$previous_description" --revision-id "$cutover_revision_id" >/dev/null
   fi
+  if live_now="$(oxide::live_version_or_fail)" && [ "$live_now" != "$VERSION" ]; then
+    aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" --qualifier "$VERSION" >/dev/null 2>&1 || true
+  fi
   oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health on version ${VERSION}. Inspect the live alias before retrying."
 fi
 oxide::log "  smoke passed on version ${VERSION}."
-# Replace the old pool after cutover. Traffic can use on-demand environments during allocation.
-if [ "$applied_concurrency" != none ]; then
-  if [ -n "$previous_version" ] && [ "$previous_version" != "$VERSION" ]; then
-    if ! delete_error="$(aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
-      --qualifier "$previous_version" 2>&1)"; then
-      printf '%s' "$delete_error" | grep -q 'ProvisionedConcurrencyConfigNotFoundException' \
-        || oxide::die "Could not release the previous pool: ${delete_error}"
-    fi
+# ---------- Clean up ----------
+# Keep the serving pool. Delete only the previous pool after successful smoke.
+live_version="$(oxide::live_version_or_fail)"
+if [ -n "$previous_version" ] && [ "$previous_version" != "$live_version" ]; then
+  if ! delete_error="$(aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+    --qualifier "$previous_version" 2>&1)"; then
+    printf '%s' "$delete_error" | grep -q 'ProvisionedConcurrencyConfigNotFoundException' \
+      || oxide::die "Could not release the previous pool: ${delete_error}. Inspect live before recovery."
   fi
-  aws lambda put-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
-    --qualifier "$VERSION" --provisioned-concurrent-executions "$PROVISIONED_CONCURRENCY" >/dev/null
-  pc_status=IN_PROGRESS
-  for _ in $(seq 1 60); do
-    pc_status="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
-      --qualifier "$VERSION" --query Status --output text)"
-    [ "$pc_status" = READY ] && break
-    [ "$pc_status" = FAILED ] && break
-    sleep 10
-  done
-  [ "$pc_status" = READY ] || oxide::die "Pool allocation failed (${pc_status}). Inspect live before recovery."
-else
-  oxide::log "Skipping provisioned capacity because the account quota prevents reservation."
 fi
 
 if [ -n "$cutover_revision_id" ]; then
@@ -379,7 +447,6 @@ if [ -n "$cutover_revision_id" ]; then
     || oxide::die "Health passed but pending metadata clearance failed. Inspect live before retrying."
 fi
 
-# ---------- Clean up ----------
 if [ "$integration_targets_alias" = true ]; then
   oxide::log "== Integration already targets ${ALIAS_NAME}; removing the legacy unqualified permission (if present) =="
   aws lambda remove-permission --function-name "$FUNCTION_NAME" --statement-id apigateway-invoke >/dev/null 2>&1 || true

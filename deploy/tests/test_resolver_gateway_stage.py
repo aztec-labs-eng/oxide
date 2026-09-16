@@ -33,6 +33,8 @@ def fake_command():
         return args[args.index(name) + 1]
 
     if command == 'curl':
+        state['pools_at_smoke'] = state.get('pools', {})
+        save()
         if state.get('operator_change'):
             state['alias'] = {'FunctionVersion': '9', 'RevisionId': 'operator', 'Description': ''}
             save()
@@ -63,6 +65,8 @@ def fake_command():
             save()
             return
         if action == 'delete-provisioned-concurrency-config':
+            if state.get('pool_delete_fail'):
+                error('AccessDeniedException')
             state.setdefault('pools', {}).pop(option('--qualifier'), None)
             save()
             return
@@ -215,27 +219,38 @@ class StageTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('aws lambda put-provisioned-concurrency-config', self.calls)
 
-    def test_cutover_precedes_pool_replacement(self):
+    def test_pool_ready_precedes_cutover(self):
+        result = self.run_stage()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(self.calls.index('aws lambda put-provisioned-concurrency-config'), self.calls.index('aws lambda update-alias'))
+        self.assertEqual(self.state['pools']['2']['Status'], 'READY')
+
+    def test_failed_candidate_pool_preserves_alias(self):
+        result = self.run_stage({'pool_fail': True})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('aws lambda update-alias', self.calls)
+        self.assertNotIn('2', self.state['pools'])
+
+    def test_previous_pool_survives_until_smoke(self):
         result = self.run_stage({'pools': {'1': {'Status': 'READY', 'RequestedProvisionedConcurrentExecutions': 14}}})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertLess(self.calls.index('aws lambda update-alias'), self.calls.index('aws lambda delete-provisioned-concurrency-config'))
-        self.assertLess(next(i for i, call in enumerate(self.calls) if call.startswith('curl ')), self.calls.index('aws lambda delete-provisioned-concurrency-config'))
-        self.assertLess(self.calls.index('aws lambda delete-provisioned-concurrency-config'), self.calls.index('aws lambda put-provisioned-concurrency-config'))
-        self.assertEqual(self.state['pools']['2']['Status'], 'READY')
+        self.assertIn('1', self.state['pools_at_smoke'])
+        self.assertIn('2', self.state['pools_at_smoke'])
         self.assertNotIn('1', self.state['pools'])
 
-    def test_failed_smoke_does_not_replace_pool(self):
+    def test_failed_smoke_keeps_rollback_pool(self):
         result = self.run_stage({'smoke_fail': True, 'pools': {'1': {'Status': 'READY', 'RequestedProvisionedConcurrentExecutions': 14}}})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.state['alias']['FunctionVersion'], '1')
         self.assertIn('1', self.state['pools'])
-        self.assertFalse(any('provisioned-concurrency-config' in c for c in self.calls))
+        self.assertNotIn('2', self.state['pools'])
 
-    def test_failed_allocation_reports_failure(self):
-        result = self.run_stage({'pool_fail': True})
+    def test_previous_pool_cleanup_failure_keeps_recovery_metadata(self):
+        result = self.run_stage({'pool_delete_fail': True, 'pools': {'1': {'Status': 'READY', 'RequestedProvisionedConcurrentExecutions': 14}}})
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.state['alias']['FunctionVersion'], '2')
-        self.assertEqual(self.state['pools']['2']['Status'], 'FAILED')
+        self.assertIn('1', self.state['pools'])
+        self.assertEqual(self.state['alias']['Description'], 'oxide-pending:previous=1,candidate=2')
+        self.assertIn('Could not release the previous pool', result.stderr)
 
     def test_failed_live_pool_is_retried(self):
         result = self.run_stage({'alias': {'FunctionVersion': '2', 'RevisionId': 'live', 'Description': ''},
