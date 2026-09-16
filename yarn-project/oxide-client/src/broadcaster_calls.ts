@@ -9,10 +9,12 @@ import { packBytesToFields } from '@oxide/oxide-lib/field_bytes.js';
 import {
   type BroadcastL1Operation,
   type L1OperationBroadcaster,
+  type L1OperationPairBroadcaster,
   SIPA_BROADCAST_CALLDATA_FIELDS,
   type SipaBroadcaster,
   encodeL1OperationCalldata,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { type Hex, toHex } from 'viem';
 
@@ -36,6 +38,23 @@ export function broadcastL1Operation(
     bytesLen,
     fields,
     operation.condition,
+  );
+}
+
+export function broadcastL1OperationPair(
+  broadcaster: L1OperationPairBroadcaster,
+  operations: readonly [BroadcastL1Operation, BroadcastL1Operation],
+): ContractFunctionInteraction {
+  if (operations.length !== 2) {
+    throw new Error('A paired broadcast requires exactly two operations.');
+  }
+  const fields = operations.map(operation => packBytesToFields(operation.calldata, L1_OPERATION_CALLDATA_FIELDS_2K));
+  return broadcaster.methods.broadcast_l1_operation_pair_2k(
+    operations.map(operation => operation.target),
+    operations.map(operation => operation.payoutToken),
+    operations.map(operation => operation.calldata.length),
+    fields,
+    operations.map(operation => operation.condition),
   );
 }
 

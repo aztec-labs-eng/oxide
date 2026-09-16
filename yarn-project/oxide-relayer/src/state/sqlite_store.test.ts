@@ -320,6 +320,21 @@ describe('SqliteStateStore L1 operations', () => {
     });
   });
 
+  it('stores all operations from a transaction atomically and retries a rejected batch', async () => {
+    await withStore(async store => {
+      const second = { ...PENDING_L1_OPERATION, operationId: `0x${'ef'.repeat(32)}` as const };
+      await expect(
+        store.upsertPendingL1Operation(PENDING_L1_OPERATION, { ...second, status: 'invalid' as typeof second.status }),
+      ).rejects.toThrow('CHECK constraint');
+      expect(await store.listPendingL1Operations()).toHaveLength(0);
+      expect(await store.l2BlockForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash)).toBeUndefined();
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION, second);
+      expect(await store.listPendingL1Operations()).toHaveLength(2);
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION, second);
+      expect(await store.listPendingL1Operations()).toHaveLength(2);
+    });
+  });
+
   it('re-anchors every operation of a broadcast tx that came back in another block', async () => {
     await withStore(async store => {
       await store.upsertPendingL1Operation(PENDING_L1_OPERATION);

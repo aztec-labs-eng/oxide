@@ -2,11 +2,15 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { L1OperationCondition, type SipaBroadcaster } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import {
+  L1OperationCondition,
+  type L1OperationPairBroadcaster,
+  type SipaBroadcaster,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { expect, jest, test } from '@jest/globals';
 
-import { type SipaNoteReader, broadcastSipa, fetchSipaNotes } from './broadcaster_calls.js';
+import { type SipaNoteReader, broadcastL1OperationPair, broadcastSipa, fetchSipaNotes } from './broadcaster_calls.js';
 
 test('note discovery retains the full registration intent hash across pages', async () => {
   const recipient = AztecAddress.fromStringUnsafe('0x0000000000000000000000000000000000000000000000000000000000000001');
@@ -69,5 +73,31 @@ test('SIPA broadcasts accept the full 4k tier and reject the next byte before bu
   expect(() => broadcastSipa(broadcaster, note, { ...operation, calldata: Buffer.alloc(133 * 31 + 1) })).toThrow(
     'over the 133-field capacity',
   );
+  expect(build).toHaveBeenCalledTimes(1);
+});
+
+test('paired broadcasts preserve both operations and reject an oversized member before constructing a call', () => {
+  const build = jest.fn<L1OperationPairBroadcaster['methods']['broadcast_l1_operation_pair_2k']>();
+  const broadcaster = { methods: { ['broadcast_l1_operation_pair_2k']: build } };
+  const withdrawal = {
+    target: EthAddress.random(),
+    payoutToken: EthAddress.random(),
+    condition: L1OperationCondition.messageInOutbox(),
+    calldata: Buffer.alloc(67 * 31, 0xab),
+  };
+  const swap = {
+    target: EthAddress.random(),
+    payoutToken: withdrawal.payoutToken,
+    condition: L1OperationCondition.balance(withdrawal.payoutToken, EthAddress.random()),
+    calldata: Buffer.from('1234', 'hex'),
+  };
+  broadcastL1OperationPair(broadcaster, [withdrawal, swap]);
+  expect(build.mock.calls[0][0]).toEqual([withdrawal.target, swap.target]);
+  expect(build.mock.calls[0][2]).toEqual([67 * 31, 2]);
+  expect(build.mock.calls[0][3].map(fields => fields.length)).toEqual([67, 67]);
+  expect(build.mock.calls[0][4]).toEqual([withdrawal.condition, swap.condition]);
+  expect(() =>
+    broadcastL1OperationPair(broadcaster, [withdrawal, { ...swap, calldata: Buffer.alloc(67 * 31 + 1) }]),
+  ).toThrow('capacity');
   expect(build).toHaveBeenCalledTimes(1);
 });
