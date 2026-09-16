@@ -139,10 +139,10 @@ describe('refund and finalization classes', () => {
     const history = await spendHistory('withdrawal-finalization', 2);
     const output = (await signViaCodec(await assembleRequest(history, await variantFor([0])))) as {
       withdrawalId: unknown;
-      messageHash: unknown;
+      signature: unknown;
     };
     expect(output.withdrawalId).toBeDefined();
-    expect(output.messageHash).toBeDefined();
+    expect(output.signature).toBeDefined();
   }, 120_000);
 });
 

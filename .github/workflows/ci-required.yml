@@ -65,8 +65,7 @@ jobs:
               // through.
               { name: 'e2e build (bootstrap)' },
               { name: 'e2e: account' },
-              { name: 'e2e: e2e_deposit_relayer_submission' },
-              { name: 'e2e: e2e_deposit_to_withdrawal_relayer' },
+              { name: 'e2e: e2e_deposit_l1_operation_relayer' },
               { name: 'e2e: e2e_l1_operation_relayer_submission' },
               { name: 'e2e: e2e_l1_operation_refunds' },
               { name: 'e2e: e2e_registration_relayer_submission' },
@@ -88,6 +87,7 @@ jobs:
               { name: 'e2e: e2e_tipped_withdrawal/frozen_deposit_refund' },
               { name: 'e2e: e2e_tipped_withdrawal/unprocessed_deposit_refund' },
               { name: 'e2e: e2e_swap_on_withdraw' },
+              { name: 'e2e: e2e_withdrawal_l1_operation_relayer' },
               { name: 'e2e: e2e_atlatl_oxide_processor' },
               { name: 'e2e: e2e_prover_early_submit' },
               { name: 'e2e: e2e_proof_validation/frozen_notes_refund' },

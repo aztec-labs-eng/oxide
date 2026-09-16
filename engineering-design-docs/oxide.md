@@ -150,7 +150,7 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 3. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
 4. A single inline `registerTee` call ties everything together: it reparses the attestation, asserts the PCR0 is allow-listed and recent, recomputes the `user_data` preimage from the caller-supplied keys and checks it against the attestation, verifies the secp256k1 pubkey is on-curve so the L2 verification wrapper's preconditions hold, derives the enclave's L1 eth address from the pubkey via keccak (used as the storage key for the binding and as the ECDSA-recover identity for L1 withdrawal signatures), stores the binding, and emits an L1→L2 message announcing the new signer
 
-On L2, anyone can then consume that L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves.
+On L2, anyone can then consume that L1→L2 message into the `approved_signers` map. From that point on, the enclave is a peer signer to all already-registered enclaves. The fleet registrar admits an enclave to traffic only after its consume tx is in a checkpointed L2 block, or after its `approved_signers` entry reads 1 at the `checkpointed` tag. A receipt at `proposed` depth is not enough, because a proposed block whose slot never checkpoints on L1 is pruned with the tx.
 
 ### TEE signature verification on L1
 
@@ -320,6 +320,7 @@ The user submits the L2 transaction the same way as a transfer, publishing `requ
 After the transaction is included, the user collects data from an L2 node to convince an enclave that the L2 operation was performed faithfully. They pick a recent `archiveRoot` and collect:
 
 - An ancestor tx-effects proof relative to `archiveRoot`
+- The L2-to-L1 message hash of the withdrawal to finalize
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
 - A membership proof for `withdrawalSignerPublicKey` in the public data tree at `archiveRoot`

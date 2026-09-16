@@ -3,7 +3,6 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
@@ -16,32 +15,38 @@ import {
   MockVerifierBytecode,
   PoolContract,
   SIPAAbi,
+  buildSipaDeployAndSweepOperation,
   deployDepositSubsidyManager,
   deployNameRegistryStack,
+  deployOperationExecutor,
   deployOxidePortal,
   deployPool,
   deploySIPAImplementations,
   encodeDepositIntentData,
-  encodeIntentPayload,
   predictSIPA,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { packIntentPayload } from '@oxide/oxide-lib/intent_payload.js';
+import { broadcastSipa } from '@oxide/oxide-client/broadcaster.js';
+import {
+  type BroadcastL1Operation,
+  L1OperationCondition,
+  computeL1OperationId,
+} from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
-  type KnownSIPA,
+  type PendingL1Operation,
   type RunConfig,
   type SqliteStateStore,
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { type Server, createServer } from 'node:http';
+import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -51,11 +56,9 @@ import {
   bytesToHex,
   createPublicClient,
   createTestClient,
-  createWalletClient,
   getContract,
   http,
   keccak256,
-  parseAbiItem,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
@@ -74,7 +77,11 @@ import {
   waitForL1,
 } from './test_utils/l1.js';
 import { FEED_ANSWER, FEED_DECIMALS } from './test_utils/price_feed_stub.js';
-import { writeRelayerDeploymentEnvManifest } from './test_utils/relayer_harness.js';
+import {
+  sdnFixtureUrl,
+  startSdnFixtureServer,
+  writeRelayerDeploymentEnvManifest,
+} from './test_utils/relayer_harness.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -82,15 +89,15 @@ const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 // SUBSIDY_MIN_PROFIT equals the store fee — the largest value the manager's farming gate quotes for — so the
-// profit and fee legs cancel and the subsidy is exactly the priced gas leg; the manager's `release` transfer then
-// lands inside the measured warm sweep. The max cap and budget are generous so neither binds across the two sweeps.
+// profit and fee legs cancel and the subsidy is exactly the priced gas leg. The max cap and budget are generous
+// so neither binds.
 const SUBSIDY_MIN_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
 /**
- * Basefee the sweeps are priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks, and
- * a sweep mined down there draws a gas leg too small to read a modeled gas figure back out of. One gwei is the regime
- * the model is written for, and it is low enough that the sender-funded fee still covers a first sweep's shortfall
- * over the cheapest-path gas the quote is pinned to.
+ * Basefee the sweep is priced at. Anvil decays the basefee towards zero across this suite's near-empty blocks, and a
+ * sweep mined down there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
+ * model is written for, and it is low enough that the sender-funded fee still covers the sweep's shortfall over the
+ * cheapest-path gas the quote is pinned to.
  */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
@@ -104,9 +111,6 @@ const SECP256K1_G = {
   y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
 };
 
-const SDN_FIXTURE = readFileSync(new URL('../../watcher-lib/src/sanctions/fixtures/sdn.xml', import.meta.url));
-const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
-
 interface DeployedDepositL1 {
   token: Address;
   verifier: Address;
@@ -118,9 +122,16 @@ interface DeployedDepositL1 {
   portal: Address;
   resolverOperator: Address;
   depositSubsidyManager: Address;
+  operationExecutor: Address;
 }
 
-describe('e2e_deposit_relayer_submission', () => {
+/**
+ * A deposit relayed as an L1 operation, end to end over the real relayer in its `l1-operations` mode: the SIPA is
+ * broadcast the way the resolver broadcasts it (a `SIPANote` plus the deploy-and-sweep bundle with the operation
+ * executor as the paid relayer), the relayer discovers it from the broadcast's public call arguments, screens it,
+ * executes it through the executor, and is paid the fee plus the subsidy.
+ */
+describe('e2e_deposit_l1_operation_relayer', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
   const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
@@ -144,7 +155,6 @@ describe('e2e_deposit_relayer_submission', () => {
   let sdnServer: Server | undefined;
   let relayerPromise: Promise<void> | undefined;
   let relayerError: unknown;
-
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
@@ -156,7 +166,7 @@ describe('e2e_deposit_relayer_submission', () => {
     readL1RpcUrl = getL1RpcUrl(rollupSetup);
     l1PublicClient = createPublicClient({ chain: foundry, transport: http(readL1RpcUrl), ccipRead: false });
     recipient = accounts[1];
-    recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.random());
+    recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
 
     await deployMulticall3(l1Client, logger);
     await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
@@ -176,7 +186,7 @@ describe('e2e_deposit_relayer_submission', () => {
     token = depositToken(l1Client, l1.token);
     implementation = EthAddress.fromString(l1.depositSIPAImplementation);
 
-    dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-'));
+    dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-l1-op-e2e-'));
     const statePath = path.join(dir, 'state.sqlite');
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
     store = await openSqliteStateStore(statePath, {
@@ -184,14 +194,11 @@ describe('e2e_deposit_relayer_submission', () => {
       portal: l1.portal,
       l2Token: AztecAddress.ZERO.toString(),
       rollupVersion,
-      registry: l1.nameRegistry,
       sipaBroadcaster: broadcaster.address.toString(),
     });
 
     nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
-    sdnServer = createServer((_, res) => res.end(SDN_FIXTURE));
-    await new Promise<void>(resolve => sdnServer!.listen(0, '127.0.0.1', resolve));
-    const sdnPort = (sdnServer.address() as { port: number }).port;
+    sdnServer = await startSdnFixtureServer();
     process.env[RELAYER_PRIVATE_KEY_ENV_VAR] = relayerPrivateKey;
     await writeRelayerDeploymentEnvManifest(deploymentEnvManifestPath, {
       portal: l1.portal,
@@ -202,7 +209,7 @@ describe('e2e_deposit_relayer_submission', () => {
       sipaFactory: l1.sipaFactory,
       sipaBroadcaster: broadcaster.address.toString(),
       depositSubsidyManager: l1.depositSubsidyManager,
-      operationExecutor: '0x0000000000000000000000000000000000000001',
+      operationExecutor: l1.operationExecutor,
     });
 
     const relayerConfig: RunConfig = {
@@ -211,25 +218,30 @@ describe('e2e_deposit_relayer_submission', () => {
       readL1RpcUrl,
       flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
       aztecNodeUrl: nodeHttpServer.url,
-      modes: ['deposits'],
+      modes: ['l1-operations'],
       signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
       state: { backend: 'sqlite', sqlitePath: statePath },
-      resolverScope: 'allowlist',
-      resolverAllowlist: [EthAddress.fromString(l1.resolverOperator)],
-      workerId: 'e2e-deposit-relayer',
+      workerId: 'e2e-deposit-l1-operation-relayer',
       leaseTtlMs: 30_000,
-      depositPollIntervalMs: 10_000,
-      sdnUrl: `http://127.0.0.1:${sdnPort}/SDN.XML`,
+      sdnUrl: sdnFixtureUrl(sdnServer),
       disableSubmission: false,
+      // The deposit fee is a few base units against a real settlement cost; the subsidy is what the assertions
+      // below read back, not the relayer's own floor.
       allowUnprofitable: true,
-      depositSubmission: {
-        minProfit: 0n,
-        retryBackoffMs: 0,
-        batchSize: 10,
-      },
+      l1OperationsPollIntervalMs: 2_000,
+      l1OperationsSubmission: { retryBackoffMs: 0, maxRetries: 10 },
     };
 
-    relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+    relayerPromise = runRelayer(relayerConfig, {
+      shutdownSignal: shutdownRelayer.signal,
+      // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
+      teeSigner: LocalTeeSigner.random({
+        l1Portal: EthAddress.fromString(l1.portal),
+        l1ChainId: BigInt(l1Client.chain.id),
+        l2Portal: AztecAddress.ZERO,
+        rollupVersion,
+      }),
+    }).catch(err => {
       relayerError = err;
     });
   }, TIMEOUT);
@@ -258,11 +270,12 @@ describe('e2e_deposit_relayer_submission', () => {
    * first, the way a real sender does: the resolver only broadcasts a SIPA once it holds a deposit. A received
    * deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
    */
-  const prepareSipa = async (resweepable: boolean) => {
+  const prepareSipa = async () => {
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, recipient);
     const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
     const intentHash = keccak256(intentData);
+    // Resweepable, as every CCIP resolution is.
     const sipa = await predictSIPA(
       l1PublicClient,
       l1.sipaFactory,
@@ -270,10 +283,11 @@ describe('e2e_deposit_relayer_submission', () => {
       intentHash,
       recoveryCommitment.toString() as Hex,
       rollupVersion,
-      resweepable,
+      true,
     );
-    return { sharedSecretSalt, intentData, intentHash, sipa, resweepable };
+    return { sharedSecretSalt, intentData, intentHash, sipa };
   };
+  type PreparedSipa = Awaited<ReturnType<typeof prepareSipa>>;
 
   /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
@@ -282,86 +296,100 @@ describe('e2e_deposit_relayer_submission', () => {
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
-  const broadcastSipa = async (prepared: Awaited<ReturnType<typeof prepareSipa>>): Promise<KnownSIPA> => {
-    // The intent hash rides the broadcast as two big-endian u128 limbs, and the opaque payload rides it for the
-    // sweep.
-    const intentHashBig = BigInt(prepared.intentHash);
-    const { tier, bytesLen, fields } = packIntentPayload(
-      Buffer.from(encodeIntentPayload(prepared.intentData, '0x').slice(2), 'hex'),
-    );
-    await broadcaster.methods[tier.method](
-      recipient,
-      prepared.sharedSecretSalt,
-      intentHashBig >> 128n,
-      intentHashBig & ((1n << 128n) - 1n),
-      implementation,
-      recoveryCommitment,
-      EthAddress.fromString(l1.depositPool),
-      prepared.resweepable,
-      bytesLen,
-      fields,
-    ).send({ from: recipient });
+  /** The operation the resolver would broadcast for `prepared`: deploy and sweep through the subsidy manager. */
+  const sweepOperation = (prepared: PreparedSipa): BroadcastL1Operation =>
+    buildSipaDeployAndSweepOperation({
+      sipa: prepared.sipa,
+      sipaFactory: l1.sipaFactory,
+      deployArgs: {
+        implementation: implementation.toString() as Address,
+        intentHash: prepared.intentHash,
+        recoveryCommitment: recoveryCommitment.toString() as Hex,
+        rollupVersion,
+        resweepable: true,
+      },
+      sweepArgs: { token: l1.token, relayer: l1.operationExecutor, intentData: prepared.intentData, proofs: '0x' },
+      depositSubsidyManager: l1.depositSubsidyManager,
+      payoutToken: l1.token,
+      condition: L1OperationCondition.immediate(),
+    });
 
-    const known = await retryUntil(
+  /** Broadcasts the SIPA's note plus its first sweep, as the resolver does, and waits for the relayer to see it. */
+  const broadcastNoteAndSweep = async (prepared: PreparedSipa): Promise<PendingL1Operation> => {
+    const operation = sweepOperation(prepared);
+    await broadcastSipa(
+      broadcaster,
+      { recipient, sharedSecretSalt: prepared.sharedSecretSalt, resweepable: true, intentHash: prepared.intentHash },
+      operation,
+    ).send({ from: recipient });
+    return await waitForDiscovery(computeL1OperationId(operation));
+  };
+
+  const waitForDiscovery = (operationId: Hex): Promise<PendingL1Operation> =>
+    retryUntil(
       async () => {
         assertRelayerHealthy(relayerError);
-        const sipas = await store.listKnownSIPAs();
-        return sipas.find(sipa => sipa.intentHash.toString().toLowerCase() === prepared.intentHash.toLowerCase());
+        return await store.getPendingL1Operation(operationId);
       },
-      'SIPA discovery from SIPABroadcaster broadcast',
+      'L1 operation discovery from the SIPA broadcast',
       120,
       1,
     );
-    expect(known.sipa.toString().toLowerCase()).toBe(prepared.sipa.toLowerCase());
-    return known;
-  };
 
-  // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep the
-  // SIPA. The relayer keeps no L1 tx state, so the sweep is found on chain: it is the tx behind a token
-  // Transfer out of the SIPA.
-  const findSweepReceipt = async (sipa: EthAddress, expectedTo: string) => {
+  /**
+   * Waits for the relayer to settle the operation with `status`. The relayer discovers from the pending (unproven)
+   * chain and can run the full discover -> quote -> execute loop before the sender's own receipt poll resolves, so
+   * the row may already be past `pending` by the first check.
+   */
+  const waitForStatus = (operationId: Hex, status: PendingL1Operation['status']): Promise<PendingL1Operation> =>
+    retryUntil(
+      async () => {
+        assertRelayerHealthy(relayerError);
+        const current = await store.getPendingL1Operation(operationId);
+        return current?.status === status ? current : undefined;
+      },
+      `L1 operation ${operationId} reaching status ${status}`,
+      180,
+      1,
+    );
+
+  /** The receipt of the executor transaction that swept `sipa`: the tx behind a token Transfer out of the SIPA. */
+  const findSweepReceipt = async (sipa: Address) => {
     assertRelayerHealthy(relayerError);
-    const matches = (receipt: { status: string; to: Address | null }) =>
-      receipt.status === 'success' && receipt.to?.toLowerCase() === expectedTo.toLowerCase();
-    const transfers = await l1Client.getLogs({
+    const transfers = await l1Client.getContractEvents({
       address: l1.token,
-      event: parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)'),
-      args: { from: sipa.toString() },
+      abi: TestERC20Abi,
+      eventName: 'Transfer',
+      args: { from: sipa },
       fromBlock: 0n,
     });
-    for (const log of transfers) {
-      const mined = await l1Client.getTransactionReceipt({ hash: log.transactionHash });
-      if (matches(mined)) {
-        return mined;
-      }
-    }
-    return undefined;
+    const receipts = await Promise.all(
+      transfers.map(log => l1Client.getTransactionReceipt({ hash: log.transactionHash })),
+    );
+    return receipts.filter(receipt => receipt.status === 'success');
   };
 
   it(
-    'discovers a SIPABroadcaster SIPA, sweeps it through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
+    'sweeps a broadcast SIPA through the executor and pays the relayer the fee plus the subsidy',
     async () => {
-      // Resweepable: the warm re-sweep below is the cheapest-path regime, the one a farmer would operate in.
-      const known = await broadcastSipa(await prepareSipa(true));
-      expect(known.implementation.equals(implementation)).toBe(true);
-      expect(known.recoveryCommitment.equals(Buffer32.fromField(recoveryCommitment))).toBe(true);
-      expect(known.discoveryL1Block).toBeGreaterThan(0n);
-      expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
-      expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
-      await expectNoContractCode(l1Client, known.sipa.toString());
+      const prepared = await prepareSipa();
+      await expectNoContractCode(l1Client, prepared.sipa);
+      await fundSipa(prepared.sipa);
 
-      await fundSipa(known.sipa.toString());
-      const receipt = await retryUntil(
-        () => findSweepReceipt(known.sipa, MULTI_CALL_3_ADDRESS),
-        'SIPA sweep confirmation',
-        120,
-        1,
-      );
+      const discovered = await broadcastNoteAndSweep(prepared);
+      expect(discovered.target.toString().toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
+      expect(discovered.payoutToken.toString().toLowerCase()).toBe(l1.token.toLowerCase());
+      await waitForStatus(discovered.operationId, 'executed');
 
-      expect(receipt.status).toBe('success');
-      expect(receipt.to?.toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
-      await expectContractCode(l1Client, known.sipa.toString());
-      expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
+      const [receipt] = await findSweepReceipt(prepared.sipa);
+      expect(receipt).toBeDefined();
+      // The relayer sent the executor, and the executor ran the Multicall3 bundle.
+      expect(receipt.to?.toLowerCase()).toBe(l1.operationExecutor.toLowerCase());
+      expect(receipt.from.toLowerCase()).toBe(relayerAddress.toLowerCase());
+      await expectContractCode(l1Client, prepared.sipa);
+      expect(await token.read.balanceOf([prepared.sipa])).toBe(0n);
+      expect(await token.read.balanceOf([l1.operationExecutor])).toBe(0n);
+
       // The fee a sweep charges is its implementation's own immutable, and the same number the subsidy quotes
       // against — read it off the implementation the broadcast named.
       const depositFee = await getContract({
@@ -369,21 +397,20 @@ describe('e2e_deposit_relayer_submission', () => {
         abi: SIPAAbi,
         client: l1Client,
       }).read.DEPOSIT_FEE();
-      // The subsidy is keyed on the sweep's intent and then clipped by the budget and the price feed, so it is read
-      // back off the balances rather than predicted, and checked against the sweep's own receipt.
       /** What the transaction's gas is worth in the (USD-pegged) token, at the price the sweep was mined at. */
       const gasCostOf = (gasUsed: bigint, gasPrice: bigint): bigint =>
         (gasUsed * gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS) / (10n ** 18n * 10n ** BigInt(FEED_DECIMALS));
       /**
        * The invariant the whole model rests on: what the relayer takes home beyond its guaranteed profit can never
        * exceed what the transaction cost it. The relayer's outlay is `gasUsed * effectiveGasPrice` — the quote
-       * prices gas a notch under that same price, and prices at most `MAX_PRIORITY_FEE_WEI` of the tip inside it.
-       * `receipt.gasUsed` is net of refunds the quote hands back on top, so this stays the strict form.
+       * prices gas a notch under that same price, and the executor's own overhead is on top of what the manager
+       * metered. `receipt.gasUsed` is net of refunds the quote hands back on top, so this stays the strict form.
        */
       const expectNotOverPaid = (subsidy: bigint, gasUsed: bigint, gasPrice: bigint) => {
         expect(subsidy + depositFee - SUBSIDY_MIN_PROFIT).toBeLessThanOrEqual(gasCostOf(gasUsed, gasPrice));
       };
 
+      // The payout — the fee plus the subsidy — reached the relayer through the executor.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);
@@ -391,100 +418,15 @@ describe('e2e_deposit_relayer_submission', () => {
       expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
       expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
-      // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
-      // nonzero steady state, so this re-sweep (through the manager, without the Multicall3 deploy leg) is the
-      // cheapest regime there is — the one a farmer would operate in, and the one the invariant has to hold in.
-      await fundSipa(known.sipa.toString());
-      const receipt2 = await retryUntil(
-        () => findSweepReceipt(known.sipa, l1.depositSubsidyManager),
-        'warm SIPA re-sweep confirmation',
-        120,
-        1,
-      );
-
-      const s2 = (await token.read.balanceOf([relayerAddress])) - 2n * depositFee - s1;
-      expect(s2).toBeGreaterThan(0n);
-      expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
-      expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
-      expect(await token.read.balanceOf([l1.depositSubsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
-
-      const gasPrice2 = receipt2.effectiveGasPrice;
-      logger.info(
-        `Warm re-sweep gasUsed=${receipt2.gasUsed}, subsidy=${s2}, cost=${gasCostOf(receipt2.gasUsed, gasPrice2)}`,
-      );
-      expectNotOverPaid(s2, receipt2.gasUsed, gasPrice2);
-      // Both sweeps are deposits, and the meter prices each on what it actually burnt. Undo each quote's own gas
-      // price to recover the gas it was priced at: the warm re-sweep must come out materially cheaper than the cold
-      // first one. That difference is the point of metering, and it is what closes the deposit farm — the cheapest
-      // regime is paid the cheapest regime's cost, so repeating it earns nothing.
-      //
-      // The quote prices `min(tx.gasprice, block.basefee)`, which is the basefee for any transaction carrying a tip,
-      // so the basefee of the block each sweep landed in is what undoes it.
-      const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
-      const modeledGasOf = (subsidy: bigint, gasPrice: bigint): bigint =>
-        ((subsidy + depositFee - SUBSIDY_MIN_PROFIT) * 10n ** 18n * 10n ** BigInt(FEED_DECIMALS)) /
-        (gasPrice * FEED_ANSWER * 10n ** TOKEN_DECIMALS);
-      const modeled1 = modeledGasOf(s1, await basefeeOf(receipt.blockNumber));
-      const modeled2 = modeledGasOf(s2, await basefeeOf(receipt2.blockNumber));
-      logger.info(`Modeled gas: first sweep ${modeled1}, warm re-sweep ${modeled2}`);
-      expect(modeled2).toBeLessThan(modeled1);
-      // A warm re-sweep skips the cold SLOADs the first one paid for. A floor rather than an exact figure: the gap
-      // moves with the Inbox frontier, but it is thousands of gas, never rounding.
-      expect(modeled1 - modeled2).toBeGreaterThan(5_000n);
-
       await retryUntil(
         async () => {
           assertRelayerHealthy(relayerError);
-          return (await store.listPendingSIPASweeps()).length === 0 ? true : undefined;
+          return (await store.listPendingL1Operations()).length === 0 ? true : undefined;
         },
-        'pending SIPA sweep cleanup',
+        'pending L1 operation cleanup',
         120,
         1,
       );
-    },
-    TIMEOUT,
-  );
-
-  it(
-    'never sweeps a SIPA funded by an OFAC-listed address',
-    async () => {
-      // Funded before it is broadcast, as a real deposit is: the screen must find a transfer that predates
-      // discovery, and must keep finding it however long the sweep is deferred.
-      const prepared = await prepareSipa(true);
-      const anvil = createTestClient({ mode: 'anvil', chain: foundry, transport: http(readL1RpcUrl) });
-      await anvil.impersonateAccount({ address: SDN_LISTED_ADDRESS });
-      await anvil.setBalance({ address: SDN_LISTED_ADDRESS, value: 10n ** 18n });
-      await waitForL1(l1Client, await token.write.mint([SDN_LISTED_ADDRESS, DEPOSIT_AMOUNT]));
-      const listedWallet = createWalletClient({
-        account: SDN_LISTED_ADDRESS,
-        chain: foundry,
-        transport: http(readL1RpcUrl),
-      });
-      await waitForL1(
-        l1Client,
-        await listedWallet.writeContract({
-          address: l1.token,
-          abi: TestERC20Abi,
-          functionName: 'transfer',
-          args: [prepared.sipa, DEPOSIT_AMOUNT],
-        }),
-      );
-
-      const known = await broadcastSipa(prepared);
-
-      await retryUntil(
-        async () => {
-          assertRelayerHealthy(relayerError);
-          return (await store.listBlockedSIPAs()).some(sipa => sipa.equals(known.sipa)) ? true : undefined;
-        },
-        'SIPA blocked by sanctions screening',
-        120,
-        1,
-      );
-
-      await expectNoContractCode(l1Client, known.sipa.toString());
-      expect(await token.read.balanceOf([known.sipa.toString()])).toBe(DEPOSIT_AMOUNT);
-      expect(await store.listPendingSIPASweeps()).toEqual([]);
     },
     TIMEOUT,
   );
@@ -535,8 +477,7 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  // Deposit-relayer e2e: registration-by-deposit is not exercised, so no RegistrationController is deployed or
-  // blessed.
+  // Registration-by-deposit is not exercised, so no RegistrationController is deployed or blessed.
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
@@ -610,13 +551,13 @@ async function deployDepositL1(
           publicKey: SECP256K1_G,
           l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
-          // The entry's `oxidePortal` names the deposit pool SIPAs sweep into; the broadcast below and the
-          // relayer's scope check must agree on it.
+          // The entry's `oxidePortal` names the deposit pool SIPAs sweep into.
           oxidePortal: depositPoolAddress,
         },
       ],
     }),
   );
+  const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
 
   return {
     token,
@@ -629,5 +570,6 @@ async function deployDepositL1(
     portal: portalAddress,
     resolverOperator: l1Client.account.address,
     depositSubsidyManager,
+    operationExecutor,
   };
 }

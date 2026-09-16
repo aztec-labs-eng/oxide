@@ -19,15 +19,15 @@ Condition kinds:
 | --- | --- |
 | `Immediate` | at discovery |
 | `Balance` | a token balance reaches a recipient |
-| `BroadcastBlockProven` | the L2 block carrying the broadcast is proven |
+| `MessageInOutbox` | the L2 to L1 message of the broadcast's own tx is in the `Outbox` |
 
 The `Immediate` condition is used when an operation can be executed on Ethereum immediately.
 The `Balance` condition means that an operation can be executed only when the `recipient` address receives the `token` (both `recipient` and `token` are specified in the `Condition` struct).
-The `BroadcastBlockProven` condition means that an operation can be executed only when the Aztec block that includes the L2 transaction (tx) that emitted the operation is proven on L1.
+The `MessageInOutbox` condition means that an operation can be executed only when the L2 to L1 message emitted by the same L2 transaction (tx) as the operation has an `Outbox` membership witness.
 
 This need for a `Condition`, together with our wish to broadcast L1 operations on Aztec L2, is why ERC4337 relayers are not practical for zk.money:
 - We use the `Balance` condition to relay a SIPA that has not yet been funded at the time of broadcasting.
-- We use the `BroadcastBlockProven` condition to process a withdrawal (a withdrawal can be processed once the corresponding L2 to L1 message is in the `Outbox` on L1, which happens when the L2 block is proven on L1).
+- We use the `MessageInOutbox` condition to process a withdrawal.
 
 We want to broadcast on Aztec L2 because we commonly send a private log with information about the operation to an L2 recipient, who then uses it for discovery (e.g. it can inform the L2 recipient about a deposit to Aztec).
 
@@ -43,7 +43,7 @@ This is achieved by:
 - setting a max gas price for the transaction that guarantees we do not pay more than `_minPayout` worth of ETH for gas,
 - submitting the transaction via the Flashbots Protect RPC so that the relayer does not pay for reverts and is protected against frontrunning by MEV searcher bots that constantly scan the public Ethereum mempool.
 
-The relayer first gets the fee settings for submission. It quotes the operation with a zero minimum payout and the intended maximum gas price so that the quote includes a gas-price-dependent subsidy. It then estimates gas with the quoted payout as the minimum and the same fee settings. The L1 `Pool.processWithdrawals` function catches a failed inner Portal call, so an under-gassed call can return successfully without processing a refund. A zero minimum can thus produce an estimate for that no-op path. If the payout falls below the quote before estimation, the relayer defers the operation and quotes it again. The submitted minimum remains the gas-cost floor.
+The relayer simulates the payout with the submission fee settings. It then estimates gas with that payout as the minimum, so a target that skips failed inner calls cannot pass estimation with a lower payout. If estimation fails, the relayer defers the operation and tries again. The submitted minimum covers the gas cost, unless `allowUnprofitable` is enabled.
 
 Since broadcasting happens via an L2 tx that must pay Fee Juice, relayers are protected against DoS attacks.
 

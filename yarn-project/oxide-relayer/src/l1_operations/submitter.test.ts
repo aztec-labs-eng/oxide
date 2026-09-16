@@ -10,7 +10,15 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { type Hex, type Log, type TransactionReceipt, decodeFunctionData, pad, toEventSelector } from 'viem';
+import {
+  type Hex,
+  type Log,
+  type TransactionReceipt,
+  decodeFunctionData,
+  maxUint256,
+  pad,
+  toEventSelector,
+} from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
@@ -18,6 +26,12 @@ import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSubmitter } from './submitter.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
+
+/** Every operation here is conditioned on something other than the Outbox, so completion is never reached. */
+const NO_WITHDRAWALS = {
+  resolveCalldata: () => Promise.reject(new Error('unexpected withdrawal completion')),
+} as unknown as WithdrawalCompletion;
 
 const SENDER = EthAddress.random();
 const EXECUTOR = EthAddress.random();
@@ -99,7 +113,6 @@ function fakeL1TxUtils(opts: FakeL1TxUtilsOpts = {}) {
 
   const l1TxUtils = {
     sendTransactionWithGasPrice,
-    estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
     getSenderAddress: () => SENDER,
   } as unknown as RelayerL1TxUtils;
@@ -122,13 +135,16 @@ function buildSubmitter(
     config?: Partial<L1OperationsSubmissionConfig>;
     gasPrice?: GasPrice;
     outcome?: FakeL1TxUtilsOpts['outcome'];
+    allowUnprofitable?: boolean;
   } = {},
 ) {
   const l1 = fakeL1TxUtils({ gasPrice: overrides.gasPrice, outcome: overrides.outcome });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
   const simulateBlocks = jest.fn(async (args: unknown) => [{ calls: [await quote(args)] }]);
+  const estimateGas = jest.fn((_request: unknown) => Promise.resolve(100_000n));
   (l1.l1TxUtils as unknown as { client: unknown }).client = {
     simulateBlocks,
+    estimateGas,
     getBlock: jest.fn(() => Promise.resolve({ number: 10n, baseFeePerGas: 1n })),
   };
   const listed = overrides.listed ?? [];
@@ -147,17 +163,19 @@ function buildSubmitter(
       maxRetries: 2,
       ...overrides.config,
     },
+    withdrawalCompletion: NO_WITHDRAWALS,
+    allowUnprofitable: overrides.allowUnprofitable,
   });
-  return { submitter, ...l1, simulateBlocks };
+  return { submitter, ...l1, simulateBlocks, estimateGas };
 }
 
 describe('L1OperationSubmitter', () => {
-  it('defers when successful pool execution costs more than its payout', async () => {
+  it('defers when successful target execution costs more than its payout', async () => {
     await withStore(async store => {
-      const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store);
-      jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation((_from, request) => {
-        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-        // A pool can skip its inner refund at low gas. Requiring payment forces the full execution path.
+      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store);
+      estimateGas.mockImplementation(request => {
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
+        // A target can skip an inner call at low gas. Requiring payment forces the full execution path.
         return Promise.resolve(args[3] === 0n ? 10_000n : 600_000n);
       });
 
@@ -178,17 +196,17 @@ describe('L1OperationSubmitter', () => {
         const payout = args.blocks[0].calls[0].maxFeePerGas === gasPrice.maxFeePerGas ? PAYOUT : 0n;
         return Promise.resolve({ status: 'success' as const, result: payout });
       });
-      const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
-      jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation((_from, request) => {
-        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
-        // The zero floor admits the Pool's caught-out-of-gas path; the subsidy quote must make this floor nonzero.
+      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
+      estimateGas.mockImplementation(request => {
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
+        // A zero floor permits the target to skip the inner call; the subsidy quote must make this floor nonzero.
         return Promise.resolve(args[3] === 0n ? 10_000n : 100_000n);
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
       expect(quote).toHaveBeenCalledTimes(1);
       expect(sendTransaction).toHaveBeenCalledTimes(1);
-      const estimateRequest = jest.mocked(l1TxUtils.estimateGas).mock.calls[0][1];
+      const estimateRequest = estimateGas.mock.calls[0][0] as { data: Hex };
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
       expect(estimated.args[3]).toBe(PAYOUT);
     });
@@ -215,9 +233,9 @@ describe('L1OperationSubmitter', () => {
         const price = call.gasPrice ?? (call.maxFeePerGas < effective ? call.maxFeePerGas : effective);
         return Promise.resolve({ status: 'success' as const, result: tip + subsidyPerGasPrice * price });
       });
-      const { submitter, l1TxUtils, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
-      jest.spyOn(l1TxUtils, 'estimateGas').mockImplementation((_from, request) => {
-        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+      const { submitter, estimateGas, sendTransaction } = buildSubmitter(store, { gasPrice, quote });
+      estimateGas.mockImplementation(request => {
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: (request as { data: Hex }).data });
         if (args[3] > payout) {
           return Promise.reject(new Error('quoted payout exceeds the effective-price payout'));
         }
@@ -225,7 +243,7 @@ describe('L1OperationSubmitter', () => {
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 1, deferred: 0 });
-      const estimateRequest = jest.mocked(l1TxUtils.estimateGas).mock.calls[0][1];
+      const estimateRequest = estimateGas.mock.calls[0][0] as { data: Hex };
       const estimated = decodeFunctionData({ abi: OperationExecutorAbi, data: estimateRequest.data as Hex });
       expect(estimated.args[3]).toBe(payout);
       const sent = sendTransaction.mock.calls[0];
@@ -237,7 +255,7 @@ describe('L1OperationSubmitter', () => {
 
   it('submits with break-even pinned as minPayout', async () => {
     await withStore(async store => {
-      const { submitter, sendTransaction, simulateBlocks, l1TxUtils } = buildSubmitter(store);
+      const { submitter, sendTransaction, simulateBlocks, estimateGas } = buildSubmitter(store);
       const summary = await submitter.runOnce();
       // The operation is submitted, awaited to a receipt, and confirmed within the same poll.
       expect(summary).toMatchObject({ submitted: 1, confirmed: 1, dropped: 0, blocked: 0 });
@@ -248,28 +266,24 @@ describe('L1OperationSubmitter', () => {
         blocks: [
           {
             blockOverrides: { baseFeePerGas: 1n },
+            stateOverrides: [{ address: SENDER.toString(), balance: maxUint256 }],
             calls: [
-              expect.objectContaining({
-                to: EXECUTOR.toString(),
-                functionName: 'execute',
-                from: SENDER.toString(),
-                maxFeePerGas: 1n,
-                maxPriorityFeePerGas: 1n,
-              }),
+              expect.objectContaining({ to: EXECUTOR.toString(), functionName: 'execute', from: SENDER.toString() }),
             ],
           },
         ],
         traceTransfers: true,
       });
-      expect(l1TxUtils.estimateGas).toHaveBeenCalledWith(
-        SENDER.toString(),
-        expect.objectContaining({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }),
-      );
+      const estimated = decodeFunctionData({
+        abi: OperationExecutorAbi,
+        data: (estimateGas.mock.calls[0][0] as { data: Hex }).data,
+      });
+      expect(estimated.args[3]).toBe(PAYOUT);
       const request = sendTransaction.mock.calls[0][0];
       expect(request.to).toBe(EXECUTOR.toString());
       const decoded = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
       // Identity oracle: break-even = gasLimit (the 100k estimate plus the `minPayout` calldata gas) x
-      // maxFeePerGas (1), in token units.
+      // the fee ceiling (1), in token units.
       expect(decoded.args).toEqual([
         TARGET.toChecksumString(),
         `0x${CALLDATA.toString('hex')}`,
@@ -342,6 +356,53 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
+  it('submits with a zero minPayout when allowUnprofitable drops the floor', async () => {
+    await withStore(async store => {
+      // The same break-even that defers the operation above, with the floor dropped.
+      const { submitter, sendTransaction } = buildSubmitter(store, {
+        gasPrice: { maxFeePerGas: 10n ** 13n, maxPriorityFeePerGas: 1n },
+        allowUnprofitable: true,
+      });
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, deferred: 0 });
+      expect(sendTransaction).toHaveBeenCalledTimes(1);
+      // The sent transaction carries the same zero floor, so the executor cannot reject it on payout.
+      const { data } = sendTransaction.mock.calls[0][0] as { data: Hex };
+      expect(decodeFunctionData({ abi: OperationExecutorAbi, data }).args?.[3]).toBe(0n);
+    });
+  });
+
+  it('simulates and estimates with the fee settings the transaction carries', async () => {
+    await withStore(async store => {
+      const { submitter, simulateBlocks, estimateGas, sendTransaction } = buildSubmitter(store, {
+        gasPrice: { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n },
+        // Clears the break-even at the bumped ceiling, which the default payout does not.
+        quote: () => Promise.resolve({ status: 'success' as const, result: 1_000_000n }),
+      });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
+
+      const [simulation] = simulateBlocks.mock.calls[0] as [
+        { blocks: [{ calls: [GasPrice & { gasPrice?: bigint }] }] },
+      ];
+      expect(simulation.blocks[0].calls[0]).toMatchObject({ maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
+      expect(simulation.blocks[0].calls[0].gasPrice).toBeUndefined();
+      expect(sendTransaction.mock.calls[0][2]).toEqual({ maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
+
+      const [request] = estimateGas.mock.calls[0] as [
+        {
+          account: string;
+          maxFeePerGas: bigint;
+          maxPriorityFeePerGas: bigint;
+          stateOverride: Array<{ address: string; balance: bigint }>;
+        },
+      ];
+      // The ceiling the transaction carries is the market fee plus the 12.5% tick, and `minPayout` follows it.
+      expect(request).toMatchObject({ account: SENDER.toString(), maxFeePerGas: 9n, maxPriorityFeePerGas: 2n });
+      // The balance override is what lets each priced call run without being capped by what the sender holds.
+      expect(request.stateOverride).toEqual([{ address: SENDER.toString(), balance: maxUint256 }]);
+    });
+  });
+
   it('defers a simulation transport error without burning an attempt', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction } = buildSubmitter(store, {
@@ -360,26 +421,26 @@ describe('L1OperationSubmitter', () => {
 
   it('blocks an operation with a listed target before it is priced', async () => {
     await withStore(async store => {
-      const { submitter, sendTransaction, l1TxUtils } = buildSubmitter(store, { listed: [TARGET] });
+      const { submitter, sendTransaction, estimateGas } = buildSubmitter(store, { listed: [TARGET] });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ blocked: 1, deferred: 0, submitted: 0 });
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'blocked' });
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-      expect(l1TxUtils.estimateGas).not.toHaveBeenCalled();
+      expect(estimateGas).not.toHaveBeenCalled();
       expect(sendTransaction).not.toHaveBeenCalled();
     });
   });
 
   it('blocks an operation whose simulation pays a listed recipient', async () => {
     await withStore(async store => {
-      const { submitter, sendTransaction, l1TxUtils } = buildSubmitter(store, {
+      const { submitter, sendTransaction, estimateGas } = buildSubmitter(store, {
         listed: [RECIPIENT],
         quote: () => Promise.resolve({ status: 'success', result: PAYOUT, logs: [RECIPIENT_TRANSFER_LOG] }),
       });
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ blocked: 1, submitted: 0 });
       await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'blocked' });
-      expect(l1TxUtils.estimateGas).not.toHaveBeenCalled();
+      expect(estimateGas).not.toHaveBeenCalled();
       expect(sendTransaction).not.toHaveBeenCalled();
     });
   });

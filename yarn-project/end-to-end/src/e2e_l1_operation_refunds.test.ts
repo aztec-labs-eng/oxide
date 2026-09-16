@@ -53,8 +53,8 @@ interface BroadcastRefund {
 
 describe.each([
   { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false },
-  // This tip covers the remaining overhead, but cannot fund execution without the subsidy.
-  { funding: 'subsidy-dependent', refundTip: 5n * 10n ** 16n, subsidyRequired: true },
+  // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
+  { funding: 'subsidy-dependent', refundTip: 10n ** 17n, subsidyRequired: true },
   // Under the current subsidy policy, this fixture cannot cover the relayer's gas budget without a tip.
   { funding: 'zero-tip', refundTip: 0n, subsidyRequired: true },
 ])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired }) => {
@@ -190,6 +190,7 @@ describe.each([
       rollupSetup,
       tempDirPrefix: 'oxide-l1-operation-refunds-',
       relayerPrivateKey,
+      teeSigner: portal.signer,
       deployment: {
         chainId: BigInt(l1Client.chain.id),
         label: 'local',
@@ -213,11 +214,8 @@ describe.each([
         l1MinPriorityFeeGwei: 0.1,
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_L1_OPERATION_REFUND_RELAYER_KEY' },
-        resolverScope: 'all',
-        resolverAllowlist: [],
         workerId: 'e2e-l1-operation-refunds',
         leaseTtlMs: 30_000,
-        depositPollIntervalMs: 10_000,
         disableSubmission: false,
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
