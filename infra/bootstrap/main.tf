@@ -1363,6 +1363,10 @@ module "shared_config" {
       description = "Private subnet IDs for the L1 observer Lambda, comma-separated."
       value       = join(",", module.tee_fleet.private_subnet_ids)
     }
+    "shared/resolver-gateway/provisioned-concurrency" = {
+      description = "Provisioned concurrency (N) the deploy allocates on the served version after alias cutover. See resolver_gateway.md."
+      value       = tostring(var.resolver_gateway_provisioned_concurrency)
+    }
     "shared/resolver-gateway/integration-id" = {
       description = "The API Gateway AWS_PROXY integration id. The deploy stage reads the integration's current target (apigatewayv2 get-integration) to decide whether the legacy unqualified invoke permission is safe to remove."
       value       = module.resolver_gateway.integration_id

@@ -49,6 +49,23 @@ def fake_command():
         return
     if service == 'lambda':
         config = {'CodeSha256': 'same', 'Version': '2'}
+        if action == 'get-provisioned-concurrency-config':
+            pool = state.get('pools', {}).get(option('--qualifier'))
+            if pool is None:
+                error('ProvisionedConcurrencyConfigNotFoundException')
+            print(pool[option('--query')] if '--query' in args else json.dumps(pool))
+            return
+        if action == 'put-provisioned-concurrency-config':
+            state.setdefault('pools', {})[option('--qualifier')] = {
+                'Status': 'FAILED' if state.get('pool_fail') else 'READY',
+                'RequestedProvisionedConcurrentExecutions': int(option('--provisioned-concurrent-executions')),
+            }
+            save()
+            return
+        if action == 'delete-provisioned-concurrency-config':
+            state.setdefault('pools', {}).pop(option('--qualifier'), None)
+            save()
+            return
         if action == 'get-function':
             if state.get('missing_function'):
                 error('ResourceNotFoundException')
@@ -113,7 +130,7 @@ class StageTest(unittest.TestCase):
             OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS
             OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS'''.split():
             self.env[key] = 'test'
-        self.env.update(API_INTEGRATION_ID='integration', API_EXECUTION_ARN='arn:aws:execute-api:us-east-1:123:api', BOOTSTRAP_ALIAS='false', FAKE_STATE=str(self.state_path), PATH=f'{self.root}:{os.environ["PATH"]}', FORCE='false')
+        self.env.update(PROVISIONED_CONCURRENCY='14', API_INTEGRATION_ID='integration', API_EXECUTION_ARN='arn:aws:execute-api:us-east-1:123:api', BOOTSTRAP_ALIAS='false', FAKE_STATE=str(self.state_path), PATH=f'{self.root}:{os.environ["PATH"]}', FORCE='false')
         for name in ('aws', 'docker', 'curl', 'sleep'):
             executable = self.root / name
             executable.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(Path(__file__).resolve()), '--fake', name]) + ' "$@"\n')
@@ -183,6 +200,49 @@ class StageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('aws lambda update-alias', self.calls)
         self.assertNotIn('aws lambda create-alias', self.calls)
+
+
+
+    def test_bootstrap_does_not_allocate_pool(self):
+        for missing in (False, True):
+            with self.subTest(missing=missing):
+                result = self.run_stage({'missing_function': missing, 'alias': None, 'unqualified': True}, BOOTSTRAP_ALIAS='true')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(any('provisioned-concurrency-config' in c for c in self.calls))
+
+    def test_unqualified_routing_does_not_allocate_pool(self):
+        result = self.run_stage({'unqualified': True})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('aws lambda put-provisioned-concurrency-config', self.calls)
+
+    def test_cutover_precedes_pool_replacement(self):
+        result = self.run_stage({'pools': {'1': {'Status': 'READY', 'RequestedProvisionedConcurrentExecutions': 14}}})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(self.calls.index('aws lambda update-alias'), self.calls.index('aws lambda delete-provisioned-concurrency-config'))
+        self.assertLess(next(i for i, call in enumerate(self.calls) if call.startswith('curl ')), self.calls.index('aws lambda delete-provisioned-concurrency-config'))
+        self.assertLess(self.calls.index('aws lambda delete-provisioned-concurrency-config'), self.calls.index('aws lambda put-provisioned-concurrency-config'))
+        self.assertEqual(self.state['pools']['2']['Status'], 'READY')
+        self.assertNotIn('1', self.state['pools'])
+
+    def test_failed_smoke_does_not_replace_pool(self):
+        result = self.run_stage({'smoke_fail': True, 'pools': {'1': {'Status': 'READY', 'RequestedProvisionedConcurrentExecutions': 14}}})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.state['alias']['FunctionVersion'], '1')
+        self.assertIn('1', self.state['pools'])
+        self.assertFalse(any('provisioned-concurrency-config' in c for c in self.calls))
+
+    def test_failed_allocation_reports_failure(self):
+        result = self.run_stage({'pool_fail': True})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.state['alias']['FunctionVersion'], '2')
+        self.assertEqual(self.state['pools']['2']['Status'], 'FAILED')
+
+    def test_failed_live_pool_is_retried(self):
+        result = self.run_stage({'alias': {'FunctionVersion': '2', 'RevisionId': 'live', 'Description': ''},
+                                 'pools': {'2': {'Status': 'FAILED', 'RequestedProvisionedConcurrentExecutions': 14}}})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('aws lambda put-provisioned-concurrency-config', self.calls)
+        self.assertEqual(self.state['pools']['2']['Status'], 'READY')
 
 
 if __name__ == '__main__':

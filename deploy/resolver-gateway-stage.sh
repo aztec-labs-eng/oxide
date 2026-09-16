@@ -26,6 +26,7 @@
 #                                An account whose Lambda concurrency quota admits no reservation (new accounts
 #                                start at 10) gets a warning and no cap; the log prints the quota-request command
 #                                and the put-function-concurrency command to run when the increase lands.
+#   PROVISIONED_CONCURRENCY      pool size for each served version
 #   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL
 #                                secret NAMES the function resolves at cold start (never values —
 #                                values in function config would be readable via GetFunctionConfiguration)
@@ -58,7 +59,7 @@ export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
 for var in RESOLVER_SERVICE_URI FUNCTION_NAME EXECUTION_ROLE_ARN KMS_KEY_ARN SUBNET_IDS SECURITY_GROUP_ID \
-  API_ENDPOINT API_EXECUTION_ARN API_INTEGRATION_ID RESERVED_CONCURRENCY \
+  API_ENDPOINT API_EXECUTION_ARN API_INTEGRATION_ID RESERVED_CONCURRENCY PROVISIONED_CONCURRENCY \
   SECRET_ID_PRIVATE_KEY SECRET_ID_DB_URL SECRET_ID_REDIS_URL \
   OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS OXIDE_RESOLVER_ADDRESS OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS \
   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS; do
@@ -348,6 +349,30 @@ if ! oxide::with_retry curl -sf "${API_ENDPOINT%/}/health" >/dev/null; then
   oxide::die "gateway /health did not come up at ${API_ENDPOINT%/}/health on version ${VERSION}. Inspect the live alias before retrying."
 fi
 oxide::log "  smoke passed on version ${VERSION}."
+# Replace the old pool after cutover. Traffic can use on-demand environments during allocation.
+if [ "$applied_concurrency" != none ]; then
+  if [ -n "$previous_version" ] && [ "$previous_version" != "$VERSION" ]; then
+    if ! delete_error="$(aws lambda delete-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+      --qualifier "$previous_version" 2>&1)"; then
+      printf '%s' "$delete_error" | grep -q 'ProvisionedConcurrencyConfigNotFoundException' \
+        || oxide::die "Could not release the previous pool: ${delete_error}"
+    fi
+  fi
+  aws lambda put-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+    --qualifier "$VERSION" --provisioned-concurrent-executions "$PROVISIONED_CONCURRENCY" >/dev/null
+  pc_status=IN_PROGRESS
+  for _ in $(seq 1 60); do
+    pc_status="$(aws lambda get-provisioned-concurrency-config --function-name "$FUNCTION_NAME" \
+      --qualifier "$VERSION" --query Status --output text)"
+    [ "$pc_status" = READY ] && break
+    [ "$pc_status" = FAILED ] && break
+    sleep 10
+  done
+  [ "$pc_status" = READY ] || oxide::die "Pool allocation failed (${pc_status}). Inspect live before recovery."
+else
+  oxide::log "Skipping provisioned capacity because the account quota prevents reservation."
+fi
+
 if [ -n "$cutover_revision_id" ]; then
   aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS_NAME" \
     --description "$previous_description" --revision-id "$cutover_revision_id" >/dev/null \
@@ -355,11 +380,10 @@ if [ -n "$cutover_revision_id" ]; then
 fi
 
 # ---------- Clean up ----------
-
 if [ "$integration_targets_alias" = true ]; then
   oxide::log "== Integration already targets ${ALIAS_NAME}; removing the legacy unqualified permission (if present) =="
   aws lambda remove-permission --function-name "$FUNCTION_NAME" --statement-id apigateway-invoke >/dev/null 2>&1 || true
 fi
 
 
-oxide::log "Done. function=${FUNCTION_NAME} version=${VERSION} tag=${TAG} concurrency=${applied_concurrency}"
+oxide::log "Done. function=${FUNCTION_NAME} version=${VERSION} tag=${TAG} reserved=${applied_concurrency} provisioned=${PROVISIONED_CONCURRENCY}"
