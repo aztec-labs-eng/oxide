@@ -23,6 +23,7 @@ locals {
 }
 
 resource "aws_cloudwatch_metric_alarm" "registrar_errors" {
+  depends_on          = [terraform_data.ownership]
   alarm_name          = "${local.alarm_prefix}-registrar-errors"
   alarm_description   = "Registrar Lambda failing; launching instances will be ABANDONed and replaced, churning identities and gas."
   namespace           = "AWS/Lambda"
@@ -40,6 +41,7 @@ resource "aws_cloudwatch_metric_alarm" "registrar_errors" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
+  depends_on          = [terraform_data.ownership]
   alarm_name          = "${local.alarm_prefix}-alb-5xx"
   alarm_description   = "Sustained 5xx at the fleet edge (router errors / tee-unreachable bursts)."
   namespace           = "AWS/ApplicationELB"
@@ -57,6 +59,7 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "discovery_stale" {
+  depends_on          = [terraform_data.ownership]
   alarm_name          = "${local.alarm_prefix}-discovery-stale"
   alarm_description   = "A router task has not refreshed its Cloud Map view for 6+ poll intervals; it may route sealed calls at dead IPs. First response: read the router logs for discovery errors and check Cloud Map API health."
   namespace           = "Oxide"
@@ -76,6 +79,7 @@ resource "aws_cloudwatch_metric_alarm" "discovery_stale" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
+  depends_on          = [terraform_data.ownership]
   alarm_name          = "${local.alarm_prefix}-fee-juice-low"
   alarm_description   = "L2 fee payer (the version's operator account) fee juice below the funding threshold; L2 signer consumes will start failing."
   namespace           = "Oxide"

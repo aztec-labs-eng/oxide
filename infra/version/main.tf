@@ -25,6 +25,7 @@ locals {
 }
 
 resource "aws_service_discovery_service" "tee" {
+  depends_on   = [terraform_data.ownership]
   name         = local.cloudmap_service
   namespace_id = local.fleet["cloudmap-namespace-id"]
   description  = "TEE fleet instances for one version. Registered by the registrar after L1+L2 registration."
@@ -41,6 +42,7 @@ resource "aws_service_discovery_service" "tee" {
 }
 
 resource "aws_launch_template" "fleet" {
+  depends_on             = [terraform_data.ownership]
   name                   = local.fleet_name
   image_id               = data.aws_ssm_parameter.tee_host_ami.insecure_value
   instance_type          = var.instance_type
@@ -110,6 +112,7 @@ resource "aws_launch_template" "fleet" {
 }
 
 resource "aws_lb" "fleet" {
+  depends_on = [terraform_data.ownership]
   # checkov:skip=CKV_AWS_150:A version teardown deletes its ALB; deletion protection blocks the one-pass teardown.
   name               = local.fleet_name
   load_balancer_type = "application"
@@ -133,11 +136,13 @@ resource "aws_lb" "fleet" {
 }
 
 resource "aws_wafv2_web_acl_association" "fleet" {
+  depends_on   = [terraform_data.ownership]
   resource_arn = aws_lb.fleet.arn
   web_acl_arn  = local.fleet["web-acl-arn"]
 }
 
 resource "aws_lb_target_group" "fleet" {
+  depends_on  = [terraform_data.ownership]
   name        = local.fleet_name
   port        = local.router_port
   protocol    = "HTTP"
@@ -183,11 +188,12 @@ resource "aws_lb_listener" "http" {
 
   # Plaintext is refused only once the HTTPS listener and the record exist, so a failed apply never
   # leaves a fleet with no reachable endpoint.
-  depends_on = [aws_lb_listener.https, aws_route53_record.fleet]
+  depends_on = [terraform_data.ownership, aws_lb_listener.https, aws_route53_record.fleet]
 }
 
 resource "aws_lb_listener" "https" {
-  count = local.https ? 1 : 0
+  depends_on = [terraform_data.ownership]
+  count      = local.https ? 1 : 0
 
   load_balancer_arn = aws_lb.fleet.arn
   port              = 443
@@ -202,7 +208,8 @@ resource "aws_lb_listener" "https" {
 }
 
 resource "aws_route53_record" "fleet" {
-  count = local.https ? 1 : 0
+  depends_on = [terraform_data.ownership]
+  count      = local.https ? 1 : 0
 
   zone_id = local.hosted_zone_id
   name    = local.fleet_hostname
@@ -216,6 +223,7 @@ resource "aws_route53_record" "fleet" {
 }
 
 resource "aws_ecs_task_definition" "router" {
+  depends_on               = [terraform_data.ownership]
   family                   = local.router_service
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -277,10 +285,11 @@ resource "aws_ecs_service" "router" {
     container_port   = local.router_port
   }
 
-  depends_on = [aws_lb_listener.http]
+  depends_on = [terraform_data.ownership, aws_lb_listener.http]
 }
 
 resource "aws_lambda_function" "registrar" {
+  depends_on = [terraform_data.ownership]
   # checkov:skip=CKV_AWS_272:Lambda code signing does not support container images.
   # checkov:skip=CKV_AWS_116:A failed launch event is replaced by the lifecycle hook; no dead-letter queue.
   function_name = local.registrar_name
@@ -322,6 +331,7 @@ resource "aws_lambda_function" "registrar" {
 }
 
 resource "aws_cloudwatch_event_rule" "registrar" {
+  depends_on  = [terraform_data.ownership]
   name        = local.event_rule_name
   description = "Launch lifecycle hook -> registrar for ${local.fleet_name}"
 
@@ -333,9 +343,10 @@ resource "aws_cloudwatch_event_rule" "registrar" {
 }
 
 resource "aws_cloudwatch_event_target" "registrar" {
-  rule      = aws_cloudwatch_event_rule.registrar.name
-  target_id = "registrar"
-  arn       = aws_lambda_function.registrar.arn
+  depends_on = [terraform_data.ownership]
+  rule       = aws_cloudwatch_event_rule.registrar.name
+  target_id  = "registrar"
+  arn        = aws_lambda_function.registrar.arn
 
   # Registration is resumable; a retry continues where a timed-out invocation stopped. The launch
   # hook's own timeout (ABANDON -> replace) is the final backstop.
@@ -346,6 +357,7 @@ resource "aws_cloudwatch_event_target" "registrar" {
 }
 
 resource "aws_lambda_permission" "registrar_events" {
+  depends_on    = [terraform_data.ownership]
   statement_id  = "events-invoke"
   function_name = aws_lambda_function.registrar.function_name
   action        = "lambda:InvokeFunction"
@@ -354,6 +366,7 @@ resource "aws_lambda_permission" "registrar_events" {
 }
 
 resource "aws_autoscaling_group" "fleet" {
+  depends_on          = [terraform_data.ownership]
   name                = local.fleet_name
   min_size            = 0
   desired_capacity    = 0
@@ -391,6 +404,7 @@ resource "aws_autoscaling_group" "fleet" {
 }
 
 resource "aws_autoscaling_lifecycle_hook" "launch" {
+  depends_on             = [terraform_data.ownership]
   name                   = local.launch_hook_name
   autoscaling_group_name = aws_autoscaling_group.fleet.name
   lifecycle_transition   = "autoscaling:EC2_INSTANCE_LAUNCHING"
@@ -399,6 +413,7 @@ resource "aws_autoscaling_lifecycle_hook" "launch" {
 }
 
 resource "aws_autoscaling_lifecycle_hook" "drain" {
+  depends_on             = [terraform_data.ownership]
   name                   = local.drain_hook_name
   autoscaling_group_name = aws_autoscaling_group.fleet.name
   lifecycle_transition   = "autoscaling:EC2_INSTANCE_TERMINATING"

@@ -210,3 +210,8 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "generation_gateway_execution_role_arns" {
+  type    = list(string)
+  default = []
+}

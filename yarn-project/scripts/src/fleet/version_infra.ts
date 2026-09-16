@@ -120,7 +120,9 @@ export function fleetOwnership(managed: readonly string[], liveElsewhere: boolea
   if (managed.length === 0) {
     return liveElsewhere ? 'unadopted' : 'fresh';
   }
-  return CORE_ADDRESSES.every(a => managed.includes(a)) ? 'terraform' : 'partial';
+  return managed.includes('terraform_data.ownership') || CORE_ADDRESSES.every(a => managed.includes(a))
+    ? 'terraform'
+    : 'partial';
 }
 
 interface RunOpts {

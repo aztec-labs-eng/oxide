@@ -606,3 +606,23 @@ describe('isSecretNotFound', () => {
     expect(isSecretNotFound(null)).toBe(false);
   });
 });
+
+describe('desired runtime authority', () => {
+  it('does not revive an omitted version setting from legacy rows', async () => {
+    const { st, ssm } = newState();
+    ssm.seed('/oxide/dev/versions/v9/swap-escrow-factory', 'legacy-factory');
+    ssm.seed(
+      '/oxide/dev/versions/v9/desired-runtime',
+      JSON.stringify({
+        schema: 1,
+        environment: 'dev',
+        version: 'v9',
+        values: { '/oxide/dev/versions/v9/portal': 'reviewed-portal' },
+        secrets: {},
+      }),
+    );
+    expect(await st.getPortal()).toBe('reviewed-portal');
+    expect(await st.getSwapEscrowFactory()).toBeUndefined();
+    expect(ssm.puts).toHaveLength(0);
+  });
+});

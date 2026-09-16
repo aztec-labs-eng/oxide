@@ -418,7 +418,7 @@ data "aws_iam_policy_document" "compute" {
       sid       = "PassResolverGatewayRole"
       effect    = "Allow"
       actions   = ["iam:PassRole"]
-      resources = [var.resolver_gateway_execution_role_arn]
+      resources = concat([var.resolver_gateway_execution_role_arn], var.generation_gateway_execution_role_arns)
       condition {
         test     = "StringEquals"
         variable = "iam:PassedToService"
@@ -505,6 +505,7 @@ data "aws_iam_policy_document" "fleet" {
       "autoscaling:CreateOrUpdateTags",
       "autoscaling:DeleteTags",
       "autoscaling:EnableMetricsCollection",
+      "autoscaling:StartInstanceRefresh",
     ]
     resources = [local.asg_arn]
   }
@@ -537,6 +538,7 @@ data "aws_iam_policy_document" "fleet" {
       "autoscaling:DescribeScalingActivities",
       "autoscaling:DescribeTrafficSources",
       "autoscaling:DescribeWarmPool",
+      "autoscaling:DescribeInstanceRefreshes",
     ]
     resources = ["*"] # The autoscaling Describe* family does not support resource-level scoping.
   }
@@ -547,7 +549,7 @@ data "aws_iam_policy_document" "fleet" {
     sid       = "VersionStateObjects"
     effect    = "Allow"
     actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*"]
+    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/desired/apply.tflock"]
   }
 
   # The backend deletes only its lockfile; a state object is never deleted by a deploy.
@@ -555,7 +557,7 @@ data "aws_iam_policy_document" "fleet" {
     sid       = "VersionStateLockfile"
     effect    = "Allow"
     actions   = ["s3:DeleteObject"]
-    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*.tflock"]
+    resources = ["${var.tfstate_bucket_arn}/${var.tfstate_key_prefix}/*.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/generations/*/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/environment/terraform.tfstate.tflock", "${var.tfstate_bucket_arn}/${dirname(var.tfstate_key_prefix)}/desired/apply.tflock"]
   }
 
   statement {
@@ -566,7 +568,7 @@ data "aws_iam_policy_document" "fleet" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["${var.tfstate_key_prefix}/*", ""]
+      values   = ["${var.tfstate_key_prefix}/*", "${dirname(var.tfstate_key_prefix)}/environment/*", "${dirname(var.tfstate_key_prefix)}/generations/*", "${dirname(var.tfstate_key_prefix)}/desired/*", ""]
     }
   }
 

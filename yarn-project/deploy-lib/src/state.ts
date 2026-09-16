@@ -3,6 +3,7 @@ import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMCl
 
 import { cliCredentialProvider } from './credentials.js';
 import type { ClaimStore, FeeJuicePendingClaim } from './fee_juice.js';
+import { type RuntimeInputs, parseRuntimeInputs, runtimeValue } from './runtime_inputs.js';
 
 /**
  * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
@@ -266,6 +267,7 @@ export class VersionState {
   readonly version: string;
   private readonly ssm: SSMClient;
   private readonly secrets: SecretsManagerClient;
+  private desiredInputs?: Promise<RuntimeInputs | undefined>;
 
   constructor(version: string, ssm: SSMClient, secrets: SecretsManagerClient, deploymentEnv: DeploymentEnv = 'dev') {
     this.version = version;
@@ -321,7 +323,20 @@ export class VersionState {
 
   // ── SSM primitives ──────────────────────────────────────────────────────────
 
+  private readDesiredInputs(): Promise<RuntimeInputs | undefined> {
+    this.desiredInputs ??= this.getRawParameter(this.versionParam('desired-runtime')).then(raw =>
+      raw === undefined ? undefined : parseRuntimeInputs(raw, this.deploymentEnv, this.version),
+    );
+    return this.desiredInputs;
+  }
+
   private async getOptional(name: string): Promise<string | undefined> {
+    const inputs = await this.readDesiredInputs();
+    const desired = await runtimeValue(inputs, name, { ssm: this.ssm, secrets: this.secrets });
+    return inputs && name.startsWith(`${this.versionPrefix}/`) ? desired : (desired ?? this.getRawParameter(name));
+  }
+
+  private async getRawParameter(name: string): Promise<string | undefined> {
     try {
       const res = await this.ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
       return res.Parameter?.Value ?? undefined;
@@ -793,6 +808,10 @@ export class VersionState {
   }
 
   private async getSecret(id: string): Promise<string | undefined> {
+    const desired = await runtimeValue(await this.readDesiredInputs(), id, { ssm: this.ssm, secrets: this.secrets });
+    if (desired !== undefined) {
+      return desired;
+    }
     try {
       const res = await this.secrets.send(new GetSecretValueCommand({ SecretId: id }));
       return res.SecretString ?? undefined;

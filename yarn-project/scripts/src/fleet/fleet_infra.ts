@@ -1,4 +1,4 @@
-import { cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
+import { type CredentialProvider, cliCredentialProvider } from '@oxide/deploy-lib/credentials.js';
 
 import {
   AutoScalingClient,
@@ -54,8 +54,11 @@ export interface FleetClients {
   cw: CloudWatchClient;
 }
 
-export function fleetClients(region = 'us-east-1'): FleetClients {
-  const config = { region, credentials: cliCredentialProvider() };
+export function fleetClients(
+  region = 'us-east-1',
+  credentials: CredentialProvider = cliCredentialProvider(),
+): FleetClients {
+  const config = { region, credentials };
   return {
     ec2: new EC2Client(config),
     asg: new AutoScalingClient(config),
