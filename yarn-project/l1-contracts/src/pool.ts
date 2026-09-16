@@ -3,7 +3,14 @@ import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-ty
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, getContract } from 'viem';
+import {
+  type GetContractReturnType,
+  type Hex,
+  encodeAbiParameters,
+  encodeFunctionData,
+  getAbiItem,
+  getContract,
+} from 'viem';
 
 import { PoolAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
@@ -32,6 +39,37 @@ export interface FirstProverRecordedEvent {
   checkpointNumber: CheckpointNumber;
   prover: EthAddress;
   l1BlockNumber: bigint;
+}
+
+/** The `ProcessWithdrawalRequest[]` parameter of `processWithdrawals`; the splice re-encodes just this. */
+const WITHDRAWALS_ARG = getAbiItem({ abi: PoolAbi, name: 'processWithdrawals' }).inputs[2];
+
+/**
+ * `Pool.processWithdrawals` calldata with an empty batch, which is what a withdrawal broadcast carries: the wallet
+ * cannot know the withdrawal's fields (`randomness` is drawn in the circuit, and the witness needs the Outbox), so
+ * the relayer fills the batch in with {@link spliceWithdrawalRequest} once the burn's message is consumable.
+ */
+export function encodeWithdrawalBroadcast(portal: EthAddress, subsidyManager: EthAddress): Hex {
+  return encodeFunctionData({
+    abi: PoolAbi,
+    functionName: 'processWithdrawals',
+    args: [portal.toString(), subsidyManager.toString(), []],
+  });
+}
+
+/**
+ * Turn the broadcast's empty batch into a one-entry batch. ABI-correct because `_withdrawals` is the only dynamic
+ * parameter, so its head offset does not move: the tail's zero length word is replaced by the array's own encoding
+ * with its leading offset word dropped.
+ */
+export function spliceWithdrawalRequest(broadcast: Buffer, request: ProcessWithdrawalRequest): Hex {
+  const lengthWordAt = broadcast.length - 32;
+  if (lengthWordAt < 4 || !broadcast.subarray(lengthWordAt).every(byte => byte === 0)) {
+    throw new Error('withdrawal broadcast does not end in an empty batch length word');
+  }
+  const encoded = encodeAbiParameters([WITHDRAWALS_ARG], [[toProcessWithdrawalRequestArgs(request)]]);
+  const tail = Buffer.from(encoded.slice(2), 'hex').subarray(32);
+  return `0x${Buffer.concat([broadcast.subarray(0, lengthWordAt), tail]).toString('hex')}`;
 }
 
 /** TS wrapper around Pool.sol */

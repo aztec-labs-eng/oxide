@@ -12,7 +12,7 @@
 
 ## Component Description
 
-Permissionless software that watches public Oxide state and submits profitable L1 transactions: sweeping funded SIPAs through the deposit pool, finalizing tipped withdrawals (fetching the TEE cosignature), executing L1 operations broadcast on L2, and starting early partial-epoch proofs for prover rewards. Anyone can run one with their own funded L1 signer. Labs runs an instance on test environments only; on prod, external parties relay permissionlessly with the published image.
+Permissionless software that watches public Oxide state and submits profitable L1 transactions: executing L1 operations broadcast on L2 (the sweeps of funded SIPAs into the deposit pool among them), finalizing tipped withdrawals (fetching the TEE cosignature), and starting early partial-epoch proofs for prover rewards. Anyone can run one with their own funded L1 signer. Labs runs an instance on test environments only; on prod, external parties relay permissionlessly with the published image.
 
 ## Interfaces
 
@@ -23,9 +23,8 @@ Anything a user or developer can interact with, directly or indirectly.
    - The per-version Labs instance on its EC2 host (systemd service, local job stores, structured logs)
 
 2. **Indirect:**
-   - SIPA sweeps
    - Withdrawals processed on L1 with the TEE finalization signatures
-   - L1 operations executed via the `OperationExecutor`
+   - L1 operations executed via the `OperationExecutor`, SIPA sweeps included
    - Early partial-epoch proofs and prover-claim rewards
 
 ## Relevant User Journeys
@@ -129,8 +128,8 @@ Anything a user or developer can interact with, directly or indirectly.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. Ethereum L1 RPC - external - when it fails: relayer cannot submit sweeps or finalize withdrawals
-2. Aztec L2 RPC - external - when it fails: relayer cannot watch L2 for withdrawal/SIPA events
+1. Ethereum L1 RPC - external - when it fails: relayer cannot execute L1 operations or finalize withdrawals
+2. Aztec L2 RPC - external - when it fails: relayer cannot watch L2 for withdrawal and L1 operation events
 3. TEE / enclave - internal - when it fails: relayer cannot obtain the enclave co-signature needed to finalize a withdrawal
 4. Resolver - internal - when it fails: no new SIPA broadcasts to act on
 5. Deployment-env manifest - internal - when stale or wrong: the relayer configures itself against the wrong contracts at startup

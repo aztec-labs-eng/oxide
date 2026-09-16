@@ -3,7 +3,7 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 import { describe, expect, it } from '@jest/globals';
 import { type Command, CommanderError } from 'commander';
 
-import { DEFAULT_FUNDER_LOOKBACK_BLOCKS, DEFAULT_LOG_SCAN_WINDOW } from '../deposits/deposit_relayer.js';
+import { DEFAULT_LOG_SCAN_WINDOW } from '../l1_operations/l1_operation_relayer.js';
 import { createCliProgram } from './command.js';
 import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
@@ -50,7 +50,7 @@ describe('createCliProgram', () => {
         '--keystore-password-file',
         '/run/secrets/password',
         '--modes',
-        'deposits,withdrawals',
+        'l1-operations,fpc-funding',
       ],
       {},
     );
@@ -58,10 +58,10 @@ describe('createCliProgram', () => {
     expect(config.signer.backend).toBe('keystore');
     expect(config.signer.keystorePath).toBe('/data/relayer.json');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
-    expect(config.modes).toEqual(['deposits', 'withdrawals']);
+    expect(config.modes).toEqual(['l1-operations', 'fpc-funding']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer-{portal}.sqlite3');
     expect(config.disableSubmission).toBe(false);
-    expect(config.depositSubmission).toBeDefined();
+    expect(config.l1OperationsSubmission).toBeDefined();
     expect(config.allowUnprofitable).toBe(false);
   });
 
@@ -211,9 +211,15 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(true);
   });
 
-  it('requires resolver allowlist when allowlist scope is selected', async () => {
+  it('rejects the removed deposits mode and its flags', async () => {
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits'], {})).rejects.toThrow(
+      /invalid relayer mode 'deposits'/,
+    );
     await expect(parseRunConfig([...REQUIRED_ARGS, '--resolver-scope', 'allowlist'], {})).rejects.toThrow(
-      /resolver-allowlist/,
+      /unknown option '--resolver-scope'/,
+    );
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--min-profit', '1'], {})).rejects.toThrow(
+      /unknown option '--min-profit'/,
     );
   });
 
@@ -231,48 +237,19 @@ describe('createCliProgram', () => {
     );
   });
 
-  it('omits the deposit submission policy for a withdrawals-only relayer', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'withdrawals'], {});
-    expect(config.depositSubmission).toBeUndefined();
+  it('omits the L1 operation submission policy when the mode is off', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'fpc-funding'], {});
+    expect(config.l1OperationsSubmission).toBeUndefined();
   });
 
-  it('omits the deposit submission policy when submission is disabled', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits', '--disable-submission'], {});
-    expect(config.depositSubmission).toBeUndefined();
+  it('omits the L1 operation submission policy when submission is disabled', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'l1-operations', '--disable-submission'], {});
+    expect(config.l1OperationsSubmission).toBeUndefined();
   });
 
-  it('parses deposit submission policy overrides', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--min-profit', '1000', '--allow-unprofitable'], {});
-    expect(config.depositSubmission?.minProfit).toBe(1000n);
+  it('parses the unprofitable opt-in', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--allow-unprofitable'], {});
     expect(config.allowUnprofitable).toBe(true);
-  });
-
-  it('parses withdrawal batch policy overrides', async () => {
-    const config = await parseRunConfig(
-      [...REQUIRED_ARGS, '--withdrawal-min-batch-profit', '1000', '--withdrawal-min-batch-profit-margin-bps', '2500'],
-      {},
-    );
-    expect(config.withdrawalMinBatchProfit).toBe(1000n);
-    expect(config.withdrawalMinBatchProfitMarginBps).toBe(2500n);
-  });
-
-  it('leaves the withdrawal batch policy unset when its flags are omitted', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(config.withdrawalMinBatchProfit).toBeUndefined();
-    expect(config.withdrawalMinBatchProfitMarginBps).toBeUndefined();
-  });
-
-  it('rejects a profit margin of 100% or more', async () => {
-    await expect(
-      parseRunConfig([...REQUIRED_ARGS, '--withdrawal-min-batch-profit-margin-bps', '10000'], {}),
-    ).rejects.toThrow(/between 0 and 9999/);
-  });
-
-  it('parses withdrawal batch policy overrides from env vars', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS], {
-      OXIDE_RELAYER_WITHDRAWAL_MIN_BATCH_PROFIT_MARGIN_BPS: '100',
-    });
-    expect(config.withdrawalMinBatchProfitMarginBps).toBe(100n);
   });
 
   it('leaves sanctions screening off when no Predicate options are set', async () => {
@@ -371,15 +348,17 @@ describe('createCliProgram', () => {
     ).rejects.toThrow(/at least one wei/);
   });
 
-  it('defaults the deposit poll interval and accepts CLI/env overrides', async () => {
+  it('defaults the L1 operations poll interval and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.depositPollIntervalMs).toBe(10_000);
+    expect(defaults.l1OperationsPollIntervalMs).toBe(10_000);
 
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--deposit-poll-interval-ms', '60000'], {});
-    expect(fromFlag.depositPollIntervalMs).toBe(60_000);
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--l1-operations-poll-interval-ms', '60000'], {});
+    expect(fromFlag.l1OperationsPollIntervalMs).toBe(60_000);
 
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS: '30000' });
-    expect(fromEnv.depositPollIntervalMs).toBe(30_000);
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS: '30000',
+    });
+    expect(fromEnv.l1OperationsPollIntervalMs).toBe(30_000);
   });
 
   it('defaults the SDN list URL to the OFAC export and accepts CLI/env overrides', async () => {
@@ -393,20 +372,12 @@ describe('createCliProgram', () => {
     expect(fromEnv.sdnUrl).toBe('http://sdn.env/SDN.XML');
   });
 
-  it('defaults the funder lookback and log scan window, and accepts CLI/env overrides', async () => {
+  it('defaults the log scan window and accepts CLI/env overrides', async () => {
     const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.funderLookbackBlocks).toBe(DEFAULT_FUNDER_LOOKBACK_BLOCKS);
     expect(defaults.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW);
-
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--funder-lookback-blocks', '7200'], {});
-    expect(fromFlag.funderLookbackBlocks).toBe(7_200n);
 
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_LOG_SCAN_WINDOW: '500' });
     expect(fromEnv.logScanWindow).toBe(500n);
-
-    await expect(parseRunConfig([...REQUIRED_ARGS, '--funder-lookback-blocks', '0'], {})).rejects.toThrow(
-      /funder lookback blocks/,
-    );
   });
 });
 

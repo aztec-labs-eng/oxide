@@ -1,11 +1,13 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
 import { resolveArchive, resolveBurnCheckpointArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
@@ -101,8 +103,8 @@ export async function refundFrozenNotes(
   ctx: L1SubmitContext,
   args: {
     l1Recipient: EthAddress;
-    /** Note that notes may mix multiple owners as each is validated against its own owner's keys. */
     notesToRefund: NullificationEffectData[];
+    owner: RefundOwner;
     resolveSpendMetadata: SpendMetadataResolver;
     /** User-funded tip the L1 portal deducts from the refund amount. Defaults to 0n. */
     processorTip?: bigint;
@@ -119,6 +121,7 @@ export async function refundFrozenNotes(
     l1Recipient: args.l1Recipient,
     processorTip,
     notes: args.notesToRefund,
+    owner: args.owner,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
   const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
@@ -140,9 +143,7 @@ export async function refundFrozenDeposit(
     amount: bigint;
     processorTip?: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageKey: Fr;
     messageLeafIndex: bigint;
@@ -161,8 +162,6 @@ export async function refundFrozenDeposit(
     processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
@@ -186,9 +185,7 @@ export async function refundUnprocessedDeposit(
     /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
     processorTip?: bigint;
     sharedSecretSalt: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterFallbackSecretKey: GrumpkinScalar;
+    l2Recipient: RefundOwner;
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
     inboxSiblingPath: Fr[];
@@ -207,8 +204,6 @@ export async function refundUnprocessedDeposit(
     processorTip,
     sharedSecretSalt: args.sharedSecretSalt,
     l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
     l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: args.messageLeafIndex,
   });
@@ -237,27 +232,25 @@ async function submitWithdrawal(
 ): Promise<ContractWriteResult> {
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
+  const messageHash = computeL2ToL1MessageHash({
+    l2Sender: ctx.l2Token,
+    l1Recipient: ctx.portal.address,
+    content: getWithdrawContentHash(args.l1Recipient, args.amount, args.processorTip, args.proverTip, args.randomness),
+    rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
+    chainId: new Fr(ctx.portal.getChainId()),
+  });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,
     withdrawalSignature: args.withdrawalSignature,
     archive,
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
+    messageHash,
   });
 
-  const witness = await computeWithdrawalWitness(ctx.portal, {
+  const witness = await computeWithdrawalWitness({
     chain: ctx.chain,
-    l2Token: ctx.l2Token,
     txHash: args.txHash,
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
+    messageHash,
   });
   return await ctx.portal.withdraw(
     args.l1Recipient,

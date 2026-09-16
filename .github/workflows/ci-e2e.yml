@@ -137,8 +137,7 @@ jobs:
       matrix:
         suite:
           - account
-          - e2e_deposit_relayer_submission
-          - e2e_deposit_to_withdrawal_relayer
+          - e2e_deposit_l1_operation_relayer
           - e2e_l1_operation_relayer_submission
           - e2e_registration_relayer_submission
           - e2e_fpc_funding
@@ -159,6 +158,7 @@ jobs:
           - e2e_tipped_withdrawal/frozen_deposit_refund
           - e2e_tipped_withdrawal/unprocessed_deposit_refund
           - e2e_swap_on_withdraw
+          - e2e_withdrawal_l1_operation_relayer
           - e2e_atlatl_oxide_processor
           - e2e_prover_early_submit
           - e2e_proof_validation/frozen_notes_refund

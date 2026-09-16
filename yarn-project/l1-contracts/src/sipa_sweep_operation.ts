@@ -1,7 +1,7 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { type Address, type Hex, type PublicClient, encodeFunctionData, multicall3Abi } from 'viem';
 
@@ -31,12 +31,7 @@ export async function isContractDeployed(publicClient: PublicClient, address: Ad
 }
 
 export interface BuildSipaSweepOperationParams {
-  /** Whether the SIPA already has code; decides deploy+sweep vs sweep-only. */
-  deployed: boolean;
   sipa: Address;
-  /** SIPAFactory an undeployed SIPA is deployed through in the deploy+sweep multicall. */
-  sipaFactory: Address;
-  deployArgs: SipaDeployArgs;
   /** `relayer` MUST be the operation executor: it is the address the sweep pays, and the executor forwards the payout. */
   sweepArgs: SweepArgs;
   /**
@@ -46,30 +41,43 @@ export interface BuildSipaSweepOperationParams {
   depositSubsidyManager?: Address;
   /** The token the sweep pays the fee and the subsidy in; see `depositPayoutTokenFor`. */
   payoutToken: Address;
+  condition: L1OperationCondition;
+}
+
+export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOperationParams {
+  /** SIPAFactory the SIPA is deployed through in the deploy+sweep multicall. */
+  sipaFactory: Address;
+  deployArgs: SipaDeployArgs;
   multicall3?: Address;
 }
 
-export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): BroadcastL1Operation {
-  const sweep: Aggregate3Call = params.depositSubsidyManager
+/** The sweep sub-call: through the subsidy manager when there is one, straight at the SIPA otherwise. */
+function sweepCall(params: BuildSipaSweepOperationParams): Aggregate3Call {
+  return params.depositSubsidyManager
     ? {
         target: params.depositSubsidyManager,
         allowFailure: false,
         callData: encodeSweepForSubsidy(params.sipa, params.sweepArgs),
       }
     : { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
-  const condition = L1OperationCondition.balance(
-    EthAddress.fromString(params.sweepArgs.token),
-    EthAddress.fromString(params.sipa),
-  );
-  const payoutToken = EthAddress.fromString(params.payoutToken);
-  if (params.deployed) {
-    return {
-      target: EthAddress.fromString(sweep.target),
-      payoutToken,
-      calldata: Buffer.from(sweep.callData.slice(2), 'hex'),
-      condition,
-    };
-  }
+}
+
+/** Sweeps a SIPA that already has code, in one call. */
+export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): BroadcastL1Operation {
+  const sweep = sweepCall(params);
+  return {
+    target: EthAddress.fromString(sweep.target),
+    payoutToken: EthAddress.fromString(params.payoutToken),
+    calldata: Buffer.from(sweep.callData.slice(2), 'hex'),
+    condition: params.condition,
+  };
+}
+
+/**
+ * Deploys a SIPA and sweeps it in one atomic Multicall3 batch. A SIPA that already has code must be swept with
+ * `buildSipaSweepOperation` instead, because a second `deploySIPA` reverts on the create2 collision.
+ */
+export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweepOperationParams): BroadcastL1Operation {
   const deploy: Aggregate3Call = {
     target: params.sipaFactory,
     // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
@@ -78,8 +86,8 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
   };
   return {
     target: EthAddress.fromString(params.multicall3 ?? MULTICALL3_ADDRESS),
-    payoutToken,
-    calldata: Buffer.from(encodeAggregate3([deploy, sweep]).slice(2), 'hex'),
-    condition,
+    payoutToken: EthAddress.fromString(params.payoutToken),
+    calldata: Buffer.from(encodeAggregate3([deploy, sweepCall(params)]).slice(2), 'hex'),
+    condition: params.condition,
   };
 }

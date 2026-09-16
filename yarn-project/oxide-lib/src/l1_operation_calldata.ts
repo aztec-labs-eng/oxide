@@ -21,7 +21,7 @@ import {
 export enum L1OperationConditionKind {
   Immediate = 0,
   Balance = 1,
-  BroadcastBlockProven = 2,
+  MessageInOutbox = 2,
 }
 
 export class L1OperationCondition {
@@ -39,8 +39,8 @@ export class L1OperationCondition {
     return new L1OperationCondition(L1OperationConditionKind.Balance, token, recipient);
   }
 
-  static broadcastBlockProven(): L1OperationCondition {
-    return new L1OperationCondition(L1OperationConditionKind.BroadcastBlockProven, EthAddress.ZERO, EthAddress.ZERO);
+  static messageInOutbox(): L1OperationCondition {
+    return new L1OperationCondition(L1OperationConditionKind.MessageInOutbox, EthAddress.ZERO, EthAddress.ZERO);
   }
 
   static decode(kind: number, token?: EthAddress, recipient?: EthAddress): L1OperationCondition {
@@ -60,9 +60,9 @@ export class L1OperationCondition {
           throw new Error('A Balance condition needs both a token and a recipient.');
         }
         return L1OperationCondition.balance(usedToken, usedRecipient);
-      case L1OperationConditionKind.BroadcastBlockProven:
-        rejectUnused('BroadcastBlockProven');
-        return L1OperationCondition.broadcastBlockProven();
+      case L1OperationConditionKind.MessageInOutbox:
+        rejectUnused('MessageInOutbox');
+        return L1OperationCondition.messageInOutbox();
       default:
         throw new Error(`Unknown L1 operation condition kind ${kind}.`);
     }
@@ -72,7 +72,8 @@ export class L1OperationCondition {
 /**
  * The `SIPABroadcaster.broadcast_l1_operation_*` size tiers, smallest first. Each tier's `l1_calldata`
  * array holds ceil(bytes / 31) fields, so its byte capacity is `fields * 31`. The 2k tier carries a SIPA
- * deploy-and-sweep bundle, the 4k tier a registration bundle; the larger tiers carry refund proofs.
+ * deploy-and-sweep bundle (a deposit's or a registration's), the 4k tier is headroom for a larger intent, and
+ * the larger tiers carry refund proofs.
  */
 export const L1_OPERATION_BROADCAST_TIERS = [
   { method: 'broadcast_l1_operation_2k', fields: L1_OPERATION_CALLDATA_FIELDS_2K },

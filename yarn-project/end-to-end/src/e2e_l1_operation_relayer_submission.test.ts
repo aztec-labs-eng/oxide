@@ -23,6 +23,7 @@ import {
   openSqliteStateStore,
   runRelayer,
 } from '@oxide/oxide-relayer';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -121,13 +122,10 @@ describe('e2e_l1_operation_relayer_submission', () => {
       signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
       state: { backend: 'sqlite', sqlitePath: statePath },
       sdnUrl: sdnFixtureUrl(sdnServer),
-      resolverScope: 'all',
-      resolverAllowlist: [],
       workerId: 'e2e-l1-operation-relayer',
       leaseTtlMs: 30_000,
-      depositPollIntervalMs: 10_000,
       disableSubmission: false,
-      // Profit policy is not this test's subject; allowUnprofitable does not affect L1-operation minPayout.
+      // Profit policy is not this test's subject; the operation settles whatever its payout quotes at.
       allowUnprofitable: true,
       l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
       // No executor override: the relayer defaults to the manifest entry's operationExecutor.
@@ -137,7 +135,16 @@ describe('e2e_l1_operation_relayer_submission', () => {
       },
     };
 
-    relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+    relayerPromise = runRelayer(relayerConfig, {
+      shutdownSignal: shutdownRelayer.signal,
+      // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
+      teeSigner: LocalTeeSigner.random({
+        l1Portal: EthAddress.fromString(portal),
+        l1ChainId: chainId,
+        l2Portal: AztecAddress.ZERO,
+        rollupVersion: BigInt(rollupVersion),
+      }),
+    }).catch(err => {
       relayerError = err;
     });
   }, TIMEOUT);

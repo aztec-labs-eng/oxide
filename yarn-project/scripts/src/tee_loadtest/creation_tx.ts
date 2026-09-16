@@ -5,11 +5,12 @@ import { padArrayEnd } from '@aztec/foundation/collection';
 import { RevertCode } from '@aztec/stdlib/avm';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
-import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
 import { PrivateLog, SiloedTag, Tag } from '@aztec/stdlib/logs';
 import { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import { computeSiloedNoteHash, computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeSiloedNoteHash } from '@oxide/oxide-lib/hash.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_NOTES_DA_TAG,
@@ -26,7 +27,7 @@ import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from '@oxide
 import { Secp256k1Signer, publicKeyFromPrivateKey } from '@oxide/tee-enclave/libsecp256k1_signer.js';
 import { k1SignatureToK1NoteSignature } from '@oxide/tee-enclave/signer.js';
 
-import { type SyntheticOwner, makeSyntheticOwner } from './accounts.js';
+import type { SyntheticOwner } from './accounts.js';
 
 /** The secp256k1 identity playing "the TEE that signed the creation operation" in fabricated history. */
 export class CreationTee {
@@ -91,18 +92,27 @@ export async function buildCreationTx(args: {
   portal: PortalContext;
   creationTee: CreationTee;
   metadataAnchorHash: Fr;
+  /** Owner of every note the tx creates. */
+  owner: SyntheticOwner;
   amounts: bigint[];
   /** Withdrawals the tx emits — as L2->L1 messages, as a DA log, and inside every signature's preimage. */
   withdrawals?: OutboxWithdrawal[];
 }): Promise<CreationTx> {
-  const { portal, creationTee, metadataAnchorHash } = args;
+  const { portal, creationTee, metadataAnchorHash, owner } = args;
   const l2Portal = portal.l2Portal;
   const requestedWithdrawals = args.withdrawals ?? [];
-  const withdrawalMessageHashes = requestedWithdrawals.map(w => computeWithdrawMessageHash(portal, w));
+  const withdrawalMessageHashes = requestedWithdrawals.map(w =>
+    computeL2ToL1MessageHash({
+      l2Sender: portal.l2Portal,
+      l1Recipient: portal.l1Portal,
+      content: getWithdrawContentHash(w.l1Recipient, w.amount, w.processorTip, w.proverTip, w.randomness),
+      rollupVersion: new Fr(portal.rollupVersion),
+      chainId: new Fr(portal.l1ChainId),
+    }),
+  );
 
   const notes = await Promise.all(
     args.amounts.map(async amount => {
-      const owner = await makeSyntheticOwner();
       const randomness = Fr.random();
       const siloedNoteHash = await computeSiloedNoteHash({
         amount,

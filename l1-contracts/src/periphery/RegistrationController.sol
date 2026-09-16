@@ -13,6 +13,7 @@ import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -118,12 +119,17 @@ contract RegistrationController is IRegistrationController, EIP712 {
   }
 
   function _register(RegisterArgs memory a, bytes calldata proofs) internal {
-    (bytes memory consentSig, DomainAuth memory domainAuth, SignedTerms memory terms, R1Install memory r1) =
-      abi.decode(proofs, (bytes, DomainAuth, SignedTerms, R1Install));
+    (
+      bytes memory consentSig,
+      address bootstrap,
+      DomainAuth memory domainAuth,
+      SignedTerms memory terms,
+      R1Install memory r1
+    ) = abi.decode(proofs, (bytes, address, DomainAuth, SignedTerms, R1Install));
     (address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) =
       abi.decode(a.recordData, (address, bytes32, AccountMetadataRegistry.UserRecord));
 
-    address bootstrapKey = _verifyConsent(a.recordData, consentSig, owner, msg.sender);
+    _verifyConsent(a.recordData, consentSig, bootstrap, owner, msg.sender);
 
     _checkPayment(nameHash, owner, a, terms);
 
@@ -134,9 +140,6 @@ contract RegistrationController is IRegistrationController, EIP712 {
       NAME_PORTAL.notify(owner, a.namePortalRecipient, record.rollupVersion);
     }
 
-    if (owner.code.length == 0) {
-      ACCOUNT_FACTORY.deploy(bootstrapKey);
-    }
     _installR1Key(owner, r1);
   }
 
@@ -167,14 +170,17 @@ contract RegistrationController is IRegistrationController, EIP712 {
     return R1_INSTALL_CALL_GAS_BASE + R1_INSTALL_CALL_GAS_PER_WORD * words;
   }
 
-  function _verifyConsent(bytes memory recordData, bytes memory consentSig, address owner, address sipa)
-    internal
-    view
-    returns (address bootstrapKey)
-  {
-    bootstrapKey = ECDSA.recover(_consentDigest(recordData, sipa), consentSig);
-    address ownerAccount = ACCOUNT_FACTORY.predictAccountAddress(bootstrapKey);
-    require(ownerAccount == owner, Errors.RegistrationController__InvalidConsent(ownerAccount, owner));
+  function _verifyConsent(
+    bytes memory recordData,
+    bytes memory consentSig,
+    address bootstrap,
+    address owner,
+    address sipa
+  ) internal {
+    address account = ACCOUNT_FACTORY.deploy(bootstrap);
+    require(account == owner, Errors.RegistrationController__AccountMismatch(account, owner));
+    bytes4 result = IERC1271(owner).isValidSignature(_consentDigest(recordData, sipa), consentSig);
+    require(result == IERC1271.isValidSignature.selector, Errors.RegistrationController__InvalidConsent(owner));
   }
 
   function _checkPayment(bytes32 nameHash, address owner, RegisterArgs memory a, SignedTerms memory terms) internal {

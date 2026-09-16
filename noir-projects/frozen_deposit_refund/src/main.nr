@@ -1,14 +1,10 @@
 //! See [Frozen Deposit Refund](../../../engineering-design-docs/oxide.md#2-frozen-deposit-refund) in engineering-design-docs/oxide.md.
 
-mod tests;
-
-use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key};
-
-use schnorr::assert_valid_signature;
+use std::embedded_curve_ops::fixed_base_scalar_mul as derive_public_key;
 
 use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
-    address::{AztecAddress, EthAddress, PartialAddress},
+    address::{AztecAddress, EthAddress},
     constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
     hash::{compute_app_siloed_secret_key, compute_siloed_nullifier, poseidon2_hash_with_separator},
     merkle_tree::{check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash},
@@ -16,10 +12,24 @@ use aztec::protocol::{
     scalar::Scalar,
     traits::ToField,
 };
-use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
-use refund_lib::assert_is_frozen_tip;
-
+use oxide_lib::account_address::AccountInstancePreimage;
 use oxide_lib::constants::DOM_SEP__FROZEN_DEPOSIT_AUTH;
+use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
+use refund_lib::{assert_is_frozen_tip, assert_refund_authorized, RefundAuthorization};
+
+/// The message the recipient authorizes. It commits to the deposit message, `l1_recipient` and `processor_tip`,
+/// so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged
+/// with an inflated tip. Mirrored by `computeFrozenDepositRefundAuthMessage` in `yarn-project/oxide-lib`.
+pub fn compute_frozen_deposit_refund_auth_message(
+    message_hash: Field,
+    l1_recipient: EthAddress,
+    processor_tip: u128,
+) -> Field {
+    poseidon2_hash_with_separator(
+        [message_hash, l1_recipient.to_field(), processor_tip as Field],
+        DOM_SEP__FROZEN_DEPOSIT_AUTH,
+    )
+}
 
 fn main(
     // ===== Public inputs =====
@@ -41,16 +51,14 @@ fn main(
     shared_secret_salt: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
-    l2_recipient_partial_address: PartialAddress,
-    l2_recipient_fbpk_m: EmbeddedCurvePoint,
+    l2_recipient_instance: AccountInstancePreimage,
     l2_recipient_nhk_m: Scalar,
     message_leaf_index: Field,
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
     low_nullifier_preimage: NullifierLeafPreimage,
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
-    // Signature constructed over the message and `l1_recipient` using `l2_recipient`'s `fbsk_m`, the master
-    // fallback key: the one address-preimage key whose secret the key store and the TEE never hold.
-    auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
+    // The recipient's authorization of the refund auth message.
+    auth: RefundAuthorization,
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
@@ -111,25 +119,16 @@ fn main(
     );
     assert(nullifier_not_in_tree, "deposit has already been spent (nullifier exists in nullifier tree)");
 
-    // 2. VERIFYING L2_RECIPIENT SIGNATURE
+    // 2. VERIFYING L2_RECIPIENT AUTHORIZATION
 
-    // 2.1 Constrain that the provided public keys correspond to the `l2_recipient`.
-    let derived_recipient = AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
-    assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
-
-    // 2.2 Verify the L2 recipient signed the auth message with its own `fbsk_m`. The auth message commits to
-    //     `message_hash`, `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different
-    //     destination nor repackaged with an inflated tip.
-    let auth_message = poseidon2_hash_with_separator(
-        [message_hash, l1_recipient.to_field(), processor_tip as Field],
-        DOM_SEP__FROZEN_DEPOSIT_AUTH,
+    let auth_message = compute_frozen_deposit_refund_auth_message(message_hash, l1_recipient, processor_tip);
+    assert_refund_authorized(
+        l2_recipient,
+        l2_recipient_public_keys,
+        l2_recipient_instance,
+        auth_message,
+        auth,
     );
-    assert_eq(
-        hash_public_key(l2_recipient_fbpk_m),
-        l2_recipient_public_keys.fbpk_m_hash,
-        "l2_recipient_fbpk_m does not match l2_recipient's fbpk_m_hash",
-    );
-    assert_valid_signature(l2_recipient_fbpk_m, auth_signature, auth_message);
 
     // 3. RETURN THE SILOED DEPOSIT NULLIFIER
 

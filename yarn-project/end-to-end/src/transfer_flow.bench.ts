@@ -17,16 +17,18 @@
 // Not part of CI (`.bench.ts`, not `.test.ts`). Run: yarn workspace @oxide/end-to-end run test:bench
 // Knobs (env): BENCH_FRAGMENTATION_LEVELS, BENCH_HISTORY_LEVELS, BENCH_COMBINED_CELLS ("k:h" pairs),
 // BENCH_LATENCIES_MS, BENCH_BATCH_WINDOW_MS, BENCH_OUTPUT. Plot/compare reports with bench_viewer.html.
-import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec/foundation/retry';
 import { type SimulationStats, TxHash } from '@aztec/stdlib/tx';
-import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
+import {
+  type PasskeyTestAccountData,
+  buildPasskeyTestSpendMetadata,
+  generatePasskeyTestAccounts,
+} from '@oxide/deploy-lib/passkey_test_account/index.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
-import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type {
   DepositSpendMetadataResolver,
   SpendMetadataResolver,
@@ -42,6 +44,11 @@ import {
   stopAztecNodeRpcServer,
 } from './test_utils/aztec_node_rpc.js';
 import { InstrumentedNodeClient, type RpcRoundTrip } from './test_utils/instrumented_node_client.js';
+import {
+  createFundedPasskeyTestAccounts,
+  findPasskeyTestAccount,
+  toGenesisFundedAccount,
+} from './test_utils/passkey_accounts.js';
 import { type Portal, makeSpendMetadataResolver } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
@@ -229,7 +236,7 @@ describe('transfer flow benchmark', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let master: AztecAddress;
-  let cellAccounts: InitialAccountData[];
+  let cellAccounts: PasskeyTestAccountData[];
   let resolveSpendMetadata: SpendMetadataResolver;
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver;
   let rpcServer: AztecNodeRpcServer | undefined;
@@ -242,10 +249,10 @@ describe('transfer flow benchmark', () => {
     // One genesis-funded account per cell (created lazily in the shared wallet at cell start) plus
     // the master. Transfers never need epoch proofs, so the automine default (no prover node) is
     // enough; `waitForReceiptProven` settles epochs synthetically when asked.
-    cellAccounts = await generateSchnorrAccounts(CELLS.length);
+    cellAccounts = await generatePasskeyTestAccounts(CELLS.length);
     rollupSetup = await RollupSetup.create({
       numberOfAccounts: 1,
-      setupOptions: { additionallyFundedAccounts: cellAccounts },
+      setupOptions: { additionallyFundedAccounts: cellAccounts.map(toGenesisFundedAccount) },
     });
     [master] = rollupSetup.context.accounts;
     // The cell users spend notes too, so the metadata resolvers must know their secrets — the
@@ -253,17 +260,7 @@ describe('transfer flow benchmark', () => {
     const allAccounts = [...rollupSetup.fundedAccounts, ...cellAccounts];
     resolveSpendMetadata = makeSpendMetadataResolver(allAccounts);
     resolveDepositSpendMetadata = async recipient => {
-      const entry = allAccounts.find(a => a.address.equals(recipient));
-      if (!entry) {
-        throw new Error(`No account entry for deposit recipient ${recipient}`);
-      }
-      const meta = await buildSpendMetadata({
-        secret: entry.secret,
-        salt: entry.salt,
-        signingKey: entry.signingKey,
-        creationTxHash: TxHash.zero(),
-        initializerless: entry.type === 'schnorr_initializerless',
-      });
+      const meta = await buildPasskeyTestSpendMetadata(findPasskeyTestAccount(allAccounts, recipient), TxHash.zero());
       return {
         ownerAddressPreimage: meta.ownerAddressPreimage,
         masterNullifierHidingKey: meta.masterNullifierHidingKey,
@@ -429,7 +426,7 @@ describe('transfer flow benchmark', () => {
         bench.beginSection(`${cellName} setup`);
         const userData = cellAccounts[cellIndex];
         const user = userData.address;
-        await createFundedInitializerlessAccounts(rollupSetup.context.wallet, [userData]);
+        await createFundedPasskeyTestAccounts(rollupSetup.context.wallet, [userData]);
 
         if (h > 0) {
           await submitVia(master, [{ kind: 'transfer', from: master, to: user, amount: NOTE_AMOUNT * BigInt(h) }]);

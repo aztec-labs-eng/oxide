@@ -1,5 +1,3 @@
-import type { Address, PublicClient } from 'viem';
-
 export interface BlockRange {
   fromBlock: bigint;
   toBlock: bigint;
@@ -67,30 +65,4 @@ export async function* scanWindows<T>(
     yield { fromBlock: lo, toBlock: hi, logs };
     lo = hi + 1n;
   }
-}
-
-/** The first block at which `address` has code, by bisection on `eth_getCode`; throws when it has none at `latest`. */
-export async function findContractCreationBlock(
-  client: Pick<PublicClient, 'getCode'>,
-  address: Address,
-  latest: bigint,
-): Promise<bigint> {
-  const hasCode = async (blockNumber: bigint): Promise<boolean> => {
-    const code = await client.getCode({ address, blockNumber });
-    return code !== undefined && code !== '0x';
-  };
-  if (!(await hasCode(latest))) {
-    throw new Error(`${address} has no code at block ${latest}`);
-  }
-  let lo = 0n;
-  let hi = latest;
-  while (lo < hi) {
-    const mid = (lo + hi) / 2n;
-    if (await hasCode(mid)) {
-      hi = mid;
-    } else {
-      lo = mid + 1n;
-    }
-  }
-  return lo;
 }
