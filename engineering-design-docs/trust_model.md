@@ -9,7 +9,9 @@
 - Nullifier uniqueness is trusted; values are not.
 - Nitro hardware and its root certificate are trusted.
 - Allow-listed PCR0 enclaves are trusted to run honestly.
+- Every registered signer runs the one approved PCR0, so a signature made before the signer registered is as trustworthy as one made after.
 - Fund theft needs both private Aztec and TEE failure.
+- The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
 - Portal owners are trusted during PCR0 bootstrap.
 - The portal owner can force a permanent freeze.
@@ -23,10 +25,12 @@
 - PXE privacy keys are not normal spending keys.
 - PXE services may hold user privacy keys.
 - One delegated call can affect one owner change note.
+- Note delivery is unconstrained. An authorized execution that is otherwise valid can omit or corrupt the delivery of any note it creates, including the owner's change note. That loss is accepted delivery behaviour. It is not an authorization expansion, an invalid note, or a value diversion; those stay defects.
 
 ## Recovery
 
 - Frozen recovery trusts only proven archive state.
+- A freeze is terminal and does not make a stranded note recoverable.
 - The account passkey authorizes frozen-fund recovery.
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
@@ -39,6 +43,7 @@
 ## Services and operations
 
 - Resolver operators are trusted only for broadcast liveness.
+- A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
 - Current CCIP deposit addresses are resweepable.
 - Owners are trusted to set subsidy fees safely.
