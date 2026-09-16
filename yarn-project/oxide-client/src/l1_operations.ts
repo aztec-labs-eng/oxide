@@ -1,11 +1,10 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
 
@@ -232,13 +231,15 @@ async function submitWithdrawal(
 ): Promise<ContractWriteResult> {
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const messageHash = computeL2ToL1MessageHash({
-    l2Sender: ctx.l2Token,
-    l1Recipient: ctx.portal.address,
-    content: getWithdrawContentHash(args.l1Recipient, args.amount, args.processorTip, args.proverTip, args.randomness),
-    rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
-    chainId: new Fr(ctx.portal.getChainId()),
-  });
+  const messageHash = computeWithdrawMessageHash(
+    {
+      l2Portal: ctx.l2Token,
+      l1Portal: ctx.portal.address,
+      rollupVersion: await ctx.portal.getRollupVersion(),
+      l1ChainId: ctx.portal.getChainId(),
+    },
+    args,
+  );
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,
