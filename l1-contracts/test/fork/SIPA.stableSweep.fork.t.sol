@@ -281,6 +281,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     SignedTerms memory terms =
       _signedTerms(nameHash, owner, REGISTRATION_FEE, signedMin, nextNonce++, block.timestamp + 1 days);
     bytes memory proofs = _regProofs(
+      vm.addr(key),
       _consentSig(key, data),
       _domainAuth(nameHash, owner, nextNonce++, block.timestamp + 1 days),
       terms,
@@ -317,6 +318,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     data = _registrationData(nameHash, owner);
     sipa = address(_deployRegistrationSIPA(data));
     proofs = _regProofs(
+      vm.addr(key),
       _consentSig(key, data),
       _domainAuth(nameHash, owner, nextNonce++, block.timestamp + 1 days),
       _noTerms(),
