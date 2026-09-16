@@ -40,10 +40,10 @@ Hence we do not need to worry about relaying liveness, and a relayer can treat e
 Given this competition, and given that relaying is permissionless, the relayer needs to protect itself against reverts.
 This is achieved by:
 - relaying the operations via an `OperationExecutor` contract that, at the end of execution, checks that the amount of `payoutToken` received is enough to cover the gas cost (called `_minPayout` in the contract; a price feed between `payoutToken` and `ETH` is needed for the conversion),
+- simulating the operation with the transaction fee settings and using its payout as `_minPayout` during gas estimation, so an execution path that skips failed inner calls cannot produce
+a lower gas estimate
 - setting a max gas price for the transaction that guarantees we do not pay more than `_minPayout` worth of ETH for gas,
 - submitting the transaction via the Flashbots Protect RPC so that the relayer does not pay for reverts and is protected against frontrunning by MEV searcher bots that constantly scan the public Ethereum mempool.
-
-The relayer simulates the payout with the submission fee settings. It then estimates gas with that payout as the minimum, so a target that skips failed inner calls cannot pass estimation with a lower payout. If estimation fails, the relayer defers the operation and tries again. The submitted minimum covers the gas cost, unless `allowUnprofitable` is enabled.
 
 Since broadcasting happens via an L2 tx that must pay Fee Juice, relayers are protected against DoS attacks.
 
