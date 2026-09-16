@@ -21,6 +21,7 @@ import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;
   tokenAddress: AztecAddress;
+  l1Portal: EthAddress;
   requiredNullifiers: Fr[];
   siloedNoteHashes: Fr[];
   withdrawalMessageHashes: Fr[];
@@ -47,6 +48,7 @@ async function buildOperationDigest(
     domain,
     input.anchorBlockHash,
     input.tokenAddress,
+    input.l1Portal,
     input.signedCommitment,
     input.requiredNullifiers,
     input.siloedNoteHashes,
@@ -153,6 +155,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
     new Fr(input.portal.l1ChainId),
     new Fr(input.portal.rollupVersion),
     input.portal.l1Portal.toField(),
+    input.portal.l2Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     new Fr(input.processorTip),
@@ -183,6 +186,7 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
     new Fr(input.portal.l1ChainId),
     new Fr(input.portal.rollupVersion),
     input.portal.l1Portal.toField(),
+    input.portal.l2Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     new Fr(input.processorTip),

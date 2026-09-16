@@ -445,6 +445,7 @@ export class LocalTeeSigner implements TeeSigner {
       const digest = await buildNoteOperationDigest({
         anchorBlockHash: creationMetadata.anchorBlockHash,
         tokenAddress: this.tokenAddress,
+        l1Portal: this.portalContext.l1Portal,
         siloedNoteHash,
         requiredNullifiers: creationRequiredNullifiers,
         siloedNoteHashes: creationTeeNotes,
@@ -492,6 +493,35 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
+  /** The caller picks the portal context, so pin its chain claims to every header the signer trusts. */
+  private assertHeaderMatchesContext(
+    header: Constrained<BlockHeader>,
+    role: 'anchor block' | 'creation block' | 'frozen tip',
+  ): void {
+    const globals = derive(header, h => h.globalVariables);
+    if (globals.chainId.toBigInt() !== this.portalContext.l1ChainId) {
+      throw new Error(
+        `${role} chain id ${globals.chainId.toBigInt()} does not match the portal context's ${this.portalContext.l1ChainId}`,
+      );
+    }
+    if (globals.version.toBigInt() !== this.portalContext.rollupVersion) {
+      throw new Error(
+        `${role} rollup version ${globals.version.toBigInt()} does not match the portal context's ${this.portalContext.rollupVersion}`,
+      );
+    }
+  }
+
+  /** Constrain a refund's frozen tip: the rightmost leaf of the frozen archive, on the context's chain. */
+  private async assertFrozenTip(
+    frozenArchiveRoot: Constrained<Fr>,
+    tip: BlockHeader,
+    witness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
+  ): Promise<Constrained<BlockHeader>> {
+    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, tip, witness);
+    this.assertHeaderMatchesContext(frozenTip, 'frozen tip');
+    return frozenTip;
+  }
+
   private async buildOperationCommitments(operation: TokenOperation): Promise<{
     anchorBlockHash: BlockHash;
     siloedNoteHashes: Fr[];
@@ -506,19 +536,7 @@ export class LocalTeeSigner implements TeeSigner {
       operation.anchorBlockHeader,
       "anchor block header is the operation's root of trust",
     );
-    // The caller picks the portal context, so pin its chain claims to the anchor header, which every
-    // downstream verifier checks against its own chain.
-    const globals = derive(anchorBlockHeader, h => h.globalVariables);
-    if (globals.chainId.toBigInt() !== this.portalContext.l1ChainId) {
-      throw new Error(
-        `anchor block chain id ${globals.chainId.toBigInt()} does not match the portal context's ${this.portalContext.l1ChainId}`,
-      );
-    }
-    if (globals.version.toBigInt() !== this.portalContext.rollupVersion) {
-      throw new Error(
-        `anchor block rollup version ${globals.version.toBigInt()} does not match the portal context's ${this.portalContext.rollupVersion}`,
-      );
-    }
+    this.assertHeaderMatchesContext(anchorBlockHeader, 'anchor block');
     const anchorBlockHash = await anchorBlockHeader.hash();
 
     const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
@@ -603,6 +621,7 @@ export class LocalTeeSigner implements TeeSigner {
     const digestInput = {
       anchorBlockHash,
       tokenAddress: this.tokenAddress,
+      l1Portal: this.portalContext.l1Portal,
       requiredNullifiers,
       siloedNoteHashes,
       withdrawalMessageHashes,
@@ -654,6 +673,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.hints,
       archiveRoot,
     );
+    this.assertHeaderMatchesContext(txBlockHeader, 'creation block');
 
     const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
     this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
@@ -683,6 +703,7 @@ export class LocalTeeSigner implements TeeSigner {
     const digest = await buildWithdrawalOperationDigest({
       anchorBlockHash: creationMetadata.anchorBlockHash,
       tokenAddress: this.tokenAddress,
+      l1Portal: this.portalContext.l1Portal,
       requiredNullifiers: creationRequiredNullifiers,
       siloedNoteHashes: creationTeeNotes,
       withdrawalMessageHashes: creationWithdrawalMessageHashes,
@@ -718,7 +739,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
-    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
+    const frozenTip = await this.assertFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
 
     // Every note must belong to the single owner whose passkey authorizes the refund. This is checked before the
     // spends, so a mixed-owner note set is refused without the cost of validating it.
@@ -803,7 +824,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 2. Constrain the frozen tip and verify the message is in it.
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
-    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
+    const frozenTip = await this.assertFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
     await verifyL1ToL2MessageMembership(
       messageHash,
       input.messageMembershipWitness,
@@ -870,7 +891,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
     // The following root is verified on L1 upon refund's finalization
     const frozenArchiveRoot = publicInput(input.frozenArchiveRoot, "frozen archive root is the refund's root of trust");
-    const frozenTip = await assertIsFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
+    const frozenTip = await this.assertFrozenTip(frozenArchiveRoot, input.frozenTip, input.frozenTipMembershipWitness);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //

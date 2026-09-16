@@ -49,11 +49,12 @@ contract OxidePortalRefundFrozenDepositTest is OxidePortalBase {
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
-    assertEq(publicInputs[3], portal.$freezeArchive());
-    assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(p.processorTip));
-    assertEq(publicInputs[6], bytes32(uint256(uint160(p.recipient))));
-    assertEq(publicInputs[7], DEFAULT_SILOED_NULLIFIER);
+    assertEq(publicInputs[3], portal.$l2Portal());
+    assertEq(publicInputs[4], portal.$freezeArchive());
+    assertEq(publicInputs[5], bytes32(p.amount));
+    assertEq(publicInputs[6], bytes32(p.processorTip));
+    assertEq(publicInputs[7], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[8], DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);

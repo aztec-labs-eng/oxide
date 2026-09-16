@@ -60,7 +60,7 @@ import { SignatureBudget } from './signature_budget.js';
 import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
 
 const portalContext: PortalContext = {
-  l1Portal: EthAddress.ZERO,
+  l1Portal: EthAddress.fromField(new Fr(0x1101)),
   l1ChainId: 1n,
   l2Portal: AztecAddress.fromFieldUnsafe(new Fr(1)),
   rollupVersion: 1n,
@@ -238,6 +238,7 @@ describe('LocalTeeSigner token operations', () => {
     const noteDigest = await buildNoteOperationDigest({
       anchorBlockHash,
       tokenAddress: portalContext.l2Portal,
+      l1Portal: portalContext.l1Portal,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -248,6 +249,7 @@ describe('LocalTeeSigner token operations', () => {
     const withdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
       tokenAddress: portalContext.l2Portal,
+      l1Portal: portalContext.l1Portal,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: output.withdrawalMessageHashes,
@@ -271,6 +273,7 @@ describe('LocalTeeSigner token operations', () => {
     const wrongWithdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
       tokenAddress: portalContext.l2Portal,
+      l1Portal: portalContext.l1Portal,
       requiredNullifiers: output.requiredNullifiers,
       siloedNoteHashes: output.teeNotes,
       withdrawalMessageHashes: [otherPortalHash],
@@ -509,11 +512,14 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
   // The frozen tip has absorbed no message, so any leaf index is unprocessed.
   const messageLeafIndex = new Fr(5);
 
-  async function refundInput(account: RefundAccountFixture): Promise<{
+  async function refundInput(
+    account: RefundAccountFixture,
+    tipGlobals?: GlobalVariables,
+  ): Promise<{
     input: UnprocessedDepositRefundFinalizationInput;
     messageHash: Fr;
   }> {
-    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture();
+    const { frozenTip, frozenArchiveRoot, frozenTipMembershipWitness } = await frozenTipFixture(tipGlobals);
     const messageHash = await computeDepositMessageHash(portalContext, {
       sharedSecretSalt,
       recipient: account.address,
@@ -548,6 +554,28 @@ describe('LocalTeeSigner unprocessed-deposit refund', () => {
     expect(output.messageHash).toEqual(messageHash);
     expect(output.siloedNullifier).toEqual(
       await computeSiloedDepositMessageNullifier(portalContext.l2Portal, messageHash, account.masterNullifierHidingKey),
+    );
+  });
+
+  it('rejects a frozen tip that names another chain id', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await refundInput(
+      account,
+      GlobalVariables.empty({ chainId: new Fr(999), version: new Fr(portalContext.rollupVersion) }),
+    );
+    await expect(signer.signUnprocessedDepositRefundFinalization(input)).rejects.toThrow(
+      /frozen tip chain id .* does not match the portal context/,
+    );
+  });
+
+  it('rejects a frozen tip that names another rollup version', async () => {
+    const account = await makePasskeyAccount();
+    const { input } = await refundInput(
+      account,
+      GlobalVariables.empty({ chainId: new Fr(portalContext.l1ChainId), version: new Fr(999) }),
+    );
+    await expect(signer.signUnprocessedDepositRefundFinalization(input)).rejects.toThrow(
+      /frozen tip rollup version .* does not match the portal context/,
     );
   });
 
@@ -864,9 +892,12 @@ async function depositFixture(amounts: bigint[]): Promise<DepositFixture> {
 }
 
 // A one-block archive whose tip is block 0, so the same all-zero sibling path proves both archive checks.
-async function frozenTipFixture() {
+async function frozenTipFixture(tipGlobals = globalsFrom(portalContext)) {
   const emptyArchive = await SparseTree.build(ARCHIVE_HEIGHT, [Fr.ZERO], DomainSeparator.MERKLE_HASH);
-  const frozenTip = BlockHeader.empty({ lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0) });
+  const frozenTip = BlockHeader.empty({
+    lastArchive: new AppendOnlyTreeSnapshot(emptyArchive.root, 0),
+    globalVariables: tipGlobals,
+  });
   const blockHash = new Fr((await frozenTip.hash()).toBuffer());
   const archive = await SparseTree.build(ARCHIVE_HEIGHT, [blockHash], DomainSeparator.MERKLE_HASH);
   return {

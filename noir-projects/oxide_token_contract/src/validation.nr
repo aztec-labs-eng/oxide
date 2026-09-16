@@ -10,7 +10,7 @@ use aztec::{
     context::UtilityContext,
     note::note_interface::NoteHash,
     protocol::{
-        address::AztecAddress,
+        address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
         hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash, poseidon2_hash},
@@ -26,6 +26,7 @@ struct TeeSignedData {
     domain: u8,
     anchor_block_hash: Field,
     token_address: AztecAddress,
+    l1_portal: EthAddress,
     signed_commitment: Field,
     required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
     tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
@@ -68,6 +69,7 @@ fn validate_signature(
     signature: Signature,
     domain: u8,
     contract_address: AztecAddress,
+    l1_portal: EthAddress,
     signed_commitment: Field,
     da_components: DAComponents,
 ) -> bool {
@@ -75,6 +77,7 @@ fn validate_signature(
         domain,
         anchor_block_hash: da_components.metadata.anchor_block_hash,
         token_address: contract_address,
+        l1_portal,
         signed_commitment,
         required_nullifiers: da_components.required_nullifiers,
         tee_notes: da_components.tee_notes,
@@ -195,6 +198,7 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
 pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
+    l1_portal: EthAddress,
     storage_slot: Field,
     owner: AztecAddress,
     maybe_effect: Option<TxEffect>,
@@ -240,6 +244,7 @@ pub unconstrained fn validate_note(
                     note.signature,
                     TEE_SIG_DOMAIN_NOTE,
                     contract_address,
+                    l1_portal,
                     siloed_note_hash,
                     da_components,
                 ) {

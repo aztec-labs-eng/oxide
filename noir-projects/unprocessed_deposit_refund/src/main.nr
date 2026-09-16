@@ -35,6 +35,7 @@ fn main(
     chain_id: pub Field,
     rollup_version: pub Field,
     l1_portal: pub EthAddress,
+    l2_token: pub AztecAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
     // User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx.
@@ -44,8 +45,6 @@ fn main(
     message_hash: pub Field,
     message_leaf_index: pub Field,
     // ===== Private inputs =====
-    // Can be private as we trust OxidePortal to not create a message for a different L2 token.
-    l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`.
     frozen_tip: BlockHeader,
     frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],

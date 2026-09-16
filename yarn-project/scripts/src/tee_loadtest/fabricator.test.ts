@@ -48,9 +48,13 @@ async function variantFor(indexes: number[], notes = 0, withdrawals = 0): Promis
   };
 }
 
-const spendHistory = (kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization', withdrawals = 0) =>
+const spendHistory = (
+  kind: 'spend' | 'frozen-notes-refund' | 'withdrawal-finalization',
+  withdrawals = 0,
+  context = portalContext,
+) =>
   buildSpendHistory({
-    portalContext,
+    portalContext: context,
     creationTxs: 2,
     notesPerTx: 3,
     targetBlobFields: 900,
@@ -71,6 +75,14 @@ describe('signTokenOperation classes', () => {
     };
     expect(output.signatures.length).toBe(1);
     expect(output.requiredNullifiers.length).toBe(2);
+  }, 120_000);
+
+  it('rejects a spend whose creation attestation names another l1 portal', async () => {
+    const foreignContext = { ...portalContext, l1Portal: EthAddress.fromField(new Fr(0xf00)) };
+    const history = await spendHistory('spend', 0, foreignContext);
+    await expect(signViaCodec(await assembleRequest(history, await variantFor([0, 4], 1)))).rejects.toThrow(
+      /Signature verification failed/,
+    );
   }, 120_000);
 
   it('signs a spend with many created notes and withdrawals', async () => {

@@ -28,6 +28,7 @@ import type { ArchiveRef } from './archive_ref.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 import { buildRefundAuthorization } from './refund_signature.js';
+import { getPortalContextForToken } from './utils/portal_context.js';
 
 const logger = createLogger('oxide-client:frozen_deposit');
 
@@ -48,6 +49,8 @@ export async function buildFrozenDepositRefundProof(
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
+  const portalContext = await getPortalContextForToken(portal, args.l2Token);
+
   const l2Recipient: AztecAddress = args.l2Recipient.address;
   const derived = await deriveRefundOwnerAddress(args.l2Recipient);
   if (!derived.equals(l2Recipient)) {
@@ -81,7 +84,6 @@ export async function buildFrozenDepositRefundProof(
     msgSiblingPathTuple,
   );
 
-  const portalContext = await portal.getContext();
   const messageHash = await computeDepositMessageHash(portalContext, {
     sharedSecretSalt: args.sharedSecretSalt,
     recipient: l2Recipient,
@@ -119,8 +121,7 @@ export async function buildFrozenDepositRefundProof(
   const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, args.l1Recipient, args.processorTip);
   const auth = await buildRefundAuthorization(args.l2Recipient.authorizer, authMessage);
 
-  // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
-  //    bound portal context, so the digest is implicitly bound to the right portal.
+  // 5. TEE attestation. L1 rebuilds the digest from its own storage, so it rejects a signature made with a false context.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     frozenArchiveRoot: args.archive.root,
     amount: args.amount,
@@ -142,8 +143,8 @@ export async function buildFrozenDepositRefundProof(
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
+      chainId: portalContext.l1ChainId,
+      rollupVersion: portalContext.rollupVersion,
       l2Token: args.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
@@ -151,7 +152,7 @@ export async function buildFrozenDepositRefundProof(
       l1Recipient: args.l1Recipient,
       frozenTip,
       frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-      l1Portal: portal.address,
+      l1Portal: portalContext.l1Portal,
       sharedSecretSalt: args.sharedSecretSalt,
       l2Recipient,
       l2RecipientPublicKeys: args.l2Recipient.publicKeys,

@@ -247,10 +247,7 @@ export async function buildSpendHistory(args: {
   }
 
   const previousBlockHeader = BlockHeader.empty({
-    globalVariables: GlobalVariables.empty({
-      blockNumber: BlockNumber(PREV_BLOCK_NUMBER),
-      slotNumber: SlotNumber(PREV_BLOCK_NUMBER),
-    }),
+    globalVariables: globalsFrom(portalContext, PREV_BLOCK_NUMBER),
   });
   const previousBlockHash = new Fr((await previousBlockHeader.hash()).toBuffer());
   const archive = await SparseTree.build(

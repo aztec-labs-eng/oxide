@@ -26,6 +26,7 @@ import {
   buildTokenOperation,
   collectAccountingEffects,
 } from './token_operations_collector.js';
+import { getPortalContextForToken } from './utils/portal_context.js';
 
 const logger = createLogger('oxide-client:frozen_notes');
 
@@ -116,6 +117,8 @@ export async function buildFrozenNotesRefundProof(
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
+  const portalContext = await getPortalContextForToken(portal, args.l2Token);
+
   if (args.notes.length === 0) {
     throw new PermanentError(`Cannot refund an empty set of notes`);
   }
@@ -216,9 +219,9 @@ export async function buildFrozenNotesRefundProof(
   logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
   const { proof, publicInputs } = await generateFrozenNotesRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l1Portal: portal.address,
+      chainId: portalContext.l1ChainId,
+      rollupVersion: portalContext.rollupVersion,
+      l1Portal: portalContext.l1Portal,
       l2Token: args.l2Token,
       frozenArchiveRoot,
       amount,
