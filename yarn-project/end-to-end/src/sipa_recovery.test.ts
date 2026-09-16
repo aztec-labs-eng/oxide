@@ -28,7 +28,8 @@ import {
   predictSIPA,
   signK1UserOpHash,
 } from '@oxide/l1-contracts';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
+import { computeSIPAAddress } from '@oxide/oxide-lib/sipa_address.js';
+import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import {
@@ -118,6 +119,58 @@ describe('sipa recovery', () => {
 
   afterAll(async () => {
     await stopAnvil?.();
+  });
+
+  it('matches offline SIPA addresses to the deployed factory for both sweep modes', async () => {
+    const intentHash = keccak256(toBytes('offline-address-parity'));
+    for (const recoveryCommitment of [
+      deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(account)),
+      new Fr((1n << 248n) - 1n),
+    ]) {
+      for (const resweepable of [false, true]) {
+        const predicted = await predictSIPA(
+          publicClient,
+          sipaFactory,
+          depositSIPAImplementation,
+          intentHash,
+          recoveryCommitment.toString() as Hex,
+          ROLLUP_VERSION,
+          resweepable,
+        );
+        expect(
+          computeSIPAAddress({
+            sipaFactory: EthAddress.fromString(sipaFactory),
+            implementation: EthAddress.fromString(depositSIPAImplementation),
+            intentHash: Buffer.from(intentHash.slice(2), 'hex'),
+            recoveryCommitment,
+            rollupVersion: ROLLUP_VERSION,
+            resweepable,
+          }).toString(),
+        ).toBe(predicted.toLowerCase());
+      }
+    }
+    const rejected = new Fr(1n << 248n);
+    expect(() =>
+      computeSIPAAddress({
+        sipaFactory: EthAddress.fromString(sipaFactory),
+        implementation: EthAddress.fromString(depositSIPAImplementation),
+        intentHash: Buffer.from(intentHash.slice(2), 'hex'),
+        recoveryCommitment: rejected,
+        rollupVersion: ROLLUP_VERSION,
+        resweepable: true,
+      }),
+    ).toThrow('248 bits');
+    await expect(
+      predictSIPA(
+        publicClient,
+        sipaFactory,
+        depositSIPAImplementation,
+        intentHash,
+        rejected.toString() as Hex,
+        ROLLUP_VERSION,
+        true,
+      ),
+    ).rejects.toThrow('SIPAFactory__RecoveryCommitmentTooLarge');
   });
 
   it('recovers an ERC20 with a passkey signature', async () => {

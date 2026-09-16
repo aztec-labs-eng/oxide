@@ -89,3 +89,9 @@ Admission is the exception. The SIPAFactory answers `isBlessed` and `sipaIntentO
 That distinction matters because a NameRegistry can outlive a contract generation. A deployment env that redeploys its generation and keeps its registry keeps every claimed name and its ClaimFPC, and the pointers the registry carries are then read by the generation already on chain. A Pool of an earlier generation reads the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave that Pool's funded SIPAs unable to settle. The pointer stays where the earlier Pool needs it.
 
 Every reader outside the chain takes the resolver address from the recorded deployment env state, which names the module clients must reach: the ENS record, the CCIP gateway's sender check, and the operational resolution scripts.
+
+## SIPA client derivation
+
+A SIPA recovery commitment binds the shared secret to the user's L1 account. Clients use `@oxide/oxide-lib/sipa_recovery.js` to derive the commitment without the resolver's native curve module. The resolver re-exports the same function. The factory requires a 248-bit commitment, which fits the broadcaster's Field input.
+
+Clients can predict an address without an RPC call through `@oxide/oxide-lib/sipa_address.js`. The input pins the factory, implementation, intent hash, recovery commitment, rollup version and sweep mode. An address prediction does not prove that the implementation is approved by the factory. The local chain test compares the prediction with a deployed factory for both sweep modes and checks the commitment limit.
