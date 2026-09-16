@@ -1,15 +1,18 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { getPublicClient } from '@aztec/ethereum/client';
 
-import { hydrateProcessEnvFor, parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
+import { parseDeploymentEnvFlag, parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
 import { profileFor } from '@oxide/deploy-lib/deployment_env_profile.js';
 import { l1PriorityFeeGweiOverride } from '@oxide/deploy-lib/l1_fees.js';
-import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { VersionState } from '@oxide/deploy-lib/state.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { fleetClients, fleetExists, fleetNames } from '../../fleet/fleet_infra.js';
 import { applyVersionInfra, fleetRecord, resolveVersionInfraTarget } from '../../fleet/version_infra.js';
@@ -24,10 +27,6 @@ import type { StepOpts } from '../cli_args.js';
  * `infra/version` is the AWS resource graph, applied through `version_infra.ts`. The fleet is created
  * at capacity 0 — 04-register approves the locally-measured PCR0 and only then raises the minimum, so
  * no enclave ever boots before its image is allow-listed.
- *
- * Idempotent on the `fleet` version param: re-running is a no-op unless --force (which rebuilds the
- * artifacts under a fresh tag and reconverges every resource). A fleet that exists outside the
- * version's Terraform state is refused until `adopt-fleet` imports it.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -65,18 +64,16 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [portal, l2Token, aztecDeployment, chainId, teeUri, proxyUri, routerUri, registrarUri, eifBucket] =
-    await Promise.all([
-      state.getPortal(),
-      state.getL2Token(),
-      state.getAztecDeployment(),
-      state.chainId(),
-      state.ecrTeeUri(),
-      state.ecrProxyUri(),
-      state.ecrRouterUri(),
-      state.ecrRegistrarUri(),
-      state.fleetEifBucket(),
-    ]);
+  const [portal, l2Token, aztecDeployment, chainId, proxyUri, routerUri, registrarUri, eifBucket] = await Promise.all([
+    state.getPortal(),
+    state.getL2Token(),
+    state.getAztecDeployment(),
+    state.chainId(),
+    state.ecrProxyUri(),
+    state.ecrRouterUri(),
+    state.ecrRegistrarUri(),
+    state.fleetEifBucket(),
+  ]);
   if (!portal || !l2Token || !aztecDeployment) {
     throw new Error(`03-enclave-fleet: missing portal/l2-token/aztec-deployment for '${version}' — run 01-l1 + 02-l2.`);
   }
@@ -90,12 +87,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     L2_TOKEN_ADDRESS: l2Token,
     L1_CHAIN_ID: chainId,
     ROLLUP_VERSION: aztecDeployment.rollupVersion,
-    TEE_URI: teeUri,
     PROXY_URI: proxyUri,
     ROUTER_URI: routerUri,
     REGISTRAR_URI: registrarUri,
     EIF_BUCKET: eifBucket,
-    FORCE: force ? 'true' : 'false',
+    ENCLAVE_ARTIFACT: process.env.OXIDE_FLEET_ENCLAVE_ARTIFACT,
+    PROXY_IMAGE: process.env.OXIDE_FLEET_PROXY_IMAGE,
+    ROUTER_IMAGE: process.env.OXIDE_FLEET_ROUTER_IMAGE,
+    REGISTRAR_IMAGE: process.env.OXIDE_FLEET_REGISTRAR_IMAGE,
   };
   const result = spawnSync('bash', [STAGE_SCRIPT], { env: stageEnv, stdio: ['inherit', 'pipe', 'inherit'] });
   if (result.status !== 0) {
@@ -104,7 +103,25 @@ export async function run(opts?: StepOpts): Promise<void> {
   const staged = parseStageOutput(result.stdout.toString());
   console.log(`Artifacts staged: pcr0=${staged.pcr0} tag=${staged.tag}`);
 
-  await assertPcr0Registrable(deploymentEnv, version, state, staged.pcr0);
+  const rpcUrl = process.env.ETHEREUM_HOST || (await state.l1RpcUrl());
+  const l1Client = getPublicClient({ l1RpcUrls: [rpcUrl], l1ChainId: Number(chainId) });
+  const portalContract = new OxidePortalContract(l1Client, portal as Hex);
+  const actualChainId = String(await l1Client.getChainId());
+  if (actualChainId !== chainId) {
+    throw new Error(`L1 client is on chain ${actualChainId}, but ${deploymentEnv} expects ${chainId}.`);
+  }
+  if (!(await portalContract.isPcr0Approved(hashPcr0(Buffer.from(staged.pcr0, 'hex'))))) {
+    if (stageEnv.ENCLAVE_ARTIFACT) {
+      throw new Error('The supplied enclave artifact PCR0 is not approved on the recorded portal.');
+    }
+    const owner = await portalContract.getOwner();
+    const deployer = privateKeyToAccount((process.env.L1_PRIVATE_KEY || (await state.deployerKey())) as Hex);
+    if (!owner.equals(EthAddress.fromString(deployer.address))) {
+      throw new Error(
+        `PCR0 ${staged.pcr0} is not approved on portal ${portal}, and the deployer is not the portal owner. Deploy a new version.`,
+      );
+    }
+  }
 
   // ── AWS half: the per-version Terraform root ─────────────────────────────────
   const region = process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? 'us-east-1';
@@ -145,41 +162,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   await state.setEnclaveUrl(outputs.enclaveUrl);
   await state.setFleet(fleetRecord(outputs.fleet, staged.tag));
   console.log(`Fleet staged for '${version}'. Enclave URL: ${outputs.enclaveUrl}`);
-}
-
-/**
- * Refuse to point a live version at an enclave image its portal can never accept.
- *
- * A portal renounces ownership at 04-register, freezing its allow-listed PCR0 set for good, so an
- * enclave change needs a new version (new portal). Without this gate the step would happily rewrite
- * the launch template and the version's expected PCR0: running instances keep serving, but every
- * replacement boots the unapprovable image and churns — a fleet that looks healthy right up until a
- * host dies. Checked before anything is mutated; the rebuilt artifacts are immutable and harmless.
- */
-async function assertPcr0Registrable(
-  deploymentEnv: Parameters<typeof hydrateProcessEnvFor>[0],
-  version: string,
-  state: VersionState,
-  pcr0: string,
-): Promise<void> {
-  if ((await state.getPcr0()) === pcr0) {
-    return;
-  }
-  await hydrateProcessEnvFor(deploymentEnv, version);
-  const { l1Client, portal } = await setupContext({ l1: true, portal: true });
-  if (await portal.isPcr0Approved(hashPcr0(Buffer.from(pcr0.replace(/^0x/, ''), 'hex')))) {
-    return;
-  }
-  const owner = await portal.getOwner();
-  if (owner.equals(EthAddress.fromString(l1Client.account.address))) {
-    return;
-  }
-  throw new Error(
-    `enclave image changed (pcr0 ${pcr0}) but portal ${process.env.PORTAL_ADDRESS} has renounced ownership ` +
-      `(owner=${owner}), so this PCR0 can never be allow-listed. Deploy a new version instead:\n` +
-      `  deploy/deploy seed --deployment-env ${deploymentEnv} --version <next> …  &&  deploy/deploy --deployment-env ${deploymentEnv} --version <next>\n` +
-      `Nothing was changed; '${version}' still runs its registered image.`,
-  );
 }
 
 function parseStageOutput(stdout: string): StageResult {

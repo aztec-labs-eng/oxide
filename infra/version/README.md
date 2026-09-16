@@ -17,6 +17,8 @@ The group starts at capacity 0. `04-register` raises the floor after the PCR0 ap
 
 The deploy passes the deployment env, the version, the fleet sizing from the deployment env profile, the staged artifact references and the HTTPS requirement. Shared substrate handles come from `/oxide/<env>/shared/*`. No input is secret.
 
+Artifact identities, cache recovery, and the legacy EIF reuse path are specified in [Deployment artifacts](../../engineering-design-docs/deployment_artifacts.md).
+
 ## State
 
 `s3://oxide-infra-tfstate-<account-id>/oxide-infra/<env>/versions/<version>/terraform.tfstate`
