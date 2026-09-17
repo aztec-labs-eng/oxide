@@ -7,12 +7,21 @@ import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
 
 import { ProfitablePartialEpochProofStarter } from '@oxide/atlatl-oxide/index.js';
+import { encodeWithdrawalOperation } from '@oxide/l1-contracts';
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { fromInitiation } from '@oxide/oxide-client/withdrawal_record.js';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { type SqliteStateStore, openSqliteStateStore } from '@oxide/oxide-relayer';
+import { withdrawalsFromStore } from '@oxide/oxide-relayer/prover/withdrawals_of.js';
 
 import { ChainlinkPriceOracle } from '@atlatl/atlatl-js/chainlink_price_oracle.js';
 import { jest } from '@jest/globals';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
@@ -48,6 +57,9 @@ describe('e2e_prover_early_submit', () => {
   let httpServer: Server;
   let starter: ProfitablePartialEpochProofStarter;
   let priceOracle: ChainlinkPriceOracle;
+  let broadcaster: SIPABroadcasterContract;
+  let store: SqliteStateStore;
+  let storeDir: string;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -66,6 +78,19 @@ describe('e2e_prover_early_submit', () => {
       mintAmount: DEPOSIT_AMOUNT,
       subsidyPricing: SUBSIDY_PRICING,
       subsidyBudget: SUBSIDY_BUDGET,
+    });
+
+    ({ contract: broadcaster } = await SIPABroadcasterContract.deploy(rollupSetup.context.wallet).send({
+      from: alice,
+    }));
+    const { rollupVersion } = rollupSetup.context.deployL1ContractsValues;
+    storeDir = await mkdtemp(path.join(os.tmpdir(), 'oxide-prover-early-submit-'));
+    store = await openSqliteStateStore(path.join(storeDir, 'state.sqlite'), {
+      chainId: BigInt(l1Client.chain!.id),
+      portal: portal.portal.address.toString(),
+      l2Token: portal.contract.address.toString(),
+      rollupVersion: BigInt(rollupVersion),
+      sipaBroadcaster: broadcaster.address.toString(),
     });
 
     logger.info('Alice deposits so she has a private balance to withdraw');
@@ -109,6 +134,8 @@ describe('e2e_prover_early_submit', () => {
       portalAddresses: [portal.portal.address],
       subsidyManagerAddresses: [portal.withdrawalSubsidyManagerAddress],
       rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
+      // No relayer runs here, so the test fills the store the syncer would have filled.
+      withdrawalsOf: withdrawalsFromStore(store, broadcaster.address, portal.pool.address),
       priceOracle,
       onError: error => logger.error(`Starter error: ${error}`),
     });
@@ -116,6 +143,10 @@ describe('e2e_prover_early_submit', () => {
 
   afterAll(async () => {
     await starter?.stop();
+    await store?.close();
+    if (storeDir) {
+      await rm(storeDir, { recursive: true, force: true });
+    }
     await new Promise<void>((resolve, reject) =>
       httpServer ? httpServer.close(err => (err ? reject(err) : resolve())) : resolve(),
     );
@@ -132,7 +163,16 @@ describe('e2e_prover_early_submit', () => {
       await starter.start();
 
       logger.info(`Alice withdraws with proverTip=${PROVER_TIP}`);
-      await portal.withdraw(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+      const initiation = await portal
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, PROCESSOR_TIP, PROVER_TIP)
+        .submit(alice, undefined, {
+          broadcaster,
+          pool: portal.pool.address,
+          portal: portal.portal.address,
+          subsidyManager: portal.withdrawalSubsidyManagerAddress,
+          payoutToken: EthAddress.fromString(portal.token.address),
+        });
+      await recordBroadcastWithdrawal(initiation);
 
       logger.info('Waiting for the starter to early-submit a partial proof (proven checkpoint advances)');
       await retryUntil(
@@ -153,4 +193,31 @@ describe('e2e_prover_early_submit', () => {
     },
     TIMEOUT,
   );
+
+  /** Stand in for the relayer's L1-operation syncer: store the withdrawal operation the burn broadcast. */
+  async function recordBroadcastWithdrawal(initiation: Awaited<ReturnType<Portal['submit']>>): Promise<void> {
+    const calldata = Buffer.from(
+      encodeWithdrawalOperation({
+        portal: portal.portal.address,
+        subsidyManager: portal.withdrawalSubsidyManagerAddress,
+        withdrawal: fromInitiation(initiation, 0),
+      }).slice(2),
+      'hex',
+    );
+    const operation = {
+      target: portal.pool.address,
+      payoutToken: EthAddress.fromString(portal.token.address),
+      calldata,
+      condition: L1OperationCondition.messageInOutbox(),
+    };
+    await store.upsertPendingL1Operation({
+      ...operation,
+      operationId: computeL1OperationId(operation),
+      sipaBroadcaster: broadcaster.address,
+      l2TxHash: initiation.receipt.txHash.toString(),
+      l2BlockNumber: BigInt(initiation.receipt.blockNumber!),
+      status: 'waiting',
+      attempts: 0,
+    });
+  }
 });

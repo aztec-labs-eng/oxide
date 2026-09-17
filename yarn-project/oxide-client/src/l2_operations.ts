@@ -13,9 +13,12 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import type { ContractArtifact } from '@aztec/stdlib/abi';
 import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
 
+import { encodeWithdrawalOperation } from '@oxide/l1-contracts/pool.js';
+import { type L1OperationBroadcaster, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { SignTokenOperationOutput, SpentDeposit, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
+import { broadcastL1Operation } from './broadcaster_calls.js';
 import {
   buildNoteSignatureCapsule,
   buildSeedCapsule,
@@ -78,6 +81,15 @@ export type Operation =
  * before broadcasting; the PXE serves that re-execution from cache when no block has landed since `simulate`.
  */
 export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
+
+/** Where a withdrawal's L1 operation is addressed: the Pool settles it against `portal`, paying out in `payoutToken`. */
+export interface WithdrawalBroadcastOptions {
+  broadcaster: L1OperationBroadcaster;
+  pool: EthAddress;
+  portal: EthAddress;
+  subsidyManager: EthAddress;
+  payoutToken: EthAddress;
+}
 
 export interface SubmitResult {
   receipt: TxReceipt;
@@ -156,6 +168,12 @@ export async function submit(
      * an L1 operation to relayers alongside a withdrawal (see `buildSwapOnWithdraw`).
      */
     teeUnsignedInteractions?: ContractFunctionInteraction[];
+    /**
+     * Broadcast every withdrawal of this submission as its own L1 operation, so a relayer settles it without ever
+     * reading the burn tx. Only the real pass carries them: the calldata holds the TEE creation signature, which
+     * exists only once the operation is signed.
+     */
+    withdrawalBroadcast?: WithdrawalBroadcastOptions;
     /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
     onPhase?: (phase: SubmitPhase) => void;
     /** Ask the wallet for simulation metadata; exposed as {@link SubmitResult.simulationStats}. */
@@ -171,6 +189,7 @@ export async function submit(
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
     teeUnsignedInteractions = [],
+    withdrawalBroadcast,
     onPhase,
     collectStats,
     wait,
@@ -291,10 +310,9 @@ export async function submit(
     ),
   );
 
-  // `publish_withdrawal` (called from `withdraw`) reads the withdrawal signature from a capsule keyed
-  // by the withdraw content hash and emits it in the published withdrawal log, so a third party
-  // can finalize on L1 from just the burn tx hash. Source `randomness` from the collected
-  // withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
+  // `withdraw` reads the withdrawal signature from a capsule keyed by the withdraw content hash and emits it
+  // in the `Withdraw` event, so the withdrawer re-finds it by syncing a fresh PXE. Source `randomness` from
+  // the collected withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
   // the contract's submit-pass `next_randomness` sequence lands on.
   const withdrawalSigCapsules = await Promise.all(
     tokenOperation.withdrawals.map((withdrawal, k) =>
@@ -315,6 +333,27 @@ export async function submit(
     realBatchCalls.push(buildOperationCall(contract, op, authwitNonces[i], realCallCapsules, authWitnesses[i]));
   });
   realBatchCalls.push(...teeUnsignedInteractions);
+  // Appended after the operation calls, which the simulation pass ran without them: every call that draws from
+  // the token's randomness sequence has already run, so the sequence is the one the TEE signed over.
+  if (withdrawalBroadcast) {
+    tokenOperation.withdrawals.forEach((withdrawal, k) => {
+      realBatchCalls.push(
+        broadcastL1Operation(withdrawalBroadcast.broadcaster, {
+          target: withdrawalBroadcast.pool,
+          payoutToken: withdrawalBroadcast.payoutToken,
+          calldata: Buffer.from(
+            encodeWithdrawalOperation({
+              portal: withdrawalBroadcast.portal,
+              subsidyManager: withdrawalBroadcast.subsidyManager,
+              withdrawal: { ...withdrawal, signature: signOutput.withdrawalSignatures[k] },
+            }).slice(2),
+            'hex',
+          ),
+          condition: L1OperationCondition.messageInOutbox(),
+        }),
+      );
+    });
+  }
   realBatchCalls.push(
     contract.methods.publish_da().with({
       capsules: [

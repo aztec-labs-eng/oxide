@@ -4,6 +4,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { fromInitiation } from '@oxide/oxide-client/withdrawal_record.js';
 
 import { jest } from '@jest/globals';
 
@@ -52,6 +53,7 @@ describe('Refund prover claim', () => {
 
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       const receipt = initiation.receipt;
+      const withdrawal = fromInitiation(initiation, 0);
       const burnBlock = await rollupSetup.context.aztecNode.getBlock(receipt.blockNumber!);
       const burnCheckpoint = burnBlock!.checkpointNumber;
 
@@ -81,7 +83,7 @@ describe('Refund prover claim', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
+        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawal, proofLength },
       );
 
       // The claim must carry the burn's own checkpoint, not the freeze snapshot's.

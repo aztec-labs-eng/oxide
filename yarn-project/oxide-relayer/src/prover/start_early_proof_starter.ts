@@ -7,6 +7,8 @@ import type { ChainlinkPriceOracle } from '@atlatl/atlatl-js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { StateStore } from '../state/types.js';
+import { withdrawalsFromStore } from './withdrawals_of.js';
 
 /**
  * Start the proof starter: it watches checkpoints and asks the prover node to prove the current epoch prefix
@@ -17,6 +19,7 @@ export async function startEarlyProofStarter(
   publicConfig: DeploymentEnvManifestPublicConfig,
   l1TxUtils: L1TxUtils,
   priceOracle: ChainlinkPriceOracle,
+  store: StateStore,
 ): Promise<ProfitablePartialEpochProofStarter> {
   if (!config.proverNodeUrl) {
     throw new Error('early proof starter requires --prover-node-url or OXIDE_RELAYER_PROVER_NODE_URL.');
@@ -36,6 +39,7 @@ export async function startEarlyProofStarter(
     portalAddresses: [publicConfig.portal],
     subsidyManagerAddresses: [subsidyManager],
     rewardRecipient: l1TxUtils.getSenderAddress(),
+    withdrawalsOf: withdrawalsFromStore(store, publicConfig.sipaBroadcaster, poolAddress),
     priceOracle,
     earlySubmitPolicy: config.earlyProofPolicy,
     onError: error => {

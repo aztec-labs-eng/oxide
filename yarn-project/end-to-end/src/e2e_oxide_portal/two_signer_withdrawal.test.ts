@@ -12,7 +12,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 // The withdrawal is burned on L2 under the portal's original enclave signer, then finalized on L1 by a
 // second, independently-keyed enclave registered as an interchangeable peer.
-describe('published withdrawal finalized by a peer signer', () => {
+describe('withdrawal record finalized by a peer signer', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let bob: AztecAddress;
@@ -44,7 +44,7 @@ describe('published withdrawal finalized by a peer signer', () => {
 
       const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */, peer);
+      await portal.completeWithdrawFromRecord(initiation, 0 /* withdrawal_index */, peer);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(0n);

@@ -104,7 +104,7 @@ Noir has no dynamically sized types: every array length is a compile-time consta
 
 ### Broadcasting the payload
 
-For the relayer to act, the payload bytes must reach the relayer network. Extending the current withdrawal broadcast log to carry them means picking a compile-time `MAX_PAYLOAD_LEN` and paying DA for it; per-tx log capacity bounds how large that cap can be. Payloads above the cap would have to be delivered offchain.
+For the relayer to act, the payload bytes must reach the relayer network. A withdrawal already broadcasts its own L1 operation, whose calldata carries the whole withdrawal; extending that calldata to carry the payload means picking a compile-time `MAX_PAYLOAD_LEN` and paying DA for it; per-tx broadcast capacity bounds how large that cap can be. Payloads above the cap would have to be delivered offchain.
 
 The L2 token is not concerned with broadcasting: users call `withdraw_and_execute` in a `BatchCall` together with a broadcast call.
 This costs an extra kernel iteration, paid for by not baking a payload cap into the token.

@@ -6,11 +6,13 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { EarlySubmitPortalConfig } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { PortalContext, ProverClaimPortalConfig } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
+import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor, WithdrawalsOf } from './adaptor.js';
 
 export interface CreatePortalConfigOptions {
   portal: OxidePortalContract;
   subsidyManager: EthAddress;
+  /** How the caller re-finds a burn tx's withdrawals; see {@link WithdrawalsOf}. */
+  withdrawalsOf: WithdrawalsOf;
 }
 
 async function buildContext(options: CreatePortalConfigOptions): Promise<PortalContext> {

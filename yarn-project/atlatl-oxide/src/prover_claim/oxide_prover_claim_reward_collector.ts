@@ -16,7 +16,7 @@ import {
 } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 import type { RelayerL1TxUtils } from '@atlatl/atlatl-js/relayer_l1_tx_utils.js';
 
-import { ProverClaimAdaptor } from './adaptor.js';
+import { ProverClaimAdaptor, WithdrawalsOf } from './adaptor.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
 export interface OxideProverClaimRewardCollectorConfig {
@@ -36,6 +36,8 @@ export interface OxideProverClaimRewardCollectorConfig {
   nodeApiKey?: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
+  /** How the collector re-finds a burn tx's withdrawals to claim; see {@link WithdrawalsOf}. */
+  withdrawalsOf: WithdrawalsOf;
   priceOracle: ChainlinkPriceOracle;
   /** Minimum batch profit in the oracle's common quote currency: a batch below it is not worth a tx. */
   minBatchProfit?: bigint;
@@ -65,7 +67,8 @@ export class OxideProverClaimRewardCollector {
         return createClaimPortalConfig({
           portal,
           subsidyManager: config.subsidyManagerAddresses[i],
-          adaptorDeps: { node, portal, rollup, signer: config.signer },
+          withdrawalsOf: config.withdrawalsOf,
+          adaptorDeps: { node, portal, rollup, signer: config.signer, withdrawalsOf: config.withdrawalsOf },
         });
       }),
     );

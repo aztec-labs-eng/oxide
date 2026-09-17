@@ -4,9 +4,9 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { sleep } from '@aztec/foundation/sleep';
 
-import { deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
+import { decodeWithdrawalOperation, deployOperationExecutor, encodeWithdrawalOperation } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster_calls.js';
+import { fromInitiation } from '@oxide/oxide-client/withdrawal_record.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
@@ -124,23 +124,34 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
         await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, messageLeafIndex);
 
         logger.info('Alice submits the burn + broadcast as one L2 tx');
-        // The broadcast carries no withdrawal fields: only the portal, the subsidy manager, and an empty batch
-        // the relayer fills in.
+        // The wallet broadcasts the withdrawal itself, right after the TEE signs it: the calldata carries the
+        // whole record, so the relayer never reads the burn tx.
+        const initiation = await portal
+          .withdrawOps(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP)
+          .submit(alice, undefined, {
+            broadcaster,
+            pool: portal.pool.address,
+            portal: portal.portal.address,
+            subsidyManager: portal.withdrawalSubsidyManagerAddress,
+            payoutToken: dai,
+          });
+        const { receipt } = initiation;
+
+        const withdrawal = fromInitiation(initiation, 0);
         const broadcastCalldata = Buffer.from(
-          encodeWithdrawalBroadcast(portal.portal.address, portal.withdrawalSubsidyManagerAddress).slice(2),
+          encodeWithdrawalOperation({
+            portal: portal.portal.address,
+            subsidyManager: portal.withdrawalSubsidyManagerAddress,
+            withdrawal,
+          }).slice(2),
           'hex',
         );
-        const operation = {
+        const operationId = computeL1OperationId({
           target: portal.pool.address,
           payoutToken: dai,
           calldata: broadcastCalldata,
           condition: L1OperationCondition.messageInOutbox(),
-        };
-        const { receipt } = await portal
-          .withdrawOps(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP)
-          .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
-
-        const operationId = computeL1OperationId(operation);
+        });
         const discovered = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -151,8 +162,13 @@ describe('e2e_withdrawal_l1_operation_relayer', () => {
           1,
         );
         expect(discovered.target.equals(portal.pool.address)).toBe(true);
-        expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
         expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
+        // The discovered operation is the withdrawal: everything a finaliser needs rides in its calldata.
+        expect(decodeWithdrawalOperation(discovered.calldata)).toEqual({
+          portal: portal.portal.address,
+          subsidyManager: portal.withdrawalSubsidyManagerAddress,
+          withdrawal,
+        });
 
         // No Outbox root covers the burn yet, so the operation is held `waiting`: no enclave call, no
         // simulation, no retry budget spent.

@@ -14,7 +14,7 @@ export * from './signer_approval.js';
 export * from './refund_signature.js';
 export * from './spend_metadata.js';
 export * from './produce_tx_effects_hints.js';
-export * from './published_withdrawal.js';
+export * from './withdrawal_record.js';
 export * from './selectors.js';
 export * from './broadcaster.js';
 export * from './swap_on_withdraw.js';

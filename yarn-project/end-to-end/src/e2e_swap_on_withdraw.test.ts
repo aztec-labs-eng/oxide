@@ -21,7 +21,6 @@ import {
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
 import { buildSwapOnWithdraw } from '@oxide/oxide-client/swap_on_withdraw.js';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
@@ -223,7 +222,8 @@ describe('e2e_swap_on_withdraw', () => {
           recoveryAddress: RECOVERY_ADDRESS,
           relayerTip: SWAP_TIP,
         });
-        const { receipt } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
+        const initiation = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
+        const { receipt } = initiation;
 
         // The RPC-free prediction must match the factory's CREATE2 rule exactly.
         const escrowArgs = {
@@ -276,22 +276,9 @@ describe('e2e_swap_on_withdraw', () => {
         await expectNoContractCode(l1Client, escrow);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
 
-        logger.info('Finalising the withdrawal on L1 through Pool.processWithdrawals');
+        logger.info('Finalising the withdrawal on L1 so the escrow is funded');
         await rollupSetup.waitForReceiptProven(receipt);
-
-        const archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
-        const request = await buildProcessWithdrawalRequest(
-          {
-            portal: portal.portal,
-            chain: rollupSetup.context.aztecNode,
-            signer: portal.signer,
-            l2Token: portal.contract.address,
-          },
-          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
-        );
-        await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
-          waitForReceipt: true,
-        });
+        await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
         expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(ESCROW_FUNDING);
 
         // The escrow is funded: the condition fires and the operation joins the quote loop.

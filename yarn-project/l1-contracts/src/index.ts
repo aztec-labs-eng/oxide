@@ -55,10 +55,21 @@ export {
   type ProcessWithdrawalRequest,
   type ProverClaim,
   type RewardContext,
+  type WithdrawalCompletion,
   PoolContract,
-  encodeWithdrawalBroadcast,
-  spliceWithdrawalRequest,
+  buildWithdrawalRequest,
+  completeWithdrawalOperation,
+  decodeWithdrawalOperation,
+  encodeWithdrawalOperation,
 } from './pool.js';
+export {
+  type WithdrawCall,
+  WITHDRAW_SELECTOR,
+  decodeWithdrawCall,
+  encodeWithdrawCall,
+  encodeWithdrawPolicyData,
+} from './withdraw_calldata.js';
+export { K1_NOTE_SIGNATURE_BYTES, decodeK1NoteSignature, encodeK1NoteSignature } from './k1_note_signature.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

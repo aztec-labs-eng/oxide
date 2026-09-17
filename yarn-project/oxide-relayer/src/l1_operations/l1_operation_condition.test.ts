@@ -212,6 +212,8 @@ describe('OutboxWatcher', () => {
       const completion = fakeCompletion(['ready']);
       await expect(new OutboxWatcher({ completion, store }).runOnce()).resolves.toBe(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
+      // The gate reads the withdrawal out of the operation's own calldata, so it gets the whole row.
+      expect(completion.outboxStatus).toHaveBeenCalledWith(expect.objectContaining({ calldata: waiting.calldata }));
     });
   });
 

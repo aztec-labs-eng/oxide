@@ -1,13 +1,13 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
+import { TxHash } from '@aztec/stdlib/tx';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { encodeProverClaimPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
-import { computeSiloedWithdrawalTag, extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import { TeeSigner } from '@oxide/oxide-lib/types.js';
+import { TeeSigner, WithdrawalRecord } from '@oxide/oxide-lib/types.js';
 
 import {
   BuildProverClaimResult,
@@ -22,12 +22,20 @@ import type { WatchContractEventReturnType } from 'viem';
 
 type ProverClaimFreeze = Pick<FrozenEvent, 'checkpointNumber' | 'epochNumber' | 'freezeCheckpointCount'>;
 
+/**
+ * The withdrawals a burn tx made, in the order the tx emitted them. Without a public record of withdrawals, a
+ * prover can only claim what it saw as L1 operations while they were pending, so the caller supplies the lookup
+ * over whatever it discovered.
+ */
+export type WithdrawalsOf = (txHash: TxHash) => Promise<WithdrawalRecord[]>;
+
 /** Dependencies needed to assemble submittable claims (the claim-collector path). */
 export interface ProverClaimAdaptorDeps {
   node: AztecNode;
   portal: OxidePortalContract;
   rollup: RollupContract;
   signer: TeeSigner;
+  withdrawalsOf: WithdrawalsOf;
 }
 
 /** Discovery-only adaptor for the early-submit policy: finds prover-claimable messages; no signer needed. */
@@ -37,10 +45,14 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
   protected constructor(
     /** Freeze boundary the adaptor gates against. Undefined until the portal freezes. */
     protected freeze: ProverClaimFreeze | undefined,
+    protected readonly withdrawalsOf: WithdrawalsOf,
   ) {}
 
-  static async create({ portal }: Pick<ProverClaimAdaptorDeps, 'portal'>): Promise<ProverClaimDiscoveryAdaptor> {
-    const adaptor = new ProverClaimDiscoveryAdaptor(undefined);
+  static async create({
+    portal,
+    withdrawalsOf,
+  }: Pick<ProverClaimAdaptorDeps, 'portal' | 'withdrawalsOf'>): Promise<ProverClaimDiscoveryAdaptor> {
+    const adaptor = new ProverClaimDiscoveryAdaptor(undefined, withdrawalsOf);
     await adaptor.watchFreeze(portal);
     return adaptor;
   }
@@ -67,12 +79,11 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
     this.unwatch = undefined;
   }
 
-  async buildProverClaims(tx: ObservedTx, portal: PortalContext): Promise<ProverClaimResult[]> {
+  async buildProverClaims(tx: ObservedTx): Promise<ProverClaimResult[]> {
     if (this.isCutOffByFreeze(tx)) {
       return [];
     }
-    const siloedTag = await computeSiloedWithdrawalTag(portal.l2Portal);
-    return extractWithdrawalMessages(tx.txEffect, siloedTag).map((withdrawal, withdrawalIndex) => ({
+    return (await this.withdrawalsOf(tx.txEffect.txHash)).map((withdrawal, withdrawalIndex) => ({
       content: getWithdrawContentHash(
         withdrawal.l1Recipient,
         withdrawal.amount,
@@ -104,7 +115,7 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
 /** Discovery + claim assembly for the claim collector. Requires the TEE signer and chain handles. */
 export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements ProverClaimPortalAdaptor {
   private constructor(private readonly deps: ProverClaimAdaptorDeps) {
-    super(undefined);
+    super(undefined, deps.withdrawalsOf);
   }
 
   static async create(deps: ProverClaimAdaptorDeps): Promise<ProverClaimAdaptor> {
@@ -132,10 +143,15 @@ export class ProverClaimAdaptor extends ProverClaimDiscoveryAdaptor implements P
       proofLength > this.freeze.freezeCheckpointCount
         ? this.freeze.freezeCheckpointCount
         : proofLength;
+    // The same lookup discovery indexed, so `withdrawalIndex` still names the same withdrawal here.
+    const withdrawal = (await this.withdrawalsOf(tx.txHash))[withdrawalIndex];
+    if (!withdrawal) {
+      return { status: 'error', reason: `No withdrawal at index ${withdrawalIndex} of burn tx ${tx.txHash}` };
+    }
     const archiveRoot = await this.deps.rollup.archiveAt(tx.checkpointNumber);
     const proverClaim = await buildProverClaim(
       { ...this.deps, chain: this.deps.node, l2Token: portal.l2Portal },
-      { txHash: tx.txHash, archiveRoot, withdrawalIndex, proofLength: effectiveProofLength },
+      { txHash: tx.txHash, archiveRoot, withdrawal, proofLength: effectiveProofLength },
     );
     return { status: 'success', proverClaim };
   }

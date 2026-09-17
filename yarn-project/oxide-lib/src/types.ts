@@ -421,6 +421,27 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
+ * A withdrawal plus the TEE creation signature over its content hash: everything a finaliser needs to build
+ * `OxidePortal.withdraw` besides the outbox witness and the finalization signature. Carried by the `Withdraw`
+ * event and by the withdrawal's own L1 operation, which are the only records of a withdrawal that outlive the
+ * burn tx.
+ */
+export interface WithdrawalRecord extends OutboxWithdrawal {
+  signature: K1NoteSignature;
+}
+
+export const WithdrawalRecordSchema = zodFor<WithdrawalRecord>()(
+  z.object({
+    l1Recipient: EthAddress.schema,
+    amount: u128Schema,
+    processorTip: u128Schema,
+    proverTip: u128Schema,
+    randomness: schemas.Fr,
+    signature: K1NoteSignatureSchema,
+  }),
+);
+
+/**
  * Portal identity bound at signer construction time: every operation this signer
  * attests to is implicitly tied to this portal, so callers cannot smuggle in a
  * different `l2Portal`/`l1Portal`/etc. per operation. `l2Portal` doubles as the
@@ -741,6 +762,24 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   buf.copy(loBuf, 16, 16, 32);
   return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
 }
+
+export function joinSecpCoord(hi: Fr, lo: Fr): Buffer32 {
+  const hiBuf = hi.toBuffer().subarray(16, 32);
+  const loBuf = lo.toBuffer().subarray(16, 32);
+  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
+}
+
+/** An ECDSA signature in the limb form Noir verifies, from the `(r, s)` words every ABI spells it with. */
+export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer32 }): K1NoteSignature {
+  const { hi: rHi, lo: rLo } = splitSecpCoord(signature.r);
+  const { hi: sHi, lo: sLo } = splitSecpCoord(signature.s);
+  return { rHi, rLo, sHi, sLo };
+}
+
+/** Inverse of {@link k1SignatureToK1NoteSignature}. */
+export function k1NoteSignatureToRS(signature: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
+  return { r: joinSecpCoord(signature.rHi, signature.rLo), s: joinSecpCoord(signature.sHi, signature.sLo) };
+}
 export interface TeeSigner {
   readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
@@ -786,10 +825,4 @@ export class TEEMetadata {
   toFields(): Fr[] {
     return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, this.anchorBlockHash.toFr()];
   }
-}
-
-function joinSecpCoord(hi: Fr, lo: Fr): Buffer32 {
-  const hiBuf = hi.toBuffer().subarray(16, 32);
-  const loBuf = lo.toBuffer().subarray(16, 32);
-  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
 }

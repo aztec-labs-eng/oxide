@@ -3,7 +3,10 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessWithdrawalRequest, buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildWithdrawalRequest } from '@oxide/l1-contracts';
+import { buildProverClaim, buildWithdrawalCompletion } from '@oxide/oxide-client/atlatl/index.js';
+import { fromInitiation } from '@oxide/oxide-client/withdrawal_record.js';
+import type { WithdrawalRecord } from '@oxide/oxide-lib/types.js';
 
 import { jest } from '@jest/globals';
 
@@ -26,6 +29,7 @@ describe('Refund withdrawal', () => {
   let alice: AztecAddress;
   let processorAddress: EthAddress;
   let receipt: TxReceipt;
+  let withdrawal: WithdrawalRecord;
   let freezeArchiveRoot: Fr;
   let bobBalanceBefore: bigint;
   let processorBalanceBefore: bigint;
@@ -55,6 +59,7 @@ describe('Refund withdrawal', () => {
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
+    withdrawal = fromInitiation(initiation, 0);
 
     logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
     freezeArchiveRoot = await portal.freeze();
@@ -66,15 +71,16 @@ describe('Refund withdrawal', () => {
     'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
     async () => {
       logger.info('Finalising on L1 through Pool.processWithdrawals against the freeze archive');
-      const request = await buildProcessWithdrawalRequest(
+      const completion = await buildWithdrawalCompletion(
         {
           portal: portal.portal,
           chain: rollupSetup.context.aztecNode,
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
+        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawal },
       );
+      const request = buildWithdrawalRequest(withdrawal, completion);
 
       await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
         waitForReceipt: true,
@@ -102,7 +108,7 @@ describe('Refund withdrawal', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
+        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawal, proofLength },
       );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(

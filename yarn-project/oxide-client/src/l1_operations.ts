@@ -8,6 +8,7 @@ import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptio
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import type { RefundOwner } from '@oxide/oxide-lib/refund_authorization.js';
+import type { WithdrawalRecord } from '@oxide/oxide-lib/types.js';
 
 import { resolveArchive, resolveBurnCheckpointArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
@@ -19,10 +20,9 @@ import {
   type WithdrawInitiation,
   type WithdrawalInputs,
   computeWithdrawalWitness,
-  fromInitiation,
-  fromPublished,
   signWithdrawFinalization,
 } from './utils/withdrawal.js';
+import { fetchAnchorBlockHash, fromInitiation } from './withdrawal_record.js';
 
 export type { L1SubmitContext } from './types.js';
 export type { WithdrawInitiation } from './utils/withdrawal.js';
@@ -65,34 +65,40 @@ export async function withdraw(
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromInitiation(args.initiation, args.withdrawalIndex)), archiveRoot: args.archiveRoot },
+    {
+      txHash: args.initiation.receipt.txHash,
+      anchorBlockHash: await args.initiation.tokenOperation.anchorBlockHeader.hash(),
+      withdrawal: fromInitiation(args.initiation, args.withdrawalIndex),
+      archiveRoot: args.archiveRoot,
+    },
     options,
   );
 }
 
 /**
- * L1 finalize for the withdraw path, when the caller only has the burn tx hash. The burn tx's epoch must already be
- * proven on L1 so the outbox witness is available.
+ * L1 finalize for the withdraw path, when the caller kept only the withdrawal record — recovered from its
+ * `Withdraw` event or from its L1 operation. The burn tx's epoch must already be proven on L1 so the outbox
+ * witness is available.
  */
-export async function withdrawPublished(
+export async function withdrawRecord(
   ctx: L1SubmitContext,
   args: {
-    /** Hash of the L2 transaction that published and burned the withdrawal. */
+    /** Hash of the L2 transaction that burned the withdrawal. */
     txHash: TxHash;
+    withdrawal: WithdrawalRecord;
     /** Archive the signature anchors. Defaults to the burn's own checkpoint archive. Pass an explicit root only to
      *  anchor elsewhere — any proven checkpoint whose archive contains the burn works, and for a frozen portal the
      *  anchor must be at or before the freeze. */
     archiveRoot?: Fr;
-    /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
-     *  withdrawals; the caller must pick one explicitly. */
-    withdrawalIndex: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token)),
+      txHash: args.txHash,
+      anchorBlockHash: await fetchAnchorBlockHash(ctx.chain, args.txHash, ctx.l2Token),
+      withdrawal: args.withdrawal,
       archiveRoot: args.archiveRoot,
     },
     options,
@@ -222,7 +228,7 @@ export async function refundUnprocessedDeposit(
 }
 
 /**
- * Workhorse for `withdraw` / `withdrawPublished`. Resolves the archive, computes the L2->L1 outbox
+ * Workhorse for `withdraw` / `withdrawRecord`. Resolves the archive, computes the L2->L1 outbox
  * membership witness, signs the finalisation, and submits `OxidePortal.withdraw`.
  */
 async function submitWithdrawal(
@@ -230,19 +236,26 @@ async function submitWithdrawal(
   args: WithdrawalInputs & { archiveRoot?: Fr },
   options: WriteOptions,
 ): Promise<ContractWriteResult> {
+  const { withdrawal } = args;
   const archiveRoot = args.archiveRoot ?? (await resolveBurnCheckpointArchive(ctx.chain, args.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const messageHash = computeL2ToL1MessageHash({
     l2Sender: ctx.l2Token,
     l1Recipient: ctx.portal.address,
-    content: getWithdrawContentHash(args.l1Recipient, args.amount, args.processorTip, args.proverTip, args.randomness),
+    content: getWithdrawContentHash(
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      withdrawal.randomness,
+    ),
     rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
     chainId: new Fr(ctx.portal.getChainId()),
   });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,
-    withdrawalSignature: args.withdrawalSignature,
+    withdrawalSignature: withdrawal.signature,
     archive,
     messageHash,
   });
@@ -253,11 +266,11 @@ async function submitWithdrawal(
     messageHash,
   });
   return await ctx.portal.withdraw(
-    args.l1Recipient,
-    args.amount,
-    args.processorTip,
-    args.proverTip,
-    args.randomness,
+    withdrawal.l1Recipient,
+    withdrawal.amount,
+    withdrawal.processorTip,
+    withdrawal.proverTip,
+    withdrawal.randomness,
     witness.epochNumber,
     witness.numCheckpointsInEpoch,
     witness.leafIndex,

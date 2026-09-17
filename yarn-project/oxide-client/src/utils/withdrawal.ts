@@ -1,6 +1,4 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Fr } from '@aztec/aztec.js/fields';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
@@ -11,21 +9,21 @@ import type {
   SignTokenOperationOutput,
   TokenOperation,
   WithdrawalFinalizationOutput,
+  WithdrawalRecord,
 } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, checkpointContainsBlock } from '../archive_ref.js';
 import type { ChainDataSource } from '../chain_data_source.js';
 import { PermanentError } from '../errors.js';
 import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
-import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
 import { fetchSignerApprovalWitness } from '../signer_approval.js';
 import type { L1SubmitContext } from '../types.js';
 
 /**
  * Output of an L2 burn: the receipt, the signed `TokenOperation`, and the TEE sign output (whose
  * `withdrawalSignatures[0]` the L1 finalize signs over). Passed to the direct-submit wrappers when
- * the caller still has these artifacts on hand from the burn-side process. A third-party finalizer
- * with only the burn tx hash should use the `*Published` variants instead.
+ * the caller still has these artifacts on hand from the burn-side process. A finaliser that kept only
+ * the withdrawal record submits through `withdrawRecord` instead.
  */
 export interface WithdrawInitiation {
   receipt: TxReceipt;
@@ -34,73 +32,14 @@ export interface WithdrawInitiation {
 }
 
 /**
- * Normalized input shape consumed by {@link computeWithdrawalWitness} / {@link signWithdrawFinalization}.
- * The fields a withdrawal finalisation needs regardless of whether they came from the in-memory
- * {@link WithdrawInitiation} or the on-chain published-withdrawal log.
+ * Everything a withdrawal finalisation needs: the record itself plus where the burn happened. The record
+ * reaches a finaliser either from the burn it ran itself ({@link WithdrawInitiation}) or from the withdrawal's
+ * `Withdraw` event or L1 operation.
  */
 export interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
-  withdrawalSignature: K1NoteSignature;
-  l1Recipient: EthAddress;
-  amount: bigint;
-  processorTip: bigint;
-  proverTip: bigint;
-  randomness: Fr;
-}
-
-/** Pull the normalized inputs from `initiation.tokenOperation.withdrawals[withdrawalIndex]` and
- *  the matching withdrawal signature at the same index. */
-export async function fromInitiation(
-  initiation: WithdrawInitiation,
-  withdrawalIndex: number,
-): Promise<WithdrawalInputs> {
-  const withdrawal = initiation.tokenOperation.withdrawals[withdrawalIndex];
-  if (!withdrawal) {
-    throw new PermanentError(
-      `withdrawalIndex ${withdrawalIndex} out of range (operation has ${initiation.tokenOperation.withdrawals.length} withdrawals)`,
-    );
-  }
-  const withdrawalSignature = initiation.signOutput.withdrawalSignatures[withdrawalIndex];
-  if (!withdrawalSignature) {
-    throw new PermanentError(`No withdrawal signature at index ${withdrawalIndex}`);
-  }
-  return {
-    txHash: initiation.receipt.txHash,
-    anchorBlockHash: await initiation.tokenOperation.anchorBlockHeader.hash(),
-    withdrawalSignature,
-    l1Recipient: withdrawal.l1Recipient,
-    amount: withdrawal.amount,
-    processorTip: withdrawal.processorTip,
-    proverTip: withdrawal.proverTip,
-    randomness: withdrawal.randomness,
-  };
-}
-
-/** Pull the normalized inputs out of the published-withdrawal log at `withdrawalIndex` on the burn tx. */
-export async function fromPublished(
-  chain: ChainDataSource,
-  txHash: TxHash,
-  withdrawalIndex: number,
-  l2Portal: AztecAddress,
-): Promise<WithdrawalInputs> {
-  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(chain, txHash, l2Portal);
-  const entry = withdrawals[withdrawalIndex];
-  if (!entry) {
-    throw new PermanentError(
-      `withdrawalIndex ${withdrawalIndex} out of range (tx ${txHash} has ${withdrawals.length} published withdrawals)`,
-    );
-  }
-  return {
-    txHash,
-    anchorBlockHash,
-    withdrawalSignature: entry.signature,
-    l1Recipient: entry.l1Recipient,
-    amount: entry.amount,
-    processorTip: entry.processorTip,
-    proverTip: entry.proverTip,
-    randomness: entry.randomness,
-  };
+  withdrawal: WithdrawalRecord;
 }
 
 /**

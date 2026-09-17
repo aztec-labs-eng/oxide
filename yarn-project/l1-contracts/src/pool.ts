@@ -1,18 +1,21 @@
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import type { Fr } from '@aztec/foundation/curves/bn254';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import {
-  type GetContractReturnType,
-  type Hex,
-  encodeAbiParameters,
-  encodeFunctionData,
-  getAbiItem,
-  getContract,
-} from 'viem';
+import type { WithdrawalRecord } from '@oxide/oxide-lib/types.js';
+
+import { type GetContractReturnType, type Hex, decodeFunctionData, encodeFunctionData, getContract } from 'viem';
 
 import { PoolAbi } from './artifacts.js';
+import { decodeK1NoteSignature, encodeK1NoteSignature } from './k1_note_signature.js';
+import {
+  WITHDRAW_SELECTOR,
+  decodeWithdrawCall,
+  encodeWithdrawCall,
+  encodeWithdrawPolicyData,
+} from './withdraw_calldata.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export interface RewardContext {
@@ -41,35 +44,121 @@ export interface FirstProverRecordedEvent {
   l1BlockNumber: bigint;
 }
 
-/** The `ProcessWithdrawalRequest[]` parameter of `processWithdrawals`; the splice re-encodes just this. */
-const WITHDRAWALS_ARG = getAbiItem({ abi: PoolAbi, name: 'processWithdrawals' }).inputs[2];
+/** What only exists once the burn is proven: the outbox membership witness plus the TEE's finalization. */
+export interface WithdrawalCompletion {
+  epochNumber: EpochNumber;
+  /** Partial-proof depth of the root the witness was built against. */
+  numCheckpointsInEpoch: bigint;
+  leafIndex: bigint;
+  path: Fr[];
+  /** Checkpoint whose archive the finalization signature anchors. */
+  checkpointNumber: number;
+  /** 32 bytes. */
+  withdrawalId: Hex;
+  /** 65-byte finalization signature. */
+  teeSignature: Hex;
+}
 
-/**
- * `Pool.processWithdrawals` calldata with an empty batch, which is what a withdrawal broadcast carries: the wallet
- * cannot know the withdrawal's fields (`randomness` is drawn in the circuit, and the witness needs the Outbox), so
- * the relayer fills the batch in with {@link spliceWithdrawalRequest} once the burn's message is consumable.
- */
-export function encodeWithdrawalBroadcast(portal: EthAddress, subsidyManager: EthAddress): Hex {
-  return encodeFunctionData({
-    abi: PoolAbi,
-    functionName: 'processWithdrawals',
-    args: [portal.toString(), subsidyManager.toString(), []],
-  });
+/** The whole withdrawal as one `Pool.processWithdrawals` entry, completed when the burn is already proven. */
+export function buildWithdrawalRequest(
+  withdrawal: WithdrawalRecord,
+  completion?: WithdrawalCompletion,
+): ProcessWithdrawalRequest {
+  const { l1Recipient, amount, processorTip, proverTip } = withdrawal;
+  return {
+    processData: encodeWithdrawCall({
+      content: withdrawal,
+      epochNumber: completion ? BigInt(completion.epochNumber) : 0n,
+      numCheckpointsInEpoch: completion?.numCheckpointsInEpoch ?? 0n,
+      leafIndex: completion?.leafIndex ?? 0n,
+      path: completion?.path ?? [],
+      checkpointNumber: completion ? BigInt(completion.checkpointNumber) : 0n,
+      withdrawalId: completion?.withdrawalId ?? `0x${'00'.repeat(32)}`,
+      // Without a completion the slot carries the creation signature instead, which is what makes the
+      // withdrawal recoverable from the broadcast alone. The two lengths tell the two forms apart.
+      teeSignature: completion?.teeSignature ?? encodeK1NoteSignature(withdrawal.signature),
+    }),
+    subsidyContext: {
+      operationSelector: WITHDRAW_SELECTOR,
+      epochNumber: completion?.epochNumber ?? EpochNumber(0),
+      messageLeafIndex: completion?.leafIndex ?? 0n,
+      pathLength: BigInt(completion?.path.length ?? 0),
+      tip: processorTip,
+      policyData: encodeWithdrawPolicyData(l1Recipient, amount - processorTip - proverTip),
+    },
+  };
 }
 
 /**
- * Turn the broadcast's empty batch into a one-entry batch. ABI-correct because `_withdrawals` is the only dynamic
- * parameter, so its head offset does not move: the tail's zero length word is replaced by the array's own encoding
- * with its leading offset word dropped.
+ * `Pool.processWithdrawals` calldata carrying this one withdrawal, which is what a withdrawal broadcast holds.
+ * Everything the wallet cannot know yet — the outbox witness, the anchor checkpoint and the TEE's finalization —
+ * is left zeroed for {@link completeWithdrawalOperation} to fill once the burn's message is consumable.
  */
-export function spliceWithdrawalRequest(broadcast: Buffer, request: ProcessWithdrawalRequest): Hex {
-  const lengthWordAt = broadcast.length - 32;
-  if (lengthWordAt < 4 || !broadcast.subarray(lengthWordAt).every(byte => byte === 0)) {
-    throw new Error('withdrawal broadcast does not end in an empty batch length word');
+export function encodeWithdrawalOperation(args: {
+  portal: EthAddress;
+  subsidyManager: EthAddress;
+  withdrawal: WithdrawalRecord;
+}): Hex {
+  return encodeProcessWithdrawals(args.portal, args.subsidyManager, buildWithdrawalRequest(args.withdrawal));
+}
+
+/**
+ * Read the withdrawal back out of a broadcast {@link encodeWithdrawalOperation} produced. Throws on anything else,
+ * which is how a broadcast that no finaliser can complete is recognised.
+ */
+export function decodeWithdrawalOperation(calldata: Buffer | Hex): {
+  portal: EthAddress;
+  subsidyManager: EthAddress;
+  withdrawal: WithdrawalRecord;
+} {
+  const decoded = decodeFunctionData({
+    abi: PoolAbi,
+    data: typeof calldata === 'string' ? calldata : (`0x${calldata.toString('hex')}` as Hex),
+  });
+  if (decoded.functionName !== 'processWithdrawals') {
+    throw new Error(`Expected a Pool.processWithdrawals call, got ${decoded.functionName}`);
   }
-  const encoded = encodeAbiParameters([WITHDRAWALS_ARG], [[toProcessWithdrawalRequestArgs(request)]]);
-  const tail = Buffer.from(encoded.slice(2), 'hex').subarray(32);
-  return `0x${Buffer.concat([broadcast.subarray(0, lengthWordAt), tail]).toString('hex')}`;
+  const [portal, subsidyManager, batch] = decoded.args;
+  if (batch.length !== 1) {
+    throw new Error(`Expected a one-entry withdrawal batch, got ${batch.length} entries`);
+  }
+  const call = decodeWithdrawCall(batch[0].processData);
+  const zeroed: [string, bigint][] = [
+    ['epochNumber', call.epochNumber],
+    ['numCheckpointsInEpoch', call.numCheckpointsInEpoch],
+    ['leafIndex', call.leafIndex],
+    ['path.length', BigInt(call.path.length)],
+    ['checkpointNumber', call.checkpointNumber],
+    ['withdrawalId', BigInt(call.withdrawalId)],
+  ];
+  for (const [field, value] of zeroed) {
+    if (value !== 0n) {
+      throw new Error(`Expected an uncompleted withdrawal operation, but ${field} is ${value}`);
+    }
+  }
+  return {
+    portal: EthAddress.fromString(portal),
+    subsidyManager: EthAddress.fromString(subsidyManager),
+    withdrawal: { ...call.content, signature: decodeK1NoteSignature(call.teeSignature) },
+  };
+}
+
+/** Rebuild a broadcast withdrawal operation as the settling call, with the proof the Pool and Portal verify. */
+export function completeWithdrawalOperation(calldata: Buffer | Hex, completion: WithdrawalCompletion): Hex {
+  const { portal, subsidyManager, withdrawal } = decodeWithdrawalOperation(calldata);
+  return encodeProcessWithdrawals(portal, subsidyManager, buildWithdrawalRequest(withdrawal, completion));
+}
+
+function encodeProcessWithdrawals(
+  portal: EthAddress,
+  subsidyManager: EthAddress,
+  request: ProcessWithdrawalRequest,
+): Hex {
+  return encodeFunctionData({
+    abi: PoolAbi,
+    functionName: 'processWithdrawals',
+    args: [portal.toString(), subsidyManager.toString(), [toProcessWithdrawalRequestArgs(request)]],
+  });
 }
 
 /** TS wrapper around Pool.sol */

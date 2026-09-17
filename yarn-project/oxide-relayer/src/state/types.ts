@@ -110,6 +110,12 @@ export interface StateStore {
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   /** Waiting operations of one condition kind, oldest first. */
   listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]>;
+  /**
+   * Every operation discovered from one broadcast tx, in insertion order, whatever their status. A re-discovery
+   * updates a row in place, so the order is stable, and rows are never deleted: this stays the relayer's own
+   * record of what a burn tx asked for.
+   */
+  listL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<PendingL1Operation[]>;
   /** Waiting Balance operations whose condition names `token` and one of `recipients`; one indexed lookup. */
   findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]>;
   /** Waiting Balance operations whose one-time `balanceOf` read has not run yet, oldest first. */

@@ -14,7 +14,7 @@ import {
   ProfitablePartialEpochPolicy,
 } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 
-import { ProverClaimDiscoveryAdaptor } from './adaptor.js';
+import { ProverClaimDiscoveryAdaptor, WithdrawalsOf } from './adaptor.js';
 import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochProofStarterConfig {
@@ -29,6 +29,8 @@ export interface ProfitablePartialEpochProofStarterConfig {
   subsidyManagerAddresses: EthAddress[];
   /** Address credited the prover reward. */
   rewardRecipient: EthAddress;
+  /** How the starter re-finds a burn tx's withdrawals to price them; see {@link WithdrawalsOf}. */
+  withdrawalsOf: WithdrawalsOf;
   l1Client: ViemClient;
   priceOracle: ChainlinkPriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
@@ -66,6 +68,7 @@ export class ProfitablePartialEpochProofStarter {
         createPortalConfig({
           portal: new OxidePortalContract(config.l1Client, address),
           subsidyManager: config.subsidyManagerAddresses[i],
+          withdrawalsOf: config.withdrawalsOf,
         }),
       ),
     );

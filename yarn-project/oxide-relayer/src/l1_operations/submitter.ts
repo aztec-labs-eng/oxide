@@ -449,8 +449,8 @@ export class L1OperationSubmitter {
   }
 
   /**
-   * A `MessageInOutbox` broadcast carries `Pool.processWithdrawals` with an empty batch; every other condition
-   * broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
+   * A `MessageInOutbox` broadcast carries `Pool.processWithdrawals` with the withdrawal but no proof of it; every
+   * other condition broadcasts calldata that is already complete. Rebuilt on every attempt, never persisted.
    */
   private async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
     if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {

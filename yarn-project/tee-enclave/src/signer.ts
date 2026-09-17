@@ -60,7 +60,8 @@ import {
   UnprocessedDepositRefundFinalizationOutput,
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
-  splitSecpCoord,
+  k1NoteSignatureToRS,
+  k1SignatureToK1NoteSignature,
 } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -76,30 +77,16 @@ import { SignatureBudget } from './signature_budget.js';
 import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
+// The limb <-> `(r, s)` conversion is oxide-lib's; re-exported here because this module is where callers
+// reach for the enclave's signature shapes.
+export { k1NoteSignatureToRS, k1SignatureToK1NoteSignature };
+
 /**
  * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape
  * the L2 contract reads from a capsule. Each 32-byte scalar splits into a `Fr`-wrapped pair of
  * 128-bit halves (high = bytes 0..16, low = bytes 16..32, big-endian); the corresponding Noir
  * struct deserialises these four fields as `Signature { s_lo, s_hi, r_lo, r_hi }`.
  */
-export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer32 }): K1NoteSignature {
-  const { hi: rHi, lo: rLo } = splitSecpCoord(signature.r);
-  const { hi: sHi, lo: sLo } = splitSecpCoord(signature.s);
-  return { rHi, rLo, sHi, sLo };
-}
-
-/** Inverse of `k1SignatureToK1NoteSignature`: reassemble the `(r, s)` 32-byte halves from the
- *  field-pair shape (e.g. when reading a published withdrawal signature back from a private log). */
-export function k1NoteSignatureToRS(sig: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
-  return { r: joinHalves(sig.rHi, sig.rLo), s: joinHalves(sig.sHi, sig.sLo) };
-}
-
-function joinHalves(hi: Fr, lo: Fr): Buffer32 {
-  const hiBuf = hi.toBuffer().subarray(16, 32);
-  const loBuf = lo.toBuffer().subarray(16, 32);
-  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
-}
-
 /** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
  *  pubkey. The equivalent constrained check happens inside Noir via
  *  `k1_verify::safe_verify_signature`. */

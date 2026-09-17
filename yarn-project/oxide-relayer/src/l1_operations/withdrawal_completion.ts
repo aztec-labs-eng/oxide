@@ -3,14 +3,12 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { type OxidePortalContract, spliceWithdrawalRequest } from '@oxide/l1-contracts';
+import { type OxidePortalContract, completeWithdrawalOperation, decodeWithdrawalOperation } from '@oxide/l1-contracts';
 import { resolveBurnCheckpointArchive } from '@oxide/oxide-client/archive_ref.js';
-import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
+import { buildWithdrawalCompletion } from '@oxide/oxide-client/atlatl/withdrawal_completion.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
-import { PermanentError } from '@oxide/oxide-client/errors.js';
-import { fromPublished } from '@oxide/oxide-client/utils/withdrawal.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { TeeSigner, WithdrawalRecord } from '@oxide/oxide-lib/types.js';
 
 import type { Hex } from 'viem';
 
@@ -34,30 +32,34 @@ export class WithdrawalCompletion {
     private readonly signer: TeeSigner,
   ) {}
 
-  /** The `MESSAGE_IN_OUTBOX` gate. Costs one tx-effect read and one witness lookup; no enclave call. */
-  async outboxStatus(l2TxHash: string): Promise<OutboxStatus> {
-    const txHash = TxHash.fromString(l2TxHash);
+  /** The `MESSAGE_IN_OUTBOX` gate. Costs one witness lookup; no tx-effect read and no enclave call. */
+  async outboxStatus(operation: PendingL1Operation): Promise<OutboxStatus> {
+    let withdrawal: WithdrawalRecord;
     try {
-      const inputs = await fromPublished(this.chain, txHash, 0, this.l2Token);
+      ({ withdrawal } = decodeWithdrawalOperation(operation.calldata));
+    } catch {
+      // A broadcast's calldata is immutable, so one that carries no withdrawal never becomes completable.
+      return 'unrecoverable';
+    }
+    try {
       // Derived from the preimage alone, so a hash the burn tx never emitted simply has no membership witness.
       const messageHash = computeL2ToL1MessageHash({
         l2Sender: this.l2Token,
         l1Recipient: this.portal.address,
         content: getWithdrawContentHash(
-          inputs.l1Recipient,
-          inputs.amount,
-          inputs.processorTip,
-          inputs.proverTip,
-          inputs.randomness,
+          withdrawal.l1Recipient,
+          withdrawal.amount,
+          withdrawal.processorTip,
+          withdrawal.proverTip,
+          withdrawal.randomness,
         ),
         rollupVersion: new Fr(await this.portal.getRollupVersion()),
         chainId: new Fr(this.portal.getChainId()),
       });
-      const witness = await this.chain.getL2ToL1MembershipWitness(txHash, messageHash);
+      const witness = await this.chain.getL2ToL1MembershipWitness(TxHash.fromString(operation.l2TxHash), messageHash);
       return witness ? 'ready' : 'waiting';
-    } catch (err) {
-      // A tx effect is immutable, so a missing or malformed publishing log can never become valid.
-      return err instanceof PermanentError ? 'unrecoverable' : 'waiting';
+    } catch {
+      return 'waiting';
     }
   }
 
@@ -66,12 +68,14 @@ export class WithdrawalCompletion {
    * reused at another, and nothing is persisted.
    */
   async resolveCalldata(operation: PendingL1Operation): Promise<Hex> {
+    const { withdrawal } = decodeWithdrawalOperation(operation.calldata);
     const txHash = TxHash.fromString(operation.l2TxHash);
     const archiveRoot = await resolveBurnCheckpointArchive(this.chain, txHash);
-    const request = await buildProcessWithdrawalRequest(
-      { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer },
-      { txHash, archiveRoot, withdrawalIndex: 0 },
-    );
-    return spliceWithdrawalRequest(operation.calldata, request);
+    const completion = await buildWithdrawalCompletion(this.ctx(), { txHash, archiveRoot, withdrawal });
+    return completeWithdrawalOperation(operation.calldata, completion);
+  }
+
+  private ctx() {
+    return { chain: this.chain, portal: this.portal, l2Token: this.l2Token, signer: this.signer };
   }
 }

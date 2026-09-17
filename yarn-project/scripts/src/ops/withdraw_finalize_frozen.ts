@@ -3,22 +3,22 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { WithdrawalRecordSchema } from '@oxide/oxide-lib/types.js';
+
+import { readFileSync } from 'node:fs';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
-  const withdrawalIndexStr = process.argv[3];
-  if (!burnTxHashStr || withdrawalIndexStr === undefined) {
+  const recordFile = process.argv[3];
+  if (!burnTxHashStr || !recordFile) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash> <withdrawal-index>\n' +
-        '  <withdrawal-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
-        'emitted multiple withdrawals. Use 0 for the only/first withdrawal.',
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash> <record.json>\n' +
+        '  <record.json> is the withdrawal record the burn emitted: its recipient, amounts, randomness and TEE ' +
+        'signature. `ops:withdraw-initiate` writes one per withdrawal.',
     );
   }
   const burnTxHash = TxHash.fromString(burnTxHashStr);
-  const withdrawalIndex = Number.parseInt(withdrawalIndexStr, 10);
-  if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0) {
-    throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
-  }
+  const withdrawal = WithdrawalRecordSchema.parse(JSON.parse(readFileSync(recordFile, 'utf8')));
 
   const { node, info, l1Client, teeSigner, portal, l2Token } = await setupContext({
     tee: true,
@@ -64,10 +64,10 @@ async function main() {
     );
   }
 
-  console.log(`Submitting frozen portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
-  const { txHash } = await l1Ops.withdrawPublished(
+  console.log(`Submitting frozen portal.withdraw on L1 for ${withdrawal.amount} to ${withdrawal.l1Recipient}...`);
+  const { txHash } = await l1Ops.withdrawRecord(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
-    { txHash: burnTxHash, withdrawalIndex, archiveRoot: await portal.getFreezeArchive() },
+    { txHash: burnTxHash, withdrawal, archiveRoot: await portal.getFreezeArchive() },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 frozen withdraw tx: ${txHash}`);

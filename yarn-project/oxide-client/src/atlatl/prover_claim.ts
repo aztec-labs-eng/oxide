@@ -5,13 +5,15 @@ import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import type { WithdrawalRecord } from '@oxide/oxide-lib/types.js';
 
 import { type Hex, encodeAbiParameters } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import { WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
-import { computeProverClaimWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
+import { computeProverClaimWitness, signWithdrawFinalization } from '../utils/withdrawal.js';
+import { fetchAnchorBlockHash } from '../withdrawal_record.js';
 import { encodeProverClaimPolicyData } from './policy_data.js';
 
 const WITHDRAW_CONTENT_TUPLE = {
@@ -39,60 +41,59 @@ const PROVER_CLAIM_ARGS_ABI = [
   },
 ] as const;
 
-/** Build a `Pool.processProverClaims` request for a single withdrawal published in `txHash`'s burn tx.
- *  `withdrawalIndex` selects which `publish_withdrawal` log entry to claim. `archiveRoot` anchors the
- *  TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
+/** Build a `Pool.processProverClaims` request for one withdrawal of `txHash`'s burn tx. `archiveRoot` anchors
+ *  the TEE finalization signature — any proven checkpoint whose archive covers the burn. `proofLength` is
  *  the shortest proof that proves the checkpoint containing the burn tx. */
 export async function buildProverClaim(
   ctx: L1SubmitContext,
   args: {
     txHash: TxHash;
     archiveRoot: Fr;
-    withdrawalIndex: number;
+    withdrawal: WithdrawalRecord;
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {
-  const inputs = await fromPublished(ctx.chain, args.txHash, args.withdrawalIndex, ctx.l2Token);
+  const { txHash, withdrawal } = args;
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
   const messageHash = computeL2ToL1MessageHash({
     l2Sender: ctx.l2Token,
     l1Recipient: ctx.portal.address,
     content: getWithdrawContentHash(
-      inputs.l1Recipient,
-      inputs.amount,
-      inputs.processorTip,
-      inputs.proverTip,
-      inputs.randomness,
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      withdrawal.randomness,
     ),
     rollupVersion: new Fr(await ctx.portal.getRollupVersion()),
     chainId: new Fr(ctx.portal.getChainId()),
   });
   const finalization = await signWithdrawFinalization(ctx, {
-    txHash: inputs.txHash,
-    anchorBlockHash: inputs.anchorBlockHash,
-    withdrawalSignature: inputs.withdrawalSignature,
+    txHash,
+    anchorBlockHash: await fetchAnchorBlockHash(ctx.chain, txHash, ctx.l2Token),
+    withdrawalSignature: withdrawal.signature,
     archive,
     messageHash,
   });
 
   const policyData = encodeProverClaimPolicyData(
-    inputs.l1Recipient,
-    inputs.amount - inputs.processorTip - inputs.proverTip,
+    withdrawal.l1Recipient,
+    withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
   );
 
   const witness = await computeProverClaimWitness({
     chain: ctx.chain,
-    txHash: inputs.txHash,
+    txHash,
     messageHash,
     claimProofLength: args.proofLength,
   });
 
   const claimData = encodeProverClaimData({
-    l1Recipient: inputs.l1Recipient,
-    amount: inputs.amount,
-    processorTip: inputs.processorTip,
-    proverTip: inputs.proverTip,
-    randomness: inputs.randomness,
+    l1Recipient: withdrawal.l1Recipient,
+    amount: withdrawal.amount,
+    processorTip: withdrawal.processorTip,
+    proverTip: withdrawal.proverTip,
+    randomness: withdrawal.randomness,
     checkpointNumber: BigInt(archive.checkpointNumber),
     withdrawalId: finalization.withdrawalId.toString() as Hex,
     teeSignature: finalization.signature.toString() as Hex,
@@ -103,7 +104,7 @@ export async function buildProverClaim(
     epochNumber: witness.epochNumber,
     messageLeafIndex: witness.leafIndex,
     pathLength: BigInt(path.length),
-    tip: inputs.proverTip,
+    tip: withdrawal.proverTip,
     policyData,
   };
   return { claimData, path, proofLength: args.proofLength, checkpointNumber: witness.checkpointNumber, subsidyContext };

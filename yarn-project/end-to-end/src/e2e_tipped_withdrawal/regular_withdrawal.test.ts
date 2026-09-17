@@ -3,7 +3,10 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessWithdrawalRequest, buildProverClaim } from '@oxide/oxide-client/atlatl/index.js';
+import { buildWithdrawalRequest } from '@oxide/l1-contracts';
+import { buildProverClaim, buildWithdrawalCompletion } from '@oxide/oxide-client/atlatl/index.js';
+import { fromInitiation } from '@oxide/oxide-client/withdrawal_record.js';
+import type { WithdrawalRecord } from '@oxide/oxide-lib/types.js';
 
 import { jest } from '@jest/globals';
 
@@ -27,6 +30,7 @@ describe('Regular withdrawal', () => {
   let processorAddress: EthAddress;
   let receipt: TxReceipt;
   let archiveRoot: Fr;
+  let withdrawal: WithdrawalRecord;
   let bobBalanceBefore: bigint;
   let processorBalanceBefore: bigint;
   const logger = getLogger();
@@ -55,6 +59,7 @@ describe('Regular withdrawal', () => {
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
+    withdrawal = fromInitiation(initiation, 0);
     archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
   }, TIMEOUT);
 
@@ -64,15 +69,16 @@ describe('Regular withdrawal', () => {
     'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
     async () => {
       logger.info('Finalising on L1 through Pool.processWithdrawals');
-      const request = await buildProcessWithdrawalRequest(
+      const completion = await buildWithdrawalCompletion(
         {
           portal: portal.portal,
           chain: rollupSetup.context.aztecNode,
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
+        { txHash: receipt.txHash, archiveRoot, withdrawal },
       );
+      const request = buildWithdrawalRequest(withdrawal, completion);
 
       await portal.pool.processWithdrawals(portal.portal.address, portal.withdrawalSubsidyManagerAddress, [request], {
         waitForReceipt: true,
@@ -100,7 +106,7 @@ describe('Regular withdrawal', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
+        { txHash: receipt.txHash, archiveRoot, withdrawal, proofLength },
       );
       const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(

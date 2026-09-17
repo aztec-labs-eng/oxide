@@ -6,6 +6,8 @@ import type { ChainlinkPriceOracle, L1SubmissionBatcher, RelayerL1TxUtils } from
 
 import type { RunConfig } from '../cli/config.js';
 import type { DeploymentEnvManifestPublicConfig } from '../config/deployment_env_manifest.js';
+import type { StateStore } from '../state/types.js';
+import { withdrawalsFromStore } from './withdrawals_of.js';
 
 /**
  * Start the prover-claim collector: it pools the prover tips this prover captured and submits them whenever they
@@ -20,6 +22,7 @@ export async function startProverClaimCollector(
   l1TxUtils: RelayerL1TxUtils,
   l1SubmissionBatcher: L1SubmissionBatcher,
   priceOracle: ChainlinkPriceOracle,
+  store: StateStore,
 ): Promise<OxideProverClaimRewardCollector> {
   const enclaveUrl = publicConfig.enclaveUrl;
   if (!enclaveUrl) {
@@ -45,6 +48,7 @@ export async function startProverClaimCollector(
     nodeUrl: config.aztecNodeUrl,
     nodeApiKey: config.aztecNodeApiKey,
     signer: teeSigner,
+    withdrawalsOf: withdrawalsFromStore(store, publicConfig.sipaBroadcaster, poolAddress),
     priceOracle,
     log: undefined,
   });

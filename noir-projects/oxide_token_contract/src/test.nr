@@ -1,4 +1,4 @@
-use crate::OxideToken;
+use crate::{k1_verify::Signature, OxideToken};
 use aztec::{
     messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
     protocol::{address::{AztecAddress, EthAddress}, traits::{FromField, Serialize}},
@@ -37,13 +37,19 @@ fn withdraw_event_fills_private_event_capacity() {
     assert_eq(<OxideToken::Withdraw as Serialize>::N, MAX_EVENT_SERIALIZED_LEN);
 }
 
+// Pins the layout a finaliser reads the withdrawal back out of: recipient, the three amounts, randomness, the
+// four signature limbs, then the app's meta. With nine fixed fields the event still fits one private log, with
+// exactly one meta field to spare.
 #[test]
 fn withdraw_event_serialized_format() {
     let event = OxideToken::Withdraw {
-        from: AztecAddress::from_field(1),
-        l1_recipient: EthAddress::from_field(2),
-        amount: 3,
-        meta: [4, 5, 6, 7, 8, 9, 10],
+        l1_recipient: EthAddress::from_field(1),
+        amount: 2,
+        processor_tip: 3,
+        prover_tip: 4,
+        randomness: 5,
+        signature: Signature { s_lo: 6, s_hi: 7, r_lo: 8, r_hi: 9 },
+        meta: [10],
     };
     assert_eq(event.serialize(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 }

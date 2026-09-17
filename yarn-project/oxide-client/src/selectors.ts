@@ -1,13 +1,15 @@
 // OxidePortal operation selectors and per-op policy decoding.
 import { OxidePortalAbi } from '@oxide/l1-contracts/artifacts.js';
+import { WITHDRAW_SELECTOR } from '@oxide/l1-contracts/withdraw_calldata.js';
 
 import { type Abi, type AbiFunction, type Hex, decodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
+
+export { WITHDRAW_SELECTOR };
 
 export function selector(name: string): Hex {
   return toFunctionSelector(getAbiItem({ abi: OxidePortalAbi as Abi, name }) as AbiFunction);
 }
 
-export const WITHDRAW_SELECTOR = selector('withdraw');
 export const REFUND_FROZEN_NOTES_SELECTOR = selector('refundFrozenNotes');
 export const REFUND_FROZEN_DEPOSIT_SELECTOR = selector('refundFrozenDeposit');
 export const REFUND_UNPROCESSED_DEPOSIT_SELECTOR = selector('refundUnprocessedDeposit');

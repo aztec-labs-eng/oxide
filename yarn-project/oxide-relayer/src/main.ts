@@ -184,7 +184,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
     const earlyProofs =
       config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
-        ? await startEarlyProofStarter(config, currentPublicConfig, l1TxUtils, priceOracle)
+        ? await startEarlyProofStarter(config, currentPublicConfig, l1TxUtils, priceOracle, state)
         : undefined;
     if (earlyProofs) {
       currentServices.push(earlyProofs);
@@ -192,7 +192,14 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
     const proverClaims =
       config.modes.includes('epoch-proofs') && !config.disableSubmission && l1TxUtils && l1SubmissionBatcher
-        ? await startProverClaimCollector(config, currentPublicConfig, l1TxUtils, l1SubmissionBatcher, priceOracle)
+        ? await startProverClaimCollector(
+            config,
+            currentPublicConfig,
+            l1TxUtils,
+            l1SubmissionBatcher,
+            priceOracle,
+            state,
+          )
         : undefined;
     if (proverClaims) {
       currentServices.push(proverClaims);

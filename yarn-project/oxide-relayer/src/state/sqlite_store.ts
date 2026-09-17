@@ -278,6 +278,20 @@ export class SqliteStateStore implements StateStore {
     return rows.map(pendingL1OperationFromRow);
   }
 
+  async listL1OperationsForL2Tx(sipaBroadcaster: AztecAddress, l2TxHash: string): Promise<PendingL1Operation[]> {
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT *
+        FROM pending_l1_operations
+        WHERE sipa_broadcaster = ? AND l2_tx_hash = ?
+        ORDER BY rowid ASC
+      `,
+      normalizeL2Address(sipaBroadcaster),
+      l2TxHash,
+    );
+    return rows.map(pendingL1OperationFromRow);
+  }
+
   async findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]> {
     if (recipients.length === 0) {
       return [];

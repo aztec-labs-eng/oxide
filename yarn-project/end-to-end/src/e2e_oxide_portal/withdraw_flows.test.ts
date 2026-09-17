@@ -28,8 +28,8 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   jest.setTimeout(TIMEOUT);
 
   const NORMAL_WITHDRAW = 500n;
-  const PUBLISHED_WITHDRAW = 300n;
-  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - PUBLISHED_WITHDRAW;
+  const RECORD_WITHDRAW = 300n;
+  const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - RECORD_WITHDRAW;
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
@@ -95,17 +95,17 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   );
 
   it(
-    'Bob withdraws via a published withdrawal',
+    'Bob withdraws from the withdrawal record alone',
     async () => {
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, PUBLISHED_WITHDRAW);
+      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, RECORD_WITHDRAW);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
-      // else from on-chain state, including the withdrawal signature.
-      await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */);
+      // Only the record is passed through — the path a wallet that synced the `Withdraw` event takes, with no
+      // access to the burn-side `TokenOperation` or sign output.
+      await portal.completeWithdrawFromRecord(initiation, 0 /* withdrawal_index */);
 
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(PUBLISHED_WITHDRAW);
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(RECORD_WITHDRAW);
     },
     TIMEOUT,
   );

@@ -335,6 +335,29 @@ describe('SqliteStateStore L1 operations', () => {
       await expect(store.l2BlockForL2Tx(SIPA_BROADCASTER, '0xunknown')).resolves.toBeUndefined();
     });
   });
+
+  it("lists a broadcast tx's operations in insertion order, whatever their status", async () => {
+    await withStore(async store => {
+      const second = { ...PENDING_L1_OPERATION, operationId: `0x${'01'.repeat(32)}` as const };
+      const third = { ...PENDING_L1_OPERATION, operationId: `0x${'ef'.repeat(32)}` as const };
+      for (const operation of [PENDING_L1_OPERATION, second, third]) {
+        await store.upsertPendingL1Operation(operation);
+      }
+      // A terminal row still belongs to the tx: a settled withdrawal is exactly what a prover claims.
+      await store.setL1OperationStatus(second.operationId, 'executed');
+      // A re-scan updates the row in place, so it keeps its place in the order.
+      await store.upsertPendingL1Operation(PENDING_L1_OPERATION);
+
+      const listed = await store.listL1OperationsForL2Tx(SIPA_BROADCASTER, PENDING_L1_OPERATION.l2TxHash);
+      expect(listed.map(o => o.operationId)).toEqual([
+        PENDING_L1_OPERATION.operationId,
+        second.operationId,
+        third.operationId,
+      ]);
+
+      await expect(store.listL1OperationsForL2Tx(SIPA_BROADCASTER, '0xunknown')).resolves.toEqual([]);
+    });
+  });
 });
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {

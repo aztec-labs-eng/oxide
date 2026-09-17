@@ -32,9 +32,10 @@ pub contract OxideToken {
         },
         delivery::deliver_note,
         deposits::next_deposits,
-        effects::{emit_deposit_effect, emit_nullification_effect},
+        effects::{emit_deposit_effect, emit_nullification_effect, emit_withdrawal_effect},
+        k1_verify::Signature,
         randomness::next_randomness,
-        withdrawal::publish_withdrawal,
+        withdrawal::load_withdrawal_signature,
     };
     use aztec::{
         keys::getters::get_public_keys,
@@ -71,7 +72,7 @@ pub contract OxideToken {
     global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
     pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
-    pub global WITHDRAW_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
+    pub global WITHDRAW_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 9;
 
     #[event]
     pub struct Transfer {
@@ -83,13 +84,18 @@ pub contract OxideToken {
         pub meta: [Field; TRANSFER_META_LEN],
     }
 
-    /// Delivered to the withdrawer so a wallet syncing a fresh PXE re-finds every withdrawal it made. The
-    /// content hash and the publishing log stay the only inputs the portal and finalisers read.
+    /// The only record of a withdrawal that outlives the burn tx, delivered to the withdrawer alone. It carries
+    /// the whole preimage the L1 portal verifies plus the TEE creation signature, so a wallet syncing a fresh PXE
+    /// re-finds every withdrawal it made and can finalise it without reading anything else. `from` is not a member:
+    /// the event reaches nobody else.
     #[event]
     pub struct Withdraw {
-        pub from: AztecAddress,
         pub l1_recipient: EthAddress,
         pub amount: u128,
+        pub processor_tip: u128,
+        pub prover_tip: u128,
+        pub randomness: Field,
+        pub signature: Signature,
         /// Blob of data passed through unparsed; its format is an app concern. Sized to fill the
         /// event to the private-event capacity, so it costs no extra DA.
         pub meta: [Field; WITHDRAW_META_LEN],
@@ -199,16 +205,13 @@ pub contract OxideToken {
 
         let content_hash = get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);
         self.context.message_portal(portal, content_hash);
-        publish_withdrawal(
-            self.context,
-            content_hash,
-            l1_recipient,
-            amount,
-            processor_tip,
-            prover_tip,
-            randomness,
-        );
-        self.emit(Withdraw { from, l1_recipient, amount, meta }).deliver_to(
+
+        // Safety: Signature is not enforced by the protocol.
+        let signature = unsafe { load_withdrawal_signature(self.context.this_address(), content_hash) };
+        // Safety: Offchain effects are by definition unconstrained.
+        unsafe { emit_withdrawal_effect(l1_recipient, amount, processor_tip, prover_tip, randomness) };
+
+        self.emit(Withdraw { l1_recipient, amount, processor_tip, prover_tip, randomness, signature, meta }).deliver_to(
             from,
             MessageDelivery::onchain_unconstrained(),
         );

@@ -175,7 +175,7 @@ export class OutboxWatcher {
     const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox);
     let markedPending = 0;
     for (const operation of waiting) {
-      const status = await this.deps.completion.outboxStatus(operation.l2TxHash);
+      const status = await this.deps.completion.outboxStatus(operation);
       if (status === 'unrecoverable') {
         await this.#drop(operation.operationId, operation.l2TxHash);
         continue;

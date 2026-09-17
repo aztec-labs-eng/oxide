@@ -27,6 +27,7 @@ import {
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import { fromInitiation } from '@oxide/oxide-client/withdrawal_record.js';
 import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -173,13 +174,15 @@ export class Portal {
   /**
    * Send everything staged via {@link transferOps}/{@link withdrawOps}/{@link prebuiltOps} as a single tx from
    * `from`, then clear the buffer. `teeUnsignedInteractions` are appended after the operation calls and are not
-   * covered by the TEE signature. Throws if the buffer is empty. The buffer is cleared *before* awaiting the send
+   * covered by the TEE signature; `withdrawalBroadcast` additionally broadcasts every staged withdrawal as its own
+   * L1 operation. Throws if the buffer is empty. The buffer is cleared *before* awaiting the send
    * so a failure doesn't leave stale state that a retry would accidentally double-submit; re-stage explicitly if
    * you want to retry.
    */
   async submit(
     from: AztecAddress,
     teeUnsignedInteractions?: ContractFunctionInteraction[],
+    withdrawalBroadcast?: l2Ops.WithdrawalBroadcastOptions,
   ): Promise<l2Ops.SubmitResult> {
     if (this.pendingOperations.length === 0) {
       throw new Error('Portal.submit: no operations staged - call transferOps/withdrawOps first');
@@ -191,6 +194,7 @@ export class Portal {
       signer: this.signer,
       operations,
       teeUnsignedInteractions,
+      withdrawalBroadcast,
       resolveSpendMetadata: this.resolveSpendMetadata,
       resolveDepositSpendMetadata: async recipient => {
         const { ownerAddressPreimage, masterNullifierHidingKey } = await this.rollupSetup.spendMetadataFor(
@@ -212,25 +216,25 @@ export class Portal {
   }
 
   /**
-   * L1 finalize for the normal withdraw path, when the caller only has the burn tx hash. Reads
-   * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
-   * burn checkpoint, and submits OxidePortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
-   * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
+   * L1 finalize from the withdrawal record alone — what a wallet that synced the `Withdraw` event holds, with
+   * no access to the burn-side artifacts. Looks up the archive containing the burn checkpoint and submits
+   * `OxidePortal.withdraw` via `l1Ops.withdrawRecord`: same on-chain effect as `completeWithdraw`.
    *
    * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
    * finalize with a different approved enclave than the one that burned the withdrawal.
    */
-  async completeWithdrawPublished(
-    burnTxHash: TxHash,
+  async completeWithdrawFromRecord(
+    initiation: l1Ops.WithdrawInitiation,
     withdrawalIndex: number,
     signer: TeeSigner = this.signer,
   ): Promise<void> {
-    this.assertProverNodeForOutbox('completeWithdrawPublished');
-    const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
+    this.assertProverNodeForOutbox('completeWithdrawFromRecord');
+    const txHash = initiation.receipt.txHash;
+    const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(txHash);
     const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
-    await l1Ops.withdrawPublished(
+    await l1Ops.withdrawRecord(
       this.l1Ctx(signer),
-      { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+      { txHash, withdrawal: fromInitiation(initiation, withdrawalIndex), archiveRoot },
       { waitForReceipt: true },
     );
   }
