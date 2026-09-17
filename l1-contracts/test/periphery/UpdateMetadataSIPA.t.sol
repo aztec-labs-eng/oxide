@@ -8,14 +8,20 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
-import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidyManager} from "@periphery/DepositSubsidyManager.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
+import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
+import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
-import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {console2} from "forge-std/console2.sol";
 
 abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
@@ -61,25 +67,11 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
   }
 
   function _challenge(bytes memory data, address caller) internal view returns (bytes32) {
-    bytes32 domain = keccak256(
-      abi.encode(EIP712_DOMAIN_TYPEHASH, keccak256("OxideAccount"), keccak256("1"), block.chainid, defaultOwner)
-    );
-    return keccak256(
-      abi.encodePacked(
-        "\x19\x01",
-        domain,
-        keccak256(
-          abi.encode(
-            keccak256("PersonalSign(bytes prefixed)"), registrationController.metadataUpdateDigest(data, caller)
-          )
-        )
-      )
-    );
+    return AccountSignatures.personalSignDigest(defaultOwner, registrationController.metadataUpdateDigest(data, caller));
   }
 
   function _signature(bytes memory data, address caller) internal view returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, _challenge(data, caller));
-    return abi.encodePacked(r, s, v);
+    return AccountSignatures.k1(bootstrapKey, _challenge(data, caller));
   }
 
   function _installPasskey(uint256 key) internal {
@@ -88,23 +80,14 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
     account.addAuthKey(OxideAccount.R1Key(bytes32(x), bytes32(y)), "");
   }
 
-  function _passkeySignature(bytes32 challenge) internal pure returns (bytes memory) {
-    WebAuthn.WebAuthnAuth memory auth;
-    auth.clientDataJSON =
-      string.concat('{"type":"webauthn.get","challenge":"', Base64.encodeURL(abi.encodePacked(challenge)), '"}');
-    auth.typeIndex = 1;
-    auth.challengeIndex = 23;
-    auth.authenticatorData = abi.encodePacked(keccak256("rpIdHash"), bytes1(0x05), bytes4(0));
-    (auth.r, auth.s) =
-      vm.signP256(12_345, sha256(abi.encodePacked(auth.authenticatorData, sha256(bytes(auth.clientDataJSON)))));
-    if (uint256(auth.s) > P256_N / 2) auth.s = bytes32(P256_N - uint256(auth.s));
-    return abi.encodePacked(
-      bytes32(0),
-      abi.encode(auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON)
-    );
+  function _fund(MetadataUpdateIntent memory intent, uint256 amount)
+    internal
+    returns (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs)
+  {
+    return _fund(intent, address(underlying), amount);
   }
 
-  function _fund(MetadataUpdateIntent memory intent, uint256 amount)
+  function _fund(MetadataUpdateIntent memory intent, address token, uint256 amount)
     internal
     returns (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs)
   {
@@ -112,21 +95,27 @@ abstract contract UpdateMetadataSIPAFixture is SweepGasFixture {
     sipa = UpdateMetadataSIPA(
       sipaFactory.deploySIPA(address(updateImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, false)
     );
-    underlying.mint(address(sipa), amount);
+    MintableToken(token).mint(address(sipa), amount);
     proofs = abi.encode(_signature(data, address(sipa)));
   }
 }
 
 contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
   function test_updateNotifyDeposit() public {
-    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(_intent(), 10 ether);
+    MetadataUpdateIntent memory intent = _intent();
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, 10 ether);
     uint256 escrowBefore = underlying.balanceOf(address(portal));
     vm.expectCall(
       address(namePortal), abi.encodeCall(INamePortal.notify, (defaultOwner, NAME_PORTAL_RECIPIENT, ROLLUP_VERSION))
     );
+    vm.expectCall(
+      address(portal),
+      abi.encodeCall(OxidePortal.deposit, (intent.recipientCommitment, 10 ether - METADATA_UPDATE_SWEEP_FEE))
+    );
     sipa.sweep(address(underlying), relayer, data, proofs);
     assertTrue(sipa.swept());
     assertTrue(destination.hasUserRecord(defaultOwner));
+    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
     assertEq(underlying.balanceOf(address(sipa)), 0);
     assertEq(underlying.balanceOf(relayer), METADATA_UPDATE_SWEEP_FEE);
     assertEq(underlying.balanceOf(address(portal)) - escrowBefore, 10 ether - METADATA_UPDATE_SWEEP_FEE);
@@ -184,6 +173,88 @@ contract UpdateMetadataSIPATest is UpdateMetadataSIPAFixture {
   }
 }
 
+contract UpdateMetadataSIPAStableSettleTest is UpdateMetadataSIPAFixture {
+  uint256 internal constant AMOUNT_6DEC = 10e6;
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
+
+  MockCurve3Pool internal threePool;
+  OxidePortal internal daiPortal;
+
+  function setUp() public override {
+    vm.chainId(1);
+    super.setUp();
+    vm.etch(address(DAI), address(new MintableToken()).code);
+    vm.etch(address(USDC), address(new MintableToken()).code);
+    vm.etch(address(USDT), address(new MintableToken()).code);
+    vm.etch(address(THREE_POOL), address(new MockCurve3Pool()).code);
+    threePool = MockCurve3Pool(address(THREE_POOL));
+    threePool.setCoins(address(DAI), address(USDC), address(USDT));
+    threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
+    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
+
+    daiPortal = new OxidePortal(
+      OWNER,
+      address(pool),
+      OxidePortal.FpcFunding({funder: FPC_FUNDER, cut: 0}),
+      certManager,
+      nitroValidator,
+      DAI,
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
+      }),
+      RATE,
+      GLOBAL_LIMIT
+    );
+    vm.startPrank(OWNER);
+    daiPortal.initialize(L2_PORTAL);
+    pool.registerPortal(ITippedPortal(address(daiPortal)));
+    vm.stopPrank();
+  }
+
+  function test_usdcSweepUpdatesMetadataAndDepositsDai() public {
+    _sweepStable(USDC, 1);
+  }
+
+  function test_usdtSweepUpdatesMetadataAndDepositsDai() public {
+    _sweepStable(USDT, 2);
+  }
+
+  function _sweepStable(IERC20 token, int128 coinIndex) internal {
+    MetadataUpdateIntent memory intent = _intent();
+    (UpdateMetadataSIPA sipa, bytes memory data, bytes memory proofs) = _fund(intent, address(token), AMOUNT_6DEC);
+    uint256 settledAmount = AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE;
+    uint256 depositAmount = settledAmount - METADATA_UPDATE_SWEEP_FEE;
+    uint256 escrowBefore = DAI.balanceOf(address(daiPortal));
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+
+    vm.expectCall(
+      address(namePortal),
+      abi.encodeCall(INamePortal.notify, (intent.owner, intent.namePortalRecipient, intent.rollupVersion))
+    );
+    vm.expectCall(address(daiPortal), abi.encodeCall(OxidePortal.deposit, (intent.recipientCommitment, depositAmount)));
+    sipa.sweep(address(token), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertTrue(destination.hasUserRecord(defaultOwner));
+    assertEq(abi.encode(destination.getUserRecord(defaultOwner)), intent.metadata);
+    assertEq(nameRegistry.nameOf(defaultOwner), NAME_HASH);
+    assertEq(threePool.callCount(), 1);
+    assertEq(threePool.lastI(), coinIndex);
+    assertEq(threePool.lastJ(), 0);
+    assertEq(threePool.lastDx(), AMOUNT_6DEC);
+    assertEq(threePool.lastMinDy(), (settledAmount * 9900) / 10_000);
+    assertEq(token.balanceOf(address(THREE_POOL)), AMOUNT_6DEC);
+    assertEq(DAI.balanceOf(relayer), METADATA_UPDATE_SWEEP_FEE);
+    assertEq(DAI.balanceOf(address(daiPortal)) - escrowBefore, depositAmount);
+    assertEq(token.balanceOf(address(sipa)), 0);
+    assertEq(DAI.balanceOf(address(sipa)), 0);
+  }
+}
+
 abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
   UpdateMetadataSIPA internal sipa;
   bytes internal data;
@@ -192,7 +263,7 @@ abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
   function _prepareSweep(bool passkey) internal {
     if (passkey) _installPasskey(12_345);
     (sipa, data, proofs) = _fund(_intent(), 10 ether);
-    if (passkey) proofs = abi.encode(_passkeySignature(_challenge(data, address(sipa))));
+    if (passkey) proofs = abi.encode(AccountSignatures.r1(0, 12_345, _challenge(data, address(sipa))));
   }
 
   function _measure() internal {
@@ -202,7 +273,9 @@ abstract contract UpdateMetadataSIPAGasFixture is UpdateMetadataSIPAFixture {
     uint256 subsidy = manager.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, data, proofs);
     uint256 chainGas = _lastCallChainCost(callData);
     console2.log("metadata sweep chain gas", chainGas);
-    assertGt(subsidy, 0);
+    uint256 pricedGas = _pricedGas(subsidy, METADATA_UPDATE_SWEEP_FEE);
+    assertGt(pricedGas, manager.SWEEP_GAS_DEPOSIT_CEILING(), "metadata pricing must exceed the deposit ceiling");
+    assertLe(pricedGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING(), "metadata pricing must stay within its ceiling");
     assertLe(chainGas, manager.SWEEP_GAS_METADATA_UPDATE_CEILING());
     assertEq(underlying.balanceOf(relayer), METADATA_UPDATE_SWEEP_FEE + subsidy);
   }
